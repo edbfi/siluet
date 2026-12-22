@@ -121,24 +121,17 @@ export const seedanceImageAudioCounts = (total: number, audioCount = 1): Seedanc
 	audio: audioCount,
 });
 
-/** Whether a stored value is exactly the image-and-audio key's per-medium counts. */
-export function isSeedanceImageAudioCounts(value: unknown): value is SeedanceMediaCounts {
-	if (
-		!value ||
-		typeof value !== "object" ||
-		Array.isArray(value) ||
-		Object.keys(value).length !== 2
-	)
-		return false;
-	const { image, audio } = value as Record<string, unknown>;
-	return (
-		typeof image === "number" &&
-		Number.isInteger(image) &&
-		image >= 1 &&
-		image <= seedanceMediaWires.image.documentedMax &&
-		typeof audio === "number" &&
-		Number.isInteger(audio) &&
-		audio >= 1 &&
-		audio <= seedanceMediaWires.audio.documentedMax
-	);
+/** Whether a value is exactly the image-and-audio key's per-medium counts, within today's limits or the given ones. */
+export function isSeedanceImageAudioCounts(
+	value: unknown,
+	max: SeedanceMediaCounts = {
+		image: seedanceMediaWires.image.documentedMax,
+		audio: seedanceMediaWires.audio.documentedMax,
+	},
+): value is SeedanceMediaCounts {
+	if (!value || Object.keys(value).length !== 2) return false;
+	const { image, audio } = value as SeedanceMediaCounts;
+	const within = (count: number, most: number) =>
+		Number.isInteger(count) && count >= 1 && count <= most;
+	return within(image, max.image) && within(audio, max.audio);
 }

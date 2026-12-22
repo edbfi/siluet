@@ -60,6 +60,7 @@ import {
 	withinKlingLimits,
 } from "../../../shared/video-studio/kling-references";
 import {
+	isSeedanceImageAudioCounts,
 	type SeedanceMediaCounts,
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
@@ -885,18 +886,6 @@ function happyWanMediaCounts(stored: StoredContract): HappyWanMediaCounts | unde
 	return { v: 1, image: value.image, audio: value.audio };
 }
 
-function isMiniMediaCounts(value: unknown): value is SeedanceMediaCounts {
-	return (
-		!!value &&
-		typeof value === "object" &&
-		Object.keys(value).length === 2 &&
-		"image" in value &&
-		isReferenceCount(value.image, issuedMini.image) &&
-		"audio" in value &&
-		isReferenceCount(value.audio, issuedMini.audio)
-	);
-}
-
 function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredContract) {
 	const { references: count, mediaCounts } = contract;
 	if (isToapisHappyWanReference(key)) return !!happyWanMediaCounts(contract);
@@ -910,7 +899,7 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 			contract.referenceVideo === undefined &&
 			contract.subjectViews === undefined &&
 			contract.shared === undefined &&
-			isMiniMediaCounts(mediaCounts)
+			isSeedanceImageAudioCounts(mediaCounts, issuedMini)
 		);
 	if (mediaCounts !== undefined) return false;
 	// A damaged count must not interrupt billing reads. distinctFrameOutput checks it before delivery.
@@ -951,7 +940,9 @@ export function contractMediaCounts(contract: string | null): SeedanceMediaCount
 	try {
 		const stored = JSON.parse(contract) as StoredContract | null;
 		const key = stored?.operationKey;
-		return key && matchesToapisReferences(key, stored) && isMiniMediaCounts(stored.mediaCounts)
+		return key &&
+			matchesToapisReferences(key, stored) &&
+			isSeedanceImageAudioCounts(stored.mediaCounts, issuedMini)
 			? stored.mediaCounts
 			: undefined;
 	} catch {

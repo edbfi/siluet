@@ -22,7 +22,11 @@ import {
 import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import * as klingReferences from "../../../shared/video-studio/kling-references";
+import {
+	h3ReferenceLimit,
+	isH3LocalReference,
+} from "../../../shared/video-studio/h3-local-references";
+import { klingLimits } from "../../../shared/video-studio/kling-references";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -46,8 +50,6 @@ const audio = (n: number) => `https://sound.example.org/${n}.wav?sig=${n}`;
 const list = (make: (n: number) => string, count: number) =>
 	Array.from({ length: count }, (_, i) => make(i + 1));
 const names = (count: number) => list((n) => `Reference image ${n}`, count);
-
-const { klingImages, withinKlingLimits } = klingReferences;
 
 /** Set a limit object's fields, and return how to put them back. */
 function set<T extends object>(target: T, change: Partial<Record<keyof T, unknown>>) {
@@ -129,20 +131,7 @@ const cases: Record<string, Case> = {
 			startImage: image(2),
 			subjects: [list((n) => image(n + 10), 4), list((n) => image(n + 20), 4)],
 		},
-		lower: () =>
-			replace("../../../shared/video-studio/kling-references", klingReferences, {
-				withinKlingLimits: (
-					references: number,
-					start: number,
-					views: readonly number[],
-					limits = { ...klingReferences.klingLimits, links: 2 },
-				) => withinKlingLimits(references, start, views, limits),
-				klingImages: (
-					draft: Record<string, unknown>,
-					references: string[],
-					limits = { ...klingReferences.klingLimits, links: 2 },
-				) => klingImages(draft, references, limits),
-			}),
+		lower: () => set(klingLimits, { links: 2 }),
 		labels: ["Reference image 1", "@Element1 · 4 views", "@Element2 · 4 views"],
 	},
 	"ToAPIs Kling 4.0": {
@@ -388,16 +377,25 @@ for (const [name, entry] of Object.entries(cases))
 test("no operation offers more than its issued limit", () => {
 	const rows = videoComposerRows.filter((row) => row.references);
 	expect(rows.length).toBeGreaterThan(30);
+	expect(rows.filter(({ key }) => ext.isExtReference(key)).length).toBeGreaterThan(1);
+	expect(rows.filter(({ key }) => isH3LocalReference(key))).toHaveLength(1);
 	for (const { key, references } of rows) {
 		const mixed = seedanceReferenceKind(key) === "image-audio";
 		expect(issuedReferenceLimit(key) + (mixed ? issuedMini.audio : 0)).toBeGreaterThanOrEqual(
 			references?.max ?? Infinity,
 		);
+		if (ext.isExtReference(key))
+			expect([key.model, ext.issuedExtLimit(key.model, references?.max)]).toEqual([
+				key.model,
+				true,
+			]);
+		if (isH3LocalReference(key))
+			expect(h3ReferenceLimit).toBeGreaterThanOrEqual(references?.max ?? Infinity);
 	}
 	for (const medium of ["image", "video", "audio"] as const)
 		expect(issuedMini[medium]).toBeGreaterThanOrEqual(seedanceMediaWires[medium].documentedMax);
 	for (const limit of ["images", "subjects", "views", "assets", "links"] as const)
-		expect(issuedKlingLimits[limit]).toBeGreaterThanOrEqual(klingReferences.klingLimits[limit]);
+		expect(issuedKlingLimits[limit]).toBeGreaterThanOrEqual(klingLimits[limit]);
 });
 
 test("a claimed click with local Mini files is still read after its limits are lowered", () => {

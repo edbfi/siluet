@@ -18,7 +18,8 @@ import { issuedReferenceLimit } from "./issued-references";
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
 type FrameKey = { provider?: string; model?: string; route?: string; operation?: string | null };
 
-// Every image link is signed in order. Ext claims also carry their issued limit.
+// Operations other than Ext that sign every image link in order. Ext does too, but is handled
+// separately because its claims carry their issued limit.
 export const signsReferences = (key: FrameKey | undefined) =>
 	isKlingOmniReference(key) || isKling4Reference(key) || isGrokReference(key);
 
