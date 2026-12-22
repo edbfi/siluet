@@ -10,7 +10,7 @@ import { followsVideoInput } from "../../src/lib/shared/video-studio/derived-vid
 import { deriveRows } from "./derive";
 import { imageContractsPath, queueProjection } from "./queue";
 import { type BuiltQueueRow, shippedRow } from "./queue-build";
-import catalog from "./sources/poyo-695a325.json";
+import catalog from "./sources/poyo-51e1b35.json";
 
 type Field = { wire: string; values?: unknown[]; optional?: true; follows?: string };
 type Row = {

@@ -64,14 +64,13 @@ test("SQL and Jobs enable only matching production shared versions", async () =>
 	const id = sharedReviewId(now);
 	const digest = "a".repeat(64);
 	await f.db.use(async (tx) => {
-		for (const marker of [1, 2, 3, 4, 5, 6, 7, null]) {
+		for (const marker of [1, 2, 3, 4, 5, 6, 7, 8, null]) {
 			const binding = marker ? `original-shared-single-v${marker}:${digest}` : digest;
-			for (const version of [1, 2, 3, 4, 5, 6, 7, null]) {
+			for (const version of [1, 2, 3, 4, 5, 6, 7, 8, null]) {
 				const contract = JSON.stringify({
 					delivery: { version, issuer: "shared-original", kind: "single-video" },
 				});
-				const live =
-					marker === version && (version === 2 || version === 3 || version === 4 || version === 5);
+				const live = marker === version && version !== null && [2, 3, 4, 5, 7].includes(version);
 				const result = await tx.get(deliveryFlags({ id, binding, contract }));
 				expect(result).toEqual({
 					enabled: Number(live),
@@ -136,7 +135,7 @@ test("only the owning archive routes a Pro job and keeps it out of paused cleanu
 			await check(stamp, { ...job, contract: changed }, false);
 		await check(stamp, { ...job, save_outcome: '{"pairIntent":{}}' }, false);
 		await check(stamp, { ...job, id: wanReviewId(now) }, false);
-		for (const version of [1, 2, 3, 4, 5]) {
+		for (const version of [1, 2, 3, 4, 5, 7]) {
 			await check(
 				stamp,
 				{

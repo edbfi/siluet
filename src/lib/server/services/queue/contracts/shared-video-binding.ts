@@ -13,8 +13,8 @@ export function checkBuildStamp(stamp: string | null) {
 // numeric keys and spellings the JS parser can reorder, round or normalize.
 export const invalidTrialNumber = /"[0-9]+":|([:,]|\[)(-|[0-9]{16}|[0-9]+[.eE])/;
 
-export const currentSharedVersion = 5;
-const versions = [6, currentSharedVersion, 4, 3, 2, 1] as const;
+export const currentSharedVersion = 7;
+const versions = [currentSharedVersion, 6, 5, 4, 3, 2, 1] as const;
 export type SharedVersion = (typeof versions)[number];
 
 export function offlineSharedVersion(version: SharedVersion | undefined) {

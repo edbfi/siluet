@@ -31,7 +31,7 @@ export const happyWanManual = {
 	sha256: "f9930c26b9464ffc44cd2faefaa441fc170250d740f7f3060cd2ec8725c848a2",
 };
 export const happyWanCatalogDigest =
-	"c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f";
+	"047873bdbf987b9389bf57bdc62b45b9c329c1d4c30fc60cbf10cf2daf545936";
 export const happyWanMaker = {
 	api: "https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-api-reference",
 	guide: "https://www.alibabacloud.com/help/en/model-studio/happywan-guide",

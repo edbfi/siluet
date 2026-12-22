@@ -11,7 +11,7 @@ import { pinned } from "./derive";
 import type { QuotedSection } from "./drift/sources";
 import { toapisQuoteLinks } from "./providers/toapis/page-paths";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-695a325.json";
+import catalog from "./sources/poyo-51e1b35.json";
 
 type Format = "WebP" | "GIF";
 type InputQuote = {

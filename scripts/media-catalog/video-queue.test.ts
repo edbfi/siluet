@@ -47,7 +47,7 @@ import {
 } from "./queue";
 import { priceBinding, queueField } from "./queue-build";
 import { kling21Host, klingO3Guide } from "./sources/first-frame-pages.json";
-import catalogSource from "./sources/poyo-695a325.json";
+import catalogSource from "./sources/poyo-51e1b35.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
 const rows = deriveRows();

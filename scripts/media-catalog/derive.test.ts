@@ -54,8 +54,8 @@ import { retiredReason } from "./providers/poyo/requests";
 import { crossCheck } from "./providers/poyo/verification";
 import { queueProjection, queueRow } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-695a325.json";
-import openapiSource from "./sources/poyo-openapi-2026-12-19.json";
+import catalogSource from "./sources/poyo-51e1b35.json";
+import openapiSource from "./sources/poyo-openapi-2026-12-22.json";
 import { derivedOffered, verifiedOptions as optionsOf } from "./verified";
 
 const committed = readFileSync(rowsPath, "utf8");
@@ -2278,7 +2278,7 @@ describe("Ideogram's second-role references (G6b)", () => {
 
 const catalogSchemaOf = (model: string) =>
 	(
-		JSON.parse(readFileSync(new URL("./sources/poyo-695a325.json", import.meta.url), "utf8")) as {
+		JSON.parse(readFileSync(new URL("./sources/poyo-51e1b35.json", import.meta.url), "utf8")) as {
 			entries: { model_id: string; input_schema: Schema }[];
 		}
 	).entries.find((entry) => entry.model_id === model)?.input_schema as Schema;

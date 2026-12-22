@@ -3,7 +3,7 @@ import { poyoVideoOperations } from "../../src/lib/shared/media-catalog/registry
 import { hailuo23Model } from "../../src/lib/shared/video-studio/poyo-hailuo";
 import { committedBaseline, type WatchedPage } from "./drift";
 import { queueProjection } from "./queue";
-import openapi from "./sources/poyo-openapi-2026-12-19.json";
+import openapi from "./sources/poyo-openapi-2026-12-22.json";
 
 const models: Readonly<Record<string, { readonly spec: string }>> = openapi.models;
 const docsOrigin = "https://docs.poyo.ai";

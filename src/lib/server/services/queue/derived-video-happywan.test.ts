@@ -16,7 +16,7 @@ import { reviewSignerIn } from "../../db/review-signature";
 import { happyWanGenerationMatches } from "../../providers/poyo/catalog/video/happywan";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
 import { createVideoAccess } from "../providers/video-access";
-import { generationV5 } from "./contracts/happywan-generation-v5";
+import { generationV7 } from "./contracts/happywan-generation-v7";
 import { sharedDistinctOutput } from "./contracts/shared-video-claim";
 import { sharedVideoReview } from "./contracts/shared-video-review";
 import { videoDispatchCheck } from "./contracts/video-dispatch";
@@ -323,8 +323,8 @@ for (const model of poyoHappyWanModels)
 				}),
 			);
 			expect(sharedVideoReview(resolved)).toMatchObject({
-				version: 5,
-				rowDigest: generationV5.rows.poyo[model][pair],
+				version: 7,
+				rowDigest: generationV7.rows.poyo[model][pair],
 				frames: 2,
 			});
 			if (!separate) {

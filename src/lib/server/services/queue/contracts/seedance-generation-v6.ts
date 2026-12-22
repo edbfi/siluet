@@ -18,8 +18,12 @@ const preview = Object.freeze({
 	audioSamples960: 567,
 });
 
+// The Pro entry, inputs and evidence are identical at both revisions. Issue only the
+// current one. Claims sealed at the earlier one remain readable.
+const earlierRevision = "695a32515d1b52cfe63fbdee6c81f557e9e06205";
+
 export const seedanceGenerationV6 = Object.freeze({
-	poyoRevision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
+	poyoRevision: "51e1b3557cb54ff486c8781af96f687e151aa3b3",
 	operationKey: Object.freeze({
 		provider: "poyo",
 		model: "seedance-1.0-pro",
@@ -107,6 +111,11 @@ export const seedanceEnvelope = Object.freeze({
 	statusRoute: "GET /api/generate/status/{task_id}",
 	result: Object.freeze({ envelope: "poyo-video-v1", responseModel: "none" }),
 });
+/** The issued revision to compare with a stored one. Any other value fails that comparison. */
+export function seedanceRevision(stored: unknown) {
+	return stored === earlierRevision ? earlierRevision : seedanceGenerationV6.poyoRevision;
+}
+
 export function seedanceStamp(value: unknown): value is string {
 	return (
 		typeof value === "string" && /^[0-9a-f]{40} [0-9a-f]{40} seedance-pro-candidate$/.test(value)

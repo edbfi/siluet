@@ -36,14 +36,14 @@ test("both projections are canonical compact JSON under the 500 KB hook with the
 	expect(read(record.catalog.license)).toContain("MIT License");
 });
 
-test("the catalog is pinned to Poyo.ai’s 695a325; Describe is excluded for text output", () => {
-	expect(record.catalog.revision).toBe("695a32515d1b52cfe63fbdee6c81f557e9e06205");
-	expect(record.catalog.publishedAt).toBe("2026-12-19T07:40:33Z");
+test("the catalog is pinned to Poyo.ai’s 51e1b35; Describe is excluded for text output", () => {
+	expect(record.catalog.revision).toBe("51e1b3557cb54ff486c8781af96f687e151aa3b3");
+	expect(record.catalog.publishedAt).toBe("2026-12-22T09:12:45Z");
 	expect(record.catalog.upstreamSha256).toBe(
-		"c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f",
+		"047873bdbf987b9389bf57bdc62b45b9c329c1d4c30fc60cbf10cf2daf545936",
 	);
 	expect(record.catalog.upstream).toContain(record.catalog.revision);
-	expect(record.catalog.file).toBe("poyo-695a325.json");
+	expect(record.catalog.file).toBe("poyo-51e1b35.json");
 	// Describe returns text and is counted in the manifest, not in the media projection.
 	expect(ledger.providers.poyo.outOfScope.map((row) => row.id)).toEqual(["midjourney-describe"]);
 	expect(JSON.parse(openapiFile).manifest).toContainEqual(
@@ -87,11 +87,11 @@ test("the OpenAPI projection holds the full manifest and only in-scope inputs", 
 	const projection = JSON.parse(openapiFile);
 	expect(projection.manifest).toHaveLength(194);
 	expect(projection.index.sha256).toBe(
-		"630dccea67d0a25510ddf720e3608f0c1f29dd475e922fc2123691fa4cf352ae",
+		"667aa1d0bc6a574316807bc4acd77164076fefe90f4eea26c81de428eae1e6e5",
 	);
 	// The SHA-256 of the `sha256  path` list in index order, as the inventory records it.
 	expect(projection.manifestSha256).toBe(
-		"66ac66c3994d70ec79e078fe4fee204a066d0d481380c70aa4ddb83b0debe31a",
+		"1a6f3f34c3e6d511c7e6c69b7b016ae14422b0d66ace329f046e8f4601936341",
 	);
 	const scope = openApiScope(catalogFile);
 	const models = Object.keys(projection.models);

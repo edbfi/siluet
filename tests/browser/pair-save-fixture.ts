@@ -169,7 +169,7 @@ export function checkSaveClaim(
 	});
 	expect(JSON.parse(job.contract ?? "null").delivery).toMatchObject({
 		issuer: "shared-original",
-		version: paired ? 2 : 5,
+		version: paired ? 2 : 7,
 		kind: paired ? "video-and-last-frame" : "single-video",
 		rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
 		operationKey,

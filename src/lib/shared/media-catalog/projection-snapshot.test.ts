@@ -40,7 +40,7 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"4d51f1dc1f99ae5297c137882ef9a3955e3b2bd859cab252f634d088eaaae144",
+		"0d788f02f5126ce079ac9e480be9e231fb6c56ab5e933b6d244a38dbdc9285ff",
 	);
 	expect(order(videoQueueRows)).toBe(
 		"62d199877de3c9d1b7f974beee5bf4fbc007959bb48c8cff1d9a9cd82d17399d",
@@ -95,7 +95,7 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"2657a43434097abb8103196d4542dcbbd60d87c4def2d1a530d4599da366e3c9",
+		"a25d68b961088746601763aee71437b3ff54ad88f8777119ea478fe5db17cfcc",
 	);
 	expect(order(kept)).toBe("674f5738bf687e07d53894425b266b8761e2a1007827ad37f7c8942e4fc8a1a8");
 });
@@ -119,9 +119,10 @@ test("the image queue rows keep today's values and property order", () => {
 	// FLUX.1 Dev and Schnell add six size presets on text requests only.
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	// Kling Image 4.0 records element availability on edit and ordered series inputs.
+	// 51e1b35 also moves the price basis of GPT Image 2.6 Fixed, whose catalog drops 2K and 4K.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"ae42e9952f0f848be4e5d39db7af42dfea221a866e641c95efc9ab27d90f5c82",
+		"ad6968c7a71945f307342c152ac5cdfc5ee24a9978ea3ac7b956455882d99b06",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -132,7 +133,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
 	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
 	// before).
-	expect(order(queueRows)).toBe("d9f41b07eac65cc859020ff0d5c990d0555632b4ce72b68d110b4479f8d05383");
+	expect(order(queueRows)).toBe("cd2a9440de6471309a427711d46524c0fe4090e2607ec92c246644118c3a8c0a");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

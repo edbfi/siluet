@@ -192,7 +192,7 @@ export const outputNotes: readonly OutputNote[] = [
 	...(
 		[
 			["gpt-image-2.5-fixed", "21e7b1d47bd9af442b1f24b651713bc9768578f81a6bb610d36c64da205e4e28"],
-			["gpt-image-2.6-fixed", "a9e3e1e3ff46312f5d4e6e6e39ae730bc9bce9ac1c5d1824b96df8421e1c4d8b"],
+			["gpt-image-2.6-fixed", "1b3e7d66d232eabaddedd7e588a0b5f3149869a96f54a2a10503a927ff4e81c4"],
 		] as const
 	).map(([model, sha256]) => ({
 		model,

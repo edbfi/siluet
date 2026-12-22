@@ -1,21 +1,21 @@
 {
 	"catalog": {
-		"file": "poyo-695a325.json",
-		"revision": "695a32515d1b52cfe63fbdee6c81f557e9e06205",
-		"publishedAt": "2026-12-19T07:40:33Z",
-		"upstream": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/695a32515d1b52cfe63fbdee6c81f557e9e06205/artifacts/capability-catalog.json",
-		"upstreamSha256": "c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f",
-		"projectionSha256": "1473033d8a1ce459f69f8301df31c131843fec536549578e87d9233e8bad0d39",
+		"file": "poyo-51e1b35.json",
+		"revision": "51e1b3557cb54ff486c8781af96f687e151aa3b3",
+		"publishedAt": "2026-12-22T09:12:45Z",
+		"upstream": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/51e1b3557cb54ff486c8781af96f687e151aa3b3/artifacts/capability-catalog.json",
+		"upstreamSha256": "047873bdbf987b9389bf57bdc62b45b9c329c1d4c30fc60cbf10cf2daf545936",
+		"projectionSha256": "e97a3058132ca6825d6ef75d04218e4e909502814afda78e3d9610ee518ba089",
 		"license": "LICENSE.poyo"
 	},
 	"openapi": {
-		"file": "poyo-openapi-2026-12-19.json",
-		"date": "2026-12-19",
+		"file": "poyo-openapi-2026-12-22.json",
+		"date": "2026-12-22",
 		"index": "https://docs.poyo.ai/llms.txt",
-		"projectionSha256": "81c239f09a8ad14eb60bb47789390a705ac73a43adef03ae1f2ba470302b1d8b",
+		"projectionSha256": "031fa4e6f194f2bc6a4dc6efb5737e141097fd4a08d1f5136fa5b14e33af2d5e",
 		"extraIds": {
 			"ids": [],
-			"reason": "Documented ledger IDs that the pinned catalog lacks; projected so they keep a REST state until a re-pin lists them. None at 695a325."
+			"reason": "Documented ledger IDs that the pinned catalog lacks; projected so they keep a REST state until a re-pin lists them. None at 51e1b35."
 		},
 		"noModelSpecs": {
 			"paths": [

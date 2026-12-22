@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { standardProfile } from "../../../../shared/gallery/limits";
 import { happyWanPairKey } from "../../../../shared/video-studio/happywan-pair";
+import { generationV5 } from "../contracts/happywan-generation-v5";
 import { happyWanPairProfile } from "../contracts/happywan-pair-v2";
 import { originalWording, sharedVideoReview } from "../contracts/shared-video-review";
 import type { DerivedVideoRequest } from "./request";
@@ -18,12 +19,14 @@ export function resolveHappyWanPair(live: DerivedVideoRequest, rows: DerivedVide
 	const { return_last_frame, ...options } = draft.options;
 	if (return_last_frame !== true) return null;
 
-	// The v5 text row rejects media and extra settings. Submit also checks current evidence.
+	// The text row rejects media and extra settings. Submit also checks current evidence.
 	const single = resolveQueueVideo({ ...live, draft: { ...draft, options } }, rows, "submit");
 	if (single?.provider !== "toapis") return null;
 	const base = sharedVideoReview(single);
 	if (
-		base?.version !== 5 ||
+		!base ||
+		// The pair takes its limits from v5. Close it if the current single video moves away.
+		!isDeepStrictEqual(base.delivery, generationV5.delivery) ||
 		!("return_last_frame" in single.body) ||
 		single.body.return_last_frame !== false
 	)

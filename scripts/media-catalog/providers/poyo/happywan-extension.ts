@@ -6,7 +6,7 @@ import {
 	happyWanExtensionSource,
 } from "../../../../src/lib/shared/video-studio/happywan-extension";
 import { sha256 } from "../../project";
-import catalog from "../../sources/poyo-695a325.json";
+import catalog from "../../sources/poyo-51e1b35.json";
 import record from "../../sources/sources.json";
 import { happyWanEvidence } from "./happywan";
 import { pinned, type RowSources } from "./row-sources";
@@ -14,7 +14,7 @@ import { pinned, type RowSources } from "./row-sources";
 // SPEC-video-extension.md, HappyWan one-way extension. Pin the source bundle
 // independently of generation. Verified against the catalog and OpenAPI inputs,
 // the full manual and model page, unified status and reviewed maker sections.
-const bundle = "49927785c21ad3e0be7109a329ec52aa7cac8294d4588680516a639b86e79f82";
+const bundle = "d9728495f579ceee9c8aa6d0d8fbaa90bbb74339a48fa1577212458cab98f36e";
 export function poyoExtensionEvidence(model: string, sources: RowSources = pinned) {
 	if (model !== "happywan" && model !== "happywan-prime") return null;
 	const { manual, status, modelPage, openapi } = happyWanEvidence;

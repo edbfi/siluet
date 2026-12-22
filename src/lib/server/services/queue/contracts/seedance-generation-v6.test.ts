@@ -5,6 +5,7 @@ import {
 	matchesSeedanceGeneration,
 	seedanceGenerationV6,
 	seedanceProfile,
+	seedanceRevision,
 } from "./seedance-generation-v6";
 
 const job = {
@@ -15,10 +16,14 @@ const job = {
 } as const;
 
 test("the v6 reader keeps the issued terms across catalog and disclosure changes", () => {
-	const terms = [seedanceGenerationV6.poyoRevision, seedanceProfile(5), seedanceProfile(10)];
+	// The digest dates from the first v6 build, so the earlier catalog must complete it.
+	const issued = "695a32515d1b52cfe63fbdee6c81f557e9e06205";
+	const terms = [seedanceRevision(issued), seedanceProfile(5), seedanceProfile(10)];
 	expect(createHash("sha256").update(canonicalJson(terms)).digest("hex")).toBe(
 		"8a6ea0515f2f09296d24864b061634f0e4826919e80806e1d46fa980ddc1aadb",
 	);
+	const current = "51e1b3557cb54ff486c8781af96f687e151aa3b3";
+	expect(seedanceGenerationV6.poyoRevision).toBe(current);
 });
 
 test("both 1080p Pro text durations retain the same 10-second preview and scoped evidence", () => {

@@ -1,6 +1,6 @@
 # Catalog engine · remaining-work inventory
 
-Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10, to `ecfa180` on 2026-12-12, to `0460d4a` on 2026-12-18 and to `695a325` on 2026-12-19) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
+Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10, to `ecfa180` on 2026-12-12, to `0460d4a` on 2026-12-18, to `695a325` on 2026-12-19 and to `51e1b35` on 2026-12-22) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
 Expanded keys: 823, of which Poyo.ai 399 (24 verified) and ToAPIs 424 (52 verified). Engine slices hold 539, Phase 3 226 and evidence questions 58. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
@@ -517,6 +517,14 @@ The [catalog](https://github.com/PoyoAPI/poyo-devtools/blob/695a32515d1b52cfe63f
 
 Rebind the Image Translator, Layerize, Kling 4.0, HappyWan generation and HappyWan extension evidence. [Version 5](SPEC-gallery-sizes.md#one-delivery-contract) keeps every HappyWan setting and delivery limit. No Queue or Save mode opens.
 
+## Re-pin to `51e1b35`
+
+The [catalog](https://github.com/PoyoAPI/poyo-devtools/blob/51e1b3557cb54ff486c8781af96f687e151aa3b3/artifacts/capability-catalog.json) published on 22 December (`047873bd…`) has 303 entries, 197 in scope. The two additions, Claude Opus 5.6 and Sonnet 5.6, are chat models. Only `gpt-image-2.6-fixed` changed among the media entries. All collected rates and their basis digests match, as do all OpenAPI inputs for media.
+
+`gpt-image-2.6-fixed` now lists `resolution` as `1K` alone, at 1.7 credits. The closed OpenAPI input still omits the field and the [manual](https://docs.poyo.ai/api-manual/image-series/gpt-image-2-6-fixed.md) (`7276d73e…`, 35) still lists three tiers. Keep the field unsent and the price unknown under [question 7](SPEC-catalog-engine.md#open-questions). Its one-image statement for text is unchanged, so rebind that note to the new schema. Edits stay held under question 9.
+
+Rebind the Image Translator, localized Ideogram edit, Layerize, Kling 4.0, HappyWan generation and HappyWan extension evidence. [Version 7](SPEC-gallery-sizes.md#one-delivery-contract) keeps every HappyWan setting and delivery limit. Coverage and the tag-blocking count of 664 are unchanged.
+
 ## ToAPIs refresh on 2026-12-18
 
 The [catalog and guides](SPEC-media-catalog.md#toapis-documentation-on-18-december-2026) add 38 held keys. Twelve cover Muse 2, PixVerse V7 and Kling 4.5 Preview. Two distinguish Midjourney inputs. The 24 DashScope keys use a separate route from unified video generation, even when the IDs match. Their two HappyWan extension keys are separate from the eight ToAPIs keys in the video extension group. The [four earlier Muse keys](decisions.md#toapis-muse-availability) also move to A. Keep the earlier evidence below for historical claims.
@@ -898,6 +906,9 @@ Projection size, measured with a second throwaway script on 2026-11-26: keeping 
 | `ecfa180`, OpenAPI 2026-12-14 | 189 | 184 | 42 | 54 | 88 | 5 |
 | `0460d4a`, OpenAPI 2026-12-18 | 195 | 190 | 44 | 58 | 88 | 5 |
 | `695a325`, OpenAPI 2026-12-19 | 197 | 192 | 44 | 60 | 88 | 5 |
+| `51e1b35`, OpenAPI 2026-12-22 | 197 | 192 | 44 | 60 | 88 | 5 |
+
+On 2026-12-22 the index (`667aa1d0…`) lists the same 194 specs. Only the [Anthropic chat spec](https://docs.poyo.ai/api-manual/chat-series/anthropic.json) changed (`5989ad89…` → `6d4128b7…`). The manifest hashes to `1a6f3f34c3e6d511c7e6c69b7b016ae14422b0d66ace329f046e8f4601936341`. The 128 projected inputs are unchanged.
 
 On 2026-12-19 the index (`630dccea…`) lists 194 specs. The manifest hashes to `66ac66c3994d70ec79e078fe4fee204a066d0d481380c70aa4ddb83b0debe31a`. The projection holds 128 distinct inputs in 305,272 bytes.
 

@@ -43,7 +43,7 @@ export function happyWanSchemaProblem({ model, api, apiSchema, evidence, sources
 
 // A catalog-only re-pin must reproduce the prior digest with the old catalog hash.
 // Changes to the reviewed evidence require requalification.
-const qualifiedEvidence = "1ccf324a7b1f4ecc5cdcf26bc7a49ebaaaf83880d5debf545e5f8bf831e8a461";
+const qualifiedEvidence = "614e1a6b3f71751bbda80ffe04b25a3f85ccc76157c7f2e2854e95e9baa39908";
 
 export function happyWanRowReady(row: DerivedRow, operation: string) {
 	const standard = isHappyWanReference({

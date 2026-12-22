@@ -332,7 +332,7 @@ test("localized Review distinguishes the mask from the source and discloses whol
 	expect(wording.edit?.limit).toContain("alpha");
 	expect(wording.edit?.disclosure.join(" ")).toContain("full link");
 	expect(wording.priceNotes?.join(" ")).toContain("4,194,304");
-	expect(wording.samePath).toContain("2026-12-19");
+	expect(wording.samePath).toContain("2026-12-22");
 	expect(wording.gallery).toContain("20 megapixels");
 });
 
