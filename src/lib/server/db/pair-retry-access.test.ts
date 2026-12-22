@@ -162,7 +162,7 @@ test("actions belong to one file and session and are spent by even a cancelled r
 			}),
 		);
 	}
-	await f.db.use((db) => cancelPairRead(db, prior, token));
+	await f.db.use((db) => cancelPairRead(db, prior, token, reserved.until));
 	expect(await act(action)).toBeUndefined();
 	const replacement = { ...action, signature: (await options())[0].signature ?? "" };
 	expect(await act(replacement)).toBeDefined();

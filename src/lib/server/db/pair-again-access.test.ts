@@ -128,7 +128,7 @@ test("an expired sibling stays closed and a reserved read consumes the signed pa
 			expect(await settle(until)).toBeUndefined();
 			await tx.run(sql`ROLLBACK TO hold`);
 			await tx.run(sql`RELEASE hold`);
-			await cancelPairRead(tx, prior, token);
+			await cancelPairRead(tx, prior, token, until);
 			expect(await authorizePairAgain(tx, action, at, readable)).toBeUndefined();
 		}),
 	);

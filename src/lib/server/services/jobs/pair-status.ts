@@ -44,8 +44,9 @@ export async function unchangedPairPrior(installation: Installation, member: Pai
 	}
 }
 
-// Fixture Refresh, restart recovery and explicit downloads. Keep the reservation through handoff, but
-// release the database before waiting for a simulated response.
+// Direct automatic tests, fixture Refresh, recovery and signed downloads.
+// Keep the reservation through handoff, but release the database before
+// waiting for a simulated response.
 export async function refreshOfflinePair(
 	installation: Installation,
 	job: ImageJob,
@@ -56,11 +57,18 @@ export async function refreshOfflinePair(
 	holdQuery: ReturnType<typeof queryHolds>,
 	access: { since: number; readable: (db: Pick<StudioDatabase, "get">) => Promise<boolean> },
 	committed?: ReturnType<typeof pairHandoffs>["committed"],
-	recovery?: {
-		take: (snapshot: RecoverySnapshot) => boolean;
-	},
-	retry?: { action: PairRetryAction | PairAgainAction; discard: () => void; checked: () => void },
+	purpose:
+		| { kind: "manual" | "automatic" }
+		| { kind: "recovery"; take: (snapshot: RecoverySnapshot) => boolean }
+		| {
+				kind: "action";
+				action: PairRetryAction | PairAgainAction;
+				discard: () => void;
+				checked: () => void;
+		  } = { kind: "manual" },
 ) {
+	const recovery = purpose.kind === "recovery" ? purpose : undefined;
+	const retry = purpose.kind === "action" ? purpose : undefined;
 	const id = job.task_id;
 	if (!id || !enabled()) return;
 	const unchanged = (member: PairMember) => unchangedPairPrior(installation, member);
@@ -95,21 +103,29 @@ export async function refreshOfflinePair(
 					)
 						return;
 				}
-				return reservePairRead(tx, job, token, started, hold, enabled, !!recovery);
+				return reservePairRead(
+					tx,
+					job,
+					token,
+					started,
+					hold,
+					enabled,
+					purpose.kind === "action" ? "manual" : purpose.kind,
+				);
 			},
 			{
 				behavior: "immediate",
 			},
 		);
 		if (!reserved) return;
-		const { snapshot } = reserved;
+		const { snapshot, closesAt } = reserved;
 		retry?.discard();
-		const reservation = { token, until: started + hold, prior: job };
+		const reservation = { token, until: reserved.until, prior: job };
 		const refused = new Error("Unsent pair read");
 		return db
 			.transaction(
 				async (tx) => {
-					const current = await currentPairRead(tx, job, token, started, snapshot);
+					const current = await currentPairRead(tx, job, token, started, reserved);
 					const grant =
 						retry &&
 						(await authorizePairAction(
@@ -128,6 +144,7 @@ export async function refreshOfflinePair(
 						Number.isSafeInteger(time) &&
 						time >= floor &&
 						time < reservation.until &&
+						(closesAt === undefined || time < closesAt) &&
 						(!grant || time < grant.end) &&
 						isFresh(current, time) &&
 						(!recovery || (!!snapshot && recoverablePair(job, snapshot, time)));
@@ -150,14 +167,14 @@ export async function refreshOfflinePair(
 							// provider hold, if the timestamp adjustment alone fails.
 						}
 					}
-					return { sent, snapshot, reservation, reply };
+					return { sent, snapshot, reservation, reply, closesAt };
 				},
 				{ behavior: "immediate" },
 			)
 			.catch(async (error) => {
 				if (error !== refused) throw error;
 				// Roll back pruning with the tentative start, then release only our own token.
-				await cancelPairRead(db, job, token);
+				await cancelPairRead(db, job, token, reservation.until);
 			});
 	});
 	if (!request) return;
@@ -170,7 +187,7 @@ export async function refreshOfflinePair(
 	// The provider signal survives lost job authority and settlement rollback.
 	if (until > observed) await installation.use((db) => recordQueryHold(db, "toapis", until));
 	if (!monotone) return;
-	const { update } = statusUpdate(job, observation, finished, interval);
+	const { update } = statusUpdate(job, observation, finished, interval, request.closesAt);
 	// Link storage has a private savepoint. Withdrawal of the whole
 	// fixture must also roll back status, both intents and their FIFO ranks.
 	const withdrawn = new Error("Pair status withdrawn");
@@ -216,6 +233,7 @@ export async function refreshOfflinePair(
 							request.snapshot && { snapshot: request.snapshot, sent: request.sent },
 							grant ?? (retry ? { disputedUntil: request.reservation.until } : undefined),
 							unchanged,
+							request.closesAt === undefined ? undefined : request.reservation.until,
 						);
 						if (recorded && !(await access.readable(target))) throw withdrawn;
 						const end = current();

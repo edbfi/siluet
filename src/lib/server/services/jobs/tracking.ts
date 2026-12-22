@@ -327,7 +327,9 @@ export function createJobTracking(
 					holdQuery,
 					{ since: time, readable: (db) => readablePair(job, db) },
 					handoffs?.committed,
-					eligible && handoffs ? { take: (snapshot) => handoffs.take(id, snapshot) } : undefined,
+					eligible && handoffs
+						? { kind: "recovery", take: (snapshot) => handoffs.take(id, snapshot) }
+						: undefined,
 				);
 				if (expiryChanged) onResultLinksChanged?.();
 			}
@@ -947,8 +949,8 @@ export function createJobTracking(
 				holdQuery,
 				{ since, readable: (db) => readablePair(job, db) },
 				handoffs.committed,
-				undefined,
 				{
+					kind: "action",
 					action,
 					discard: () => handoffs.discard(id),
 					checked: () => {

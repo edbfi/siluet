@@ -46,13 +46,13 @@ export async function freshPairCompletion(tx: InstallationTransaction, job: Imag
  AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position>0)`));
 }
 
-// First completion bounds both files, even if only the frame is available.
+// Through first completion an earlier task expiry bounds both files.
 // Later Refresh can shorten the Save deadline only with a supported clip.
 // This never changes the separate authenticated Jobs link window.
 export function pairExpiry(
 	job: ImageJob,
 	reply: TaskObservation,
-	first: boolean,
+	throughFirstCompletion: boolean,
 	now: number,
 	members?: readonly PairMember[],
 ) {
@@ -66,7 +66,7 @@ export function pairExpiry(
 		return job.expires_at;
 	const clip = observedHappyWanPair(reply, job.task_id)?.[0];
 	if (
-		!first &&
+		!throughFirstCompletion &&
 		(clip?.state !== "available" ||
 			!members?.some(
 				(m) =>
