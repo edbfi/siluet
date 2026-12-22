@@ -7,9 +7,10 @@ import {
 	recordQueryHold,
 	retimeQueryStart,
 } from "../../db/provider-gate";
-import { currentSeedanceRead } from "../../db/seedance-status";
+import { currentSeedanceRead, recordSeedanceStatus } from "../../db/seedance-status";
 import { statusTimeoutMs, type TaskObservation } from "../../providers/image-job";
 import { readPoyoStatus } from "../../providers/poyo/status";
+import { statusUpdate } from "./observation";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
 import type { queryHolds } from "./query-holds";
@@ -22,8 +23,8 @@ function protect(db: StudioDatabase, until: number) {
 	return db.transaction((tx) => recordQueryHold(tx, "poyo", until), { behavior: "immediate" });
 }
 
-// Direct fixture tests only. A sent read keeps its reservation, but never
-// commits results, billing or Save work through ordinary status settlement.
+// Direct fixture tests only. Completion needs an atomic first Save, so a
+// completed reply keeps the reservation for a later observation.
 export async function readSeedanceTrial(
 	{
 		installation,
@@ -45,10 +46,20 @@ export async function readSeedanceTrial(
 		random: () => number;
 		holdQuery: ReturnType<typeof queryHolds>;
 	},
-	job: ImageJob,
+	input: ImageJob,
 ) {
+	const job = Object.freeze({ ...input });
 	const refused = new Error("Trial read refused");
-	let pending: { sent: number; reply: Promise<TaskObservation> } | undefined;
+	let pending:
+		| {
+				token: string;
+				until: number;
+				key: string;
+				closesAt: number;
+				sent: number;
+				reply: Promise<TaskObservation>;
+		  }
+		| undefined;
 	let failure: { error: unknown } | undefined;
 	function clock(floor: number) {
 		try {
@@ -56,6 +67,15 @@ export async function readSeedanceTrial(
 			if (Number.isSafeInteger(at) && at >= floor) return at;
 		} catch {}
 		return null;
+	}
+	async function currentKey(tx: InstallationTransaction) {
+		try {
+			const active = await credential(job, tx);
+			if (active?.key && active.origin === undefined && active.revision === job.revision)
+				return active.key;
+		} catch {
+			return;
+		}
 	}
 	function live() {
 		return !closed() && fixture.enabled();
@@ -68,14 +88,8 @@ export async function readSeedanceTrial(
 					if (start === null || !live()) return;
 					const current = await currentSeedanceRead(tx, job, start);
 					if (!current) return;
-					let active: Awaited<ReturnType<typeof credential>>;
-					try {
-						active = await credential(job, tx);
-					} catch {
-						return;
-					}
-					if (!active?.key || active.origin !== undefined || active.revision !== job.revision)
-						return;
+					const active = await currentKey(tx);
+					if (!active) return;
 					const mark = clock(start);
 					if (
 						mark === null ||
@@ -85,14 +99,15 @@ export async function readSeedanceTrial(
 					)
 						return;
 					const until = mark + hold;
-					if (!(await current.reserve(until))) return;
+					const reservation = await current.reserve(until);
+					if (!reservation) return;
 					const row = await recordProviderStart(tx, "poyo", "query", mark);
 					let sent = mark;
 					const request = fixture.request(
 						(read) =>
 							readPoyoStatus(
 								read,
-								active.key,
+								active,
 								current.task,
 								"video",
 								{
@@ -112,6 +127,9 @@ export async function readSeedanceTrial(
 					);
 					if (!request) throw refused;
 					pending = {
+						...reservation,
+						key: active,
+						closesAt: current.closesAt,
 						sent,
 						reply: request.reply.catch(
 							(): TaskObservation => ({ kind: "temporary", retryAfter: null }),
@@ -134,14 +152,43 @@ export async function readSeedanceTrial(
 	});
 	if (!pending) return false;
 	const observation = await pending.reply;
-	const observed = clock(pending.sent) ?? pending.sent;
-	const until = holdQuery("poyo", observation, observed, readInterval(job, random));
+	const observed = clock(pending.sent);
+	const holdAt = observed ?? pending.sent;
+	const interval = readInterval(job, random);
+	const until = holdQuery("poyo", observation, holdAt, interval);
 	if (failure) {
 		const deadline = Math.max(queryWindowEnd(pending.sent), until);
 		// Surface the failure that lost the reservation, even if this hold fails too.
 		await installation.use((db) => protect(db, deadline)).catch(() => {});
 		throw failure.error;
 	}
-	if (until > observed) await installation.use((db) => recordQueryHold(db, "poyo", until));
+	if (until > holdAt) await installation.use((db) => recordQueryHold(db, "poyo", until));
+	if (
+		observed === null ||
+		!live() ||
+		(observation.kind === "observed" && observation.state === "completed")
+	)
+		return true;
+	const read = pending;
+	const { update } = statusUpdate(job, observation, observed, interval, read.closesAt);
+	try {
+		await installation.use((db) =>
+			db.transaction(
+				async (tx) => {
+					const start = clock(observed);
+					if (start === null || !live()) return;
+					const active = await currentKey(tx);
+					const mark = clock(start);
+					if (!active || active !== read.key || mark === null || !live()) return;
+					if (await recordSeedanceStatus(tx, job, read, observed, update)) {
+						if (clock(mark) === null || !live()) throw refused;
+					}
+				},
+				{ behavior: "immediate" },
+			),
+		);
+	} catch (error) {
+		if (error !== refused) throw error;
+	}
 	return true;
 }
