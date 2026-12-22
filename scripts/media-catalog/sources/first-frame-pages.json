@@ -249,7 +249,7 @@
 				"from": "**ratio** `string` `Default adaptive`",
 				"to": "**duration** `integer`",
 				"quotes": ["automatically selects an aspect ratio based on the task type and input"],
-				"sha256": "2f11cfde9fcfe80d655d74a4d196b04bbf8ccfda2c3dafd8f7dbb0bf4a5ab83c"
+				"sha256": "0730485ab456c04ba12a8633f788241bf23ad0122708b929ab42e80220823830"
 			}
 		]
 	},

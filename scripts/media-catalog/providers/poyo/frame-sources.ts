@@ -94,7 +94,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			},
 		],
 	},
-	// BytePlus' Seedance guide and API reference, read 2026-12-19 in their embedded Markdown, which no
+	// BytePlus' Seedance guide and API reference, read 2026-12-22 in their embedded Markdown, which no
 	// per-request log ID enters: the capability table, the resolution and ratio section and the
 	// reference-input limits on the guide, and the task-type, resolution and ratio parameters and the
 	// image roles on the API reference. A restriction beside a quote, such as reference mode limited
@@ -106,18 +106,18 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 				to: "## Basic usage",
 				// The split tables retain the six fixed ratios and bit depths at each reviewed tier.
 				// The 2.5 table also lists adaptive, already covered by the ratio section below.
-				// Rechecked 2026-12-21. Only the offline inference row was added.
-				sha256: "8aab080ece664b13f63e9e5b4ff64d1631837f6a7aa12076ef42ccc7a6d1603a",
+				// Rechecked 2026-12-22. BytePlus added the 2.6 Flash column and removed the 2.0 rate limits.
+				sha256: "282f126a0230c43a4a658758cbe0906ea108f23cd6c34c675cd72f0b777abbc8",
 			},
 			{
 				from: "#### Resolution and aspect ratio",
 				to: "#### Video duration",
-				sha256: "1dd1ed9f599ce55aa99785f7c834aaa47f9182c74196358ae187d822d7e87886",
+				sha256: "b7bfe5107d37d37054eabe982042522a08c4db51c781e0a4ef1a21addaaf38d3",
 			},
 			{
 				from: "### Omni reference input",
 				to: "### Retention period",
-				sha256: "b9014f7419d9a985870d4378b39f52b36f1e5d5d7caa20d4f3ba8f09ea5b7a06",
+				sha256: "2965cf2805cfc6c24094117cd0ba89361ed667f8f3edcc4680bc1f383cbc099a",
 			},
 		],
 	},
@@ -126,7 +126,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "**omni_reference_task_type",
 				to: "**duration** `integer`",
-				sha256: "94ba2b1d7a9e5a3f5160d871a416e705cd94d997759dcc506dcbf83e79c5bf0f",
+				sha256: "09b5d1a01e462bac8c2542320bb89ab83e0a4d343e9e38ad9b9cf1df11481ef8",
 			},
 			{
 				from: "**role** `string` | Role",

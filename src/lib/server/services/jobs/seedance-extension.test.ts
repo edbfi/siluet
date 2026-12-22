@@ -746,10 +746,14 @@ test.each(models)("%s issues only current pins and reads intact extensions", asy
 		pricing: december15.pricing,
 		framing: "10a859382c0955a56cec8b70f92857faf47249aebb06fc767cb35f53fac920fe",
 	};
-	expect(f.evidence).toMatchObject({
+	const december19 = {
 		catalog: "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
 		pricing: "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf",
 		framing: december18.framing,
+	};
+	expect(f.evidence).toMatchObject({
+		...december19,
+		framing: "ce326d09e8ea55343bd08bdca15bb1ec3f3fc2d66d749921de0cb9ea28df9281",
 	});
 	const current = digest(f.evidence);
 	expect(JSON.parse(f.issued.contract).rowDigest).toBe(current);
@@ -766,10 +770,14 @@ test.each(models)("%s issues only current pins and reads intact extensions", asy
 	// Present untrusted historical combinations to the current issuer.
 	const withPins = (pins: typeof december15) => ({ ...f.evidence, ...pins }) as typeof f.evidence;
 	expect(digest(withPins(december15))).toBe(previousRows[model]);
-	const archived = [previousRows[model], digest(withPins(december18))];
+	const archived = [
+		previousRows[model],
+		digest(withPins(december18)),
+		digest(withPins(december19)),
+	];
 	for (const catalog of [december15.catalog, december18.catalog, f.evidence.catalog]) {
 		for (const pricing of [december15.pricing, f.evidence.pricing]) {
-			for (const framing of [december15.framing, f.evidence.framing]) {
+			for (const framing of [december15.framing, december18.framing, f.evidence.framing]) {
 				const evidence = withPins({ catalog, pricing, framing });
 				const rowDigest = digest(evidence);
 				if (rowDigest === current) continue;

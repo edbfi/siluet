@@ -557,8 +557,12 @@ test.each(editions)("the previous %s Review cannot authorize a new upload", (mod
 		"seedance-2-5": "dd5d2d16f47db89b4de36033582c98c5174cee7abd3b5fdb425b8dde92d5b307",
 		"seedance-2-5-flash": "efb570dfd0d0f4576c09be7f811535169892dc196a02138853bc6ba3d2e2cfc4",
 	};
+	const december19 = {
+		"seedance-2-5": "6b0722de83635f9916076cb58c07d7c6e1418f38ec412e2a8fe67d4791ef40f4",
+		"seedance-2-5-flash": "01ba04548f9ab5d129b00eaa0420da20dec98b279ed0fe4f6339278532c53227",
+	};
 	const f = fixture(model);
-	for (const terms of [december15[model], december18[model]]) {
+	for (const terms of [december15[model], december18[model], december19[model]]) {
 		const { submit } = build(f, f.draft, terms);
 		expect(extensionDispatch(mac, submit, f.source, f.context, signedFor)).toBeNull();
 	}

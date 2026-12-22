@@ -31,8 +31,12 @@ export const extensionRevision = "m8a-v1";
 export const extensionRevisionMarker = contractMarker("revision", extensionRevision);
 
 // SHA-256 of canonical {evidence,note} for each measured extension.
-// Only the 2026-12-19 catalog and pricing guide can issue a new claim.
+// Only the 2026-12-22 BytePlus framing guide can issue a new claim.
 const issuance = {
+	"seedance-2-5": "a3f26ca96c2eb25b5f2d3c798a4b9f2ef9a9c69cab8373dadcc554fef3a62023",
+	"seedance-2-5-flash": "6b7b974c859ce66bf5f0e3ea15ee2302ecf5a222c94e208b1240203635a46cc6",
+} as const;
+const december19 = {
 	"seedance-2-5": "aba45be427f22f56c75950febd3465fd4a212a2046f6087118e4b20298705ec6",
 	"seedance-2-5-flash": "8c2ee95b1b27e72a6e2a04bc83231d73c52745f33e8b455fa48017ee3f3a5fae",
 } as const;
@@ -183,7 +187,7 @@ function hasClaimFields(job: ImageJob): job is Issued {
 function issuedProfile(sign: Sign, job: ImageJob, tag?: string) {
 	if (!hasClaimFields(job)) return;
 	const { model, contract, task_id } = job;
-	for (const rows of [issuance, december18, december15]) {
+	for (const rows of [issuance, december19, december18, december15]) {
 		const profile = profileFor(model, rows[model]);
 		if (sameContract(contract, sealed(sign, job, profile, task_id ?? undefined, tag)))
 			return { job, profile };

@@ -29,7 +29,7 @@ function seedanceReferenceRatio(tiers: string) {
 		"create-video-generation-task-api",
 		[
 			tiers,
-			"|Task type | |Dreamina\\\\-Seedance\\\\-2.6 and Dreamina\\\\-Seedance\\\\-2.5 series |Dreamina\\\\-Seedance\\\\-2.0 series |",
+			"|Task type | |Dreamina\\\\-Seedance\\\\-2.6 series and Dreamina\\\\-Seedance\\\\-2.5 series |Dreamina\\\\-Seedance\\\\-2.0 series |",
 			"|Omni reference\\\\-to\\\\-video |Video editing \\u002F video extension |",
 			`||Reference\\\\-to\\\\-video |${cell}${cell}`,
 		].join("\n"),
