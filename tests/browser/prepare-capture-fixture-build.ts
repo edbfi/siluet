@@ -5,11 +5,16 @@ import { captureTrial } from "./gallery-capture-fixture";
 import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
 
 const [commit, requestedMode] = Bun.argv.slice(3);
+const polling = requestedMode === "pair-poll-candidate";
+const linuxOnly = "Pair polling requires Linux.";
+if (polling && process.platform !== "linux") throw new Error(linuxOnly);
+const trial = polling ? "pair polling" : "Seedance Pro";
 let wideSource: string | undefined;
 if (
 	requestedMode === "shared-control" ||
 	requestedMode === "shared-video" ||
 	requestedMode === "pair-candidate" ||
+	polling ||
 	requestedMode === "seedance-pro-candidate"
 ) {
 	if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Pass the full wide source commit.");
@@ -21,18 +26,23 @@ if (
 // The checkout supplies the patchers and dependencies. A tree ID or another
 // commit with the same files cannot stand in for the checked-out commit.
 if (
-	requestedMode === "seedance-pro-candidate" &&
+	(polling || requestedMode === "seedance-pro-candidate") &&
 	(resolve(import.meta.dir, "../..") !== process.cwd() ||
 		(await Bun.$`git rev-parse --verify HEAD`.text()).trim() !== commit ||
 		(await Bun.$`git status --porcelain`.text()).trim())
 )
-	throw new Error("Prepare Seedance Pro from the matching clean checkout.");
+	throw new Error(`Prepare ${trial} from the matching clean checkout.`);
 
 // Only the global trial opts into capture for every profile.
 const { root, mode, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
 
-async function seedanceMarker() {
-	if (!seedanceStamp(wideSource)) throw new Error("Missing Seedance Pro source stamp.");
+async function stampedMarker() {
+	if (
+		polling
+			? !wideSource || !/^[0-9a-f]{40} [0-9a-f]{40} pair-poll-candidate$/.test(wideSource)
+			: !seedanceStamp(wideSource)
+	)
+		throw new Error(`Missing ${trial} source stamp.`);
 	for (const file of [
 		"prepare-capture-fixture-build.ts",
 		"prepare-offline-fixture.ts",
@@ -41,17 +51,17 @@ async function seedanceMarker() {
 	]) {
 		const source = await Bun.file(join(import.meta.dir, file)).bytes();
 		const archived = await Bun.file(join(root, "tests/browser", file)).bytes();
-		if (!Buffer.from(source).equals(archived)) throw new Error("Mismatched Seedance Pro builder.");
+		if (!Buffer.from(source).equals(archived)) throw new Error(`Mismatched ${trial} builder.`);
 	}
-	return `s15 ${wideSource}`;
+	return `${polling ? "q15" : "s15"} ${wideSource}`;
 }
 
 // Isolate each candidate before setup, including recovery and restarts.
 async function isolateStorage(candidate: "pair" | "seedance") {
 	const pair = candidate === "pair";
 	const installation = "src/lib/server/db/installation.ts";
-	const version = pair ? "p15" : await seedanceMarker();
-	if (!pair) {
+	const version = pair && !polling ? "p15" : await stampedMarker();
+	if (version !== "p15") {
 		// ASCII version, newline and installation UUID. Refuse older markers before recovery.
 		const bytes = version.length + 37;
 		await replaceOnce(
@@ -101,6 +111,48 @@ async function isolateStorage(candidate: "pair" | "seedance") {
 	);
 }
 
+async function bindPreload() {
+	const bind = polling ? "bindPairPollPreload" : "bindSeedancePreload";
+	// The launcher and server resolve the relative preload from their working directory.
+	const register = 'Reflect.set(globalThis, Symbol.for("siluet.fixture.fetch"), globalThis.fetch);';
+	await replaceOnce(
+		"tests/fixtures/provider-fetch.ts",
+		register,
+		`${register}
+ Object.defineProperty(globalThis, Symbol.for("siluet.fixture.${polling ? "pairPoll" : "seedance"}"), {
+   value: Object.freeze(Object.assign(Object.create(null), {
+     stamp: ${JSON.stringify(wideSource)}, fetch: globalThis.fetch
+   }))
+ });`,
+	);
+	await replaceOnce(
+		"src/hooks.server.ts",
+		"requireSupportedPlatform();",
+		`const { ${bind} } = await import("../tests/fixtures/${polling ? "pair-poll" : "seedance"}-preload");
+ if (!${bind}(${JSON.stringify(wideSource)}))
+    throw new Error("${offlineRefusal} Load the matching ${trial} preload.");
+ requireSupportedPlatform();`,
+	);
+}
+
+async function isolatePolling() {
+	await isolateStorage("pair");
+	// A missing marker or database must fail without even probing the recovery lock.
+	await replaceOnce(
+		"src/lib/server/db/installation.ts",
+		"if (!recovery && (await initializationInProgress(directory))) throw inUse();",
+		"",
+	);
+	for (const [path, darwin] of [
+		["scripts/start.ts", ' && process.platform !== "darwin"'],
+		["src/lib/server/platform.ts", ' && platform !== "darwin"'],
+	]) {
+		await replaceOnce(path, darwin, "");
+		await replaceOnce(path, "Siluet runs on Linux and macOS only.", linuxOnly);
+	}
+	await bindPreload();
+}
+
 if (mode === "h3-ordinary") {
 	// Leave Seedream and all earlier claims enabled. Only new H3 Reviews use ordinary Save.
 	if (!/^[a-f0-9]{40}$/.test(Bun.argv[3])) throw new Error("Pass the full H3 source object ID.");
@@ -125,26 +177,7 @@ if (mode === "h3-ordinary") {
 		join(root, "tests/fixtures/seedance-pro-composer.ts")
 	);
 	const { before, after, evidence } = seedanceProComposer();
-	// The launcher and server resolve the relative preload from their working directory.
-	const register = 'Reflect.set(globalThis, Symbol.for("siluet.fixture.fetch"), globalThis.fetch);';
-	await replaceOnce(
-		"tests/fixtures/provider-fetch.ts",
-		register,
-		`${register}
- Object.defineProperty(globalThis, Symbol.for("siluet.fixture.seedance"), {
-   value: Object.freeze(Object.assign(Object.create(null), {
-     stamp: ${JSON.stringify(wideSource)}, fetch: globalThis.fetch
-   }))
- });`,
-	);
-	await replaceOnce(
-		"src/hooks.server.ts",
-		"requireSupportedPlatform();",
-		`const { bindSeedancePreload } = await import("../tests/fixtures/seedance-preload");
- if (!bindSeedancePreload(${JSON.stringify(wideSource)}))
-    throw new Error("${offlineRefusal} Load the matching Seedance Pro preload.");
- requireSupportedPlatform();`,
-	);
+	await bindPreload();
 	const runtime = "src/lib/server/services/owner/runtime.ts";
 	await replaceOnce(
 		runtime,
@@ -167,6 +200,8 @@ if (mode === "h3-ordinary") {
                     ? ${JSON.stringify({ stamp: wideSource, evidence })} : null }`,
 	);
 	await replaceOnce("src/lib/shared/media-catalog/poyo-video-queue.json", before, after);
+} else if (mode === "pair-poll-candidate") {
+	await isolatePolling();
 } else if (mode === "pair-candidate") {
 	await isolateStorage("pair");
 	const runtime = "src/lib/server/services/owner/runtime.ts";

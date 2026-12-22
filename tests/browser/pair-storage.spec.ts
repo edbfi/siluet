@@ -7,7 +7,7 @@ import { startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner } from "./owner-session";
 import { test } from "./studio-test";
-import { pairBuild } from "./wide-qualification";
+import { pairBuild, pollBuild } from "./wide-qualification";
 
 test.skip(!process.env.SILUET_PAIR_CANDIDATE, "Requires both guarded HappyWan builds");
 test.skip(
@@ -137,3 +137,64 @@ for (const version of ["p15", "v15"])
 			await rm(home, { recursive: true, force: true });
 		}
 	});
+
+test("the polling archive requires its own preload and marker", async ({ page }) => {
+	test.skip(!process.env.SILUET_PAIR_POLL_CANDIDATE, "Requires the guarded polling build");
+	const { single, pair } = await pairBuild();
+	const poll = await pollBuild();
+	const home = await createOwnerDirectory("siluet-pair-");
+	const directory = join(home, "studio");
+	const provider = startProviderFixtures();
+	// The preload path is relative, so the working directory selects the binding.
+	const start = (cwd: string) => startStudio(directory, "0", false, provider.env, poll, cwd);
+	try {
+		await mkdir(directory, { mode: 0o700 });
+		await expect(start(process.cwd())).rejects.toThrow("Studio stopped before it was ready");
+		expect(await readdir(directory)).toEqual([]);
+		const studio = await start(poll);
+		try {
+			await claimOwner(page, studio, crypto.randomUUID());
+			await page.goto("about:blank");
+		} finally {
+			await studio.stop();
+		}
+		const path = join(directory, "installation.id");
+		const marker = await readFile(path, "utf8");
+		const stamp = await readFile(join(poll, "wide-source"), "utf8");
+		expect(marker.slice(0, -36)).toBe(`q15 ${stamp}\n`);
+		const own = await storage(poll);
+		const altered = marker.replace(/^q15 ./, marker[4] === "0" ? "q15 1" : "q15 0");
+		const lock = new Database(join(directory, "owner-recovery.sqlite"), {
+			readwrite: true,
+			create: false,
+		});
+		try {
+			lock.exec("BEGIN EXCLUSIVE");
+			for (const [content, build] of [
+				[marker, await storage(pair)],
+				[marker, await storage(single)],
+				[altered, own],
+				[`p15\n${marker.slice(-36)}`, own],
+				[`v15\n${marker.slice(-36)}`, own],
+			] as const) {
+				await writeFile(path, content);
+				const before = await snapshot(directory);
+				for (const mode of ["startup", "recovery"] as const)
+					await expect(build.openInstallation(directory, mode)).rejects.toThrow(
+						"Studio storage could not be verified",
+					);
+				expect(await snapshot(directory)).toEqual(before);
+			}
+		} finally {
+			lock.close();
+		}
+		await writeFile(path, marker);
+		const reopened = await own.openInstallation(directory, "recovery");
+		expect(reopened.id).toBe(marker.slice(-36));
+		await reopened.close();
+		expect(provider.requests).toEqual([]);
+	} finally {
+		await provider.stop();
+		await rm(home, { recursive: true, force: true });
+	}
+});

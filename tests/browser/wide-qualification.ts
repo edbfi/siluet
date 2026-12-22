@@ -33,9 +33,15 @@ export async function pairBuild() {
 	return { single, pair: await stampedBuild(pair, "pair-candidate") };
 }
 
+export async function pollBuild() {
+	const root = process.env.SILUET_PAIR_POLL_CANDIDATE;
+	if (!root) throw new Error("Expected a guarded HappyWan polling build.");
+	return stampedBuild(root, "pair-poll-candidate");
+}
+
 async function stampedBuild(
 	root: string,
-	mode: "shared-video" | "shared-control" | "pair-candidate",
+	mode: "shared-video" | "shared-control" | "pair-candidate" | "pair-poll-candidate",
 ) {
 	const stamp = await readFile(join(root, "wide-source"), "utf8");
 	const { commit, tree } = wideSource();

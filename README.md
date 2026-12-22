@@ -131,8 +131,8 @@ Start in a clean checkout with dependencies and Chromium installed. The fixture 
   trap 'rm -rf -- "$root"' EXIT
   export GITHUB_SHA=$(git rev-parse HEAD) SILUET_WIDE_TREE=$(git rev-parse 'HEAD^{tree}')
   export SILUET_WIDE_CONTROL="$root/shared-control" SILUET_WIDE_CANDIDATE="$root/shared-video"
-  export SILUET_PAIR_CANDIDATE="$root/pair-candidate"
-  for mode in shared-control shared-video pair-candidate; do
+  export SILUET_PAIR_CANDIDATE="$root/pair-candidate" SILUET_PAIR_POLL_CANDIDATE="$root/pair-poll-candidate"
+  for mode in shared-control shared-video pair-candidate pair-poll-candidate; do
     mkdir "$root/$mode"
     bun tests/browser/prepare-capture-fixture-build.ts "$root/$mode" "$GITHUB_SHA" "$mode"
   done

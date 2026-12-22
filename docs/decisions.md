@@ -559,6 +559,8 @@ If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-d
 
 **Disposable pair fixtures, 2026-12-21.** Earlier v15 cleanup can consume an unfinished pair removal or retirement and strand a staging charge. Keep the schema and give the [guarded test archive](SPEC-happywan-last-frame.md#capture-and-recovery) a distinct `p15` installation marker from first creation. The marker separates fixture and owner installations. The harness reopens each fixture with its original archive. Never migrate, relabel or use an owner directory. Production stays on `v15`.
 
+**Pair polling archive, 2026-12-22 (council).** Isolate [automatic polling](SPEC-happywan-last-frame.md#capture-and-recovery) with its own storage and guarded fixture. Neither calibrated build can recover automatic jobs, and the automatic archive cannot poll theirs. This preserves manual timing measurements and keeps production closed.
+
 **HappyWan pair submissions, 2026-12-21 (council).** The disposable [pair fixture](SPEC-happywan-last-frame.md#contract-and-result) previously checked the submission limit without consuming it. Share starts and cooldowns with ordinary ToAPIs sends in that installation so an uncertain POST or a throttle limits the next request. Keep production dispatch disabled for pairs.
 
 ### Image polling window (G13c)
