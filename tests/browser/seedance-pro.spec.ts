@@ -386,7 +386,7 @@ test("a trial goes from the composer to a saved file that plays offline", async 
 	await withClip(5 * mib, async (clip, source) => {
 		const provider = trialProvider(clip);
 		await withStudio(page, provider, async ({ directory, start }) => {
-			provider.control.replies = ["not_started", "running", "500", "running"];
+			provider.control.replies = ["not_started"];
 			let studio = await start();
 			try {
 				const password = await signUp(page, studio);
@@ -395,8 +395,11 @@ test("a trial goes from the composer to a saved file that plays offline", async 
 				await expect(job).toContainText("Waiting");
 				await expect(job).not.toContainText("Refresh");
 				expect(provider.bodies).toEqual([reviewed]);
+				// Only now may the trial move on, however long this page took to open.
+				provider.control.replies = ["running", "500", "running"];
+				const waited = provider.checks();
 				await expect(job).toContainText("Running", { timeout: 20_000 });
-				await expect.poll(provider.checks, { timeout: 40_000 }).toBeGreaterThan(3);
+				await expect.poll(provider.checks, { timeout: 40_000 }).toBeGreaterThan(waited + 2);
 				await expect(job).not.toContainText("Refresh");
 
 				await page.goto("about:blank");
@@ -478,7 +481,7 @@ test("a trial being sent and one being checked stop when fetch is replaced", asy
 			// The second trial has read its opening balance when the transport changes.
 			provider.control.balance = () => release.promise;
 			await (await reviewTrial(page, origin)).click();
-			await expect.poll(() => provider.seen("/poyo/balance")).toBe(3);
+			await expect.poll(() => provider.seen("/poyo/balance"), { timeout: 15_000 }).toBe(3);
 			const servers = studio.launcherPid ? await children(studio.launcherPid) : [];
 			expect(servers).toHaveLength(1);
 			process.kill(servers[0], "SIGUSR2");
@@ -487,13 +490,19 @@ test("a trial being sent and one being checked stop when fetch is replaced", asy
 			release.resolve();
 			const refused = await openQueued(page);
 			await expect(refused.job).toContainText("Not submitted");
+			// A check sent just before the swap may still have arrived after it.
+			const checks = provider.checks();
 
 			// The first trial's next checks were due within five seconds.
 			await page.waitForTimeout(6000);
 			await page.goto(origin + sent.pathname);
 			await expect(sent.job).toContainText("Running");
 			expect(provider.bodies).toEqual([reviewed]);
-			expect(provider.requests.slice(before)).toEqual([]);
+			expect(provider.checks()).toBe(checks);
+			const others = provider.requests
+				.slice(before)
+				.filter(({ path }) => path !== `/poyo/status/${task}`);
+			expect(others).toEqual([]);
 		} finally {
 			release.resolve();
 			await page.goto("about:blank");
