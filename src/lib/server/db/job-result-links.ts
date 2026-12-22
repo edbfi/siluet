@@ -58,6 +58,8 @@ export type ResultObservation = {
 	firstCompletion: boolean;
 	links: readonly ResultLink[];
 	gaps?: readonly Gap[];
+	/** The read dropped a backup link that was a submitted clip or sound. */
+	returnedBackup?: true;
 };
 type Reader = Pick<InstallationTransaction, "get" | "all">;
 type Limit = { deadline: number; kind: "expiry" | "retention" };
@@ -93,12 +95,34 @@ const videoKey = ({ provider, model, operation }: ImageJob) => ({
 	operation,
 	route: "POST /v1/videos/generations",
 });
-const tracksRedirects = (job: ImageJob) =>
+/** Jobs whose Save records every address that led to an input. */
+export const tracksRedirects = (job: ImageJob) =>
 	isExtensionClaim(job) ||
 	isSharedOriginal(job.id) ||
 	protectsPoyoInput(job) ||
 	isExtMediaJob(job) ||
 	isWan26Generation(videoKey(job));
+
+// A text request without audio sends nothing a result could lead back to. Save has authenticated
+// the binding or contract before it asks.
+const noInputs = (job: ImageJob) => {
+	if (job.operation !== "text-to-video") return false;
+	if (!isSharedOriginal(job.id))
+		return /^(wan1\.[0-9a-f]{64}\.-\.-\.)?[0-9a-f]{64}$/.test(job.binding ?? "");
+	return !!job.contract?.includes('"inputTags":[]');
+};
+/** Jobs whose Save answers to the exclusions it records. The others never need the link store. */
+const checksExclusions = (job: ImageJob) => tracksRedirects(job) && !noInputs(job);
+
+/**
+ * Whether the job's links are closed for good, so Retry download has nothing to offer. HappyWan
+ * originals and extensions keep their own Retry rules.
+ */
+export const linksClosed = (job: ResultJob) =>
+	job.link_expires_at === 0 &&
+	checksExclusions(job) &&
+	!isSharedOriginal(job.id) &&
+	!isExtensionClaim(job);
 
 async function redirectGuard(db: Reader, job: ImageJob) {
 	if (isSharedOriginal(job.id))
@@ -118,6 +142,16 @@ function distinctLinks(
 		else if (link.role === "primary") return [];
 	}
 	return accepted;
+}
+
+/** Whether a stored history names a redirect, or has a shape Siluet never writes. */
+function recordsRedirects(stored: string) {
+	try {
+		const { entries, redirects = [] } = historyFields(JSON.parse(stored));
+		return !Array.isArray(entries) || !Array.isArray(redirects) || redirects.length > 0;
+	} catch {
+		return true;
+	}
 }
 
 // Seedance 2.5 Ext's mixed requests exclude a redirector whatever its signature. Every other
@@ -476,7 +510,12 @@ async function excludeRedirects(
 	if (closeItem || wanExclusionFailed(installation, job.id)) window.cutoff = 0;
 	const history = historyFields(JSON.parse(window.history));
 	const redirects = new Set(history.redirects);
-	for (const url of urls) redirects.add(redirectDigest(keys, url, job));
+	const returned = new Set(history.returned);
+	for (const url of urls) {
+		const digest = redirectDigest(keys, url, job);
+		redirects.add(digest);
+		if (returnedInput) returned.add(digest);
+	}
 	if (redirects.size > 32) throw Error("Full redirect history");
 	// Drop any matching ciphertext and change its signed head. Restoring
 	// an earlier window alone must not undo the exclusion on Refresh.
@@ -498,7 +537,7 @@ async function excludeRedirects(
 	window.history = JSON.stringify({
 		...history,
 		redirects: [...redirects],
-		...(returnedInput && { returnedInput: true as const }),
+		...(returned.size && { returned: [...returned] }),
 	});
 	await sealWindow(tx, job.id, window, keys);
 }
@@ -553,28 +592,54 @@ async function persistWanRedirects(
 }
 
 /**
- * The redirectors Save must refuse on Seedance 2.5 Ext's mixed requests, from the signed history
- * Jobs reads. A history that cannot be authenticated gives no answer, so nothing is saved. Neither
- * does a job whose links Jobs closed because an exclusion was lost or could not be stored, even
- * when only this session knows it. A missing window may have held an exclusion, unless its first
- * write is known to have failed.
+ * The addresses Save must refuse because they led to an input, from the signed history Jobs reads,
+ * by the operation's own comparison. A history that cannot be authenticated gives no answer, so
+ * nothing is saved. Neither does a job whose links Jobs closed because an exclusion was lost or
+ * could not be stored, even when only this session knows it. That closure is stored now if it can
+ * be, so a restart keeps it. Without the installation key it throws, and the try can be repeated.
+ *
+ * A missing window counts as clean here, because cleanup closes the links of any job whose
+ * exclusions it removes. Jobs is stricter: the next status read closes such a job, unless its links
+ * expired or its first write is known to have failed. A single row lost or restored outside Siluet
+ * is not covered.
  */
 export async function redirectExclusions(installation: Installation, job: ResultJob) {
+	const none = {
+		excludes: () => false,
+		returned: () => false,
+		recorded: false,
+		returnedInput: false,
+	};
+	if (!checksExclusions(job)) return none;
 	const { window, closed } = await installation.use(async (db) => {
+		const unstored = wanExclusionFailed(installation, job.id);
+		if (unstored)
+			await closeWanLinks(db, sql`id=${job.id}`, limit(job).deadline)
+				.then(() => wanCutoffSaved(installation))
+				.catch(() => {});
 		const window = await readWindow(db, job.id);
 		const cutoff = await readCutoff(db, job.id);
-		const lost = !window && !cutoff?.covers_first;
-		return { window, closed: lost || window?.cutoff === 0 || cutoff?.deadline === 0 };
+		// Storing an exclusion can close the job's links after the caller read its row.
+		const row = await db.get<{ end: number | null }>(
+			sql`SELECT link_expires_at AS end FROM image_job WHERE id=${job.id}`,
+		);
+		return {
+			window,
+			closed: unstored || window?.cutoff === 0 || cutoff?.deadline === 0 || row?.end === 0,
+		};
 	});
-	if (closed || job.link_expires_at === 0 || wanExclusionFailed(installation, job.id)) return;
-	if (!window) return { excludes: () => false, returnedInput: false };
+	if (closed) return;
+	if (!window) return none;
 	using crypto = resultCrypto(installation);
 	const keys = await crypto.forJob(job, window.origin);
-	if (!keys || window.seal !== keys.sealHistory(historyData(window))) return;
+	if (!keys) throw Error("Installation key unavailable.");
+	if (window.seal !== keys.sealHistory(historyData(window))) return;
 	const history = historyFields(JSON.parse(window.history));
 	return {
 		excludes: (url: string) => !!blocked(history, keys, url, job),
-		returnedInput: history.returnedInput === true,
+		returned: (url: string) => !!history.returned?.includes(redirectDigest(keys, url, job)),
+		recorded: !!history.redirects?.length || !!history.returnedBackup,
+		returnedInput: !!history.returned?.length || !!history.returnedBackup,
 	};
 }
 
@@ -604,9 +669,47 @@ export function resultLinkStore(
 	offlinePair?: () => boolean,
 ) {
 	function drainExclusions(db: Reader) {
-		return sweepWanDisclosures(installation, now(), (id, end) =>
-			closeWanLinks(db, sql`id=${id} AND state='completed'`, end),
-		);
+		return sweepWanDisclosures(installation, async (id, end) => {
+			const current = sql`id=${id} AND state='completed'`;
+			// A job that is gone has no links left to close.
+			if (await db.get(sql`SELECT 1 FROM image_job WHERE ${current}`))
+				await closeWanLinks(db, current, end);
+		});
+	}
+
+	/**
+	 * Cleanup is about to remove these histories. Close for good the links of each job whose record
+	 * holds an exclusion, stands in for one or is damaged, and keep none of its addresses. Any other
+	 * job can still be saved from a renewed link. Returns the jobs whose record must stay: `refused`
+	 * could not be closed yet, and `unread` cannot be judged without the installation key.
+	 */
+	async function keepExclusions(tx: InstallationTransaction, ending: SQL) {
+		const refused: string[] = [];
+		const unread: string[] = [];
+		// What names the operation and seals its history. A closed job needs nothing more.
+		const jobs = await tx.all<ImageJob>(sql`SELECT id,provider,revision,operation,model,business_id,
+			task_id,binding,contract,video_terms,save_outcome,created_at,submission_recorded_at
+			FROM image_job WHERE id IN (${ending}) AND link_expires_at IS NOT 0`);
+		using crypto = resultCrypto(installation);
+		for (const job of jobs) {
+			if (!checksExclusions(job) || sharedClosed(job)) continue;
+			const window = await readWindow(tx, job.id);
+			const cutoff = await readCutoff(tx, job.id);
+			let excluded = window?.cutoff === 0 || cutoff?.deadline === 0;
+			if (window && !excluded) {
+				const keys = await crypto.forJob(job, window.origin);
+				excluded =
+					recordsRedirects(window.history) ||
+					(!!keys && window.seal !== keys.sealHistory(historyData(window)));
+				if (!excluded && !keys) unread.push(job.id);
+			}
+			if (!excluded) continue;
+			// One refused row must not keep its siblings from being cleaned.
+			await tx
+				.transaction((nested) => closeJobLinks(nested, sql`id=${job.id}`))
+				.catch(() => refused.push(job.id));
+		}
+		return { refused, unread };
 	}
 
 	/** Call only for an authorized completed observation inside recordStatus's immediate transaction. */
@@ -695,6 +798,9 @@ export function resultLinkStore(
 					: pair
 						? { entries: [], firstObservedAt: observedAt }
 						: [];
+				const noted: History = observation.returnedBackup
+					? { ...historyFields(priorHistory), returnedBackup: true }
+					: priorHistory;
 				const heads: Heads = signed ? JSON.parse(prior.heads) : {};
 				if (
 					pair &&
@@ -709,8 +815,8 @@ export function resultLinkStore(
 				// before using this history to grant a delivery its own clock.
 				const { history, keep } =
 					signed && !pair && observation.links.length
-						? await checkAdmissions(tx, job.id, heads, priorHistory, fallback, keys)
-						: { history: priorHistory, keep: new Set<string>() };
+						? await checkAdmissions(tx, job.id, heads, noted, fallback, keys)
+						: { history: noted, keep: new Set<string>() };
 				// Retain the reason for each gap across partial Refreshes. Only an
 				// identified file can replace it. A bad read never suppresses a live link.
 				const priorGaps: Gap[] = signed ? JSON.parse(prior.gaps) : [];
@@ -1032,18 +1138,24 @@ export function resultLinkStore(
 			if (hasFailedWanExclusions(installation))
 				throw Error("Could not save result link exclusions.");
 		},
+		/** Returns the jobs whose history waits for the installation key, however long that takes. */
 		sweep() {
 			return installation.use(async (db) => {
 				// Commit exclusions independently, even if ordinary cleanup fails.
 				if (hasFailedWanExclusions(installation)) await drainExclusions(db);
-				await db.transaction(
+				return db.transaction(
 					async (tx) => {
 						const at = now();
 						const closed = sql`SELECT job_id FROM job_result_window WHERE end_at<=${at}
 							UNION SELECT job_id FROM job_result_cutoff WHERE end_at<=${at}`;
+						const { refused, unread } = await keepExclusions(tx, closed);
+						const cleaned = sql`job_id NOT IN
+							(SELECT value FROM json_each(${JSON.stringify([...refused, ...unread])}))`;
 						await tx.run(sql`DELETE FROM job_result_link WHERE job_id IN (${closed})`);
-						await tx.run(sql`DELETE FROM job_result_window WHERE job_id IN (${closed})`);
-						await tx.run(sql`DELETE FROM job_result_cutoff WHERE end_at<=${at}`);
+						await tx.run(
+							sql`DELETE FROM job_result_window WHERE job_id IN (${closed}) AND ${cleaned}`,
+						);
+						await tx.run(sql`DELETE FROM job_result_cutoff WHERE end_at<=${at} AND ${cleaned}`);
 						await clearExpired(
 							tx,
 							sql`(deadline<=${at} OR job_id IN
@@ -1052,6 +1164,7 @@ export function resultLinkStore(
 							 OR EXISTS (SELECT 1 FROM image_job j
 								 WHERE j.id=job_result_link.job_id AND j.link_expires_at<=${at}))`,
 						);
+						return unread;
 					},
 					{ behavior: "immediate" },
 				);

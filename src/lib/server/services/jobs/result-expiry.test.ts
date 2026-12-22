@@ -208,3 +208,24 @@ test("an independent window with no link still schedules its end after another j
 	expect(await f.remaining()).toMatchObject({ cutoffs: 0 });
 	expect(f.timers.size).toBe(0);
 });
+
+test("a history that waits for the installation key sets no timer", async () => {
+	await using f = await fixture();
+	await f.run(sql`UPDATE image_job SET provider='toapis', model='wan2.6',
+		operation='first-frame-to-video', video_terms='{}'`);
+	await f.expiry.start();
+	await f.fire(200);
+	await f.fire(400);
+	await f.fire(700);
+	expect(await f.remaining()).toMatchObject({ live: 0, windows: 1 });
+	expect(f.timers.size).toBe(0);
+	// Neither a status write nor another job's deadline starts a loop.
+	await f.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
+		VALUES ('other','binding','toapis',1,'{}','completed','model',1)`);
+	await f.run(sql`INSERT INTO job_result_cutoff(job_id,covers_first,deadline,end_at)
+		VALUES ('other',1,50,900)`);
+	await f.expiry.changed();
+	await f.fire(900);
+	expect(await f.remaining()).toMatchObject({ windows: 1, cutoffs: 0 });
+	expect(f.timers.size).toBe(0);
+});

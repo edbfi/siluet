@@ -27,6 +27,7 @@ import {
 } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
+import { linksClosed } from "../../db/job-result-links";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import type { reopenedPairs } from "../../db/pair-recovery";
 import {
@@ -122,8 +123,6 @@ export type ResultDelivery =
 			expiresAt?: number;
 			extension?: ReturnType<typeof deliveryIdentity>;
 			guardedInput?: ReturnType<typeof deliveryIdentity>;
-			/** A dropped backup link was a clip or sound this job submitted. */
-			returnedBackup?: true;
 	  })
 	| SetDelivery
 	| PositionedDelivery;
@@ -598,6 +597,8 @@ export function createJobTracking(
 								origin,
 								links: resultLinks.filter((link) => link.state === "available"),
 								gaps: resultLinks.filter((link) => link.state !== "available"),
+								...(observation.kind === "observed" &&
+									observation.returnedBackup && { returnedBackup: true as const }),
 							}
 						: undefined,
 				statusOnly: production && saveExpired(reserved, finished),
@@ -660,8 +661,6 @@ export function createJobTracking(
 											),
 										}
 									: observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
-								...(observation.kind === "observed" &&
-									observation.returnedBackup && { returnedBackup: true as const }),
 								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
 								...(isVideoJob(saved) && expiresAt !== null && { expiresAt }),
@@ -1306,6 +1305,7 @@ export function createJobTracking(
 			if (
 				job?.state !== "completed" ||
 				downloadClosed(job) ||
+				linksClosed(job) ||
 				!recoverableSavePause(job.pause_reason) ||
 				job.save_attempt !== null ||
 				job.save_hold !== null ||

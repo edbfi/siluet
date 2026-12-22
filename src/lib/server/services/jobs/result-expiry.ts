@@ -6,11 +6,13 @@ import { scheduleReadTimer } from "./polling";
 
 // Match sweep's two actions. A past cutoff stops being actionable once the last
 // ciphertext is gone. Digest history and independent cutoffs still have an end.
-async function nextDeadline(installation: Installation) {
+// A history that waits for the installation key has no time of its own: any later sweep takes it.
+async function nextDeadline(installation: Installation, unread: readonly string[]) {
+	const timed = sql`job_id NOT IN (SELECT value FROM json_each(${JSON.stringify(unread)}))`;
 	const row = await installation.use((db) =>
 		db.get<{ due: number | null }>(sql`SELECT MIN(due) AS due FROM (
-			SELECT MIN(end_at) AS due FROM job_result_window
-			UNION ALL SELECT MIN(end_at) FROM job_result_cutoff
+			SELECT MIN(end_at) AS due FROM job_result_window WHERE ${timed}
+			UNION ALL SELECT MIN(end_at) FROM job_result_cutoff WHERE ${timed}
 			UNION ALL SELECT MIN(deadline) FROM job_result_link WHERE ciphertext IS NOT NULL
 			UNION ALL SELECT MIN(j.link_expires_at) FROM job_result_link l
 				JOIN image_job j ON j.id=l.job_id WHERE l.ciphertext IS NOT NULL
@@ -38,6 +40,7 @@ export function createResultExpiry(
 	let closed = false;
 	let armedFor = Infinity;
 	let exclusionDue = Infinity;
+	let unread: readonly string[] = [];
 
 	function arm(due: number) {
 		cancel?.();
@@ -63,14 +66,14 @@ export function createResultExpiry(
 		try {
 			const started = sweep ? now() : null;
 			if (sweep) {
-				await links.sweep();
+				unread = await links.sweep();
 				// A refused cutoff can coexist with successful ordinary cleanup.
 				exclusionDue = hasFailedWanExclusions(installation) ? now() + retryMs : Infinity;
 			}
 			while (!closed) {
 				// A status commit during the query invalidates its answer.
 				changed = false;
-				const due = Math.min((await nextDeadline(installation)) ?? Infinity, exclusionDue);
+				const due = Math.min((await nextDeadline(installation, unread)) ?? Infinity, exclusionDue);
 				if (changed) continue;
 				if (closed || due === Infinity) return;
 				// A sweep that left an already-due record must not spin.

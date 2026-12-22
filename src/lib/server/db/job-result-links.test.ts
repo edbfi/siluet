@@ -1505,3 +1505,71 @@ test.each(["member", "staging"])(
 		).toBeUndefined();
 	},
 );
+
+test("cleanup of one job does not wait for another whose closure is refused", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	await blockWanRedirects(f.installation, job, [url]);
+	await f.record([link], "b");
+	await f.installation.use((db) =>
+		db.run(sql`CREATE TRIGGER refuse BEFORE UPDATE OF link_expires_at ON image_job
+			WHEN OLD.id=${sql.raw(`'${wanId}'`)} BEGIN SELECT RAISE(ABORT,'refused'); END`),
+	);
+	const left = () =>
+		f.installation.use((db) =>
+			db.all(sql`SELECT job_id,history LIKE '%redirects%' AS excluded FROM job_result_window`),
+		);
+	expect(await left()).toHaveLength(2);
+	f.at(submitted + 31 * day);
+	expect(await f.sweep()).toEqual([]);
+	expect(await left()).toEqual([{ job_id: wanId, excluded: 1 }]);
+	await f.installation.use((db) => db.run(sql`DROP TRIGGER refuse`));
+	await f.sweep();
+	expect(await left()).toEqual([]);
+	expect(
+		await f.installation.use((db) =>
+			db.all(sql`SELECT id,link_expires_at AS closed FROM image_job WHERE link_expires_at=0`),
+		),
+	).toEqual([{ id: wanId, closed: 0 }]);
+});
+
+test("an unstored exclusion is kept past expiry and forgotten once its job is gone", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	await blockExclusionWrites(f);
+	await expect(blockWanRedirects(f.installation, job, [url])).rejects.toThrow();
+	f.at(submitted + 31 * day);
+	const drain = () => resultLinkStore(f.installation).drainWanExclusions();
+	await expect(drain()).rejects.toThrow("Could not save result link exclusions.");
+	await f.installation.use(async (db) => {
+		for (const table of ["job_result_link", "job_result_window"])
+			await db.run(sql`DELETE FROM ${sql.identifier(table)} WHERE job_id=${wanId}`);
+		await db.run(sql`DELETE FROM image_job WHERE id=${wanId}`);
+	});
+	await drain();
+});
+
+test("without the installation key, cleanup keeps only a history it cannot judge", async () => {
+	for (const [history, end, waits] of [
+		['{"entries":[]}', null, true],
+		['{"entries":[],"redirects":{}}', null, false],
+		["null", null, false],
+		['{"entries":[]}', 0, false],
+	] as const) {
+		await using f = await fixture("toapis");
+		await wanJob(f);
+		await f.installation.use(async (db) => {
+			await db.run(sql`UPDATE job_result_window SET history=${history}`);
+			await db.run(sql`UPDATE image_job SET link_expires_at=${end} WHERE id=${wanId}`);
+		});
+		await rm(f.key);
+		f.at(submitted + 31 * day);
+		expect(await f.sweep()).toEqual(waits ? [wanId] : []);
+		const left = await f.installation.use((db) =>
+			db.get(sql`SELECT (SELECT COUNT(*) FROM job_result_window) AS windows,
+				(SELECT COUNT(*) FROM job_result_link) AS links, link_expires_at AS closed
+				FROM image_job WHERE id=${wanId}`),
+		);
+		expect(left).toEqual({ windows: waits ? 1 : 0, links: 0, closed: waits ? null : 0 });
+	}
+});

@@ -8,7 +8,12 @@ import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { isViduFrameJob } from "../../../shared/media-catalog/vidu-frames";
 import { capitalised } from "../../../shared/text";
 import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
-import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
+import {
+	excludedLinkOutcome,
+	hasModelHandoff,
+	type ImageJob,
+	type StatusNote,
+} from "../../db/image-job-store";
 import type { Rejection } from "../../providers/image-job";
 import { isProductionOriginal, isSharedOriginal } from "../queue/review-signature";
 import type { FileSlotSummary, JobMedia, MediaKind } from "./media";
@@ -145,6 +150,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider did not return a video result Gallery can save. Check provider history.",
 	"returned-input":
 		"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.",
+	"unverified-link":
+		"Siluet can no longer check this job’s links against your inputs, so it can’t save this video. Check provider history.",
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-layers":
@@ -310,7 +317,12 @@ export function jobMessage(
 	if (isSharedOriginal(job.id) && job.state !== "completed") return message;
 	if (expired && isProductionOriginal(job.id) && (!message || note === "result-unavailable"))
 		return `The time to retrieve this ${video ? "video" : "image"} has passed.`;
-	if ((!message || (video && note !== "returned-input")) && expired)
+	// These reasons are final whatever the link's age. Any other gives way to the expiry.
+	const final =
+		note === "returned-input" ||
+		note === "unverified-link" ||
+		(note === "unsupported-video-result" && job.save_outcome === excludedLinkOutcome);
+	if ((!message || (video && !final)) && expired)
 		message =
 			job.operation === layerOperation
 				? "New layer links cannot restart the Gallery download."

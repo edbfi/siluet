@@ -5,7 +5,6 @@ import type { SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { galleryProfile, largeProfile, namedProfile } from "../../../shared/gallery/limits";
 import { layerOperation } from "../../../shared/gallery/positioned-layers";
-import { isExtMixedJob } from "../../../shared/media-catalog/seedance-ext";
 import { permitsExtension } from "../../db/extension-read";
 import { currentOriginal } from "../../db/gallery-original";
 import {
@@ -19,11 +18,9 @@ import {
 	imageJobStore,
 	isReadPaused,
 	isVideoJob,
-	returnedInputOutcome,
 	type SaveHold,
 } from "../../db/image-job-store";
 import { deliveryIdentity } from "../../db/job-delivery";
-import { blockWanRedirects, redirectExclusions } from "../../db/job-result-links";
 import { scheduledRetirement } from "../../db/pair-completion";
 import { pendingRemoval } from "../../db/pair-removal-receipt";
 import type { BoundRetirement } from "../../db/pair-retirement";
@@ -92,6 +89,7 @@ import {
 	downloadImage,
 	type Transport,
 } from "./download";
+import { guardedLinks, WithheldLink } from "./excluded-links";
 import { stopKey } from "./original-storage";
 import { pairVerification } from "./pair-verification";
 import { classifyLayer, PositionedLinksExpired } from "./positioned-capture";
@@ -143,11 +141,9 @@ const caps = { image: 2, video: 1 };
 const timerLimit = 2_147_483_647;
 const nothing = () => false;
 
-/** The result, or a redirect from it, is a clip or sound this job submitted. */
-class ReturnedInput extends UnsupportedGalleryImage {}
-
 /** A complete file outside the Gallery profile; another download cannot change it. */
 function refusal(error: unknown): SaveHold | null {
+	if (error instanceof WithheldLink) return error.hold;
 	if (error instanceof UnsupportedGalleryImage) return "unsupported";
 	if (error instanceof UnsupportedVideoError)
 		return error.reason === "webm" ? "webm" : "unsupported";
@@ -378,9 +374,7 @@ export function createAutoSave(
 			db.transaction((tx) => permitsExtension(tx, job, "save", extensionEnabled(installation))),
 		);
 
-	// Why a redirect was refused, while its exclusion could not be stored. Jobs then closes every
-	// link of the job, and the next try can still explain itself.
-	const unstored = new Map<string, Error>();
+	const linkGuard = guardedLinks(installation);
 
 	async function requireGuardedOutput(job: ImageJob) {
 		const guard = await storage.guardedOutput(job);
@@ -419,36 +413,22 @@ export function createAutoSave(
 			const output = extension
 				? extensionDistinctOutput(job, await installation.use(availableReviewSignerIn), "transfer")
 				: guard?.output;
-			const mixed = isExtMixedJob(job);
-			const exclusions = mixed ? await redirectExclusions(installation, job) : undefined;
-			if (mixed && !exclusions) throw unstored.get(job.id) ?? new UnsupportedGalleryImage();
-			let returned = false;
-			// Every candidate and hop also answers to the redirectors Jobs already excludes.
-			const admits =
-				output && exclusions
-					? (url: string) => {
-							const excluded = exclusions.excludes(url);
-							returned = !!guard?.submittedFile?.(url) || (excluded && exclusions.returnedInput);
-							return !excluded && output(url);
-						}
-					: output;
-			const refused = () => (returned ? new ReturnedInput() : new UnsupportedGalleryImage());
-			if ((extension || delivery.guardedInput) && !admits?.(delivery.url)) throw refused();
-			let ended: Error | undefined;
-			const source = admits
+			const submitted = guard?.submittedFile;
+			const links = output && (await linkGuard.guard(job, output, submitted));
+			if (extension || delivery.guardedInput) {
+				const withheld = links?.refuses(delivery.url);
+				if (withheld) throw withheld;
+				if (!links?.distinctOutput(delivery.url)) throw new UnsupportedGalleryImage();
+			}
+			const source = links
 				? {
 						url: delivery.url,
-						fallback: delivery.fallback && admits(delivery.fallback) ? delivery.fallback : null,
-						distinctOutput: admits,
-						async onInputRedirect(chain: readonly string[], role: "primary" | "alternate") {
-							const refusal = refused();
-							if (mixed) unstored.set(job.id, refusal);
-							await blockWanRedirects(installation, job, chain, role, returned);
-							unstored.delete(job.id);
-							// Once stored, a primary that leads to an input ends Save. A backup leaves the
-							// primary to be tried again.
-							if (mixed && role === "primary") ended = refusal;
-						},
+						fallback:
+							delivery.fallback && links.distinctOutput(delivery.fallback)
+								? delivery.fallback
+								: null,
+						distinctOutput: links.distinctOutput,
+						onInputRedirect: links.onInputRedirect,
 					}
 				: delivery;
 			const guarded = extension || !!output;
@@ -460,7 +440,7 @@ export function createAutoSave(
 			};
 			const bytes = await transferVideo(source, path, transport, signal, stopped, guarded).catch(
 				(error) => {
-					throw ended ?? error;
+					throw links?.ended() ?? error;
 				},
 			);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
@@ -747,7 +727,7 @@ export function createAutoSave(
 						hold,
 						now(),
 						contract && !marked ? tries : undefined,
-						error instanceof ReturnedInput ? returnedInputOutcome : undefined,
+						error instanceof WithheldLink ? error.outcome : undefined,
 					);
 				else if (await deferFailure(target, token, job.save_tries, now(), delivery))
 					keep = delivery;
@@ -1046,14 +1026,9 @@ export function createAutoSave(
 		}
 	}
 
-	/** Why nothing was left to save, when a backup link led to a submitted clip or sound. */
-	async function failureReason(target: string | ImageJob, delivery?: ResultDelivery) {
-		if (typeof target === "string" || !isExtMixedJob(target)) return;
-		const known = !!delivery && "returnedBackup" in delivery && !!delivery.returnedBackup;
-		return known || (await redirectExclusions(installation, target))?.returnedInput
-			? returnedInputOutcome
-			: undefined;
-	}
+	// Only a job with guarded inputs passes its row, and only its links can lead to one.
+	const failureReason = async (target: string | ImageJob) =>
+		typeof target === "string" ? undefined : linkGuard.failureReason(target);
 
 	async function deferFailure(
 		target: string | ImageJob,
@@ -1063,7 +1038,7 @@ export function createAutoSave(
 		delivery?: ResultDelivery,
 	) {
 		if (tries + 1 >= saveTryLimit) {
-			const reason = await failureReason(target, delivery);
+			const reason = await failureReason(target);
 			await saves.hold(target, token, "failed", failedAt, saveTryLimit, reason);
 			return false;
 		}

@@ -15,13 +15,16 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import {
 	canLookupSubmission,
 	cycleSpan,
+	excludedLinkOutcome,
 	type ImageJob,
 	isReadPaused,
 	type JobState,
 	returnedInputOutcome,
 	type StatusNote,
 	unsupportedImageOutcome,
+	unverifiedLinkOutcome,
 } from "../../db/image-job-store";
+import { linksClosed } from "../../db/job-result-links";
 import { type CycleEnd, endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
 import type { TaskBilling } from "../../providers/image-job";
 import { contractSetSave } from "../queue/contract";
@@ -115,6 +118,8 @@ export type JobSummary = {
 	extensionClosed?: true;
 	/** A dispatched video lacks verifiable input addresses. Only remote delivery is held. */
 	inputUnverified?: true;
+	/** Save ended over where the link leads, not over the file. */
+	withheldLink?: true;
 	canRefresh: boolean;
 	canLookup: boolean;
 	progress: number | null;
@@ -256,6 +261,8 @@ function saveReport(job: ImageJob) {
 	}
 }
 
+const withheldOutcomes = [excludedLinkOutcome, returnedInputOutcome, unverifiedLinkOutcome];
+
 export function summarizeJob(
 	job: ImageJob,
 	readable: boolean,
@@ -317,11 +324,27 @@ export function summarizeJob(
 	const returnedInput =
 		(library === "unsupported" || library === "failed") &&
 		job.save_outcome === returnedInputOutcome;
+	// Closed links offer no download, whether the file never arrived, was removed or went missing.
+	const closedLinks =
+		linksClosed(job) &&
+		(library === "failed" ||
+			library === "paused" ||
+			library === "removed" ||
+			library === "unavailable");
+	// A replaced key or paused reads are then why Retry download is missing.
+	const offersRetry = readable && !isReadPaused(job.pause_reason);
 	let note: StatusNote | null = job.pause_reason;
 	if (library === "unsupported" && job.operation === layerOperation) note = "unsupported-layers";
 	else if (unsupportedSet) note = "unsupported-image-set";
 	else if (malformedImage) note = "unsupported-image-result";
+	else if (closedLinks) note = "unverified-link";
 	else if (returnedInput) note = "returned-input";
+	else if (job.save_outcome === excludedLinkOutcome && library === "failed" && offersRetry)
+		note = "result-unavailable";
+	else if (job.save_outcome === excludedLinkOutcome && library === "unsupported")
+		note = "unsupported-video-result";
+	else if (job.save_outcome === unverifiedLinkOutcome && library === "unsupported")
+		note = "unverified-link";
 	else if (pairGuidance?.kind === "key") note = "credential-changed";
 	else if (statusClosed && !pairNote(note)) note = null;
 	else if (!statusClosed && (job.task_id || lookupPending) && !readable)
@@ -430,12 +453,15 @@ export function summarizeJob(
 			canDownload &&
 			!retryPreview &&
 			!expired &&
+			!closedLinks &&
 			((library === "paused" && recoverableSavePause(job.pause_reason)) ||
 				(!isReadPaused(job.pause_reason) &&
 					(library === "failed" || library === "removed" || library === "unavailable"))) &&
 			// A set whose every recorded position is final has nothing left to download.
 			!failedSet?.members.every((member) => member.state !== "unavailable"),
 		...(set && { set }),
+		...(library === "unsupported" &&
+			withheldOutcomes.includes(job.save_outcome ?? "") && { withheldLink: true as const }),
 		...((unsupportedSet || malformedImage) && {
 			unsupportedImageResult: true as const,
 		}),

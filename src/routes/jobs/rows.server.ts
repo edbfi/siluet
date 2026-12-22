@@ -501,7 +501,7 @@ export function jobDetails(
 			? "File removal incomplete"
 			: originals.length && job.library !== "saved"
 				? summary
-				: job.inputUnverified && job.library === "unsupported"
+				: (job.inputUnverified || job.withheldLink) && job.library === "unsupported"
 					? "Not saved"
 					: libraryText(job, saving);
 	if (job.previewRevision)

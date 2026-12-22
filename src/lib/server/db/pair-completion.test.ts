@@ -238,7 +238,7 @@ test("a failed redirect exclusion stays in force beyond the shorter pair Save de
 	expect((await h.job()).expires_at).toBe(now + 150000);
 	await blockExclusionWrites({ installation: f.db }, "ignore");
 	await expect(blockWanRedirects(f.db, await h.job(), [url])).rejects.toThrow();
-	await sweepWanDisclosures(f.db, now + 150000, async () => {
+	await sweepWanDisclosures(f.db, async () => {
 		throw Error("disk full");
 	});
 	expect(wanDisclosureHeld(f.db, h.id)).toBe(true);

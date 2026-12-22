@@ -1,7 +1,6 @@
 import { type GalleryProfile, galleryProfile, largeProfile } from "../../../shared/gallery/limits";
 import { type Classification, currentDelivery, currentOriginal } from "../../db/gallery-original";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
-import { blockWanRedirects } from "../../db/job-result-links";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
@@ -21,6 +20,7 @@ import { type VideoProfile, videoByteLimit } from "../video-media/limits";
 import { readVideoFile, type verifyVideoFile } from "../video-media/verify-video";
 import { type CaptureBudget, captureDiskFull, captureOriginal } from "./capture";
 import type { Transport } from "./download";
+import { guardedLinks } from "./excluded-links";
 import { checkMember, fileIdentity } from "./file-integrity";
 import { imageRefusal } from "./image-refusal";
 import { deliveryRevision, originalStorage } from "./original-storage";
@@ -63,6 +63,7 @@ export function singleCaptures(
 		isProductionOriginal(job.id)
 			? installation.use(async (db) => !!(await currentOriginal(db, job)))
 			: permitsCapture(job, limits, signer);
+	const linkGuard = guardedLinks(installation);
 	// Rebuild the comparison from the sealed job for each attempt. A transient
 	// handoff cannot grant access to any input or redirect back to one.
 	async function sharedOutput(job: ImageJob) {
@@ -71,10 +72,7 @@ export function singleCaptures(
 			await installation.use(availableReviewSignerIn),
 		);
 		if (!distinctOutput) throw new UnsupportedGalleryImage();
-		return {
-			distinctOutput,
-			onInputRedirect: (chain: readonly string[]) => blockWanRedirects(installation, job, chain),
-		};
+		return linkGuard.guard(job, distinctOutput);
 	}
 	// A missing read is conclusive only if the file is still absent at settlement.
 	function assertRead(result: { signature?: string | null }, signature: string) {
@@ -178,11 +176,17 @@ export function singleCaptures(
 			const previousRevision = member
 				? member.previousRevision
 				: (await originals.get(job.id, 1))?.revision;
+			const links = video && isSharedOriginal(job.id) ? await sharedOutput(job) : undefined;
+			const withheld = links?.refuses(delivery.url);
+			if (withheld) throw withheld;
 			const source = video
 				? {
 						kind: "video" as const,
 						...delivery,
-						...(isSharedOriginal(job.id) && (await sharedOutput(job))),
+						...(links && {
+							distinctOutput: links.distinctOutput,
+							onInputRedirect: links.onInputRedirect,
+						}),
 					}
 				: { kind: "image" as const, url: delivery.url };
 			const reviewed = hasOriginalClaim(job) ? job : undefined;
@@ -250,7 +254,7 @@ export function singleCaptures(
 						? () => options.videoStopped(job.id, attempt, delivery.expiresAt)
 						: undefined,
 			).catch((error: unknown) => {
-				throw refused ?? error;
+				throw refused ?? links?.ended() ?? error;
 			});
 			return originals.publish(
 				{
