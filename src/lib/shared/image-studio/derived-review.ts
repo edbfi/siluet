@@ -225,7 +225,7 @@ function namedElementGuidance(model: string, schemaSentence: string) {
 	const o1 = model === "kling-o1-image-edit";
 	return {
 		path: `Kling Image 4.0 edits with elements were verified offline on Poyo.ai. This model takes elements in another format and was not tested individually. ${schemaSentence}`,
-		limit: ` Poyo.ai does not state how many elements or views this model accepts. The limits here are Siluet's.${o1 ? " Kling asks for at least one other angle of each element." : ""}`,
+		limit: ` Poyo.ai does not state how many elements or views this model accepts. Siluet allows up to 7 elements, 1–4 views each, and 10 images and elements combined.${o1 ? " Kling asks for at least one other angle of each element." : ""}`,
 		fileLimits: [
 			`${o1 ? "Kling" : "fal.ai, another host of this model,"} limits each image to 10 MB, at least 300 pixels per side and a width-to-height ratio from 0.4 to 2.5. Poyo.ai states no limits. Siluet does not check linked images.`,
 		],

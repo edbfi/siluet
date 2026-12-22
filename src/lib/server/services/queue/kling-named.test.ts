@@ -202,7 +202,7 @@ describe.each(["kling-o1-image-edit", "kling-o3-image-edit"] as const)("%s", (mo
 		expect(priceNotes).toEqual(["Poyo.ai lists no extra charge for elements."]);
 		const o1 = model === "kling-o1-image-edit";
 		expect(edit?.limit).toBe(
-			`This model takes 1–10 references. Poyo.ai does not state how many elements or views this model accepts. The limits here are Siluet's.${o1 ? " Kling asks for at least one other angle of each element." : ""}`,
+			`This model takes 1–10 references. Poyo.ai does not state how many elements or views this model accepts. Siluet allows up to 7 elements, 1–4 views each, and 10 images and elements combined.${o1 ? " Kling asks for at least one other angle of each element." : ""}`,
 		);
 		expect(edit?.fileLimits).toEqual([
 			`${o1 ? "Kling" : "fal.ai, another host of this model,"} limits each image to 10 MB, at least 300 pixels per side and a width-to-height ratio from 0.4 to 2.5. Poyo.ai states no limits. Siluet does not check linked images.`,

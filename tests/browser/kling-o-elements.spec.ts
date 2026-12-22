@@ -142,7 +142,7 @@ for (const { model, options, credits, source } of [
 			).toBeVisible();
 			await expect(page.getByText("Poyo.ai lists no extra charge for elements.")).toBeVisible();
 			await expect(page.locator("[data-studio-reference-limit]")).toContainText(
-				"Poyo.ai does not state how many elements or views this model accepts.",
+				"Siluet allows up to 7 elements, 1–4 views each, and 10 images and elements combined.",
 			);
 			await expect(page.locator("[data-studio-reference-file-limit]")).toContainText(source);
 			await expect(

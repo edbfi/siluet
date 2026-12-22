@@ -346,8 +346,15 @@ function enter(field: QueueField, text: string) {
 const groups = $derived(referenceDraft.elements ?? []);
 const offset = (index: number) =>
 	sources.length + groups.slice(0, index).reduce((sum, g) => sum + g.views.length, 0);
-// At its limit Add is disabled, so focus moves to the new element's file input.
+const elementRulesId = `${id}-element-rules`;
 const full = $derived(groups.length >= 7 || sources.length + groups.length >= 10);
+/** Empty the status first, so the same words are announced again. The elements render meanwhile. */
+async function announce(text: string) {
+	selectionStatus = "";
+	await tick();
+	selectionStatus = text;
+}
+// At its limit Add is disabled, so focus moves to the new element's file input.
 async function add() {
 	onEdit();
 	const key = reserveIdentity(referenceDraft);
@@ -355,8 +362,7 @@ async function add() {
 		...groups,
 		{ key, slots: [{ key, identity: key, privateName: "" }], views: [] },
 	];
-	selectionStatus = `Element ${groups.length} added.`;
-	await tick();
+	await announce(`Element ${groups.length} added.`);
 	if (full) document.getElementById(`${id}-element-${key}-${key}`)?.focus();
 }
 // The pressed button may have gone or be disabled now, so focus the next useful one.
@@ -365,8 +371,9 @@ async function change(index: number, by: number) {
 	const [group] = groups.splice(index, 1);
 	if (by) groups.splice(index + by, 0, group);
 	previewIndex = 0;
-	selectionStatus = `Element ${index + 1} ${by ? `is now ${index + by + 1} of ${groups.length}` : `removed, ${groups.length} left`}. ${copy.checkTags}`;
-	await tick();
+	await announce(
+		`Element ${index + 1} ${by ? `is now ${index + by + 1} of ${groups.length}` : `removed, ${groups.length} left`}. ${copy.checkTags}`,
+	);
 	const at = Math.min(index + by, groups.length - 1);
 	const button = (name: string) =>
 		document.getElementById(at < 0 ? `${id}-add` : `${id}-${at}-${name}`) as HTMLButtonElement;
@@ -460,7 +467,10 @@ async function change(index: number, by: number) {
 	{@const guided = guides && referenceDraft.guides}
 	{@const group = guided ? "source" : "reference"}
 	{@const helpId = `${id}-${group}-help`}
-	<fieldset class={requestFieldset} aria-describedby={helpId}>
+	<fieldset
+		class={requestFieldset}
+		aria-describedby={kling ? `${helpId} ${elementRulesId}` : helpId}
+	>
 		<legend class={requestLegend}>
 			{localized ? "Source image and mask" : guided ? "Source image" : "Reference images"}
 		</legend>
@@ -475,12 +485,14 @@ async function change(index: number, by: number) {
 			{/if}
 		</p>
 		{#if kling}
-			<p class={requestHelp}>{help.elementRules}</p>
-			<p class={requestHelp}>
-				{sources.length + groups.length} of 10 images and elements · {offset(groups.length)} of
-				{maxInputPositions}
-				positions
-			</p>
+			<div id={elementRulesId}>
+				<p class={requestHelp}>{help.elementRules}</p>
+				<p class={requestHelp}>
+					{sources.length + groups.length} of 10 images and elements · {offset(groups.length)} of
+					{maxInputPositions}
+					positions
+				</p>
+			</div>
 		{/if}
 		{#if duplicateWarning}
 			<p class={requestError} role="status">{duplicateWarning}</p>

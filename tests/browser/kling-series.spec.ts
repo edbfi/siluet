@@ -327,6 +327,35 @@ for (const model of ["kling-4.0-image", "kling-o3-image-edit"])
 				await add.press("Enter");
 				await expect(status(`Element ${n} added.`)).toBeVisible();
 			}
+			// The rules and the counter describe the reference group, never its file inputs.
+			const rules =
+				model === "kling-4.0-image" ? /Use @Image1 and @Element1/ : /Elements are optional/;
+			const group = page.getByRole("group", { name: "Reference images", exact: true });
+			await expect(group).toHaveAccessibleDescription(rules);
+			await expect(group).toHaveAccessibleDescription(
+				/3 of 10 images and elements · 0 of 31 positions/,
+			);
+			const file = group.locator('input[type="file"]').first();
+			await expect(file).toHaveAccessibleDescription(/Queue supports/);
+			await expect(file).not.toHaveAccessibleDescription(rules);
+			await expect(file).not.toHaveAccessibleDescription(/31 positions/);
+			// Moving element 1 down twice moves two different elements, and says so twice.
+			const moved = "Element 1 is now 2 of 3. Check the tags in your prompt.";
+			await status("Element 3 added.").evaluate((region) => {
+				const texts: string[] = [];
+				Object.assign(window, { announced: texts });
+				new MutationObserver(() => texts.push(region.textContent?.trim() ?? "")).observe(region, {
+					characterData: true,
+					childList: true,
+					subtree: true,
+				});
+			});
+			await button("Move element 1 down").press("Enter");
+			await expect(status(moved)).toBeVisible();
+			await button("Move element 1 down").press("Enter");
+			await expect
+				.poll(() => page.evaluate(() => (window as never as { announced: string[] }).announced))
+				.toEqual(["", moved, "", moved]);
 			// The moved element keeps focus, on its other button once it reaches an end.
 			await button("Move element 1 down").press("Enter");
 			await expect(button("Move element 2 down")).toBeFocused();
