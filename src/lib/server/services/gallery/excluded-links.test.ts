@@ -197,6 +197,26 @@ describe.each(operations)("%s", (operation) => {
 		expect(await job.state()).toMatchObject(ended);
 	});
 
+	test("a paused Save with closed links offers no Retry download", async () => {
+		await using job = await guardedJob(operation, [60_000, 60_000]);
+		job.serve({ url: first }, () => redirect(input));
+		await job.refresh();
+		await job.run(
+			"UPDATE image_job SET save_hold=NULL, save_outcome=NULL, save_due=1, expires_at=NULL, pause_reason='authorization'",
+		);
+		expect(await job.state()).toMatchObject({ library: "paused", retryable: true });
+		await job.run("UPDATE image_job SET link_expires_at=0");
+		// HappyWan keeps its own Retry rules.
+		if (operation.includes("HappyWan")) return;
+		expect(await job.state()).toMatchObject({
+			library: "paused",
+			retryable: false,
+			message: uncheckable,
+		});
+		expect(await job.resumePaused()).toBe(false);
+		expect(job.transfers).toEqual([first]);
+	});
+
 	test("a missing installation key delays Save, and a changed one never opens the links", async () => {
 		await using job = await guardedJob(operation, [60_000, 60_000]);
 		job.serve({ url: first }, gone);

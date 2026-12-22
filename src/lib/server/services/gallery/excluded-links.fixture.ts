@@ -228,8 +228,9 @@ export async function guardedJob(
 		/** Retry download on a paused Save, as Jobs does it. */
 		async resumePaused() {
 			now += 60_000;
-			await runtime.jobs.refreshPausedSave(id);
+			const accepted = await runtime.jobs.refreshPausedSave(id);
 			await idle();
+			return accepted;
 		},
 		/** Retry download, with every try it leads to. */
 		async retry() {

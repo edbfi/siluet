@@ -27,6 +27,7 @@ import {
 } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
+import { linksClosed } from "../../db/job-result-links";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import type { reopenedPairs } from "../../db/pair-recovery";
 import {
@@ -1304,6 +1305,7 @@ export function createJobTracking(
 			if (
 				job?.state !== "completed" ||
 				downloadClosed(job) ||
+				linksClosed(job) ||
 				!recoverableSavePause(job.pause_reason) ||
 				job.save_attempt !== null ||
 				job.save_hold !== null ||

@@ -327,7 +327,10 @@ export function summarizeJob(
 	// Closed links offer no download, whether the file never arrived, was removed or went missing.
 	const closedLinks =
 		linksClosed(job) &&
-		(library === "failed" || library === "removed" || library === "unavailable");
+		(library === "failed" ||
+			library === "paused" ||
+			library === "removed" ||
+			library === "unavailable");
 	// A replaced key or paused reads are then why Retry download is missing.
 	const offersRetry = readable && !isReadPaused(job.pause_reason);
 	let note: StatusNote | null = job.pause_reason;
