@@ -200,8 +200,8 @@ export function sharedClaims(stamp: string | null) {
 
 export const validSharedClaim = sharedClaims(activeSeedanceStamp);
 
-// A recorded local interruption also looks like a rejection. Before enabling
-// wallet reads, the store must bind skipped and rejection to the same snapshot.
+// A recorded local interruption also looks like a rejection. For wallet reads,
+// sameStatusJob binds skipped and rejection to the same snapshot.
 function permitsSeedanceUse(job: ImageJob, use: Use, profile: ReturnType<typeof seedanceProfile>) {
 	if (job.skipped !== null) return false;
 	if (job.task_id !== null) return (use === "task" || use === "wallet") && job.rejection === null;
