@@ -11,6 +11,7 @@ import {
 	type CrashPoint,
 	crashPoints,
 	digest,
+	marker,
 	type Report,
 	type Snapshot,
 } from "./seedance-pro-crash.fixture";
@@ -28,7 +29,13 @@ async function build(command: Command) {
 			join(import.meta.dir, "seedance-pro-crash.fixture.ts"),
 			JSON.stringify(command),
 		],
-		{ stdout: "pipe", stderr: "pipe", env: process.env, timeout: 30_000 },
+		{
+			stdout: "pipe",
+			stderr: "pipe",
+			// A killed process leaves its temporary database behind. Keep it in the fixture.
+			env: { ...process.env, TMPDIR: command.directory },
+			timeout: 30_000,
+		},
 	);
 	const [out, error] = await Promise.all([
 		new Response(child.stdout).text(),
@@ -58,6 +65,7 @@ async function closedTrial(f: DeliveryFixture) {
 	};
 	await Bun.write(paths.good, good);
 	await Bun.write(paths.damaged, damaged);
+	await Bun.write(join(f.db.directory, marker), "");
 	await f.db.close();
 	const command = { directory: f.db.directory, stamp, now: due + 10_000, media: [paths.good] };
 	return { command, link, paths: { ...paths, refused } };
@@ -76,7 +84,16 @@ async function restartAfter(f: DeliveryFixture, point: CrashPoint, name: Build) 
 		? [paths.damaged, paths.good]
 		: [/^refusal/.test(point) ? paths.refused : paths.good];
 	const remove = /^remov/.test(point);
-	const crashed = await build({ ...command, media, link, crash: point, remove });
+	// Without its link, the Save first has to read the task again.
+	const reading = point === "status read reserved";
+	const crashed = await build({
+		...command,
+		media,
+		link: reading ? undefined : link,
+		crash: point,
+		remove,
+	});
+	if (reading) expect(crashed.said("request")).toEqual([]);
 	expect(crashed.said("crash"), crashed.error).toEqual([point]);
 	expect(crashed.signal).toBe("SIGKILL");
 	const left = (await readdir(command.directory)).flatMap(
@@ -152,6 +169,7 @@ stampedSuite("Seedance Pro crash recovery", () => {
 	crash(
 		[
 			["reservation committed", []],
+			["status read reserved", []],
 			["part of the body written", ["capture"]],
 			["whole body written", ["capture"]],
 			["original linked", ["capture", "original"]],
@@ -317,7 +335,9 @@ stampedSuite("Seedance Pro crash recovery", () => {
 		const { command, link } = await closedTrial(f);
 		for (const attempt of [0, 1, 2]) {
 			const now = command.now + attempt * hour;
-			const { signal } = await build({ ...command, now, link, crash: "whole body written" });
+			const crash = "whole body written";
+			const { signal, said, error } = await build({ ...command, now, link, crash });
+			expect(said("crash"), error).toEqual([crash]);
 			expect(signal).toBe("SIGKILL");
 		}
 		const now = command.now + 4 * hour;
@@ -329,6 +349,34 @@ stampedSuite("Seedance Pro crash recovery", () => {
 		expect(retried).toMatchObject({ retried: true, requests: ["status", "download"] });
 		expect(retried.finished).toEqual(saved);
 		await f.reopenInstallation();
+	});
+
+	test("a crash just before the cutoff never extends it", async () => {
+		await using f = await openDelivery();
+		const { command } = await closedTrial(f);
+		const crash = "status read reserved";
+		const crashed = await build({ ...command, now: due + day - 1000, crash });
+		expect(crashed.said("crash"), crashed.error).toEqual([crash]);
+		expect(crashed.said("request")).toEqual([]);
+		const ended = await finish({ ...command, now: due + day - 500 });
+		expect(ended.recovered.job).toMatchObject({ save_tries: 1, save_outcome: cutoff });
+		expect(ended.requests).toEqual([]);
+		const failed = { ...idle, save_hold: "failed", save_tries: 1 };
+		expect(ended.finished).toMatchObject({ ...nothing, job: failed });
+		// The result itself lasts longer, so an explicit Retry still works.
+		const retried = await finish({ ...command, now: due + day + 4 * hour, retry: "download" });
+		expect(retried).toMatchObject({ retried: true, requests: ["status", "download"] });
+		expect(retried.finished).toEqual(saved);
+		await f.reopenInstallation();
+	});
+
+	test("the crash fixture refuses any other directory", async () => {
+		await using f = await openDelivery();
+		const { command } = await closedTrial(f);
+		await rm(join(command.directory, marker));
+		const { code, error } = await build(command);
+		expect(code).toBe(1);
+		expect(error).toContain("Not a crash fixture directory.");
 	});
 
 	/** Save once, damage the files while nothing runs, then restart. */

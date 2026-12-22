@@ -75,7 +75,7 @@ The archive already routes every Jobs read through `seedanceRequest`. It accepts
 
 **Must stay impossible.** Break each guard once in a disposable copy.
 
-- *Work by another build.* Unstamped and foreign builds request and publish nothing. A foreign build may only return a claim, release a finished replacement’s reservation, clear uncommitted files and finish a removal (proposed, awaiting council). An unstamped build may also count a crash or refuse the Save locally. The `s15` marker keeps production out of the directory, so excluding v6 there would change its SQL for rows it cannot open.
+- *Work by another build.* Unstamped and foreign builds request and publish nothing. A foreign build may only do local cleanup: return a claim, free settled disk reservations, clear uncommitted or replaced files, mark lost files as unavailable and finish a removal (council). An unstamped build may also count a crash or refuse the Save locally. The `s15` marker keeps production out of the directory, so excluding v6 there would change its SQL for rows it cannot open.
 - *Reading an open trial.* Polling, restart, Refresh and Retry send nothing while it waits or runs. The ordinary reader accepts completed tasks only. `jobStatusClosed` must keep waiting and running trials closed before a read is reserved, because a refused read still pauses the job and stops its own reader. Only `readSeedanceTrial` may check an open trial, and no build starts it before slice 5 (council).
 - *Crossed limits.* v6 refuses a HappyWan-only frame or length. Every other version keeps its own limits.
 - *Downloading an intact stored file again.* Restart after the commit and repeat the handoff. A damaged capture may be fetched again within its tries.

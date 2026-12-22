@@ -1,7 +1,8 @@
 // Runs one build of the Save worker in its own process, so a test can kill it for real and
 // restart the same files under another build stamp. Started by seedance-pro-recovery tests.
-import { readFileSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { plugin } from "bun";
 import { type SQL, sql } from "drizzle-orm";
@@ -22,6 +23,10 @@ const points = {
 		"committed",
 		sql`SELECT 1 FROM gallery_staging s JOIN image_job j ON j.id=s.job_id
 		WHERE j.save_attempt=s.attempt AND s.bytes>0`,
+	],
+	"status read reserved": [
+		"committed",
+		sql`SELECT 1 FROM image_job WHERE save_attempt IS NOT NULL AND read_token IS NOT NULL`,
 	],
 	"part of the body written": ["body"],
 	"whole body written": ["before", "link", /^original-/],
@@ -65,6 +70,9 @@ const points = {
 >;
 export type CrashPoint = keyof typeof points;
 export const crashPoints = Object.keys(points) as CrashPoint[];
+
+/** The parent test writes this file, so a mistaken start never opens a real data directory. */
+export const marker = "seedance-pro-crash-fixture";
 
 export type Command = {
 	directory: string;
@@ -117,6 +125,8 @@ async function run({
 	fail = [],
 	retry,
 }: Command) {
+	if (realpathSync(directory) !== realpathSync(tmpdir()) || !existsSync(join(directory, marker)))
+		throw Error("Not a crash fixture directory.");
 	plugin({
 		name: "build-stamp",
 		setup(build) {
