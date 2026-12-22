@@ -93,10 +93,11 @@ Also test expiry before a redirect and during the body, shutdown after the last 
 | 2. Pro reader | `providers/poyo.ts` | Exact task and model. Nothing reaches it yet |
 | 3. Open Save | `set-retry.ts`, `extension-trial.ts`, `tracking.ts` | Every state and guard above, including both kinds of damaged binding. Count one claim after a restart |
 | 4. Recovery | None expected | Crash at each write, replacement and removal across builds |
+| 5. Stamped archive | `prepare-capture-fixture-build.ts` and the archive’s runtime | The builder sets the stamp, the archive sends a trial and checks its status, and one browser journey saves it. Needs its own approved plan |
 
 Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, completed-task reads, page and lists in one commit and updates the hold and list entries in `decisions.md`. With the hold open and reads closed, a restarted worker claims and releases the job in a loop. Without slice 2, a restarted Save pauses.
 
-**Measurement.** Before slice 3 merges, save both extremes once through the real worker locally. Before admission, measure isolated verification, automatic Save, playback and seeking on both hosted builds under the [gates above](#seedance-10-pro-text).
+**Measurement.** Before slice 3 merges, save both extremes once through the real worker locally. Before admission, use the archive from slice 5 to measure isolated verification, automatic Save, playback and seeking on both hosted builds under the [gates above](#seedance-10-pro-text).
 
 ## What the creator sees
 
