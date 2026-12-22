@@ -463,8 +463,10 @@ const derivedErrors = $derived.by(() => {
 	if (!draft.prompt && isPixverseV7(derivedRow.key)) delete errors.prompt;
 	if (extra) {
 		const { klingError } = referenceHints;
-		for (const [index, url] of derivedReferences.entries())
-			errors[referenceErrorKey(index + 1)] = klingLinkProblem(url, klingError) ?? undefined;
+		for (const [index, url] of derivedReferences.entries()) {
+			const problem = klingLinkProblem(url, klingError);
+			if (problem) errors[referenceErrorKey(index + 1)] = problem;
+		}
 		// Each frame and view explains its own link. Any problem, or an empty slot, blocks Review.
 		if (groups.flat().some((url) => klingLinkProblem(url, klingError))) errors.draft = klingError;
 	}

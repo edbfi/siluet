@@ -26,7 +26,7 @@ const invalid = [
 ].map((value) => [value, value.padEnd(9000, value === " " ? " " : "a")]);
 
 /** The composer's error on one slot, and whether the request parser takes the same draft. */
-function check(row: Row, draft: DerivedVideoDraft, slot: string) {
+function check(row: Row, draft: DerivedVideoDraft, key: string) {
 	const mixed = seedanceReferenceKind(row.key) === "image-audio" && draft.references;
 	const request = {
 		operationKey: row.key,
@@ -38,19 +38,19 @@ function check(row: Row, draft: DerivedVideoDraft, slot: string) {
 		acceptUnknown: false,
 	};
 	return {
-		error: checkVideoFields(row, draft, omniClips(row.key)).errors[slot],
+		error: checkVideoFields(row, draft, omniClips(row.key)).errors[key],
 		parsed: parseDerivedVideoRequest(request) !== null,
 	};
 }
 
 /** One slot's length limit, counted as entered, and the messages it keeps for other problems. */
-function checkSlot(row: Row, slot: string, value: number, at: (link: string) => DerivedVideoDraft) {
-	const seen = (entry: string) => check(row, at(entry), slot);
-	expect(seen(link(value).padEnd(8192))).toEqual({ error: undefined, parsed: true });
-	expect(seen(link(value).padEnd(8193))).toEqual({ error: message, parsed: false });
+function checkSlot(row: Row, key: string, slot: number, at: (link: string) => DerivedVideoDraft) {
+	const seen = (entry: string) => check(row, at(entry), key);
+	expect(seen(link(slot).padEnd(8192))).toEqual({ error: undefined, parsed: true });
+	expect(seen(link(slot).padEnd(8193))).toEqual({ error: message, parsed: false });
 	if (row.key.provider === "poyo") {
-		expect(seen(link(value, 8192))).toEqual({ error: undefined, parsed: true });
-		expect(seen(link(value, 8193))).toEqual({ error: message, parsed: false });
+		expect(seen(link(slot, 8192))).toEqual({ error: undefined, parsed: true });
+		expect(seen(link(slot, 8193))).toEqual({ error: message, parsed: false });
 	}
 	for (const [short, long] of invalid) {
 		const { error } = seen(short);
