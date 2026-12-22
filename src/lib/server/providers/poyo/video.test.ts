@@ -207,6 +207,7 @@ describe("Seedance 1.0 Pro text original", () => {
 			[clip, clip],
 			[{ file_url: clip.file_url }],
 			[{ ...clip, file_type: "image" }],
+			[{ ...clip, type: "image" }],
 			[{ ...clip, role: "input" }],
 			[{ ...clip, label: "last_frame" }],
 			[{ ...clip, status: "failed" }],

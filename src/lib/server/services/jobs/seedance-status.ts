@@ -228,6 +228,7 @@ export async function readSeedanceTrial(
 		? firstResult(job, observation, read.distinctOutput, observed)
 		: undefined;
 	if (completed && !candidate) return true;
+	// Poyo.ai reports no expiry today. If a later reader does, it can shorten this deadline but never extend it.
 	const capped =
 		observation.kind === "observed" &&
 		job.expires_at !== null &&

@@ -51,7 +51,9 @@ if [[ "$runner" == linux/x64 ]]; then
     test -s node_modules/@img/sharp-libvips-darwin-arm64/lib/*.dylib
     test -s node_modules/@tursodatabase/database-darwin-arm64/*.node
   )
+  # The Seedance Pro files skip here. Their own runner stamps a disposable copy.
   bun test --timeout 60000 .qualification.test.ts
+  bun scripts/ci/qualify-seedance-pro.ts
 else
   oracle="$(bun scripts/media-cleanup/exiftool.ts)"
   export SILUET_TEST_EXIFTOOL="${oracle#SILUET_TEST_EXIFTOOL=}"

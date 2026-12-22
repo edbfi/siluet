@@ -4,12 +4,9 @@ import { checkClientHeadroom } from "./client-headroom";
 
 export const offlineRefusal = "Offline qualification requires the loopback fixture transport.";
 
-export async function prepareOfflineFixture(name: string) {
-	const [destination, tree = "HEAD", mode] = Bun.argv.slice(2);
-	if (!destination) throw new Error(`Provide an empty directory for the ${name} fixture build.`);
-	const root = resolve(destination);
-	if ((await readdir(root)).length) throw new Error(`The ${name} fixture directory is not empty.`);
-
+/** Extract a committed tree into an empty directory and return the only way to patch that copy. */
+export async function extractCheckout(root: string, tree: string) {
+	if ((await readdir(root)).length) throw new Error("The fixture directory is not empty.");
 	const archive = Bun.spawn(["git", "archive", tree], { stdout: "pipe", stderr: "inherit" });
 	const extract = Bun.spawn(["tar", "-x", "-C", root], {
 		stdin: archive.stdout,
@@ -18,12 +15,19 @@ export async function prepareOfflineFixture(name: string) {
 	const [archived, extracted] = await Promise.all([archive.exited, extract.exited]);
 	if (archived || extracted) throw new Error("Cannot extract fixture checkout.");
 
-	async function replaceOnce(path: string, before: string, after: string) {
+	return async function replaceOnce(path: string, before: string, after: string) {
 		const file = join(root, path);
 		const source = await readFile(file, "utf8");
 		if (source.split(before).length !== 2) throw new Error(`Unexpected fixture source in ${path}.`);
 		await writeFile(file, source.replace(before, after));
-	}
+	};
+}
+
+export async function prepareOfflineFixture(name: string) {
+	const [destination, tree = "HEAD", mode] = Bun.argv.slice(2);
+	if (!destination) throw new Error(`Provide an empty directory for the ${name} fixture build.`);
+	const root = resolve(destination);
+	const replaceOnce = await extractCheckout(root, tree);
 
 	// Install the guard before any fixture changes. Never open owner storage
 	// without the loopback provider transport, even if the fixture is rebuilt.
