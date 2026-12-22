@@ -7,14 +7,19 @@ import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore } from "../../db/save-intent";
 import type { DeliveryFixture } from "../gallery/original-delivery.fixture";
+import { insert } from "../gallery/seedream-save.fixture";
 import { commitCapture, tenSeconds, writeClip } from "../gallery/video-limits.fixture";
 import { capture } from "../queue/contracts/original-delivery";
 import { validSharedClaim } from "../queue/contracts/shared-video-claim";
 import {
 	acceptedTrial,
+	clip,
+	created,
 	day,
 	due,
+	finished,
 	key,
+	limited,
 	openDelivery,
 	stampedSuite,
 	status,
@@ -201,6 +206,69 @@ stampedSuite("Seedance Pro Save authority", () => {
 		]);
 	});
 
+	test.each([
+		[
+			"a released charge",
+			sql`UPDATE gallery_staging SET attempt=NULL,bytes=0`,
+			["download", "status", "download"],
+			{ save_due: null, save_hold: null },
+		],
+		["a missing signer", sql`DELETE FROM image_review_key`, ["download"], refused],
+	])("%s at commit refuses the file", async (_name, change, requests, want) => {
+		await using f = await openDelivery();
+		const trial = await completedTrial(f);
+		await using s = openSave(f);
+		// The larger second file shows that the first one was never stored.
+		const second = Buffer.concat([h3MaxShape(), Buffer.from([0, 0, 0, 8]), Buffer.from("free")]);
+		using _commit = beforeCommit(async () => {
+			await f.db.use((db) => db.run(change));
+			s.control.media = async () => new Response(second);
+		});
+		await s.run(trial.id, trial.link);
+		expect(s.requests).toEqual(requests);
+		expect(await trial.current()).toMatchObject(want);
+		expect((await s.gallery.originals([trial.id])).map((file) => file.size)).toEqual(
+			requests.length > 1 ? [second.length] : [],
+		);
+	});
+
+	const unknown = { save_due: due, save_hold: null, pause_reason: "unknown-status" };
+	const failed = { save_due: null, save_hold: "failed" };
+	const replies: [string, () => Response, object][] = [
+		["running", () => status("running"), unknown],
+		["not started", () => status("not_started"), unknown],
+		["failed", () => status("failed"), unknown],
+		["another task", () => status("finished", "other"), unknown],
+		["no file", () => finished([]), failed],
+		["two files", () => finished([clip, clip]), { save_due: null, save_hold: "unsupported" }],
+		["a 500 error", () => new Response(null, { status: 500 }), failed],
+		["a 429 limit", limited, failed],
+	];
+	test.each(replies)("a reply of %s never reopens a completed trial", async (...row) => {
+		const [, reply, recovered] = row;
+		const kept = { state: "completed", completion_seen: 1, expires_at: null, wallet_open: 0 };
+		for (const when of ["Save pending", "saved", "recovering"] as const) {
+			await using f = await openDelivery();
+			const { id, link, current, charges } = await completedTrial(f);
+			if (when === "recovering") await f.restart();
+			await using s = openSave(f);
+			if (when === "saved") await s.run(id, link);
+			const { save_due, save_hold, save_outcome, billing } = await current();
+			const reserved = await charges();
+			s.control.reply = async () => reply();
+			if (when === "recovering") await s.run();
+			else await s.jobs.refresh(id, "status");
+			expect(s.requests.at(-1), when).toBe("status");
+			const settled = when === "recovering" ? recovered : { save_due, save_hold, save_outcome };
+			expect(await current(), when).toMatchObject({ ...kept, ...settled, billing });
+			if (when !== "recovering") expect(await charges(), when).toEqual(reserved);
+			// Nothing polls it again, and a stored file stays available.
+			await s.jobs.resume();
+			expect(s.requests, when).not.toContain("schedule");
+			expect(await s.gallery.originals([id]), when).toHaveLength(Number(when === "saved"));
+		}
+	});
+
 	test("Refresh during a transfer neither repeats nor extends it", async () => {
 		await using f = await openDelivery();
 		const trial = await completedTrial(f);
@@ -217,6 +285,13 @@ stampedSuite("Seedance Pro Save authority", () => {
 		const { binding, contract } = await current();
 		const reserved = await charges();
 		const saves = saveIntentStore(f.db);
+		const other = await insert(f, true);
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE image_job SET save_due=${due},created_at=${created},submission_recorded_at=${created},revision=${trial.job.revision} WHERE id=${other}`,
+			),
+		);
+		const queued = () => galleryStagingStore(f.db).charges();
 		for (const damage of [
 			() => change(sql`binding='original-shared-single-v6:broken'`),
 			() => change(sql`contract=replace(contract,${stamp},${otherStamp(stamp)})`),
@@ -226,11 +301,23 @@ stampedSuite("Seedance Pro Save authority", () => {
 			await damage();
 			const row = await current();
 			for (const at of [due, due + day, due + 4 * day]) {
-				expect(await saves.pendingSaves(at)).toBeEmpty();
+				expect(await saves.pendingSaves(at)).toMatchObject([{ id: other }]);
 				expect(await saves.claim(id, "claim", at)).toBeUndefined();
 				expect(await saves.claimExpired(id, "claim", at)).toBeUndefined();
 			}
 			await saves.staleLink(id, row.task_id ?? "", due + day);
+			// The row keeps the first place in the line without blocking the next Save.
+			const room = { bytes: capture.bytes, limit: 2 * capture.bytes, canSchedule: () => true };
+			expect(await saves.claimStaged(other, "next", { ...room, clock: () => due })).toMatchObject({
+				id: other,
+			});
+			await saves.release(other, "next");
+			await f.db.use((db) =>
+				db.run(sql`UPDATE gallery_staging SET attempt=NULL,bytes=0 WHERE job_id=${other}`),
+			);
+			await galleryStagingStore(f.db).prune();
+			expect((await queued()).filter((charge) => charge.job_id === id)).toEqual(reserved);
+			await f.db.use((db) => db.run(sql`UPDATE image_job SET save_due=NULL WHERE id=${other}`));
 			await using s = openSave(f);
 			s.control.time = due + 60_000;
 			await s.run(id, trial.link);
@@ -239,13 +326,21 @@ stampedSuite("Seedance Pro Save authority", () => {
 			expect(s.requests).toEqual([]);
 			expect(await current()).toEqual(row);
 			expect(await charges()).toEqual(reserved);
+			await f.db.use((db) => db.run(sql`UPDATE image_job SET save_due=${due} WHERE id=${other}`));
+			await galleryStagingStore(f.db).enqueue(other);
 		}
 	});
 
 	test("a missing binding settles as unsupported without a request", async () => {
-		for (const binding of ["", "stripped"]) {
+		for (const [binding, foreign] of [
+			["", false],
+			["stripped", false],
+			["stripped", true],
+		] as const) {
 			await using f = await openDelivery();
-			const { id, link, change, current, charges } = await completedTrial(f);
+			const trial = await completedTrial(f);
+			const { id, link, change, current, charges } = trial;
+			if (foreign) await sealFor(trial, otherStamp(trial.stamp));
 			await change(sql`binding=${binding}`);
 			await using s = openSave(f);
 			await s.run(id, link);

@@ -51,7 +51,7 @@ On both hosted Linux jobs require isolated verification within 128 MiB, automati
 | Removal incomplete | Retry removal | File removal incomplete | Needs attention | None |
 | Damaged binding suffix or foreign stamp | Nothing | Download paused | Needs attention | None |
 
-At the link deadline, paused and key-waiting rows become Download failed. Before it, Retry checks a paused task itself. After it, a paused task needs Refresh before Retry (proposed, awaiting council). After a key change, Retry stays closed.
+At the link deadline, eligible Saves that are paused or waiting for a key become Download failed. Before it, Retry checks a paused task itself. After it, a paused task needs Refresh before Retry (council). After a key change, Retry stays closed.
 
 A crash during a transfer costs one try. A crash after the capture commits costs none.
 
@@ -76,7 +76,7 @@ The archive already routes every Jobs read through `seedanceRequest`. It accepts
 **Must stay impossible.** Break each guard once in a disposable copy.
 
 - *Work by another build.* Unstamped and foreign builds request and publish nothing. A foreign build may only return a claim or release a finished replacement’s reservation. An unstamped build may also count a crash or refuse the Save locally. The `s15` marker keeps production out of the directory, so excluding v6 there would change its SQL for rows it cannot open.
-- *Reading an open trial.* Polling, restart, Refresh and Retry send nothing while it waits or runs. The ordinary reader accepts completed tasks only. `jobStatusClosed` must keep waiting and running trials closed before a read is reserved, because a refused read still pauses the job and stops its own reader. Only `readSeedanceTrial` may check an open trial, and no build starts it before slice 5 (proposed, awaiting council).
+- *Reading an open trial.* Polling, restart, Refresh and Retry send nothing while it waits or runs. The ordinary reader accepts completed tasks only. `jobStatusClosed` must keep waiting and running trials closed before a read is reserved, because a refused read still pauses the job and stops its own reader. Only `readSeedanceTrial` may check an open trial, and no build starts it before slice 5 (council).
 - *Crossed limits.* v6 refuses a HappyWan-only frame or length. Every other version keeps its own limits.
 - *Downloading an intact stored file again.* Restart after the commit and repeat the handoff. A damaged capture may be fetched again within its tries.
 - *Saving under another credential revision.* Change the key before the claim, at a redirect and during the body.
