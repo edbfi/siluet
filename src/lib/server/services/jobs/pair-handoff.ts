@@ -13,7 +13,7 @@ import {
 	type PairWriter,
 	pendingSlot,
 } from "../../db/pair-staging";
-import { saveTryLimit } from "../../db/save-retry";
+import { saveBackoff, saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { pairCaptures } from "../gallery/pair-capture";
@@ -281,9 +281,12 @@ export function pairHandoffs(
 					});
 					return;
 				}
+				// A scan earlier than this settlement cannot see its row, and would drop the link.
+				const settled =
+					result?.kind === "deferred" ? result.due - (saveBackoff[snapshot.tries] ?? 0) : 0;
 				if (
 					result?.kind === "deferred" &&
-					current(entry, position, Math.max(entry.latest, now()))
+					current(entry, position, Math.max(entry.latest, now(), settled))
 				) {
 					entry.urls.set(position, {
 						url: cached.url,

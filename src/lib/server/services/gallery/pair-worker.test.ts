@@ -1561,6 +1561,47 @@ test("a retry deferred after a clock rollback keeps its link until the last allo
 	await h.jobs.close();
 });
 
+test.each([5000, 15000])(
+	"a clock moving back %i ms after a retry is saved does not lose its link",
+	async (step) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls } = h;
+		delete controls.item.url;
+		await h.refresh();
+		const use = f.db.use;
+		let settledAt = 0;
+		const requests: string[] = [];
+		const worker = start(f, h, async (url) => {
+			requests.push(url.pathname);
+			if (requests.length > 1) return success(url);
+			controls.time += 10000;
+			return new Response(null, { status: 503 });
+		});
+		{
+			using _step = spyOn(f.db, "use").mockImplementation(async (work) => {
+				const value = await use(work);
+				if (!settledAt && Array.isArray(value) && value[0]?.kind === "deferred") {
+					settledAt = controls.time;
+					controls.time -= step;
+				}
+				return value;
+			});
+			await worker.idle();
+		}
+		expect(settledAt).toBeGreaterThan(0);
+		for (const time of [settledAt - 1, settledAt + 15000, settledAt + 30000]) {
+			controls.time = time;
+			worker.recheck();
+			await worker.idle();
+			expect(requests).toHaveLength(time < settledAt + 30000 ? 1 : 2);
+		}
+		expect(controls.reads).toBe(1);
+		expect((await members(f))[1]).toMatchObject({ outcome: "saved", tries: 1 });
+		await h.jobs.close();
+	},
+);
+
 test("a sibling finishing past its cutoff still moves the lost link's clock floor", async () => {
 	await using f = await openDelivery();
 	const h = await setup(f);
@@ -1604,6 +1645,35 @@ test("a sibling finishing past its cutoff still moves the lost link's clock floo
 		await h.jobs.recoverPair?.(h.id);
 		expect(controls.reads).toBe(time < at + 60000 ? 1 : 2);
 	}
+	await h.jobs.close();
+});
+
+test("a lost link never reads while its sibling still waits in time without a link", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.refresh();
+	const retryUntil = h.controls.time + 60000;
+	await f.db.use((db) =>
+		db.run(
+			sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil })} WHERE position=1`,
+		),
+	);
+	// Take the clip's link without a worker, then leave its row waiting.
+	const frame = await h.claim(2);
+	const clip = await h.claim(1);
+	await h.jobs.startPair?.(clip, () => {});
+	expect(await h.saves.releasePairStaged(clip)).toBe(true);
+	const stop = async () => {
+		await checkModels(f, 1);
+		return transport.resolve();
+	};
+	expect(await h.jobs.capturePair?.(frame, { ...transport, resolve: stop })).toBe("fenced");
+	await checkModels(f, h.controls.time);
+	h.controls.time += 15000;
+	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(true);
+	for (let i = 0; i < 3; i++) await h.jobs.recoverPair?.(h.id);
+	expect(h.controls.reads).toBe(1);
+	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(false);
 	await h.jobs.close();
 });
 
