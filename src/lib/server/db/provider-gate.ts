@@ -32,8 +32,24 @@ export async function nextProviderStart(
 	return gate?.until ?? 0;
 }
 
-export async function retimeQueryStart(tx: InstallationTransaction, row: number, at: number) {
-	await tx.run(sql`UPDATE provider_start SET started=${at} WHERE rowid=${row} AND kind='query'`);
+/** After handoff, keep the reply even if the adjustment or fallback hold fails. */
+export async function retimeQueryStart(
+	tx: InstallationTransaction,
+	provider: ProviderId,
+	row: number,
+	at: number,
+) {
+	if (!Number.isSafeInteger(at)) throw new Error("Invalid query start.");
+	try {
+		if (
+			await tx.get(sql`UPDATE provider_start SET started=${at}
+			WHERE rowid=${row} AND provider=${provider} AND kind='query' RETURNING rowid`)
+		)
+			return;
+	} catch {
+		// The original start may expire early. Block new queries for a full window.
+	}
+	await recordQueryHold(tx, provider, Math.min(8.64e15, at + queryWindow.span)).catch(() => {});
 }
 
 export async function recordQueryHold(

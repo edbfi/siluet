@@ -159,14 +159,7 @@ export async function refreshOfflinePair(
 					const reply = readOfflineHappyWanPair(id, respond);
 					// The immediate transaction keeps other readers out until the start
 					// reflects the actual handoff. Never wait for the provider here.
-					if (sent > mark) {
-						try {
-							await retimeQueryStart(tx, row, sent);
-						} catch {
-							// Keep the original start and process the reply, including any
-							// provider hold, if the timestamp adjustment alone fails.
-						}
-					}
+					if (sent > mark) await retimeQueryStart(tx, "toapis", row, sent);
 					return { sent, snapshot, reservation, reply, closesAt };
 				},
 				{ behavior: "immediate" },
