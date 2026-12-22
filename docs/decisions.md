@@ -626,6 +626,8 @@ Accept only exact URL strings. Copy and validate the request before calling the 
 
 **Pro claim permissions, 2026-12-21 (council).** A [Pro trial](SPEC-gallery-sizes.md#seedance-10-pro-text) can replay its job ID across builds. Every other use requires an exact build stamp. Require a sealed task for delivery and status. Only a wallet check can also use a recorded provider rejection. A local interruption cannot authorize that read. Limit receipts to pending submissions and verify dispatch separately against the approved request and key. The store requests `receipt` and `wallet` explicitly. Bind the rejection and skip fields to the status snapshot and refuse conflicting pair ownership. A change during a wallet read closes the interval without a sample. Keep the active stamp unset and trial proofs withheld until each request checks access at handoff.
 
+**Pro dispatch and tracking, 2026-12-22 (council).** A matching archive stamp alone cannot authorize ordinary Poyo.ai requests. Reserve Seedance 1.0 Pro 1080p for standalone v6 claims. Check both the request and job before allowing unsigned dispatch for other models or sizes. Keep trial dispatch, status and downloads closed until their own fixture handoffs are ready. Close any final wallet check without reading the balance.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
