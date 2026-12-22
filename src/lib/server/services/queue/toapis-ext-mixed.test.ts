@@ -417,7 +417,7 @@ describe("the held Ext operation", () => {
 		expect(made.quote).toMatchObject({ status: "unknown", reason: "unsupported-model" });
 		expect(made.requiresConsent).toBe(true);
 		const text = JSON.stringify(made.wording);
-		expect(text).toContain("1 image, 1 clip, 2 sounds");
+		expect(text).toContain("1 image, 1 video, 2 audio files");
 		expect(text).toContain("no length, size or format for clips and sounds");
 		expect(text).toContain("from a new address, Siluet cannot tell it from a result");
 		expect(JSON.stringify(made)).not.toContain("sentinel");
@@ -775,6 +775,74 @@ describe("an input returned as the result", () => {
 		await refresh(id);
 		expect(await shown(id)).toBeNull();
 		expect(await saved(id)).toBeUndefined();
+	});
+
+	test("an exclusion that only this session knows still ends Save", async () => {
+		paused = true;
+		await restart();
+		media = async () => {
+			await installation.use(async (db) => {
+				for (const [name, when] of [
+					["refuse_window", "BEFORE UPDATE ON job_result_window"],
+					["refuse_cutoff", "BEFORE INSERT ON job_result_cutoff"],
+					["refuse_job", "BEFORE UPDATE OF link_expires_at ON image_job"],
+				])
+					await db.run(
+						sql.raw(`CREATE TRIGGER ${name} ${when} BEGIN SELECT RAISE(ABORT,'refused'); END`),
+					);
+			});
+			return Response.redirect(renew(clip(1)), 302);
+		};
+		const id = await queued(both());
+		await refresh(id);
+		expect(await shown(id)).toBeNull();
+		// The same address would now serve another file. Nobody presses Refresh.
+		media = () => mp4();
+		now += 61_000;
+		live().autoSave.recheck();
+		await idle();
+		expect(await summary(id)).toMatchObject({ library: "unsupported", message: echoMessage });
+		expect(await saved(id)).toBeUndefined();
+		expect(transfers).toEqual([resultUrl]);
+	});
+
+	test("Retry download is refused once the stored exclusions were swept", async () => {
+		const backup = "https://backup.example.edu/get?sig=1";
+		items = [{ url: resultUrl, fallback_url: backup, format: "mp4" }];
+		media = (link) =>
+			link === resultUrl
+				? new Response(null, { status: 404 })
+				: Response.redirect(renew(clip(1)), 302);
+		const id = await queued(both());
+		await refresh(id);
+		await idle();
+		expect(await summary(id)).toMatchObject({ library: "failed", retryable: true });
+		// The links expire, and cleanup removes the window that held the exclusion.
+		now += 3_700_000;
+		await resultLinkStore(installation, () => now).sweep();
+		await restart();
+		transfers = [];
+		media = () => mp4();
+		items = [{ url: "https://backup.example.edu/get?sig=2", format: "mp4" }];
+		await refresh(id);
+		expect(await retry(id)).toBe(true);
+		expect(await summary(id)).toMatchObject({ library: "unsupported" });
+		expect(await saved(id)).toBeUndefined();
+		expect(transfers).toEqual([]);
+	});
+
+	test("Save still works when the first link window could not be stored", async () => {
+		await installation.use((db) =>
+			db.run(
+				sql.raw(
+					"CREATE TRIGGER refuse_window BEFORE INSERT ON job_result_window BEGIN SELECT RAISE(ABORT,'refused'); END",
+				),
+			),
+		);
+		const id = await queued(both());
+		await refresh(id);
+		expect(await shown(id)).toBeNull();
+		expect(await saved(id)).toEqual({ state: "saved" });
 	});
 
 	test("a damaged exclusion history withholds Save", async () => {

@@ -117,8 +117,8 @@ function operationWording(
 					mixed
 						? [
 								counted(count, "image"),
-								counted(sent("video_with_roles"), "clip"),
-								counted(sent("audio_with_roles"), "sound"),
+								counted(sent("video_with_roles"), "video"),
+								counted(sent("audio_with_roles"), "audio file"),
 							]
 								.filter(Boolean)
 								.join(", ")

@@ -2239,7 +2239,8 @@ Slice 1 covers these files under `src/lib/server`, with the shared `seedance-ext
 - `providers/`: `image-job.ts`, `toapis/video.ts`, `toapis/video-rows.ts`, `toapis/video/seedance-ext.ts`
 - `services/queue/`: `contract.ts`, `derived-video.ts`, `derived-video/` request, rows, preview and Review terms, `contracts/` issued references, frame input, media file and Poyo.ai input
 - `services/jobs/`: `tracking.ts`, `observation.ts`, `summary.ts`, `message.ts`, `media.ts`, `providers/adapters.ts`, `providers/toapis.ts`
-- `db/`: `job-result-links.ts`, `job-result-history.ts`, `image-job-store.ts`, `services/gallery/` `auto-save.ts` and `storage.ts`
+- `services/gallery/`: `auto-save.ts` and `storage.ts`
+- `db/`: `job-result-links.ts`, `job-result-history.ts` and `image-job-store.ts`
 
 Test beyond the usual tier 1 checks:
 

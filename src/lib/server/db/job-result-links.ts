@@ -555,15 +555,18 @@ async function persistWanRedirects(
 /**
  * The redirectors Save must refuse on Seedance 2.5 Ext's mixed requests, from the signed history
  * Jobs reads. A history that cannot be authenticated gives no answer, so nothing is saved. Neither
- * does a job whose links Jobs closed because an exclusion was lost or could not be stored.
+ * does a job whose links Jobs closed because an exclusion was lost or could not be stored, even
+ * when only this session knows it. A missing window may have held an exclusion, unless its first
+ * write is known to have failed.
  */
 export async function redirectExclusions(installation: Installation, job: ResultJob) {
 	const { window, closed } = await installation.use(async (db) => {
 		const window = await readWindow(db, job.id);
 		const cutoff = await readCutoff(db, job.id);
-		return { window, closed: window?.cutoff === 0 || cutoff?.deadline === 0 };
+		const lost = !window && !cutoff?.covers_first;
+		return { window, closed: lost || window?.cutoff === 0 || cutoff?.deadline === 0 };
 	});
-	if (closed || job.link_expires_at === 0) return;
+	if (closed || job.link_expires_at === 0 || wanExclusionFailed(installation, job.id)) return;
 	if (!window) return { excludes: () => false, returnedInput: false };
 	using crypto = resultCrypto(installation);
 	const keys = await crypto.forJob(job, window.origin);
