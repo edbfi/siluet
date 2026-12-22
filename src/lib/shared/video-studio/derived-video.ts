@@ -31,7 +31,7 @@ import type {
 	VideoQueueRow,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
-import { isExtReference } from "../media-catalog/seedance-ext";
+import { isExtMixed, isExtReference } from "../media-catalog/seedance-ext";
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
 import {
 	isKlingOmniFrame,
@@ -47,6 +47,7 @@ import {
 import { isWan26Frame, isWan26Generation, wanAudioProblem } from "../media-catalog/toapis-wan26";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
+import { extMixedErrors } from "./ext-mixed";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
 import { klingStandardFrameTier } from "./kling-standard";
@@ -101,6 +102,8 @@ export type DerivedVideoDraft = KlingImages & {
 	/** Gemini Omni's public clips, sent after its images. */
 	referenceVideos?: string[];
 	referenceAudio?: string;
+	/** The audio links of a Mini request, or Seedance 2.5 Ext's, sent after its clips. */
+	referenceAudioUrls?: string[];
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -186,6 +189,7 @@ export function validateDerivedVideoDraft(
 	row: VideoComposerRow,
 	value: unknown,
 ): DerivedVideoValidation {
+	if (isExtMixed(row.key)) return validateExtMixed(row, value);
 	const guidance =
 		plain(value) &&
 		Object.hasOwn(value, "referenceVideo") &&
@@ -288,6 +292,51 @@ export function validateDerivedVideoDraft(
 			...(referenceVideo && { referenceVideo }),
 			...(referenceVideos && { referenceVideos }),
 			...(referenceAudio && { referenceAudio }),
+		},
+	};
+}
+
+/** Seedance 2.5 Ext's three lists, trimmed and otherwise sent as entered. */
+function validateExtMixed(row: VideoComposerRow, value: unknown): DerivedVideoValidation {
+	const lists = ["referenceVideos", "referenceAudioUrls"] as const;
+	const keys = plain(value)
+		? [...referenceDraftKeys, ...lists.filter((list) => Object.hasOwn(value, list))]
+		: [];
+	const strings = (items: unknown): items is string[] =>
+		Array.isArray(items) && Array.from(items).every((item) => typeof item === "string");
+	if (
+		!plain(value) ||
+		Object.keys(value).length !== keys.length ||
+		Object.keys(value).some((key) => !keys.includes(key)) ||
+		value.model !== row.key.model ||
+		value.operation !== row.key.operation ||
+		typeof value.prompt !== "string" ||
+		!plain(value.options) ||
+		!strings(value.references) ||
+		lists.some((list) => Object.hasOwn(value, list) && !strings(value[list]))
+	)
+		return { ok: false, errors: { draft: "Enter this operation's references again." } };
+	const { references: _, ...settings } = value as DerivedVideoDraft;
+	const { errors, chosen, prompt } = checkVideoFields(row, settings);
+	const trimmed = (links: unknown) => (links as string[] | undefined)?.map((link) => link.trim());
+	const links = {
+		references: trimmed(value.references) ?? [],
+		referenceVideos: trimmed(value.referenceVideos) ?? [],
+		referenceAudioUrls: trimmed(value.referenceAudioUrls) ?? [],
+	};
+	Object.assign(errors, extMixedErrors(links, chosen.seconds));
+	if (Object.keys(errors).length) return { ok: false, errors };
+	return {
+		ok: true,
+		draft: {
+			model: row.key.model,
+			operation: row.key.operation,
+			prompt,
+			options: chosen,
+			references: links.references,
+			// The composer can keep an empty list. The request leaves it out.
+			...(links.referenceVideos.length && { referenceVideos: links.referenceVideos }),
+			...(links.referenceAudioUrls.length && { referenceAudioUrls: links.referenceAudioUrls }),
 		},
 	};
 }
@@ -664,6 +713,21 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 			isHappyHorseReference(row.key) ||
 			isToapisHappyWanReference(row.key)) &&
 			row.references && { reference_images: references }),
+		...(isExtMixed(row.key) && {
+			...(references.length > 0 && { reference_images: references }),
+			...(draft.referenceVideos?.length && {
+				video_with_roles: draft.referenceVideos.map((url) => ({
+					url,
+					role: "reference_video" as const,
+				})),
+			}),
+			...(draft.referenceAudioUrls?.length && {
+				audio_with_roles: draft.referenceAudioUrls.map((url) => ({
+					url,
+					role: "reference_audio" as const,
+				})),
+			}),
+		}),
 		...(isToapisHappyWanReference(row.key) &&
 			draft.referenceAudio && {
 				audio_with_roles: [{ url: draft.referenceAudio, role: "reference_audio" as const }],

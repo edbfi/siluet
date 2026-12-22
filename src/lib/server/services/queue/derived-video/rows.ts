@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMedia, isExtMixed, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isPublicReferenceUrl } from "../../../../shared/image-studio/file-edit";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
@@ -31,7 +31,7 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
-import { validExtBody } from "../../../../shared/video-studio/ext-body";
+import { validExtBody, validExtMixedBody } from "../../../../shared/video-studio/ext-body";
 import { kling21StartTier, validKling21Start } from "../../../../shared/video-studio/kling21";
 import {
 	klingO3StartTier,
@@ -289,7 +289,7 @@ export function resolveQueueVideo(
 		(purpose === "submit" ||
 			isSeedance2Text(row.key) ||
 			live.draft.options.tools !== undefined ||
-			isExtReference(row.key)) &&
+			isExtMedia(row.key)) &&
 		(videoEvidenceProblem(row) || videoNumberProblem(row) || hailuoEvidenceProblem(row))
 	)
 		return null;
@@ -333,6 +333,16 @@ export function resolveQueueVideo(
 			}))
 	)
 		return null;
+	if (
+		isExtMixed(row.key) &&
+		(!validExtMixedBody(body) ||
+			!isDeepStrictEqual(sentLinks(body), [
+				validated.draft.references ?? [],
+				validated.draft.referenceVideos ?? [],
+				validated.draft.referenceAudioUrls ?? [],
+			]))
+	)
+		return null;
 	if (isGrokReference(row.key) && grokReferenceBodyProblem(body, validated.draft)) return null;
 	if (isGrokFrame(row.key) && grokFrameBodyProblem(body, validated.draft)) return null;
 	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;
@@ -356,7 +366,15 @@ export function resolveQueueVideo(
 		options: validated.draft.options,
 		frames: validated.draft.frames ?? [],
 		references: validated.draft.references ?? [],
+		clips: validated.draft.referenceVideos ?? [],
+		sounds: validated.draft.referenceAudioUrls ?? [],
 	};
+}
+
+/** The links a mixed Ext body really sends, by role. */
+function sentLinks(body: ReturnType<typeof buildToapisDerivedVideoBody>) {
+	const urls = (list?: readonly { url: string }[]) => list?.map(({ url }) => url) ?? [];
+	return [body.reference_images ?? [], urls(body.video_with_roles), urls(body.audio_with_roles)];
 }
 
 export type ResolvedVideo = NonNullable<ReturnType<typeof resolveQueueVideo>>;

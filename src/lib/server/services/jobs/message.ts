@@ -83,6 +83,8 @@ const mediaRejections: Record<MediaKind, string> = {
 		"Poyo.ai could not use a reference image or the audio clip and created no task. Check the public links and file limits shown in Review.",
 	"wan-video":
 		"Poyo.ai could not use the reference video and created no task. Check that the link is public and points to an MP4 or MOV clip lasting 1–15 seconds at 16 fps or more.",
+	"ext-mixed":
+		"ToAPIs refused a reference before creating a task. Check that each link is public and points to a readable image, video or audio file.",
 	"omni-clips":
 		"Poyo.ai could not use a reference and created no task. Check that each link is public and each clip fits the length shown in Review.",
 	frame:
@@ -115,6 +117,7 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	"happywan-audio": "The provider could not read a reference image or the audio clip.",
 	"wan-video": null,
 	"omni-clips": null,
+	"ext-mixed": null,
 	"mini-video": null,
 	"mini-image-audio": null,
 	other: null,
@@ -139,6 +142,8 @@ const statusNotes: Record<StatusNote, string> = {
 	temporary: "The provider status is temporarily unavailable.",
 	"unsupported-video-result":
 		"The provider did not return a video result Gallery can save. Check provider history.",
+	"returned-input":
+		"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.",
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-layers":
@@ -304,7 +309,7 @@ export function jobMessage(
 	if (isSharedOriginal(job.id) && job.state !== "completed") return message;
 	if (expired && isProductionOriginal(job.id) && (!message || note === "result-unavailable"))
 		return `The time to retrieve this ${video ? "video" : "image"} has passed.`;
-	if ((!message || video) && expired)
+	if ((!message || (video && note !== "returned-input")) && expired)
 		message =
 			job.operation === layerOperation
 				? "New layer links cannot restart the Gallery download."

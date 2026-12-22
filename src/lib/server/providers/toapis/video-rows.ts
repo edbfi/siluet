@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMedia, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
@@ -203,7 +203,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (isKlingOmniMedia(row.key)) return klingOmniMediaEvidenceProblem(row);
 	if (isWan26Generation(row.key)) return wan26EvidenceProblem(row);
 	if (isKling4Media(row.key)) return kling4MediaEvidenceProblem(row);
-	if (isExtReference(row.key)) return extEvidenceProblem(row);
+	if (isExtMedia(row.key)) return extEvidenceProblem(row);
 	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
 	if (isDerivedSeedanceText(row.key)) return seedance2TextEvidenceProblem(row);

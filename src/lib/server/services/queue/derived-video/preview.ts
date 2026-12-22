@@ -1,4 +1,5 @@
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMedia, isExtMixed } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { extMixedLabels, soundLabel } from "#lib/shared/video-studio/ext-mixed.ts";
 import { parseReferenceUrl } from "../../../../shared/image-studio/references";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
@@ -109,6 +110,8 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 				: undefined;
 	const wanAudio = provider === "toapis" && isWan26Generation(row.key) && body.metadata?.audio_url;
 	const kling = provider === "poyo" && klingReferences(row.key);
+	const mixed = provider === "toapis" && isExtMixed(row.key);
+	const mixedLinks = mixed ? [...references, ...resolved.clips, ...resolved.sounds] : [];
 	const frameLabels = poyoFrameLabelsFor(
 		kling && frames.length ? [{ role: "start" }] : (row.frames ?? []),
 		frames,
@@ -127,7 +130,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.prompt !== undefined && {
 							prompt:
 								body.tools ||
-								isExtReference(row.key) ||
+								isExtMedia(row.key) ||
 								isGrokMedia(row.key) ||
 								isSeedance2Text(row.key) ||
 								isSeedance2Frame(row.key) ||
@@ -209,13 +212,15 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 											references.length,
 											audioCount,
 										)
-									: "[Reference audio 1 URL hidden]",
+									: `[${soundLabel(i + 1)} URL hidden]`,
 							})),
 						}),
 						...(body.video_with_roles && {
 							video_with_roles: body.video_with_roles.map(({ role }, i) => ({
 								role,
-								url: hiddenSeedanceReference("video", i + 1, references.length),
+								url: mixed
+									? `[${clipLabel(i + 1)} URL hidden]`
+									: hiddenSeedanceReference("video", i + 1, references.length),
 							})),
 						}),
 						// An uncorrelated row (G11a decision 2) sends no business ID.
@@ -240,20 +245,26 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 		...(row.references && {
 			references: hasReferenceVideo
 				? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]
-				: referenceKind
-					? seedanceReferenceLabelsFor(referenceKind, references, audioCount)
-					: [
-							...poyoReferenceLabelsFor(references),
-							...(views ?? []),
-							...(provider === "poyo" && resolved.clips
-								? resolved.clips.map(
-										(url, i) => `${clipLabel(i + 1)} · ${parseReferenceUrl(url)?.hostname}`,
-									)
-								: []),
-							...(Array.isArray(audio)
-								? [`Reference audio 1 · ${parseReferenceUrl(audio[0])?.hostname}`]
-								: []),
-						],
+				: mixed
+					? extMixedLabels({
+							image: references.length,
+							video: resolved.clips.length,
+							audio: resolved.sounds.length,
+						}).map((label, i) => `${label} · ${parseReferenceUrl(mixedLinks[i])?.hostname}`)
+					: referenceKind
+						? seedanceReferenceLabelsFor(referenceKind, references, audioCount)
+						: [
+								...poyoReferenceLabelsFor(references),
+								...(views ?? []),
+								...(provider === "poyo" && resolved.clips
+									? resolved.clips.map(
+											(url, i) => `${clipLabel(i + 1)} · ${parseReferenceUrl(url)?.hostname}`,
+										)
+									: []),
+								...(Array.isArray(audio)
+									? [`Reference audio 1 · ${parseReferenceUrl(audio[0])?.hostname}`]
+									: []),
+							],
 		}),
 	};
 }

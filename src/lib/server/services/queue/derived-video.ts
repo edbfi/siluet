@@ -1,4 +1,4 @@
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMedia, isExtMixed, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isGrokMedia } from "../../../shared/media-catalog/toapis-grok-frames";
 import {
 	isKlingOmniMedia,
@@ -349,7 +349,7 @@ export async function createDerivedVideoQueue(
 						...(scope ? [scope] : []),
 					)
 				: (isToapisHappyWanReference(row.key) ||
-							isExtReference(row.key) ||
+							isExtMedia(row.key) ||
 							isSeedance2Text(row.key) ||
 							(resolved.provider === "toapis" && resolved.body.tools)) &&
 						!line?.queues
@@ -419,7 +419,7 @@ export async function createDerivedVideoQueue(
 				((klingStandardFrameTier(row.key) || isSeedance26Text(row.key) || isPoyoHailuo(row.key)) &&
 					reviewManualProblem(row.key, manualPins)) ||
 				((isDerivedSeedanceText(row.key) ||
-					isExtReference(row.key) ||
+					isExtMedia(row.key) ||
 					isKlingOmniReference(row.key) ||
 					resolved.trial ||
 					resolved.pair ||
@@ -549,7 +549,7 @@ export async function createDerivedVideoQueue(
 						body,
 						business,
 						objects: row.submitObjects,
-						...(isExtReference(row.key) && { referenceKey: row.key }),
+						...(isExtMedia(row.key) && { referenceKey: row.key }),
 						...((isKlingNegativePrompt(row.key) || isKlingOmniReference(row.key)) && {
 							checkTaskPrivacy: true,
 						}),
@@ -589,7 +589,7 @@ export async function createDerivedVideoQueue(
 						usesEstimateTerms(live.key) ||
 						isMagiKey(live.key) ||
 						usesH3Evidence(live.key) ||
-						isExtReference(live.key) ||
+						isExtMedia(live.key) ||
 						isGrokMedia(live.key) ||
 						isWan26Generation(live.key) ||
 						isKlingNegativePrompt(live.key) ||
@@ -628,6 +628,19 @@ export async function createDerivedVideoQueue(
 				)
 					return invalid;
 				const save = row.save?.seconds ?? null;
+				// Counted by role, in the order the links are sent.
+				const mixed =
+					resolved.provider === "toapis" && isExtMixed(row.key)
+						? {
+								inputs: [...references, ...resolved.clips, ...resolved.sounds],
+								counts: {
+									v: 1 as const,
+									image: references.length,
+									video: resolved.clips.length,
+									audio: resolved.sounds.length,
+								},
+							}
+						: undefined;
 				const referenceLimit = isExtReference(row.key) ? row.references?.max : undefined;
 				const contract =
 					live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
@@ -645,28 +658,36 @@ export async function createDerivedVideoQueue(
 													sign,
 													id,
 													row.key,
-													row.key.operation === "image-reference-to-video"
-														? references
-														: resolved.frames,
-													{ rowDigest: row.contract, revision: row.basis, referenceLimit },
+													mixed?.inputs ??
+														(row.key.operation === "image-reference-to-video"
+															? references
+															: resolved.frames),
+													{
+														rowDigest: row.contract,
+														revision: row.basis,
+														referenceLimit,
+														mediaCounts: mixed?.counts,
+													},
 												),
 											}),
-									...(isToapisHappyWanReference(row.key)
-										? {
-												mediaCounts: {
-													v: 1,
-													image: references.length,
-													audio: live.draft.referenceAudio ? 1 : 0,
-												},
-											}
-										: seedanceReferenceKind(row.key) === "image-audio"
+									...(mixed
+										? { mediaCounts: mixed.counts }
+										: isToapisHappyWanReference(row.key)
 											? {
-													mediaCounts: seedanceImageAudioCounts(
-														references.length,
-														live.draft.referenceAudioUrls?.length,
-													),
+													mediaCounts: {
+														v: 1,
+														image: references.length,
+														audio: live.draft.referenceAudio ? 1 : 0,
+													},
 												}
-											: { references: references.length || undefined, referenceLimit }),
+											: seedanceReferenceKind(row.key) === "image-audio"
+												? {
+														mediaCounts: seedanceImageAudioCounts(
+															references.length,
+															live.draft.referenceAudioUrls?.length,
+														),
+													}
+												: { references: references.length || undefined, referenceLimit }),
 									...(uncorrelated
 										? {
 												uncorrelated: true as const,
@@ -797,7 +818,7 @@ export async function createDerivedVideoQueue(
 					proof: issued?.proof,
 					standalone: !!resolved.trial,
 					...((isDerivedSeedanceText(row.key) ||
-						isExtReference(row.key) ||
+						isExtMedia(row.key) ||
 						isKlingOmniReference(row.key) ||
 						resolved.trial ||
 						resolved.pair ||

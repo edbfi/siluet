@@ -66,6 +66,10 @@ export type TaskObservation = {
 			positionedLayers?: readonly PositionedEntry[];
 			unsupportedLayers?: true;
 			unsupportedVideoResult?: true;
+			/** The returned link is a clip or sound this job submitted. */
+			returnedInput?: true;
+			/** Its backup link is one, while the primary is another file. */
+			returnedBackup?: true;
 			/** A completed image task returned more than one image: held, never saved. */
 			multipleImageResult?: true;
 			expiresAt: number | null;

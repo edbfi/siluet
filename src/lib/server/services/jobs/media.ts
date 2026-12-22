@@ -1,4 +1,4 @@
-import { isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMixedJob, isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isKling4Model } from "#lib/shared/media-catalog/toapis-kling4.ts";
 import {
 	capitalised,
@@ -13,6 +13,7 @@ import {
 	seedanceKeyframeOperations,
 } from "../../../shared/media-catalog/registry";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
+import { extMixedLabels } from "../../../shared/video-studio/ext-mixed";
 import { h3LocalReferenceKey } from "../../../shared/video-studio/h3-local-references";
 import { clipLabel } from "../../../shared/video-studio/omni-clips";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
@@ -23,6 +24,7 @@ import { contractSources } from "../../db/file-positions";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import {
 	contractClips,
+	contractExtCounts,
 	contractFrames,
 	contractMediaCounts,
 	contractReferenceMedia,
@@ -45,6 +47,7 @@ export type MediaKind =
 	| "mini-image"
 	| "wan-video"
 	| "omni-clips"
+	| "ext-mixed"
 	| "toapis-happywan-audio"
 	| "happywan-audio"
 	| "mini-video"
@@ -74,6 +77,7 @@ function videoInputs(job: ImageJob) {
 		referenceKind: contractSeedanceReferenceKind(contract),
 		wanVideo: contractWanVideo(contract),
 		clips: contractClips(contract),
+		mixed: contractExtCounts(contract, job),
 	};
 }
 
@@ -86,6 +90,7 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 	if (job.provider === "poyo" && inputs.clips) return "omni-clips";
 	if (job.provider !== "toapis")
 		return inputs.referenceCount ? "reference" : inputs.frames ? "frame" : "other";
+	if (isExtMixedJob(job)) return "ext-mixed";
 	const { referenceKind } = inputs;
 	if (
 		(isExtModel(job.model) ||
@@ -231,6 +236,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 			],
 		}),
 		...(mixedLabels && { references: mixedLabels }),
+		...(inputs?.mixed && { references: extMixedLabels(inputs.mixed) }),
 		...(job.file_phase && {
 			filePhase: job.file_phase,
 			file: {

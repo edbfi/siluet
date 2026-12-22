@@ -169,6 +169,10 @@ export function statusUpdate(
 				observation.kind === "observed" && state === "failed"
 					? (observation.transientFailure ?? null)
 					: null,
+			returnedInput:
+				observation.kind === "observed" &&
+				saveHold === "unsupported" &&
+				!!observation.returnedInput,
 			failures,
 			nextReadAt:
 				observation.kind === "observed" && !isVideoJob(job)

@@ -73,6 +73,7 @@ export type StatusNote =
 	| "temporary"
 	| "result-unavailable"
 	| "unsupported-video-result"
+	| "returned-input"
 	| "unsupported-image-result"
 	| "unsupported-image-set"
 	| "unsupported-layers"
@@ -81,6 +82,8 @@ export type StatusNote =
 export type SaveHold = "removed" | "unsupported" | "webm" | "failed";
 
 export const unsupportedImageOutcome = JSON.stringify({ reason: "unsupported-image-result" });
+/** Save stopped because the returned link led to a clip or sound this job submitted. */
+export const returnedInputOutcome = JSON.stringify({ reason: "returned-input" });
 
 /** A note that stops status reads until Refresh. A temporary or link-less read does not. */
 export function isReadPaused(note: StatusNote | null) {
@@ -362,6 +365,8 @@ type StatusUpdate = {
 	expiresAt: number | null;
 	/** What a first completion records instead of an intent when its read has no usable link (D9). */
 	saveHold: SaveHold | null;
+	/** The hold's cause is a returned clip or sound. */
+	returnedInput?: boolean;
 };
 
 // A balance read has a bounded timeout. Allow time to load its pinned credential first.
@@ -1028,10 +1033,17 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				);
 				// Only the read that creates the hold can explain why Save stopped. Refresh
 				// and credential changes may replace the status note independently.
-				const imageOutcome =
-					update.note === "unsupported-image-result" && update.saveHold === "unsupported"
-						? sql`WHEN (${first}) OR (${unsupported}) THEN ${unsupportedImageOutcome}`
-						: sql.empty();
+				const cause =
+					update.saveHold !== "unsupported"
+						? null
+						: update.returnedInput
+							? returnedInputOutcome
+							: update.note === "unsupported-image-result"
+								? unsupportedImageOutcome
+								: null;
+				const holdOutcome = cause
+					? sql`WHEN (${first}) OR (${unsupported}) THEN ${cause}`
+					: sql.empty();
 				// A restart can lose the URL even before the first transfer begins.
 				const cutoff =
 					production && update.originalLinkDeadline !== undefined
@@ -1054,7 +1066,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					ELSE save_hold END,
 				${revokeSave(cancelTransfer)},
 				save_outcome=CASE WHEN ${previous?.stoppedSet ?? 0} THEN json_set(save_outcome,'$.stop',json('true'))
-					${imageOutcome} ${cutoff} ELSE save_outcome END,`;
+					${holdOutcome} ${cutoff} ELSE save_outcome END,`;
 				const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
 				${saveChanges}
 				${recoveredContract} task_id=COALESCE(task_id,${update.recoveredTask ?? null}),

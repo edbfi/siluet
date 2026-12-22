@@ -5,6 +5,7 @@ import type { SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { galleryProfile, largeProfile, namedProfile } from "../../../shared/gallery/limits";
 import { layerOperation } from "../../../shared/gallery/positioned-layers";
+import { isExtMixedJob } from "../../../shared/media-catalog/seedance-ext";
 import { permitsExtension } from "../../db/extension-read";
 import { currentOriginal } from "../../db/gallery-original";
 import {
@@ -18,10 +19,11 @@ import {
 	imageJobStore,
 	isReadPaused,
 	isVideoJob,
+	returnedInputOutcome,
 	type SaveHold,
 } from "../../db/image-job-store";
 import { deliveryIdentity } from "../../db/job-delivery";
-import { blockWanRedirects } from "../../db/job-result-links";
+import { blockWanRedirects, redirectExclusions } from "../../db/job-result-links";
 import { scheduledRetirement } from "../../db/pair-completion";
 import { pendingRemoval } from "../../db/pair-removal-receipt";
 import type { BoundRetirement } from "../../db/pair-retirement";
@@ -140,6 +142,9 @@ const caps = { image: 2, video: 1 };
 // The longest delay setTimeout accepts; a longer one fires at once.
 const timerLimit = 2_147_483_647;
 const nothing = () => false;
+
+/** The result, or a redirect from it, is a clip or sound this job submitted. */
+class ReturnedInput extends UnsupportedGalleryImage {}
 
 /** A complete file outside the Gallery profile; another download cannot change it. */
 function refusal(error: unknown): SaveHold | null {
@@ -373,10 +378,14 @@ export function createAutoSave(
 			db.transaction((tx) => permitsExtension(tx, job, "save", extensionEnabled(installation))),
 		);
 
+	// Why a redirect was refused, while its exclusion could not be stored. Jobs then closes every
+	// link of the job, and the next try can still explain itself.
+	const unstored = new Map<string, Error>();
+
 	async function requireGuardedOutput(job: ImageJob) {
-		const output = await storage.guardedOutput(job);
-		if (!output) throw new UnsupportedGalleryImage();
-		return output;
+		const guard = await storage.guardedOutput(job);
+		if (!guard) throw new UnsupportedGalleryImage();
+		return guard;
 	}
 
 	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
@@ -405,18 +414,41 @@ export function createAutoSave(
 			const extension = isExtensionClaim(job);
 			// A cached link can outlive the Review signer. Rebuild the input check
 			// using the current key rather than trusting a cached predicate.
+			const guard =
+				!extension && delivery.guardedInput ? await requireGuardedOutput(job) : undefined;
 			const output = extension
 				? extensionDistinctOutput(job, await installation.use(availableReviewSignerIn), "transfer")
-				: delivery.guardedInput && (await requireGuardedOutput(job));
-			if ((extension || delivery.guardedInput) && !output?.(delivery.url))
-				throw new UnsupportedGalleryImage();
-			const source = output
+				: guard?.output;
+			const mixed = isExtMixedJob(job);
+			const exclusions = mixed ? await redirectExclusions(installation, job) : undefined;
+			if (mixed && !exclusions) throw unstored.get(job.id) ?? new UnsupportedGalleryImage();
+			let returned = false;
+			// Every candidate and hop also answers to the redirectors Jobs already excludes.
+			const admits =
+				output && exclusions
+					? (url: string) => {
+							const excluded = exclusions.excludes(url);
+							returned = !!guard?.submittedFile?.(url) || (excluded && exclusions.returnedInput);
+							return !excluded && output(url);
+						}
+					: output;
+			const refused = () => (returned ? new ReturnedInput() : new UnsupportedGalleryImage());
+			if ((extension || delivery.guardedInput) && !admits?.(delivery.url)) throw refused();
+			let ended: Error | undefined;
+			const source = admits
 				? {
 						url: delivery.url,
-						fallback: delivery.fallback && output(delivery.fallback) ? delivery.fallback : null,
-						distinctOutput: output,
-						onInputRedirect: (chain: readonly string[], role: "primary" | "alternate") =>
-							blockWanRedirects(installation, job, chain, role),
+						fallback: delivery.fallback && admits(delivery.fallback) ? delivery.fallback : null,
+						distinctOutput: admits,
+						async onInputRedirect(chain: readonly string[], role: "primary" | "alternate") {
+							const refusal = refused();
+							if (mixed) unstored.set(job.id, refusal);
+							await blockWanRedirects(installation, job, chain, role, returned);
+							unstored.delete(job.id);
+							// Once stored, a primary that leads to an input ends Save. A backup leaves the
+							// primary to be tried again.
+							if (mixed && role === "primary") ended = refusal;
+						},
 					}
 				: delivery;
 			const guarded = extension || !!output;
@@ -426,7 +458,11 @@ export function createAutoSave(
 				if (delivery.guardedInput) await requireGuardedOutput(job);
 				return false;
 			};
-			const bytes = await transferVideo(source, path, transport, signal, stopped, guarded);
+			const bytes = await transferVideo(source, path, transport, signal, stopped, guarded).catch(
+				(error) => {
+					throw ended ?? error;
+				},
+			);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
 			const info = await verifyVideoFile(path, profile, undefined, () => signal.throwIfAborted());
 			signal.throwIfAborted();
@@ -546,7 +582,10 @@ export function createAutoSave(
 					await settling(saves.defer(target, token, read.until, job.save_tries));
 				else if (read.kind === "paused") await settling(saves.release(id, token));
 				else if (read.kind === "expired") await settling(saves.expire(target, token, now()));
-				else if (read.kind === "failed") await settling(saves.hold(target, token, "failed", now()));
+				else if (read.kind === "failed") {
+					const reason = await failureReason(target);
+					await settling(saves.hold(target, token, "failed", now(), undefined, reason));
+				}
 				if (read.kind !== "delivered") return true;
 				if (!belongs(read.delivery)) {
 					// A shared read for another task cannot settle this one. An unbound
@@ -702,7 +741,14 @@ export function createAutoSave(
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
 				if (hold)
-					await saves.hold(target, token, hold, now(), contract && !marked ? tries : undefined);
+					await saves.hold(
+						target,
+						token,
+						hold,
+						now(),
+						contract && !marked ? tries : undefined,
+						error instanceof ReturnedInput ? returnedInputOutcome : undefined,
+					);
 				else if (await deferFailure(target, token, job.save_tries, now(), delivery))
 					keep = delivery;
 			}
@@ -1000,6 +1046,15 @@ export function createAutoSave(
 		}
 	}
 
+	/** Why nothing was left to save, when a backup link led to a submitted clip or sound. */
+	async function failureReason(target: string | ImageJob, delivery?: ResultDelivery) {
+		if (typeof target === "string" || !isExtMixedJob(target)) return;
+		const known = !!delivery && "returnedBackup" in delivery && !!delivery.returnedBackup;
+		return known || (await redirectExclusions(installation, target))?.returnedInput
+			? returnedInputOutcome
+			: undefined;
+	}
+
 	async function deferFailure(
 		target: string | ImageJob,
 		token: string,
@@ -1008,7 +1063,8 @@ export function createAutoSave(
 		delivery?: ResultDelivery,
 	) {
 		if (tries + 1 >= saveTryLimit) {
-			await saves.hold(target, token, "failed", failedAt, saveTryLimit);
+			const reason = await failureReason(target, delivery);
+			await saves.hold(target, token, "failed", failedAt, saveTryLimit, reason);
 			return false;
 		}
 		const cutoff =
