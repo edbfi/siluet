@@ -2193,6 +2193,64 @@ Bind every ordered link and exclude each from results and redirects across resta
 
 **Offline proof.** Run the seven D2 cases on 2.5 Ext at eleven images, including direct completion during lookup. Exercise the 30-image Save, restart and byte-identical download offline in Chromium and Firefox. Check both edit orders in Chromium. Cover 2 Ext mechanically at nine images. Test each Save boundary, evidence withdrawal and restoration, exact replay, input echoes, cached redirects into position 30 and billing without delivery.
 
+### Seedance 2.5 Ext images, clips and audio on ToAPIs
+
+**2026-12-22 (council).** Let `seedance-2.5-ext` take public clips and sounds beside images, on the existing `multimodal-reference-to-video` key at `POST /v1/videos/generations`. The [image operation’s rules](#seedance-ext-public-image-references-on-toapis) for the prompt limit, access, claim, business-ID recovery, billing, delivery, masking, aliases kept off the wire and Run again apply unless changed here. The [decision](decisions.md#seedance-25-ext-images-clips-and-audio-on-toapis) covers the unstated output count.
+
+**Evidence.** The [guide](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation.md) (`d2e508dff1dd`, read 2026-12-22) matches its pin. It asks for publicly accessible links and states MP4 output (56). HTTPS for images and 2,048 UTF-8 bytes per link are Siluet’s rules.
+
+| Input | Count | Wire, in this order | Siluet accepts |
+| --- | --- | --- | --- |
+| Images | 0–30 (64) | `reference_images`, strings | HTTPS |
+| Clips | 0–10 (66–71) | `video_with_roles`, role `reference_video` | HTTP or HTTPS |
+| Sounds | 0–10 (73–78) | `audio_with_roles`, role `reference_audio` | HTTP or HTTPS |
+
+Require a clip or sound, and an image or clip beside any sound (80). Offer 4–30 whole seconds from 4, except 15 (44, 101), and the five `size` ratios from 16:9. The page gives no other limit for clips or sounds.
+
+**Request.** Send `seconds`, `size`, `resolution: "720p"`, `disable_nsfw: false`, `model`, `prompt`, then the table’s arrays, omitting empty ones, and `client_business_id`. Allow repeats within a role and refuse a link used in two roles.
+
+**Compose.** Extend the Gemini Omni list with a third group for sounds. Keep links and duration when an edit makes 15 seconds invalid, and explain the fix. Serve limits and messages as page data.
+
+**Review.** Number each role and show hosts. Say that ToAPIs receives the full links and states no length, size or format for clips and sounds. Say that if ToAPIs returned a copy of a clip or sound from a new address, Siluet could not tell it from a result.
+
+**Price.** Unknown total, with the usual consent. The [model guide](https://toapis.com/model-guide/seedance-2-5-ext), read 2026-12-22, lists 250 credits for 4–14 seconds and 500 for 15–30, both without video input.
+
+**Result check.** A submitted clip can be a valid MP4, and so can a file linked as a sound. Either could come back and be saved as the result.
+
+- Sign every position with the row digest, revision and count of each role. Withhold links and Save if any is missing, malformed or different.
+- Compare images as the image operation does, with their queries. An image cannot pass the MP4 check. Compare clips and sounds by host and path only, because a store can sign the same file again. Check when recording results, when showing links and at every redirect of a Save, across restarts.
+- When two addresses may name one file, treat them as one. Read each `%XX` as its byte, so `%2F` is `/` and one bad escape leaves the rest readable. Ignore default ports, repeated slashes and a trailing slash.
+- For this key, when a redirect reaches an input, exclude the addresses before it by host and path too. Save applies those exclusions to every candidate and hop, also on Retry download and after a restart. It saves nothing once Jobs has closed the job’s links because an exclusion was lost or could not be stored.
+- A result that matches a clip or sound, or a primary link that leads to an input, ends Save for the job. Jobs still shows a later distinct link but does not save it. A backup that leads to an input is dropped and the primary is tried again.
+- All of this can withhold a real result: one that shares a submitted clip’s or sound’s host and path, or an excluded redirector’s, in any of these spellings. That is safer than saving the creator’s own file as the result.
+- Jobs says: “The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.” It also says so when such a backup was dropped and the primary could not be downloaded. Keep the task ID and charge.
+
+**Save.** 30 seconds plus one, under ordinary D6.
+
+**Holds.** No local files. If the HappyWan evidence for more than ten references lapses, hold new requests. Issued jobs keep their limits.
+
+**Slices.** One PR each, at [tiers 1 and 4](decisions.md#testing-by-contract-family).
+
+1. Request, claim and result check, with the key held. The count stays at 660.
+2. Composer, picker, the Run again hold message and admission, with one Chromium journey. The count falls to 659 (A −1). It needs the separate client trim first and must leave 2,048 bytes free.
+
+Slice 1 covers these files under `src/lib/server`, with the shared `seedance-ext.ts`, `ext-mixed.ts`, `ext-body.ts`, `derived-video.ts` and `derived-estimate.ts`:
+
+- `providers/`: `image-job.ts`, `toapis/video.ts`, `toapis/video-rows.ts`, `toapis/video/seedance-ext.ts`
+- `services/queue/`: `contract.ts`, `derived-video.ts`, `derived-video/` request, rows, preview and Review terms, `contracts/` issued references, frame input, media file and Poyo.ai input
+- `services/jobs/`: `tracking.ts`, `observation.ts`, `summary.ts`, `message.ts`, `media.ts`, `providers/adapters.ts`, `providers/toapis.ts`
+- `db/`: `job-result-links.ts`, `job-result-history.ts`, `image-job-store.ts`, `services/gallery/` `auto-save.ts` and `storage.ts`
+
+Test beyond the usual tier 1 checks:
+
+- A clip-only request, and a sound with an image, from the production parser through claim, dispatch, a completed lookup by business ID after a lost reply, and Save.
+- A clip-only body without a business ID or with an extra field, which `reference_images` alone would not identify as Ext.
+- A renewed clip link and a renewed sound link when recording, when showing links and at a Save redirect, also after a restart. Then Refresh and Retry download after a redirect led to an input, with a new signature, the message and the charge kept.
+- The digest, revision and each role count changed or missing, and either last-frame field.
+- Unchanged checks and stored proofs for every other operation.
+
+**H3 waits.** MiniMax H3 Lite and Highspeed stay held. Their [guide](https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation.md) (`82b777cdef26`) states no output container, and rule 4 excludes mixed references that accept video. A paid check would need the owner’s approval, and admission would still only move both from A to C: Siluet cannot measure the 15-second totals for clips and for sounds on links, and Highspeed’s `adaptive` ratio has no stated frame.
+
 ### Grok Video 1.5 public image references on ToAPIs
 
 **2026-12-16.** Qualify the existing G11c `image-reference-to-video` key for `grok-video-1.5` on `POST https://api.toapis.com/v1/videos/generations` under the [reference decision](decisions.md#grok-video-15-public-image-references-on-toapis). Bind this key independently to the [frame operation’s sources](#grok-video-15-public-frames-on-toapis), date and digests, including [generation](https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation) lines 11–25, 46–52, 68–109, 153–168 and 185–232. Keep separate count, recovery and request evidence. Changing or withdrawing evidence holds new Review, claim and Run again.
