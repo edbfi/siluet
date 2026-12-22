@@ -765,7 +765,8 @@ export function queueRow(
 	)
 		return "video guide needs review";
 	const auto = textAutoEvidence(row.model, operation);
-	if (auto) {
+	// A pending row keeps its own reason below.
+	if (auto && !row.pending.length) {
 		if (!row.catalog || (row.rest && !Object.hasOwn(apiSchemas, row.rest)))
 			return "video guide needs review";
 		if (!textAutoGuidesMatch(auto.guides, pages)) records = { ...records, bounds: [] };

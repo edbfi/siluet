@@ -198,13 +198,16 @@ test("a changed catalog schema holds an operation instead of reopening its exclu
 	expect(queueRow({ ...row("kling-4.0-image"), rest: "stale" }, "text-to-image")).toBe(
 		"reviewed limits need a new schema review",
 	);
-	// A model that left the catalog says so instead of asking for a schema review.
-	const missing = {
-		...row("nano-banana-2"),
-		catalog: null,
-		pending: ["not in the pinned catalog"],
-	};
-	expect(queueRow(missing, "text-to-image")).toBe("not in the pinned catalog");
+	// A model that left the catalog says so instead of asking for another review.
+	for (const [model, operation] of [
+		["nano-banana-2", "text-to-image"],
+		["seedance-2.5-flash", "text-to-video"],
+		["seedance-2-fast", "text-to-video"],
+		["seedance-2-mini", "text-to-video"],
+	] as const) {
+		const missing = { ...row(model), catalog: null, pending: ["not in the pinned catalog"] };
+		expect([model, queueRow(missing, operation)]).toEqual([model, "not in the pinned catalog"]);
+	}
 });
 
 test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {

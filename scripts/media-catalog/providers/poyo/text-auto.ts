@@ -103,7 +103,7 @@ export function textAutoBound({ model, api, apiSchema, evidence, sources }: Boun
 }
 
 // The same two schemas serve all of a model's operations. Withdrawing these bounds
-// must leave explicit text ratios and starting-frame Auto available.
+// must leave the fixed text ratios and every other operation unchanged.
 export function textAutoHeld(row: DerivedRow, operation: string, bounds = frameBounds) {
 	const auto = autoFor(row.model, operation);
 	return (
