@@ -1,33 +1,23 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { groupDescription } from "../../../../routes/jobs/rows.server";
-import type { HistoryFilter } from "../../../shared/jobs/history";
 import { recordQueryHold } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
-import { createActivity } from "../activity/activity";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { originalStorage } from "../gallery/original-storage";
 import { captured, offlineGallery } from "../gallery/pair-verification.fixture";
 import { pairFiles, pairFixture } from "../queue/happywan-pair.fixture";
 import { setup } from "./pair-handoff.fixture";
+import { filters, type Jobs, pairActivityReader, write } from "./pair-lists.fixture";
 import { pendingPair } from "./pair-timer.fixture";
 import { createJobTracking } from "./tracking";
-
-type Jobs = ReturnType<typeof createJobTracking>;
-const filters = ["active", "attention", "saved"] satisfies HistoryFilter[];
 
 /** What each list says about the first group. */
 async function lists(f: DeliveryFixture, jobs: Jobs, time: number) {
 	const [group] = (await jobs.overview()).items;
 	const found: string[] = [];
 	for (const filter of filters) if ((await jobs.overview({ filter })).total) found.push(filter);
-	const { items, recent } = await createActivity(
-		f.db,
-		{ read: () => undefined },
-		providerStore(f.db).jobReadability,
-		() => time,
-		jobs.pairActivity,
-	).read();
+	const { items, recent } = await pairActivityReader(f, jobs, () => time).read();
 	return {
 		text: groupDescription(group).split(" · ")[0],
 		filters: found,
@@ -54,8 +44,6 @@ function viewer(f: DeliveryFixture, time: () => number, polling: boolean, enable
 	});
 }
 
-const write = (f: DeliveryFixture, query: ReturnType<typeof sql>) =>
-	f.db.use((db) => db.run(query));
 const hide = (id: string) =>
 	sql`UPDATE image_job SET contract=replace(contract,'"','" ') WHERE id=${id}`;
 const attention = { filters: ["attention"], activity: [], resume: null };
@@ -157,13 +145,7 @@ test("a batch counts each pair and ordinary job once and tells nothing about a h
 	const batch = async () => (await h.jobs.batch("batch"))?.counts;
 	expect(await batch()).toMatchObject({ tracking: 3, paused: 1 });
 	expect(await lists(f, h.jobs, now)).toMatchObject({ filters: ["active", "attention"] });
-	const activity = createActivity(
-		f.db,
-		{ read: () => undefined },
-		providerStore(f.db).jobReadability,
-		() => c.time,
-		h.jobs.pairActivity,
-	);
+	const activity = pairActivityReader(f, h.jobs, () => c.time);
 	const { items } = await activity.read();
 	expect(items).toMatchObject([{ batch: "batch", counts: { tracking: 3 } }]);
 	expect(JSON.stringify(items)).not.toContain(hidden);

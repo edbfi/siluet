@@ -2,23 +2,22 @@ import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import type { HistoryFilter } from "../../../shared/jobs/history";
+import { deliveryRevision } from "../../db/delivery-revision";
+import { imageJobStore } from "../../db/image-job-store";
 import { recordQueryHold } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
 import * as signatures from "../../db/review-signature";
-import { createActivity } from "../activity/activity";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { originalStorage } from "../gallery/original-storage";
-import { captured, offlineGallery } from "../gallery/pair-verification.fixture";
+import { captured, frame, offlineGallery } from "../gallery/pair-verification.fixture";
 import * as claims from "../queue/contracts/happywan-pair-claim";
+import { capture } from "../queue/contracts/original-delivery";
 import { pairFileProbe } from "./pair-facts";
 import { setup } from "./pair-handoff.fixture";
+import { pairActivityReader as activity, filters, type Jobs, write } from "./pair-lists.fixture";
 import { pendingPair } from "./pair-timer.fixture";
 import { createJobTracking } from "./tracking";
 
-type Jobs = ReturnType<typeof createJobTracking>;
-const filters = ["active", "attention", "saved"] satisfies HistoryFilter[];
-const write = (f: DeliveryFixture, query: ReturnType<typeof sql>) =>
-	f.db.use((db) => db.run(query));
 const total = async (jobs: Jobs, filter: HistoryFilter) => (await jobs.overview({ filter })).total;
 async function shown(jobs: Jobs) {
 	const found: string[] = [];
@@ -26,14 +25,6 @@ async function shown(jobs: Jobs) {
 	const { counts } = (await jobs.overview()).items[0];
 	return { count: Object.entries(counts).find(([, n]) => n)?.[0], filters: found };
 }
-const activity = (f: DeliveryFixture, jobs: Jobs, time: () => number) =>
-	createActivity(
-		f.db,
-		{ read: () => undefined },
-		providerStore(f.db).jobReadability,
-		time,
-		jobs.pairActivity,
-	);
 function viewer(
 	f: DeliveryFixture,
 	time: () => number,
@@ -477,6 +468,75 @@ test.each(["downloading", "waiting"])(
 		await h.jobs.close();
 	},
 );
+
+test.each(["waiting", "downloading", "downloaded"])(
+	"a %s replacement counts as saving until it can no longer finish",
+	async (step) => {
+		await using f = await openDelivery();
+		const { h, save, finish } = await captured(f, undefined, frame.subarray(0, -2));
+		for (const position of [2, 1] as const) {
+			await save(position);
+			await finish(position);
+		}
+		const { id, controls } = h;
+		const [, prior] = await originalStorage(f.db).list(id);
+		// The second try starts after its backoff.
+		controls.time += 30_000;
+		const token = crypto.randomUUID();
+		const details = JSON.stringify({
+			retryUntil: controls.expiry,
+			previousRevision: prior.revision,
+		});
+		await write(
+			f,
+			sql`UPDATE gallery_pair_member SET tries=1,hold=NULL,due=${controls.time},attempt=${token},claimed_at=${controls.time},details=${details} WHERE position=2`,
+		);
+		await write(
+			f,
+			sql`INSERT INTO gallery_staging(job_id,media_position,attempt,bytes) VALUES(${id},2,${token},${capture.bytes})`,
+		);
+		if (step === "waiting") {
+			await write(
+				f,
+				sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL WHERE position=2`,
+			);
+			await write(f, sql`UPDATE gallery_staging SET attempt=NULL,bytes=0 WHERE media_position=2`);
+		}
+		if (step === "downloaded") {
+			const digest = "a".repeat(64);
+			const job = await imageJobStore(f.db).get(id);
+			if (!job) throw Error("Missing job");
+			await write(
+				f,
+				sql`INSERT INTO gallery_original SELECT job_id,position,${deliveryRevision(job, token, 2, digest)},${token},kind,size,file_identity,${digest},'pending',NULL,1,1,NULL,NULL,0 FROM gallery_original WHERE revision=${prior.revision}`,
+			);
+			await write(
+				f,
+				sql`UPDATE gallery_pair_member SET due=NULL,attempt=NULL,claimed_at=NULL WHERE position=2`,
+			);
+		}
+		const jobs = viewer(f, () => controls.time);
+		const saving = { count: "saving", filters: ["active", "saved"] };
+		expect(await shown(jobs)).toEqual(saving);
+		await fs.rename(prior.path, `${prior.path}.kept`);
+		// Save never starts a replacement whose damaged file is gone.
+		const lost = { count: "partly saved", filters: ["attention", "saved"] };
+		expect(await shown(jobs)).toEqual(step === "waiting" ? lost : saving);
+		await jobs.close();
+		await h.jobs.close();
+	},
+);
+
+test("a pair whose checks ended asks for attention once its model list goes stale", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	await write(f, sql`UPDATE image_job SET expires_at=${now}`);
+	await write(f, sql`UPDATE provider_inventory SET checked_at=${now - 86_400_000 + 500}`);
+	expect(await shown(h.jobs)).toEqual({ count: "manual", filters: [] });
+	c.time = now + 500;
+	expect(await total(h.jobs, "attention")).toBe(1);
+});
 
 test("Activity does not authenticate files that wait for another key or model list", async () => {
 	await using f = await openDelivery();

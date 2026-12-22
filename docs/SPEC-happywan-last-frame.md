@@ -70,7 +70,7 @@ In the automatic polling archive, show check timing in Jobs detail only for arme
 | Being sent | submitting | Active | submitting |
 | Check armed or running in an open span | tracking | Active | tracking |
 | Check armed for a later span | resting | none | none |
-| Automatic checks ended | manual | none | none |
+| Automatic checks ended | manual | none, then Needs attention once the model list goes stale | none |
 | No check scheduled before the cutoff | manual | Needs attention | none |
 | Paused, original key lost or not authenticated | paused | Needs attention | none |
 | A file waiting, downloading or being verified | saving | Active, and Saved once one file is stored | saving |
@@ -80,11 +80,11 @@ In the automatic polling archive, show check timing in Jobs detail only for arme
 | Neither file stored | failed | Needs attention | none |
 | Removed, or completed with disputed ownership | completed | none | none |
 
-A waiting file may start only under the transfer’s own rules. It needs the original key, a fresh successful ToAPIs model list for that key that includes HappyWan, no pause and a clock that has not moved back. Once its own cutoff or the result window passes, count it as settled without a file. A file already downloading or being checked stays saving.
+A waiting file may start only under the transfer’s own rules. It needs the original key, a fresh successful ToAPIs model list for that key that includes HappyWan, no pause and a clock that has not moved back. Once its own cutoff or the result window passes, count it as settled without a file. A file already downloading or being checked stays saving, even if the damaged file it replaces is lost. A waiting file can also lose its download link, for example when the model list goes stale just as it is claimed. Nothing can then start it before a restart. Its page still shows it waiting, so lists count it as saving.
 
 Check files on disk as the job page does. Count a damaged, missing, changed or unreadable file as not stored. The database does not record the loss, so every filtered read also checks up to 256 stored files in turn. With more files, a filter can take several reads to notice a loss outside the page it returns.
 
-Keep a filter result until something can change it. Recheck an armed check on every filtered read because its timer can stop without a write. Recheck a waiting file at its next cutoff or when the model list goes stale. Within a minute, recheck a resting or unscheduled pair, one whose saved key could not be read and one with a missing, changed or unreadable file. Recheck the rest after a write, a changed key or model list, or when pair work is withdrawn, restored or closed. Always recheck the pairs on the page being returned.
+Keep a filter result until something can change it. Recheck an armed check on every filtered read because its timer can stop without a write. Recheck a waiting file at its next cutoff or when the model list goes stale. Recheck a pair whose checks ended when the list goes stale. Within a minute, recheck a resting or unscheduled pair, one whose saved key could not be read and one with a missing, changed or unreadable file. Recheck the rest after a write, a changed key or model list, or when pair work is withdrawn, restored or closed. Always recheck the pairs on the page being returned.
 
 Select pairs for Activity and read their rows in one storage use. Leave out paused, ended and held pairs before authenticating any. If pair work is withdrawn during a read, drop everything it contributed.
 

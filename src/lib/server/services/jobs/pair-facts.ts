@@ -56,7 +56,10 @@ function checkFact(job: ImageJob, access: PairGuidance, now: number, keyed: bool
 				recheckAt: Math.min(checksResumeAt ?? recheckAt, recheckAt),
 			});
 		case "manual":
-			return fact("manual");
+			// Refresh still needs the model list, so the page asks for attention once it goes stale.
+			return fact("manual", {
+				recheckAt: access.kind === "ready" ? access.checkedAt + inventoryFreshMs : null,
+			});
 		// Nothing happens before the cutoff unless the owner acts.
 		case "unscheduled":
 			return fact("manual", { attention: true, recheckAt });
@@ -129,21 +132,27 @@ export async function pairReader(
 		const video = preparePairMember(work, 1, now);
 		const frame = preparePairMember(work, 2, now);
 		if (!video || !frame) return;
+		// A running replacement carries on if the damaged file it replaces is lost.
+		const replacing = [video.job, frame.job].some(
+			(f) => f.status === "damaged" && f.replacement === "active",
+		);
 		await checkPairMember(installation, video);
 		await checkPairMember(installation, frame);
 		const files = [video.job, frame.job];
 		const count = (...states: string[]) => files.filter((f) => states.includes(f.status)).length;
-		const waits = (step: "active" | "queued") =>
-			files.filter((f) => f.status === step || (f.status === "damaged" && f.replacement === step));
 		// An unsupported original is still saved, as in the ordinary lists.
 		const stored = count("verified", "unsupported", "verifying");
 		const saved = stored > 0;
 		// The file may be back before anything is written.
 		const recheckAt = count("changed", "unchecked") ? now + recheckMs : null;
-		if (waits("active").length || count("verifying")) return fact("saving", { saved, recheckAt });
+		if (replacing || count("active", "verifying")) return fact("saving", { saved, recheckAt });
 		const waiting = await queued(
 			work,
-			waits("queued").map((f) => f.position),
+			files
+				.filter(
+					(f) => f.status === "queued" || (f.status === "damaged" && f.replacement === "queued"),
+				)
+				.map((f) => f.position),
 			{ saved, recheckAt },
 		);
 		return (

@@ -68,7 +68,7 @@ export type GroupTotals = {
 	verifying?: boolean;
 	checksResumeAt: number | null;
 	pausedSaveExpiresAt?: number;
-	/** Includes a pair with timed checks, whose counts can change while its row stays the same. */
+	/** Includes an authenticated pair, whose counts can change while its row stays the same. */
 	timedPairs?: true;
 	cost: {
 		credits: string | null;
