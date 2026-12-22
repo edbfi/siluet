@@ -230,7 +230,7 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 Offer Auto as a choice and keep the 720p 1:1 start. Changing what a new draft starts on without a documented default is the owner’s call.
 
-Keep Kling 4.5 Preview Auto held at both tiers. Kling follows any ratio named in the prompt and publishes no pixel sizes, so its limit would be a tier-label estimate. A pinned source that bounds the ratios a prompt can select would release it.
+Keep Kling 4.5 Preview Auto held at both tiers. [Kling](https://kling.ai/document-api/api/video/4-5-preview/text-to-video.md) first follows a ratio named in the prompt and publishes no pixel sizes, so its limit would be a tier-label estimate. A pinned source that bounds the ratios a prompt can select would release it.
 
 Keep Seedance 2 and 2.5 text Auto held. Their approved 1080p settings bind the whole row, so adding a choice would withdraw them until each approval is reissued.
 
