@@ -46,6 +46,7 @@ import {
 	pairMarkerPresent,
 	productionId,
 	saveEnd,
+	saveIntentEnabled,
 	sharedOriginal,
 	singleSaveEnabled,
 } from "./set-retry";
@@ -170,7 +171,7 @@ async function unverifiedVideoInput(tx: Pick<InstallationTransaction, "get">, jo
 export function saveIntentStore(installation: Installation, offlinePair?: () => boolean) {
 	const { use } = installation;
 	const enabled = () =>
-		sql`(${singleSaveEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))})`;
+		sql`(${saveIntentEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))})`;
 	// A layer can commit after the classifier's scan. Check again in the claim
 	// transaction, including its FIFO check, before admitting any replacement.
 	const waiting = () => sql`image_job.state='completed' AND image_job.save_due IS NOT NULL

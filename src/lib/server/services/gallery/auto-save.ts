@@ -58,7 +58,11 @@ import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
 import { requiresSaveInputProof, videoInputGuard } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
-import { pausedSharedVersion, sharedClosed } from "../queue/contracts/shared-video-binding";
+import {
+	pausedSharedVersion,
+	sharedClosed,
+	sharedVersion,
+} from "../queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../queue/contracts/shared-video-claim";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import {
@@ -347,7 +351,11 @@ export function createAutoSave(
 		if (isProductionH3(job.id)) return saveProfile(15);
 		// Single capture authenticates the job again at retrieval and classification.
 		if (isSharedOriginal(job.id)) {
-			if (!(await installation.use((db) => currentOriginal(db, job))))
+			// Seedance Pro has no Save profile yet. Never apply the HappyWan limits below to it.
+			if (
+				sharedVersion(job.binding) === 6 ||
+				!(await installation.use((db) => currentOriginal(db, job)))
+			)
 				throw new UnsupportedGalleryImage();
 			return happyWanPreviewTrial;
 		}

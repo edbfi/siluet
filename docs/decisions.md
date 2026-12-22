@@ -640,6 +640,8 @@ An invalid start time leaves the claim unstarted. Recovery marks it unknown. A f
 
 **Pro status updates in tests, 2026-12-22 (council).** In the direct fixture, record state changes, reported credits, delays and pauses only while the signed job, reservation and key remain current. Keep provider limits even after withdrawal. Failure closes the balance interval without another request. Leave a completed response unsettled until its first Save and recovery can be recorded safely. No build enables these updates.
 
+**Pro trial Save hold, 2026-12-22 (council).** A matching claim can authenticate a status reply before the worker knows the Pro limits. In stamped tests keep v6 transfers out of the ordinary Save queue, even when the binding suffix is damaged. Preserve the reservation until a worker can enforce the Pro profile. Until then a held result in these tests appears as a paused library on its job card but as saving in Activity, Jobs history totals and the Active filter. Reconcile all of them before a build exposes the trial.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.

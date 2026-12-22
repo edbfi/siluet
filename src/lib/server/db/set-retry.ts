@@ -97,9 +97,16 @@ export function sharedRoutingSql(stamp: string | null) {
 	const trials =
 		stamp === null ? sql`(${sharedProfile(1)} OR ${sharedProfile(6)})` : sharedProfile(1);
 	const offlineTrial = sql`(${sharedOriginal} AND ${trials} AND NOT ${pairMarkerPresent})`;
-	return { originalWorkEnabled, offlineTrial };
+	// A stamped archive can record Pro status before Save supports its video limits.
+	// Preserve the reservation even if the binding's digest is damaged.
+	const saveIntentEnabled =
+		stamp === null
+			? singleSaveEnabled
+			: sql`(${singleSaveEnabled} AND NOT (${sharedOriginal} AND coalesce(instr(image_job.binding,${sharedSinglePrefix(6)}),0)=1))`;
+	return { originalWorkEnabled, offlineTrial, saveIntentEnabled };
 }
-export const { originalWorkEnabled, offlineTrial } = sharedRoutingSql(activeSeedanceStamp);
+export const { originalWorkEnabled, offlineTrial, saveIntentEnabled } =
+	sharedRoutingSql(activeSeedanceStamp);
 
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.
  * GLOB and json_valid read only the prefix before an embedded NUL. */
