@@ -88,7 +88,8 @@ async function request(
 		refuse();
 	const copy = checkedHeaders(headers, post);
 	const payload = post ? { keepalive: false, body: checkedBody(init.body, !!trial) } : {};
-	if ((trial && trial.allowed() !== true) || signal.aborted) refuse();
+	const allowed = trial?.allowed;
+	if (signal.aborted || (allowed && (allowed() !== true || signal.aborted))) refuse();
 	return fetchSeedanceFixture(
 		url,
 		{

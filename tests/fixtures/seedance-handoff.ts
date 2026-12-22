@@ -45,7 +45,10 @@ Object.defineProperty(globalThis, Symbol.for("siluet.fixture.seedance"), {
 assert.equal(handoff(submit), null);
 assert(bindSeedancePreload(stamp));
 assert.equal(
-	withSeedanceRequest(submit, () => false),
+	withSeedanceRequest(submit, function (this: { sent?: () => void } | undefined) {
+		this?.sent?.();
+		return false;
+	}),
 	null,
 );
 assert.equal(
@@ -164,7 +167,7 @@ const media = seedanceMedia(shutdown.signal);
 const video = "https://93.184.216.34/result/video?signature=derived-private";
 const download = (url = video) => mediaResponse(url, media, AbortSignal.timeout(2000));
 reply = async () => new Response("clip");
-await assert.rejects(download(video + "-changed"));
+await assert.rejects(download(`${video}-changed`));
 await assert.rejects(media.resolve("example.com"));
 assert.equal(calls, 7);
 assert.equal(await (await download()).text(), "clip");
