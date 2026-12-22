@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { h3MaxShape } from "../../../../../tests/fixtures/video/real-clips";
 import type { DeliveryFixture } from "../gallery/original-delivery.fixture";
@@ -22,7 +23,7 @@ const good = h3MaxShape();
 const damaged = good.subarray(0, -5000);
 const cutoff = JSON.stringify({ retryUntil: due + day });
 
-async function build(command: Command) {
+async function build(command: Command, temporary = command.directory) {
 	const child = Bun.spawn(
 		[
 			process.execPath,
@@ -33,7 +34,7 @@ async function build(command: Command) {
 			stdout: "pipe",
 			stderr: "pipe",
 			// A killed process leaves its temporary database behind. Keep it in the fixture.
-			env: { ...process.env, TMPDIR: command.directory },
+			env: { ...process.env, TMPDIR: temporary },
 			timeout: 30_000,
 		},
 	);
@@ -96,14 +97,21 @@ async function restartAfter(f: DeliveryFixture, point: CrashPoint, name: Build) 
 	if (reading) expect(crashed.said("request")).toEqual([]);
 	expect(crashed.said("crash"), crashed.error).toEqual([point]);
 	expect(crashed.signal).toBe("SIGKILL");
-	const left = (await readdir(command.directory)).flatMap(
-		(file) => /^(capture|original|gallery)(?=-)/.exec(file)?.[0] ?? [],
-	);
+	const names = await readdir(command.directory);
+	const left = names.flatMap((file) => /^(capture|original|gallery)(?=-)/.exec(file)?.[0] ?? []);
+	if (point === "part of the body written") {
+		const [part = ""] = names.filter((file) => file.startsWith("capture-"));
+		const { size } = Bun.file(join(command.directory, part));
+		expect(size).toBeGreaterThan(0);
+		expect(size).toBeLessThan(good.length);
+	}
 	const now = command.now + 4 * hour;
 	const report = await finish({ ...command, stamp: stampOf(name, command.stamp), now });
 	return {
 		left: left.sort(),
 		now,
+		/** Restart once more in the owning build, after `name` has tidied up. */
+		back: () => finish({ ...command, now: now + 4 * hour }),
 		refused: digest(await Bun.file(paths.refused).bytes()),
 		...report,
 	};
@@ -130,6 +138,23 @@ const saved = {
 const nothing = { originals: [], removals: 0, gallery: [], files: [] };
 const reserved = [{ attempt: 1, bytes: capture.bytes }];
 const place = [{ attempt: 0, bytes: 0 }];
+const removedRow = {
+	...nothing,
+	job: { ...idle, save_hold: "removed" as const, save_outcome: null },
+	charges: [],
+};
+const refusedFile = (bytes: string) => ({
+	...nothing,
+	job: saved.job,
+	charges: [],
+	originals: [row("unsupported", 0, null)],
+	files: files(["original"], bytes),
+});
+/** How the owning build ends every case, at once or after another build started first. */
+function ending(point: CrashPoint, refused: string) {
+	if (/^remov/.test(point) && point !== "removal uncommitted") return removedRow;
+	return /^refusal/.test(point) ? refusedFile(refused) : saved;
+}
 
 stampedSuite("Seedance Pro crash recovery", () => {
 	const covered = new Set<CrashPoint>();
@@ -145,6 +170,12 @@ stampedSuite("Seedance Pro crash recovery", () => {
 				const run = await restartAfter(f, point, name);
 				expect(run.left).toEqual(left);
 				check(run, name, point);
+				const own = name === "this build";
+				const { finished, requests } = own ? run : await run.back();
+				expect(finished).toEqual(ending(point, run.refused));
+				// Another build never downloads, so the owner still has to when no file was committed.
+				if (!own)
+					expect(requests).toEqual(run.recovered.job.save_due ? ["status", "download"] : []);
 				await f.reopenInstallation();
 			});
 		}
@@ -217,13 +248,7 @@ stampedSuite("Seedance Pro crash recovery", () => {
 			expect(requests).toEqual([]);
 			if (name !== "this build") expect(finished).toEqual({ ...waiting, charges: [] });
 			else if (!refusal) expect(finished).toEqual(saved);
-			else
-				expect(finished).toEqual({
-					...waiting,
-					job: saved.job,
-					charges: [],
-					originals: [row("unsupported", 0, null)],
-				});
+			else expect(finished).toEqual(refusedFile(refused));
 		},
 	);
 
@@ -295,13 +320,7 @@ stampedSuite("Seedance Pro crash recovery", () => {
 		[["refusal committed", ["original"]]],
 		"a refused file is kept by any restart",
 		({ finished, requests, refused }) => {
-			expect(finished).toEqual({
-				...nothing,
-				job: saved.job,
-				charges: [],
-				originals: [row("unsupported", 0, null)],
-				files: files(["original"], refused),
-			});
+			expect(finished).toEqual(refusedFile(refused));
 			expect(requests).toEqual([]);
 		},
 	);
@@ -315,13 +334,8 @@ stampedSuite("Seedance Pro crash recovery", () => {
 		],
 		"startup finishes a removal in any build",
 		({ recovered, finished, requests }) => {
-			const removed = {
-				...nothing,
-				job: { ...saved.job, save_hold: "removed" as const },
-				charges: [],
-			};
-			expect(recovered).toEqual(removed);
-			expect(finished).toEqual(removed);
+			expect(recovered).toEqual(removedRow);
+			expect(finished).toEqual(removedRow);
 			expect(requests).toEqual([]);
 		},
 	);
@@ -373,10 +387,14 @@ stampedSuite("Seedance Pro crash recovery", () => {
 	test("the crash fixture refuses any other directory", async () => {
 		await using f = await openDelivery();
 		const { command } = await closedTrial(f);
+		const refuses = async (temporary?: string) => {
+			const { code, error } = await build(command, temporary);
+			expect(code).toBe(1);
+			expect(error).toContain("Not a crash fixture directory.");
+		};
+		await refuses(tmpdir());
 		await rm(join(command.directory, marker));
-		const { code, error } = await build(command);
-		expect(code).toBe(1);
-		expect(error).toContain("Not a crash fixture directory.");
+		await refuses();
 	});
 
 	/** Save once, damage the files while nothing runs, then restart. */
@@ -396,7 +414,12 @@ stampedSuite("Seedance Pro crash recovery", () => {
 				const stamp = stampOf(name, command.stamp);
 				const other = await finish({ ...command, stamp, retry });
 				expect(other, name).toMatchObject({ retried: false, requests: [] });
-				expect(other.finished.files, name).toEqual(files(["original"], whole));
+				// It may only record the loss.
+				expect(other.finished, name).toEqual({
+					...saved,
+					gallery: ["unavailable"],
+					files: files(["original"], whole),
+				});
 			}
 			const restored = await finish({ ...command, retry });
 			expect(restored).toMatchObject({ retried: true, requests: [] });
@@ -413,6 +436,12 @@ stampedSuite("Seedance Pro crash recovery", () => {
 			const stamp = stampOf(name, command.stamp);
 			const other = await finish({ ...command, stamp, retry: "download" });
 			expect(other, name).toMatchObject({ retried: false, requests: [] });
+			expect(other.finished, name).toEqual({
+				...saved,
+				originals: [{ ...row("verified", 0, good), available: 0 }],
+				gallery: ["unavailable"],
+				files: [],
+			});
 		}
 		const restored = await finish({ ...command, retry: "download" });
 		expect(restored).toMatchObject({ retried: true, requests: ["status", "download"] });
@@ -435,9 +464,8 @@ stampedSuite("Seedance Pro crash recovery", () => {
 		after: object;
 		retry?: "download" | "preview";
 		requests: string[];
-		finished: object;
+		finished: Snapshot;
 	};
-	const removedRow = { ...nothing, job: { ...saved.job, save_hold: "removed" }, charges: [] };
 	const faults: Fault[] = [
 		{
 			name: "a full disk before capture, with a partial file that cannot be deleted",
@@ -493,7 +521,7 @@ stampedSuite("Seedance Pro crash recovery", () => {
 			// Any build may clean up. Only this one may save or publish.
 			if (next === "this build" || !retry) {
 				expect(restarted).toMatchObject({ requests, ...(retry && { retried: true }) });
-				expect(restarted.finished).toEqual(finished as Snapshot);
+				expect(restarted.finished).toEqual(finished);
 			} else {
 				expect(restarted).toMatchObject({ requests: [], retried: false });
 				expect(restarted.finished).toMatchObject(after);
