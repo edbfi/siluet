@@ -507,11 +507,46 @@ test("an unreadable job stops at its last known cutoff", async () => {
 	d.lookup = unavailable;
 	for (const wait of [5000, 1000, 2000, 4000]) await step(wait);
 	expect(timers.size).toBe(0);
-	// Starting the timer again does not forget it.
+	// Arming the timer again does not forget it.
 	d.time = now + 16000;
 	await arm();
 	expect(timers.size).toBe(0);
 	expect(d.reads).toBe(0);
+});
+
+test("a restart keeps the listed cutoff when the next lookup fails", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c, timers } = h;
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET expires_at=${now + 6500} WHERE id=${h.id}`),
+	);
+	c.time = now + 5000;
+	const { use } = f.db;
+	let storage: "ready" | "listed" | "failed once" | "down" = "ready";
+	f.db.use = async (work) => {
+		if (storage === "listed" || storage === "down") {
+			if (storage === "listed") storage = "failed once";
+			throw Error("unavailable");
+		}
+		const result = await use(work);
+		// The first lookup after startup lists the job is the timer's own.
+		if (storage === "ready" && Array.isArray(result) && result.some((row) => row?.id === h.id))
+			storage = "listed";
+		return result;
+	};
+	try {
+		await h.restart();
+		expect(String(storage)).toBe("failed once");
+		storage = "down";
+		const wake = h.tick(c.time + 1000);
+		c.time += 1000;
+		await wake();
+		expect(timers.size).toBe(0);
+	} finally {
+		f.db.use = use;
+	}
+	expect(c.reads).toBe(0);
 });
 
 test.each([

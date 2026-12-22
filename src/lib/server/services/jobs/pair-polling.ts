@@ -143,6 +143,11 @@ export function pairPolling<T>(
 	}
 	return {
 		arm,
+		// The caller has just read this job. Keep its cutoff in case the next lookup fails.
+		start(job: ImageJob) {
+			cycles.set(job.id, cycleSpan(job));
+			return arm(job.id);
+		},
 		state(id: string, at: number): "checking" | number | null {
 			if (!enabled() || !validTime(at)) return null;
 			const entry = entries.get(id);
