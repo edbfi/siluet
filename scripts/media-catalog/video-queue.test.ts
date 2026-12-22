@@ -4,6 +4,7 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
+import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	compactVideoCells,
@@ -163,6 +164,28 @@ test.each([
 	expect(
 		queueRow(derive(model, { pages: { ...rest, [pageUrl]: { ...found, sha256: stale } } }), text),
 	).toBe("no evidence of one output");
+});
+
+test("a changed catalog schema holds an operation instead of reopening its excluded values", () => {
+	const reopened = (operation: string) => {
+		const model = "seedance-2-fast";
+		const current = queueRow(row(model), operation as "text-to-video");
+		if (typeof current === "string") throw new Error(current);
+		expect(JSON.stringify(current)).not.toContain("1080p");
+		return queueRow({ ...row(model), catalog: "stale" }, operation as "text-to-video");
+	};
+	for (const operation of row("seedance-2-fast").operations)
+		expect([operation, reopened(operation)]).toEqual([
+			operation,
+			"reviewed limits need a new schema review",
+		]);
+	// Every reviewed limit on a row that queues fails closed the same way.
+	for (const { model, operation } of reviewedOverrides) {
+		const source = row(model);
+		if (typeof queueRow(source, operation as "text-to-video") === "string") continue;
+		const changed = queueRow({ ...source, catalog: "stale" }, operation as "text-to-video");
+		expect([model, operation, typeof changed]).toEqual([model, operation, "string"]);
+	}
 });
 
 test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {

@@ -24,6 +24,7 @@ import {
 	translator,
 	translatorCatalogSchema,
 } from "../../src/lib/server/providers/poyo/catalog/image/translator";
+import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
@@ -1040,6 +1041,16 @@ function buildQueueRow(
 			reviewedRules,
 			key,
 		).length;
+	// A limit reviewed against another schema no longer narrows, which would offer what it removed.
+	if (
+		reviewedOverrides.some(
+			(limit) =>
+				limit.model === row.model &&
+				limit.operation === operation &&
+				limit.schemaSha256 !== row.catalog,
+		)
+	)
+		return "reviewed limits need a new schema review";
 	if (row.pending.length) return row.pending[0];
 	const own = row.operationPending?.[operation];
 	if (own?.length) return own[0];
