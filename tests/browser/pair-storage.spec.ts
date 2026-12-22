@@ -174,6 +174,8 @@ test("the polling archive requires its own preload and marker", async ({ page })
 				[marker, await storage(pair)],
 				[marker, await storage(single)],
 				[altered, own],
+				[`p15\n${marker.slice(-36)}`, own],
+				[`v15\n${marker.slice(-36)}`, own],
 			] as const) {
 				await writeFile(path, content);
 				const before = await snapshot(directory);
