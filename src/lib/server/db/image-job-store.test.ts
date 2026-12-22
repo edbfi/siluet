@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { Glob } from "bun";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { now, openDelivery } from "../services/gallery/original-delivery.fixture";
 import {
 	hasCorrelation,
 	imageJobStore,
@@ -112,5 +113,25 @@ test("no business_id truthiness test remains outside the job helpers", async () 
 		"src/lib/server/db/extension-trial.ts": 1,
 		"src/lib/server/db/image-job-store.ts": 6,
 		"src/lib/server/db/installation-schema.ts": 2,
+	});
+});
+
+test("a refused dispatch check records its latest safe time", async () => {
+	await using f = await openDelivery();
+	const id = crypto.randomUUID();
+	await f.db.use((db) =>
+		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
+			VALUES(${id},${"a".repeat(64)},'poyo',1,'{"status":"unknown"}','submitting','gpt-image-2',${now})`),
+	);
+	const store = imageJobStore(f.db);
+	expect(await store.beginDispatch(id, "poyo", now + 10, async () => true)).toBeDefined();
+	const refuse = async () => ({ interruptedAt: now + 40 });
+	expect(await store.recordBefore(id, "20", now + 20, refuse)).toBeFalse();
+	expect(await store.get(id)).toMatchObject({
+		state: "rejected",
+		skipped: "interrupted",
+		submission_recorded_at: now + 40,
+		wallet_before: null,
+		wallet_open: 0,
 	});
 });

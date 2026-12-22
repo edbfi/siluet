@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { reserveDraftSend } from "../../db/draft-send";
-import type { Installation, InstallationTransaction } from "../../db/installation";
+import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { type PairDispatch, validPairTime } from "../../db/pair-dispatch";
 import { nextProviderStart, recordProviderStart, retryTime } from "../../db/provider-gate";
 import type { Submission } from "../../providers/image-job";
@@ -43,7 +43,14 @@ export function createSubmitGate(
 		post: () => Promise<Submission>,
 		reservation: {
 			job?: string;
-			offlineHandoff?: { pair: PairDispatch; ready: (time: number) => boolean };
+			offlineHandoff?:
+				| { pair: PairDispatch; ready: (time: number) => boolean }
+				| {
+						pro: (
+							db: StudioDatabase,
+						) => Promise<{ receipt: Promise<Submission>; time: number } | null>;
+						finish: (time: number) => number;
+				  };
 			allowed: (tx: InstallationTransaction, time: number) => Promise<boolean>;
 			blocked: (
 				tx: InstallationTransaction,
@@ -53,6 +60,8 @@ export function createSubmitGate(
 		},
 	) {
 		return withProviderSendLock(installation, provider, async () => {
+			const offline = reservation.offlineHandoff;
+			const pair = offline && "pair" in offline ? offline.pair : undefined;
 			const decision = await installation.use(async (db) => {
 				const reserved = await db.transaction(
 					async (tx) => {
@@ -71,7 +80,7 @@ export function createSubmitGate(
 							return { blocked: "cooldown", until } as const;
 						}
 						const draft = reservation.job
-							? await reserveDraftSend(tx, reservation.job, time, reservation.offlineHandoff?.pair)
+							? await reserveDraftSend(tx, reservation.job, time, pair)
 							: true;
 						if (!draft) {
 							await reservation.blocked(tx, "interrupted", null);
@@ -83,10 +92,14 @@ export function createSubmitGate(
 					{ behavior: "immediate" },
 				);
 				// Keep the connection through synchronous handoff, never through the reply.
-				if (reserved.blocked || !reservation.offlineHandoff) return reserved;
-				const time = now();
-				if (time < deadline && reservation.offlineHandoff.ready(time)) {
-					const receipt = post();
+				if (reserved.blocked || !offline) return reserved;
+				const sendPair = (ready: (time: number) => boolean) => {
+					const time = now();
+					return time < deadline && ready(time) ? { time, receipt: post() } : null;
+				};
+				const handoff = "pro" in offline ? await offline.pro(db) : sendPair(offline.ready);
+				if (handoff) {
+					const { time, receipt } = handoff;
 					// Count from the actual send, even when the reservation took most
 					// of the window. Release the connection before awaiting the reply.
 					if (time > reserved.time) {
@@ -123,10 +136,9 @@ export function createSubmitGate(
 			}
 			// Wait for the reply outside the database connection, still under the provider lock.
 			const result = await ("receipt" in decision ? decision.receipt : post());
-			const finished = now();
+			const finished = offline && "pro" in offline ? offline.finish(now()) : now();
 			let retryAt = 0;
 			if (result.kind === "throttled") {
-				const pair = reservation.offlineHandoff?.pair;
 				const base = pair && !validPairTime(pair, finished) ? pair.latest : finished;
 				retryAt = submitRetryAt(result.retryAfter, base, attempt, random);
 				await installation.use((db) =>

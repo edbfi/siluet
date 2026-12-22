@@ -54,7 +54,7 @@ export function videoDispatchCheck(
 	limits?: CaptureBudget,
 	proof?: string,
 ) {
-	return async (tx: InstallationTransaction) => {
+	return async (tx: Pick<InstallationTransaction, "get">) => {
 		const job = await tx.get<DispatchJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
 		if (!job || job.provider !== target.provider || sharedClosed(job)) return false;
 		const trial = isSeedanceTrialTarget(target);
