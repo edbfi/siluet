@@ -7,7 +7,7 @@ import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { retryTaskHolds } from "../../db/draft-send";
 import {
 	isExtensionRead,
-	isOpenTrial,
+	isOpenProTrial,
 	jobActionsClosed,
 	jobStatusClosed,
 } from "../../db/extension-trial";
@@ -214,7 +214,7 @@ export function createJobTracking(
 	const trials = createPolling(now, scheduleRead, (id) => supervise(checkTrial(id)));
 	async function checkTrial(id: string) {
 		const job = await store.get(id);
-		if (closed || !offlinePro || !job || !isOpenTrial(job)) return;
+		if (closed || !offlinePro || !job || !isOpenProTrial(job)) return;
 		const read = await readSeedanceTrial(
 			{
 				installation,
@@ -234,7 +234,7 @@ export function createJobTracking(
 		if (latest) scheduleTrial(latest, read === "sent" ? undefined : read.later);
 	}
 	function scheduleTrial(job: ImageJob, earliest?: number) {
-		if (offlinePro && isOpenTrial(job)) trials.schedule(job, earliest);
+		if (offlinePro && isOpenProTrial(job)) trials.schedule(job, earliest);
 	}
 	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
 	const holdQuery = queryHolds();

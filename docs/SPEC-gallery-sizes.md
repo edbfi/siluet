@@ -125,7 +125,7 @@ Each Review queues one trial. A second deliberate Review may queue another.
 | Shutdown | Cancel timers and wait for a sent check. Drop its reply. The next start reads again after the ten-second reservation |
 | Refresh | Not offered or mentioned while a trial is open. A posted Refresh sends nothing. Ordinary Refresh returns after completion |
 
-`jobStatusClosed` keeps guarding ordinary reads. The page ignores it for an open trial that `isOpenTrial` accepts. Lists use `originalWorkEnabled` in every build.
+`jobStatusClosed` keeps guarding ordinary reads. The page ignores it for an open trial that `isOpenProTrial` accepts. Lists use `originalWorkEnabled` in every build.
 
 **Stamp.** The builder writes `<commit> <tree> seedance-pro-candidate` into the constant, the preload record, the Queue option, the `wide-source` file and the `s15` marker.
 
