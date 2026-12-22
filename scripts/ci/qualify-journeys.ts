@@ -1,5 +1,6 @@
-// Runs the HappyWan pair journeys beside the local MP4 ones on Linux. Neither group records memory
-// or timings, and qualify.sh runs nothing else meanwhile. Never add a measured journey here.
+// Runs the HappyWan pair and Seedance Pro journeys beside the local MP4 ones on Linux. Neither
+// group records memory or timings, and qualify.sh runs nothing else meanwhile. Never add a
+// measured journey here.
 import { ok, strictEqual } from "node:assert";
 import { closeSync, openSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -12,7 +13,11 @@ strictEqual(process.platform, "linux");
 strictEqual(commit, process.env.GITHUB_SHA);
 strictEqual(commit, (await Bun.$`git rev-parse HEAD`.text()).trim());
 ok(engines.length, "Pass the installed browsers for the MP4 journeys.");
-for (const name of ["SILUET_WIDE_CANDIDATE", "SILUET_PAIR_CANDIDATE"])
+for (const name of [
+	"SILUET_WIDE_CANDIDATE",
+	"SILUET_PAIR_CANDIDATE",
+	"SILUET_SEEDANCE_PRO_CANDIDATE",
+])
 	ok(process.env[name], `${name} must name the archive built by qualify-wide.ts.`);
 
 const scratch = await mkdtemp(join(tmpdir(), "journeys-"));

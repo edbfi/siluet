@@ -1,18 +1,28 @@
 import { expect, test } from "bun:test";
 import { checkPairJourneys, pairJourneys } from "./pair-journeys";
+import { wideCases } from "./wide-measurement";
 
 type Listed = { file: string; specs: { title: string }[]; suites?: Listed[] };
 
-test("every spec file that needs a pair archive is qualified", async () => {
+test("every spec file that needs a pair or Pro archive is qualified", async () => {
 	const found: string[] = [];
 	for await (const file of new Bun.Glob("*.spec.ts").scan("tests/browser"))
 		if (
-			/test\.skip\(\s*!process\.env\.SILUET_PAIR_(POLL_)?CANDIDATE\b/.test(
+			/test\.skip\(\s*!process\.env\.SILUET_(PAIR|PAIR_POLL|SEEDANCE_PRO)_CANDIDATE\b/.test(
 				await Bun.file(`tests/browser/${file}`).text(),
 			)
 		)
 			found.push(file);
 	expect(found.sort()).toEqual(Object.keys(pairJourneys).sort());
+});
+
+test("every spec file that opens the Pro archive is run or measured", async () => {
+	const qualified = [...Object.keys(pairJourneys), ...wideCases("chromium").map((j) => j.file)];
+	const found: string[] = [];
+	for await (const file of new Bun.Glob("*.spec.ts").scan("tests/browser"))
+		if (/\bproBuild\(/.test(await Bun.file(`tests/browser/${file}`).text())) found.push(file);
+	expect(found.sort()).toEqual(["seedance-pro-save.spec.ts", "seedance-pro.spec.ts"]);
+	for (const file of found) expect(qualified).toContain(file);
 });
 
 test("the qualified pair journeys are exactly the ones Playwright finds", async () => {

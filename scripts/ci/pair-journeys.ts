@@ -1,7 +1,8 @@
 import { checkJourneys } from "./gallery-results";
 
-// The offline HappyWan pair journeys. A unit test compares this with Playwright's own list, so
-// adding, renaming or removing a journey fails on its PR until this list changes too.
+// The unmeasured HappyWan pair journeys and those of the Seedance Pro archive. A unit test compares
+// this with Playwright's own list, so adding, renaming or removing a journey fails on its PR until
+// this list changes too.
 export const pairJourneys: Readonly<Record<string, readonly string[]>> = {
 	"happywan-pair.spec.ts": [
 		"fresh Reviews of an unchanged HappyWan pair add two jobs with separate consent",
@@ -14,6 +15,14 @@ export const pairJourneys: Readonly<Record<string, readonly string[]>> = {
 		"claimed p15 refuses the opposite build before the recovery lock",
 		"claimed v15 refuses the opposite build before the recovery lock",
 		"the polling archive requires its own preload and marker",
+	],
+	"seedance-pro.spec.ts": [
+		"the Pro archive requires its own preload, stamp and marker",
+		"the Pro archive never starts with another stamp",
+		"uploads, ToAPIs Connect and its model list stop when fetch is replaced",
+		"a trial goes from the composer to a saved file that plays offline",
+		"a trial too large to preview keeps its original for a warned export",
+		"a trial being sent and one being checked stop when fetch is replaced",
 	],
 };
 

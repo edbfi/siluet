@@ -71,10 +71,14 @@ bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
 export SILUET_WIDE_CONTROL="$scratch/shared-control"
 bash scripts/ci/qualify-toapis-video.sh "$runner"
 bash scripts/ci/qualify-gallery-capture.sh "$commit" "${browsers[@]}"
-# Only these two runners see the pair archives.
-pair_archives=(SILUET_WIDE_CANDIDATE="$scratch/shared-video" SILUET_PAIR_CANDIDATE="$scratch/pair-candidate")
+# Only these two runners see the pair and Pro archives.
+archives=(
+  SILUET_WIDE_CANDIDATE="$scratch/shared-video"
+  SILUET_PAIR_CANDIDATE="$scratch/pair-candidate"
+  SILUET_SEEDANCE_PRO_CANDIDATE="$scratch/seedance-pro-candidate"
+)
 if [[ "$runner" == linux/* ]]; then
-  env "${pair_archives[@]}" bun scripts/ci/qualify-wide.ts "$commit" "${browsers[@]}"
+  env "${archives[@]}" bun scripts/ci/qualify-wide.ts "$commit" "${browsers[@]}"
 fi
 # Linux x64 runs the full Gallery suite below.
 if [[ "$runner" != linux/x64 ]]; then
@@ -85,10 +89,10 @@ if [[ "$runner" != linux/x64 ]]; then
     --forbid-only --reporter=list --output=test-results/gallery-tiles
 fi
 if [[ "$runner" == linux/* ]]; then
-  # The MP4 and HappyWan pair journeys overlap. No measured journey may join them.
+  # The MP4 journeys overlap the HappyWan pair and Seedance Pro ones. No measured journey may join them.
   engines=(chromium)
   if [[ "$runner" == linux/x64 ]]; then engines+=(firefox); fi
-  env "${pair_archives[@]}" bun scripts/ci/qualify-journeys.ts "$commit" "${engines[@]}"
+  env "${archives[@]}" bun scripts/ci/qualify-journeys.ts "$commit" "${engines[@]}"
 fi
 case "$runner" in
   linux/x64) bash scripts/ci/browser-regression.sh ;;

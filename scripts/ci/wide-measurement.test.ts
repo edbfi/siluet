@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { seedanceProClips } from "../../tests/fixtures/video/seedance-pro";
 import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/video/wide-journey";
 import { wideClips } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
@@ -52,12 +53,22 @@ test("one isolated pass must supply one matching reading on the first attempt", 
 		expect(() => check({ tests: [{ ...attempt, ...change }] })).toThrow();
 });
 
-test("only Chromium repeats the two isolated automatic Saves", () => {
+test("only Chromium repeats the isolated automatic Saves, and every engine plays both Pro extremes", () => {
 	for (const name of ["chromium", "firefox", "webkit"]) {
 		const journeys = wideCases(name);
-		expect(journeys.filter(({ file }) => file === "wide-save.spec.ts")).toHaveLength(
-			name === "chromium" ? 2 : 0,
-		);
+		const chromium = name === "chromium";
+		expect(journeys).toHaveLength(chromium ? 26 : 17);
+		expect(new Set(journeys.map(({ title }) => title)).size).toBe(journeys.length);
+		for (const file of ["wide-save.spec.ts", "seedance-pro-save.spec.ts"])
+			expect(journeys.filter((j) => j.file === file)).toHaveLength(chromium ? 2 : 0);
+		const pro: string[] = journeys.filter((j) => j.clip?.seconds === 11).map(({ title }) => title);
+		expect(pro).toEqual([
+			"Gallery plays 2176 × 960 for 11s without a provider key",
+			"Gallery plays 960 × 2176 for 11s without a provider key",
+			...(chromium
+				? ["Seedance Pro automatic Save landscape", "Seedance Pro automatic Save portrait"]
+				: []),
+		]);
 	}
 });
 
@@ -72,7 +83,8 @@ const play = {
 };
 const refusal = { ...play, decoder: { baseline: "", wide: "" }, played: false, timings: null };
 
-function checkPlayback(data: object, expected: (typeof wideClips)[number], browserName: string) {
+type Clip = ReturnType<typeof wideCases>[number]["clip"];
+function checkPlayback(data: object, expected: Clip, browserName: string) {
 	const [playback] = wideCases(browserName).filter(
 		(j) => j.prefix === "GALLERY-WIDE-PLAYBACK" && j.clip === expected,
 	);
@@ -115,6 +127,36 @@ test("playback enforces its browser limit and a refusal needs its own calibratio
 	])
 		expect(() => checkPlayback({ ...play, ...patch }, clip, engine)).toThrow();
 });
+
+test.each(["landscape", "portrait"] as const)(
+	"Pro %s playback is measured in every engine under the wide browser limit",
+	(mode) => {
+		const expected = seedanceProClips[mode];
+		const peakBytes = wideCeilingsMiB[`playback.${mode}.browser`] * 2 ** 20;
+		const good = { ...play, clip: expected, browserRSS: { ...browserRSS, peakBytes } };
+		for (const name of ["chromium", "firefox", "webkit"]) {
+			checkPlayback(good, expected, name);
+			const over = { ...browserRSS, peakBytes: peakBytes + 1 };
+			expect(() => checkPlayback({ ...good, browserRSS: over }, expected, name)).toThrow(
+				/exceeded/,
+			);
+			for (const patch of [
+				// An unmeasured Pro playback must never pass as a short clip would.
+				{ browserRSS: null },
+				{ browserRSS: { ...browserRSS, peakBytes, samples: 1 } },
+				{ clip: { ...expected, seconds: 46 } },
+				{ clip: seedanceProClips.control },
+				{ build: "seedance-pro-candidate" },
+				{ timings: null },
+				{ played: false },
+			])
+				expect(() => checkPlayback({ ...good, ...patch }, expected, name)).toThrow();
+		}
+		expect(() => checkPlayback({ ...refusal, clip: expected }, expected, "firefox")).toThrow(
+			/No Linux calibration/,
+		);
+	},
+);
 
 test("four complete range streams must overlap export and release the cancelled reservation", () => {
 	const [delivery] = wideCases(engine).filter((j) => j.prefix === "GALLERY-WIDE-DELIVERY");
@@ -216,3 +258,63 @@ test("isolated Save binds its guarded build, invocation, fixture and fresh proce
 	])
 		expect(() => check(patch)).toThrow();
 });
+
+test.each(["landscape", "portrait"] as const)(
+	"Pro %s Save needs its own build, 11 s fixture and balance count",
+	(mode) => {
+		const [pro] = wideCases(engine).filter(
+			({ file, title }) => file === "seedance-pro-save.spec.ts" && title.endsWith(mode),
+		);
+		const limit = wideCeilingsMiB[`save.${mode}.server`] * 2 ** 20;
+		const fixture = {
+			...seedanceProClips[mode],
+			bytes: 64 * 2 ** 20,
+			moovBytes: 4 * 2 ** 20,
+			videoSamples: 660,
+			audioSamples: 567,
+		};
+		const record = {
+			...saveRecord,
+			journey: pro.title,
+			mode,
+			build: "seedance-pro-candidate",
+			fixture,
+			calls: { submits: 1, status: 1, downloads: 1, balance: 2 },
+			serverPeakBytes: limit,
+		};
+		const check = (patch: object, pids = new Set<number>()) =>
+			checkWideJourney({ ...record, ...patch }, pro, metadata, invocation, pids);
+		const pids = new Set<number>();
+		check({}, pids);
+		expect(() => check({}, pids)).toThrow(/fresh/);
+		expect(() => check({ serverPeakBytes: limit + 1 })).toThrow(/exceeded/);
+		for (const patch of [
+			{ serverPeakBytes: undefined },
+			{ serverPeakBytes: 0 },
+			{ build: "shared-video" },
+			{ mode: mode === "landscape" ? "portrait" : "landscape" },
+			{ journey: save.title },
+			{ fixture: { ...fixture, videoSamples: 2760 } },
+			{ fixture: { ...fixture, audioSamples: 2317 } },
+			{ fixture: { ...fixture, seconds: 46 } },
+			{ fixture: { ...fixture, sha256: seedanceProClips.control.sha256 } },
+			{ calls: { ...record.calls, balance: 3 } },
+			{ calls: { ...record.calls, balance: 1 } },
+			{ calls: { ...record.calls, status: 2 } },
+			{ calls: { ...record.calls, downloads: 2 } },
+			{ calls: { ...record.calls, submits: 2 } },
+			{ viewing: "explicit refusal" },
+		])
+			expect(() => check(patch)).toThrow();
+		// The HappyWan rows keep their own counts.
+		expect(() =>
+			checkWideJourney(
+				{ ...saveRecord, calls: { ...saveRecord.calls, balance: 2 } },
+				save,
+				metadata,
+				invocation,
+				new Set(),
+			),
+		).toThrow();
+	},
+);

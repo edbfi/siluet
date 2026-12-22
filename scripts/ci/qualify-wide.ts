@@ -42,7 +42,7 @@ async function run(browserName: "chromium" | "firefox" | "webkit") {
 	const journeys = wideCases(browserName);
 	strictEqual(
 		new Set(journeys.map(({ title }) => title)).size,
-		browserName === "chromium" ? 22 : 15,
+		browserName === "chromium" ? 26 : 17,
 	);
 	for (const journey of journeys) {
 		const invocation = crypto.randomUUID();
@@ -92,10 +92,11 @@ try {
 		["shared-control", "SILUET_WIDE_CONTROL"],
 		["shared-video", "SILUET_WIDE_CANDIDATE"],
 		["pair-candidate", "SILUET_PAIR_CANDIDATE"],
+		["seedance-pro-candidate", "SILUET_SEEDANCE_PRO_CANDIDATE"],
 	] as const) {
 		// Standalone runs also need the ordinary build normally supplied by qualify.sh.
 		if (mode === "shared-control" && process.env[name]) continue;
-		// qualify.sh names the other two so the pair journeys can reuse them.
+		// qualify.sh names the others so the unmeasured journeys can reuse them.
 		const target = process.env[name] || join(scratch, mode);
 		process.env[name] = target;
 		await mkdir(target);

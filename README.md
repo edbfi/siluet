@@ -141,9 +141,9 @@ Start in a clean checkout with dependencies and Chromium installed. The fixture 
   done
   bun run --bun test:browser tests/browser/pair-storage.spec.ts tests/browser/happywan-pair.spec.ts tests/browser/happywan-polling.spec.ts tests/browser/seedance-pro.spec.ts --project=chromium --workers=1 --retries=0 --forbid-only
   export SILUET_WIDE_SAVE=1 SILUET_WIDE_MIXED_TEST=1
-  for spec in wide-save gallery-wide-mixed; do
+  for spec in wide-save seedance-pro-save gallery-wide-mixed; do
     for title in ordinary landscape portrait; do
-      if [ "$spec" = wide-save ] && [ "$title" = ordinary ]; then continue; fi
+      if [ "$spec" != gallery-wide-mixed ] && [ "$title" = ordinary ]; then continue; fi
       SILUET_WIDE_INVOCATION=$(bun -p 'crypto.randomUUID()') \
         bun run --bun test:browser "tests/browser/$spec.spec.ts" --project=chromium \
         --grep " $title$" --workers=1 --retries=0 --forbid-only
@@ -156,7 +156,7 @@ Save uses Chromium. To repeat mixed export in Firefox or WebKit, run only the `g
 
 </details>
 
-**Qualification** runs weekly and on demand in Actions. Linux x64 runs extended Bun tests, selected Chromium and Firefox journeys, focused WebKit tests and a frozen install of the Apple Silicon packages without running their code. Both Linux architectures exercise media budgets, native code and recovery. Both also run the offline HappyWan pair journeys in Chromium, beside the local MP4 journeys. The run fails unless every journey in `scripts/ci/pair-journeys.ts` passes on its first attempt. The workflow also audits dependencies and checks published pricing.
+**Qualification** runs weekly and on demand in Actions. Linux x64 runs extended Bun tests, selected Chromium and Firefox journeys, focused WebKit tests and a frozen install of the Apple Silicon packages without running their code. Both Linux architectures exercise media budgets, native code and recovery. Both also run the offline HappyWan pair and Seedance Pro journeys in Chromium, beside the local MP4 journeys. The run fails unless every journey in `scripts/ci/pair-journeys.ts` passes on its first attempt. The workflow also audits dependencies and checks published pricing.
 
 Before admitting a new or wider media profile, run **Qualification** on the candidate and record both Linux results under [D8](docs/decisions.md#d8--linux-and-macos-only). Development and dependency updates need no Mac.
 
