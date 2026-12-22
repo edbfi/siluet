@@ -1,5 +1,6 @@
 <script lang="ts">
 import { untrack } from "svelte";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import type { SeedreamOperation } from "#lib/shared/image-studio/seedream.ts";
 import { css } from "#styled-system/css";
 import {
@@ -17,21 +18,20 @@ let {
 	operation,
 	error,
 	hint,
+	copy,
 }: {
 	prompt: string;
 	onEdit: () => void;
 	operation: SeedreamOperation;
 	error?: string;
 	hint?: string;
+	copy: ImageReviewGuidance["fields"]["prompt"];
 } = $props();
 const id = $props.id();
 let promptTouched = $state(untrack(() => prompt.length > 0));
 let promptField: HTMLTextAreaElement;
 function useExample() {
-	const example =
-		operation === "generate"
-			? "An amber signal lamp on a rocky tidal shelf at blue hour. Dark coastal hills silhouette the horizon over rippling water."
-			: "Warm the horizon to copper and keep the amber lamp in place. Let the warmer light reflect across the water.";
+	const { example } = copy[operation];
 	if (prompt !== example) {
 		onEdit();
 		prompt = example;
@@ -81,9 +81,7 @@ function useExample() {
 		onblur={() => {
 			promptTouched = true;
 		}}
-		placeholder={operation === "edit"
-			? "Describe what should change and what should stay the same."
-			: "Describe the subject, setting, and light."}
+		placeholder={copy[operation].placeholder}
 	></textarea>
 	{#if promptTouched && error}
 		<p class={requestError} id={`${id}-prompt-help`}>{error}</p>

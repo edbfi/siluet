@@ -39,6 +39,28 @@ export const imageReviewGuidance = {
 		restriction:
 			"ToAPIs may use a fallback when your account and region are eligible. Fallback is unavailable in mainland China and China sales regions.",
 	},
+	fields: {
+		prompt: {
+			generate: {
+				example:
+					"An amber signal lamp on a rocky tidal shelf at blue hour. Dark coastal hills silhouette the horizon over rippling water.",
+				placeholder: "Describe the subject, setting, and light.",
+			},
+			edit: {
+				example:
+					"Warm the horizon to copper and keep the amber lamp in place. Let the warmer light reflect across the water.",
+				placeholder: "Describe what should change and what should stay the same.",
+			},
+		},
+		zImageSource:
+			"Poyo.ai checks the format, size and reachability of one public JPEG, PNG or WebP image up to 10 MB.",
+		safety:
+			"Choose a threshold to set a method. Model default leaves a setting out. ToAPIs does not document the defaults.",
+		maskOrder: "Remove guides before the mask and the mask before the source.",
+		element: "Add a frontal view and 1–3 other angles of the same subject.",
+		elementsMoved: "Element numbers changed. Check the tags in your prompt.",
+		clears: "Changing operation clears attached images and links.",
+	},
 	zImage: { generate: zImageDisclosure("generate"), edit: zImageDisclosure("edit") },
 
 	connect: "Connect Poyo.ai or ToAPIs in Settings to queue.",
@@ -65,6 +87,20 @@ export const imageReviewGuidance = {
 	batch: "Each request runs independently. Initial batch estimates exclude retries.",
 	preview: "Complete the request to preview its JSON.",
 	previewConnect: "Connect an API provider to preview this request.",
+	poyoAccess: "The balance check accepted this key. Access to this model is unconfirmed.",
+	checkAccess: "Review the request to check this key's access to the model.",
+	media: "Complete the request to review the media.",
+	noFormat: "The provider's choice. This model has no output format option.",
+	expectedType: "Complete the request to see the expected type.",
+	resend:
+		"Retry sends the same Queue request. If it was already accepted, Retry returns the original job.",
+	reviewTab: "Open the Review tab to queue this request.",
+	confirmTerms: "Review the completed request to confirm its current terms.",
+	confirm: {
+		both: "Confirm that filtering is up to Poyo.ai and the unknown cost before queuing.",
+		acknowledgement: "Confirm that filtering is up to Poyo.ai before queuing.",
+		cost: "Confirm the unknown cost before queuing.",
+	},
 	access: "Queue needs the model access shown under Route evidence.",
 	uploadCost: "Accept the new upload cost to queue.",
 	fallback:

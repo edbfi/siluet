@@ -512,6 +512,7 @@ $effect(() => {
 			{#if heldPrefill && composer.model === "seedream-5.5"}
 				<!-- A prompt edit alone must not remember the fallback model as a selection. -->
 				<ImagePrompt
+					copy={reviewCatalog.review.fields.prompt}
 					bind:prompt={composer.request.prompt}
 					operation="generate"
 					onEdit={cancelPrefill}
@@ -529,6 +530,7 @@ $effect(() => {
 						<SeedreamFields
 							choices={data.seedreamChoices}
 							guidance={reviewCatalog.review.seedream}
+							prompts={reviewCatalog.review.fields.prompt}
 							onEdit={editDraft}
 							{keepProvider}
 							eligibleProviders={data.eligibleProviders}
@@ -554,6 +556,7 @@ $effect(() => {
 								bind:ratioSource
 								row={derivedRow}
 								guidance={reviewCatalog.guidanceFor(derivedRow.key)}
+								copy={reviewCatalog.review.fields}
 								operations={derivedOffered}
 								onOperation={chooseOperation}
 								focusOperation={operationFocus}
@@ -566,6 +569,7 @@ $effect(() => {
 						{/key}
 					{:else if composer.model === "z-image"}
 						<ZImageFields
+							copy={reviewCatalog.review.fields}
 							onEdit={editDraft}
 							bind:draft={composer.request}
 							bind:privateName={composer.privateName}

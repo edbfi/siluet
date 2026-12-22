@@ -80,6 +80,7 @@ const providerRadio = css({
 let {
 	choices,
 	guidance,
+	prompts,
 	eligibleProviders,
 	onEdit,
 	unavailableProviders,
@@ -96,6 +97,7 @@ let {
 }: {
 	choices: SeedreamChoices;
 	guidance: ImageReviewGuidance["seedream"];
+	prompts: ImageReviewGuidance["fields"]["prompt"];
 	eligibleProviders: readonly SeedreamProvider[];
 	onEdit: () => void;
 	unavailableProviders: readonly string[];
@@ -256,6 +258,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 </p>
 
 <ImagePrompt
+	copy={prompts}
 	bind:prompt={draft.prompt}
 	{onEdit}
 	operation={draft.operation}

@@ -73,6 +73,7 @@ import { editDisclosure } from "./edit-disclosure";
 import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { colorPreference, isRecraftRaster, parseColor } from "./recraft-colors";
 import { isLocalizedKey } from "./references";
+import type { ImageReviewGuidance } from "./review-guidance";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 export const poyoSchemaSentence = (revision: string, publishedAt: string) =>
@@ -771,9 +772,10 @@ export function refusedValues(row: ReviewedRow, options: Readonly<Record<string,
  * The hint under a Queue that cannot queue yet: which confirmation is missing (R3.3). With neither
  * missing it keeps the shipped cost hint.
  */
-export function queueHint(missing: { readonly acknowledgement: boolean; readonly cost: boolean }) {
-	if (missing.acknowledgement && missing.cost)
-		return "Confirm that filtering is up to Poyo.ai and the unknown cost before queuing.";
-	if (missing.acknowledgement) return "Confirm that filtering is up to Poyo.ai before queuing.";
-	return "Confirm the unknown cost before queuing.";
+export function queueHint(
+	missing: { readonly acknowledgement: boolean; readonly cost: boolean },
+	copy: ImageReviewGuidance["confirm"],
+) {
+	if (missing.acknowledgement && missing.cost) return copy.both;
+	return missing.acknowledgement ? copy.acknowledgement : copy.cost;
 }

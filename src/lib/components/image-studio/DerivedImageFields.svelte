@@ -27,6 +27,7 @@ import {
 	maxInputPositions,
 	type SeedreamReference,
 } from "#lib/shared/image-studio/references.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { refusedBy } from "#lib/shared/media-catalog/combination.ts";
 import {
 	canonicalSize,
@@ -79,6 +80,7 @@ let {
 	ratioSource = $bindable("default"),
 	row,
 	guidance,
+	copy,
 	operations,
 	onOperation,
 	onEdit,
@@ -100,6 +102,7 @@ let {
 	ratioSource?: RatioSource;
 	row: ImageQueueRow;
 	guidance: ReviewGuidance;
+	copy: ImageReviewGuidance["fields"];
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
 	operations: readonly ImageQueueOperation[];
 	onOperation: (operation: ImageQueueOperation) => void;
@@ -370,7 +373,7 @@ function change(index: number, by?: number) {
 	const [group] = groups.splice(index, 1);
 	if (by) groups.splice(index + by, 0, group);
 	previewIndex = 0;
-	selectionStatus = "Element numbers changed. Check the tags in your prompt.";
+	selectionStatus = copy.elementsMoved;
 }
 </script>
 {#snippet slots(
@@ -440,7 +443,7 @@ function change(index: number, by?: number) {
 				Clear attachments and switch to localized mask edit
 			</button>
 		{:else if guides && operations.length > 1 && (sources.length || guideSources.length)}
-			<p class={requestHelp}>Changing operation clears attached images and links.</p>
+			<p class={requestHelp}>{copy.clears}</p>
 		{/if}
 	{:else}
 		<div class={requestField}>
@@ -465,8 +468,7 @@ function change(index: number, by?: number) {
 		</legend>
 		<p class={requestHelp} id={helpId}>
 			{#if localized}
-				{help.sourceIntro} {help.order} {help.limit} Remove guides before the mask and the mask
-				before the source.
+				{help.sourceIntro} {help.order} {help.limit} {copy.maskOrder}
 			{:else}
 				{guided ? help.sourceIntro : help.intro} that Siluet {preparation} before upload.
 			{/if}
@@ -502,7 +504,7 @@ function change(index: number, by?: number) {
 			<fieldset class={requestFieldset}>
 				<legend class={requestLegend}>@Element{index + 1}</legend>
 				<p class={requestHelp} id={`${id}-element-${group.key}-help`}>
-					Add a frontal view and 1–3 other angles of the same subject.
+					{copy.element}
 				</p>
 				{@render slots(
 					group.views,
@@ -569,6 +571,7 @@ function change(index: number, by?: number) {
 {/if}
 {#if row.key.operation !== "image-translation"}
 	<ImagePrompt
+		copy={copy.prompt}
 		bind:prompt={draft.prompt}
 		{onEdit}
 		operation={references && (references.min || sources.length) ? "edit" : "generate"}
@@ -734,8 +737,7 @@ function change(index: number, by?: number) {
 			</summary>
 			<div class={css({ display: "grid", gap: "0.75rem" })}>
 				<p class={requestHelp} id={`${id}-safety-help`}>
-					Choose a threshold to set a method. Model default leaves a setting out. ToAPIs does not
-					document the defaults.
+					{copy.safety}
 				</p>
 				{@render optionFields(safetyFields, true)}
 			</div>

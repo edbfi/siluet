@@ -738,7 +738,7 @@ $effect(() => {
 			<span class={styles.warning} role="alert">{checkMessage}</span>
 		{/if}
 	{:else}
-		Review the request to check this key's access to the model.
+		{notes.checkAccess}
 	{/if}
 {/snippet}
 
@@ -782,7 +782,7 @@ $effect(() => {
 								<p>{note}</p>
 							{/each}
 						{:else if entry?.key.provider === "poyo"}
-							The balance check accepted this key. Access to this model is unconfirmed.
+							{notes.poyoAccess}
 						{/if}
 						{#if connected && selectedProvider === "toapis"}
 							{@render inventoryStatus()}
@@ -835,7 +835,7 @@ $effect(() => {
 							{/each}
 						</ol>
 					{:else if isEdit}
-						Complete the request to review the media.
+						{notes.media}
 					{:else}
 						None
 					{/if}
@@ -901,9 +901,9 @@ $effect(() => {
 						{:else if review?.stated}
 							<p>{review.stated.name}, as the provider documents for this model.</p>
 						{:else if review}
-							<p>The provider's choice. This model has no output format option.</p>
+							<p>{notes.noFormat}</p>
 						{:else}
-							<p>Complete the request to see the expected type.</p>
+							<p>{notes.expectedType}</p>
 						{/if}
 						{#if !positioned}
 							<p class={styles.note}>
@@ -1148,8 +1148,7 @@ $effect(() => {
 					Retry
 				</button>
 				<p id={`${headingId}-retry`} class={styles.exposure}>
-					Retry sends the same Queue request. If it was already accepted, Retry returns the original
-					job.
+					{notes.resend}
 				</p>
 			{/if}
 			<p class={styles.exposure} aria-live="polite">{retryMessage ?? ""}</p>
@@ -1173,7 +1172,7 @@ $effect(() => {
 		{:else if unavailable}
 			{unavailable}
 		{:else if current && tabValue !== "review"}
-			Open the Review tab to queue this request.
+			{notes.reviewTab}
 		{:else if current && access.blocked}
 			{access.blockers.length ? access.blockers.join(" ") : notes.access}
 		{:else if current && !composer.waiting && !reviewOnly}
@@ -1181,9 +1180,9 @@ $effect(() => {
 				? notes.uploadCost
 				: canQueue
 					? "Ready to queue."
-					: queueHint(missing)}
+					: queueHint(missing, notes.confirm)}
 		{:else if !composer.waiting && !reviewOnly}
-			Review the completed request to confirm its current terms.
+			{notes.confirmTerms}
 		{/if}
 	</p>
 </section>

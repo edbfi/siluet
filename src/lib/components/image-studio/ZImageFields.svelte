@@ -1,6 +1,7 @@
 <script lang="ts">
 import { tick } from "svelte";
 import { parseReferenceUrl, publicReferenceUrlError } from "#lib/shared/image-studio/references.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import {
 	createZImageDraft,
 	type ZImageDraft,
@@ -30,12 +31,14 @@ let {
 	privateName = $bindable(),
 	connected,
 	promptError,
+	copy,
 }: {
 	draft: ZImageDraft;
 	onEdit: () => void;
 	privateName: string;
 	connected: boolean;
 	promptError?: string;
+	copy: ImageReviewGuidance["fields"];
 } = $props();
 const id = $props.id();
 let candidate = $state("");
@@ -100,8 +103,7 @@ async function remove() {
 	<fieldset class={requestFieldset}>
 		<legend class={requestLegend}>Reference image</legend>
 		<p class={requestHelp} id={`${id}-help`}>
-			Poyo.ai checks the format, size and reachability of one public JPEG, PNG or WebP image up to
-			10 MB.
+			{copy.zImageSource}
 		</p>
 		{#if draft.references[0]}
 			<p class={css({ overflowWrap: "anywhere" })}>{draft.references[0].hostname} (URL hidden)</p>
@@ -140,6 +142,7 @@ async function remove() {
 	</fieldset>
 {/if}
 <ImagePrompt
+	copy={copy.prompt}
 	bind:prompt={draft.prompt}
 	{onEdit}
 	operation={draft.operation}
