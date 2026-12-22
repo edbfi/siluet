@@ -190,6 +190,7 @@ const readers = {
 	},
 } as const;
 
+// Only v6 distinguishes task, wallet and receipt permissions.
 type Use =
 	"replay" | "task" | "wallet" | "receipt" | { key: string; target: VideoTarget; proof?: string };
 export function sharedClaims(stamp: string | null) {

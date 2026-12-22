@@ -16,6 +16,7 @@ import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
 import {
+	sealSharedJob,
 	sharedClaims,
 	sharedDispatchProof,
 	validSharedClaim,
@@ -410,6 +411,28 @@ test("a matching Pro stamp grants only the requested use of the signed claim", a
 		}
 	}
 	const verify = sharedClaims(trial.stamp);
+	for (const rejection of ["validation", "filtering", "authorization", "permission"] as const)
+		expect(verify({ ...rejected, rejection }, sign, "wallet")).toBeTrue();
+	for (const change of [{ skipped: "interrupted" }, { rejection: "quota" }] as const)
+		for (const purpose of ["receipt", dispatch] as const)
+			expect(verify({ ...pending, ...change }, sign, purpose)).toBeFalse();
+	// Bind a different duration with a valid proof. Only the approved profile rules it out.
+	const altered = {
+		...target,
+		body: { model, input: { ...target.body.input, duration: 10 } },
+	} as const;
+	const { seal: _, ...base } = stored;
+	const body = { ...base, targetDigest: sign("shared-single-video-target-v1", id, altered) };
+	const seal = sealSharedJob(sign, pending, body, "shared-single-video-claim-v1");
+	const row = { ...pending, contract: JSON.stringify({ ...body, seal }) };
+	expect(verify(row, sign, "receipt")).toBeTrue();
+	expect(
+		verify(row, sign, {
+			key: dispatch.key,
+			target: altered,
+			proof: sharedDispatchProof(sign, id, seal, dispatch.key, altered),
+		}),
+	).toBeFalse();
 	for (const change of [
 		{ rejection: null },
 		{ rejection: "media-input" as const },
