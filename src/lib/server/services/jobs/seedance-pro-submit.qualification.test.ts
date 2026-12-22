@@ -392,7 +392,9 @@ stampedSuite("Seedance Pro submission", () => {
 			const { at = sentAt, start = at } = want;
 			await withJobs(s.jobs, async () => {
 				await s.dispatch();
-				expect(f.calls).toEqual([balancePath, submitPath]);
+				// Only an accepted task gets a first check.
+				const armed = "task_id" in want.row ? ["schedule"] : [];
+				expect(f.calls).toEqual([balancePath, submitPath, ...armed]);
 				expect(s.bodies).toEqual([wireBody(5)]);
 				expect(await s.starts()).toEqual([{ started: start }]);
 				expect(await s.current()).toMatchObject({
@@ -411,7 +413,7 @@ stampedSuite("Seedance Pro submission", () => {
 		},
 	);
 
-	test("a 10 second trial takes the last free start and stays idle after a restart", async () => {
+	test("a 10 second trial takes the last free start and stays idle without the trial transport", async () => {
 		await using f = await openDelivery();
 		const s = await submission(f, 10);
 		await fillStarts(f, 19);
@@ -421,7 +423,7 @@ stampedSuite("Seedance Pro submission", () => {
 			expect(await s.starts()).toHaveLength(20);
 			expect(await s.restart()).toMatchObject({ ...accepted, read_token: null });
 		});
-		expect(f.calls).toEqual([balancePath, submitPath]);
+		expect(f.calls).toEqual([balancePath, submitPath, "schedule"]);
 	});
 
 	test.each(["key removal", "shutdown"])(

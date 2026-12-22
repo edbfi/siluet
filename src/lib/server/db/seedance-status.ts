@@ -96,6 +96,8 @@ export async function currentSeedanceRead(tx: InstallationTransaction, job: Imag
 			distinctOutput,
 			task,
 			reserve: (until: number) => reserveSeedanceRead(tx, job, until),
+			defer: (until: number) =>
+				tx.run(sql`UPDATE image_job SET next_read_at=${until} WHERE ${where}`),
 		};
 }
 

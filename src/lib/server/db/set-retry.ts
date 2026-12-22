@@ -119,15 +119,9 @@ export function sharedRoutingSql(stamp: string | null) {
 		stamp === null
 			? singleSaveEnabled
 			: sql`(${singleSaveEnabled} AND (NOT ${trialRow} OR ${originalWorkEnabled}))`;
-	// Nothing checks an open trial yet, so its page shows it as paused
-	// (jobStatusClosed). Count it the same way in Jobs lists and Activity.
-	const listedWorkEnabled =
-		stamp === null
-			? originalWorkEnabled
-			: sql`(${originalWorkEnabled} AND (image_job.state IN ('submitting','completed') OR NOT ${trialRow}))`;
-	return { originalWorkEnabled, offlineTrial, saveIntentEnabled, listedWorkEnabled };
+	return { originalWorkEnabled, offlineTrial, saveIntentEnabled };
 }
-export const { originalWorkEnabled, offlineTrial, saveIntentEnabled, listedWorkEnabled } =
+export const { originalWorkEnabled, offlineTrial, saveIntentEnabled } =
 	sharedRoutingSql(activeSeedanceStamp);
 
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.

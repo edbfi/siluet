@@ -142,4 +142,5 @@ export async function submitSeedanceTrial(
 		check,
 	);
 	if (job?.state === "rejected") await store.finishWallet(job, null, outcome.finished);
+	return job;
 }

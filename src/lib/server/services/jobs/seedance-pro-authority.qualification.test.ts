@@ -423,7 +423,7 @@ stampedSuite("Seedance Pro Save authority", () => {
 			const { id, control, read, change, current, starts } = await acceptedTrial(f);
 			if (state === "running") {
 				control.reply = async () => status("running");
-				expect(await read()).toBe(true);
+				expect(await read()).toBe("sent");
 			}
 			await change(sql`next_read_at=${due}`);
 			f.calls.length = 0;
@@ -438,21 +438,19 @@ stampedSuite("Seedance Pro Save authority", () => {
 			expect([await current(), await starts()]).toEqual(before);
 			control.time = due + 60_000;
 			control.reply = async () => status("running");
-			expect(await read(await current())).toBe(true);
+			expect(await read(await current())).toBe("sent");
 			expect(await current()).toMatchObject({ state: "running", pause_reason: null });
 		},
 	);
 
-	test("Jobs never polls or offers Refresh for an accepted trial, even after a restart", async () => {
+	test("Jobs without the trial transport never checks an accepted trial, even after a restart", async () => {
 		await using f = await openDelivery();
 		const { id, current, starts } = await acceptedTrial(f);
 		const later = () => due + 10_000;
 		await f.reopenInstallation();
 		await withJobs(trackJobs(f, later), async (jobs) => {
-			for (const view of [(await jobs.detail(id))?.job, (await jobs.list())[0]]) {
+			for (const view of [(await jobs.detail(id))?.job, (await jobs.list())[0]])
 				expect(view).toMatchObject({ id, canRefresh: false });
-				expect(view?.tracking).not.toBe("automatic");
-			}
 			await jobs.resume();
 			await jobs.refresh(id, "status");
 		});

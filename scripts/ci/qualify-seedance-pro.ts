@@ -10,6 +10,7 @@ import { chunk, defaultWorkers, runBatches, summarize } from "../test";
 const jobs = "src/lib/server/services/jobs";
 const expected = [
 	"authority",
+	"checks",
 	"completion",
 	"limits",
 	"lists",

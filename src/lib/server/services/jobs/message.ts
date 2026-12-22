@@ -213,6 +213,7 @@ export function jobMessage(
 	expired: boolean,
 	savedLayers: number | undefined,
 	workClosed: boolean,
+	refreshClosed: boolean,
 ) {
 	const { video, kind, local, stoppedBeforeGeneration } = media;
 	let message =
@@ -223,6 +224,7 @@ export function jobMessage(
 				: null;
 	if (
 		!workClosed &&
+		!refreshClosed &&
 		(note === "unknown-status" || note === "status-size") &&
 		job.state !== "completed"
 	)

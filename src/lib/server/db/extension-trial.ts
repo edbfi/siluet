@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isActive } from "../services/jobs/state";
 import {
 	extensionBindingPrefix,
 	extensionRevision,
@@ -24,6 +25,16 @@ export function jobStatusClosed(job: ImageJob, extensionTrial: boolean) {
 			sharedClosed(job) ||
 			(!extensionTrial && isExtensionClaim(job))) &&
 		!wanStatusProfile(job)
+	);
+}
+
+/** An accepted Pro trial that this build may still check. Ordinary reads stay closed to it. */
+export function isOpenTrial(job: ImageJob) {
+	return (
+		sharedVersion(job.binding) === 6 &&
+		isActive(job) &&
+		!sharedClosed(job) &&
+		!isExtensionClaim(job)
 	);
 }
 
@@ -63,5 +74,5 @@ export const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND 
 		AND NOT ${pairStoragePresent}
 	ELSE 0 END,0)`;
 
-export const jobWorkEnabled = (enabled: boolean, work = originalWorkEnabled) =>
-	sql`((${work} AND ${extensionWorkEnabled(enabled)}) OR ${wanStatus})`;
+export const jobWorkEnabled = (enabled: boolean) =>
+	sql`((${originalWorkEnabled} AND ${extensionWorkEnabled(enabled)}) OR ${wanStatus})`;

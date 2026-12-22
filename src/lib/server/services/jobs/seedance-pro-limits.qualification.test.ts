@@ -21,7 +21,7 @@ const mib = 1024 * 1024;
 /** A completed trial, before any worker starts. */
 async function completedTrial(f: DeliveryFixture) {
 	const { id, read } = await acceptedTrial(f);
-	expect(await read()).toBe(true);
+	expect(await read()).toBe("sent");
 	return id;
 }
 

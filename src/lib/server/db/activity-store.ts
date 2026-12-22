@@ -16,7 +16,7 @@ import {
 } from "./image-job-store";
 import type { Installation, StudioDatabase } from "./installation";
 import { extensionEnabled } from "./runtime-installation";
-import { expiredSave, listedWorkEnabled, pairMarkerPresent } from "./set-retry";
+import { expiredSave, originalWorkEnabled, pairMarkerPresent } from "./set-retry";
 import { readsInSpanSql, statusCycle } from "./status-cycle";
 
 /** An unclaimed Save whose links have not expired: AutoSave runs it only if it can read the key. */
@@ -180,8 +180,8 @@ export async function activityRows(
 ) {
 	const { use } = installation;
 	const extensionTrial = extensionEnabled(installation);
-	const workEnabled = sql`(${listedWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
-	const statusEnabled = jobWorkEnabled(extensionTrial, listedWorkEnabled);
+	const workEnabled = sql`(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
+	const statusEnabled = jobWorkEnabled(extensionTrial);
 	const scope = sql`image_job.provider, image_job.revision, image_job.model, ${videoJobSql} AS video`;
 	const scopes = await use((db) =>
 		db.all<Scope>(

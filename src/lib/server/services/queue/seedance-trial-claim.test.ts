@@ -507,7 +507,7 @@ test("the regular build refuses a signed, due Pro status read before the credent
 			},
 			due,
 		),
-	).toBeFalse();
+	).toBe("refused");
 	expect(attempts).toEqual([]);
 	expect(await imageJobStore(f.db).get(id)).toEqual(due);
 });

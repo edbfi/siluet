@@ -228,7 +228,7 @@ export async function acceptedTrial(f: DeliveryFixture, duration = 5) {
 		trackJobs(f, () => sentAt, offlinePro),
 		(jobs) => jobs.dispatchVideo(id, key, target, proof),
 	);
-	expect(f.calls.splice(0)).toEqual([balancePath, submitPath]);
+	expect(f.calls.splice(0)).toEqual([balancePath, submitPath, "schedule"]);
 	const job = await current();
 	expect(job).toMatchObject({
 		state: "waiting",

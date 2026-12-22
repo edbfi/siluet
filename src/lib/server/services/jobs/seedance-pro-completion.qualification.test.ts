@@ -126,7 +126,7 @@ stampedSuite("Seedance Pro first completion", () => {
 			await using f = await openDelivery();
 			const { id, job, current, read } = await acceptedTrial(f, duration);
 			const sent: OriginalDelivery[] = [];
-			expect(await read(job, { deliver: (file) => sent.push(file) })).toBe(true);
+			expect(await read(job, { deliver: (file) => sent.push(file) })).toBe("sent");
 			expect(f.calls).toEqual([statusPath]);
 			const completed = await current();
 			expect(completed).toMatchObject({
@@ -196,7 +196,7 @@ stampedSuite("Seedance Pro first completion", () => {
 			});
 		};
 		const sent: OriginalDelivery[] = [];
-		expect(await read(job, { deliver: (file) => sent.push(file) })).toBe(true);
+		expect(await read(job, { deliver: (file) => sent.push(file) })).toBe("sent");
 		expect(await current()).toMatchObject({
 			state: "completed",
 			completion_seen: 1,
@@ -220,7 +220,7 @@ stampedSuite("Seedance Pro first completion", () => {
 			return finished();
 		};
 		const sent: OriginalDelivery[] = [];
-		expect(await read(job, { deliver: (file) => sent.push(file) })).toBe(true);
+		expect(await read(job, { deliver: (file) => sent.push(file) })).toBe("sent");
 		expect(await current()).toMatchObject({
 			state: "completed",
 			save_hold: "failed",
@@ -247,7 +247,7 @@ stampedSuite("Seedance Pro first completion", () => {
 			Object.assign(observation, { expiresAt: incoming });
 			return at;
 		};
-		expect(await read(job, { holdQuery, deliver: (file) => sent.push(file) })).toBe(true);
+		expect(await read(job, { holdQuery, deliver: (file) => sent.push(file) })).toBe("sent");
 		expect(await current()).toMatchObject({
 			state: "completed",
 			save_due: due,
@@ -278,7 +278,7 @@ stampedSuite("Seedance Pro first completion", () => {
 			return at;
 		};
 		const deliver = (file: OriginalDelivery) => sent.push(file);
-		expect(await trial.read(trial.job, { holdQuery, deliver })).toBe(true);
+		expect(await trial.read(trial.job, { holdQuery, deliver })).toBe("sent");
 		expect(sent).toEqual([]);
 		await expectUnsettled(f, trial);
 	});
@@ -339,7 +339,7 @@ stampedSuite("Seedance Pro first completion", () => {
 			if (!available) control.reply = missingFile;
 			await addTrigger(f, "fault", abort(available ? link : window));
 			const sent: OriginalDelivery[] = [];
-			expect(await read(job, { deliver: (file) => sent.push(file) })).toBe(true);
+			expect(await read(job, { deliver: (file) => sent.push(file) })).toBe("sent");
 			expect(f.calls).toEqual([statusPath]);
 			expect(sent).toEqual(available ? [handoff(job)] : []);
 			expect(await current()).toMatchObject({
@@ -379,7 +379,7 @@ stampedSuite("Seedance Pro first completion", () => {
 				return due - 1;
 			};
 			const sent: OriginalDelivery[] = [];
-			expect(await read(job, { now, deliver: (file) => sent.push(file) })).toBe(true);
+			expect(await read(job, { now, deliver: (file) => sent.push(file) })).toBe("sent");
 			expectHit();
 			expect(sent).toEqual([]);
 			if (phase !== "commit") return await expectUnsettled(f, trial);
@@ -399,7 +399,7 @@ stampedSuite("Seedance Pro first completion", () => {
 				control.time = deadline;
 			});
 			const sent: OriginalDelivery[] = [];
-			expect(await read(job, { deliver: (file) => sent.push(file) })).toBe(true);
+			expect(await read(job, { deliver: (file) => sent.push(file) })).toBe("sent");
 			expectHit();
 			expect(sent).toEqual([]);
 			expect(f.calls).toEqual([statusPath]);
@@ -445,7 +445,7 @@ stampedSuite("Seedance Pro first completion", () => {
 			control.time = end;
 		});
 		const sent: OriginalDelivery[] = [];
-		expect(await read(job, { deliver: (file) => sent.push(file) })).toBe(true);
+		expect(await read(job, { deliver: (file) => sent.push(file) })).toBe("sent");
 		expectHit();
 		expect(sent).toEqual([]);
 		expect(await current()).toMatchObject({

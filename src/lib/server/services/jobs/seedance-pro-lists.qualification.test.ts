@@ -17,6 +17,7 @@ import {
 	due,
 	finished,
 	openDelivery,
+	type Reader,
 	sentAt,
 	stampedSuite,
 	status,
@@ -83,28 +84,78 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 	test.each([
 		["not_started", "Waiting"],
 		["running", "Running"],
-	])("a %s trial is paused everywhere, because nothing checks it", async (reply, label) => {
+	])("a %s trial is checked, rests, ends and pauses the same everywhere", async (reply, label) => {
 		await using f = await openDelivery();
 		const { id, control, read, change } = await acceptedTrial(f);
-		const paused = { ...quiet, page: `${label} · Tracking paused`, counts: ["1 paused"] };
 		control.reply = async () => status(reply);
-		expect(await read()).toBe(true);
-		expect(await views(f, id, due)).toEqual(paused);
+		expect(await read()).toBe("sent");
+		const checking: View = {
+			...quiet,
+			page: label,
+			busy: true,
+			counts: ["1 tracking"],
+			filters: ["active"],
+			activity: ["tracking"],
+		};
+		const idle = { ...quiet, filters: [] };
+		const resting = {
+			...idle,
+			page: `${label} · Automatic checks will resume`,
+			counts: ["1 resting"],
+		};
+		const manual = {
+			...idle,
+			page: `${label} · Automatic checks have ended`,
+			counts: ["1 manual"],
+		};
+		const paused = { ...quiet, page: `${label} · Tracking paused`, counts: ["1 paused"] };
+		expect(await views(f, id, due)).toEqual(checking);
 		await restart(f, due + 1);
-		// Ordinary checks would run now, rest after ten minutes and end after three days.
-		for (const at of [due + 1, sentAt + 700_000, due + 4 * day])
-			expect(await views(f, id, at)).toEqual(paused);
-		for (const note of ["temporary", "authorization"]) {
+		for (const [at, want] of [
+			[due + 1, checking],
+			[sentAt + 600_000, resting],
+			[sentAt + 900_000, checking],
+			[sentAt + 3 * day, manual],
+		] as const)
+			expect(await views(f, id, at)).toEqual(want);
+		for (const [note, want] of [
+			["temporary", checking],
+			["authorization", paused],
+			["missing-task", paused],
+			["unknown-status", paused],
+			["status-size", paused],
+		] as const) {
 			await change(sql`pause_reason=${note}`);
-			expect(await views(f, id, due + 1)).toEqual(paused);
+			expect(await views(f, id, due + 1), note).toEqual(want);
 		}
+	});
+
+	const held: [string, (f: DeliveryFixture, t: Reader) => unknown][] = [
+		["without its key", (f) => providerStore(f.db).remove("poyo")],
+		[
+			"with a damaged binding suffix",
+			(_f, { change }) => change(sql`binding='original-shared-single-v6:broken'`),
+		],
+		["sealed for another build", (_f, t) => sealFor(t, otherStamp(t.stamp))],
+		["with a pair marker", (_f, { change }) => change(sql`save_outcome='{"pairRemoved":null}'`)],
+	];
+	test.each(held)("an open trial %s is paused everywhere", async (_name, alter) => {
+		await using f = await openDelivery();
+		const trial = await acceptedTrial(f);
+		await alter(f, trial);
+		for (const at of [due, sentAt + 600_000, sentAt + 3 * day])
+			expect(await views(f, trial.id, at)).toEqual({
+				...quiet,
+				page: "Waiting · Tracking paused",
+				counts: ["1 paused"],
+			});
 	});
 
 	test("a failed trial needs attention everywhere", async () => {
 		await using f = await openDelivery();
 		const { id, control, read } = await acceptedTrial(f);
 		control.reply = async () => status("failed");
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		const failed = {
 			...quiet,
 			page: "Job failed",
@@ -403,7 +454,7 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 			control.time = at;
 			return finished(files);
 		};
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		const ended = { ...attention, page, offers: [...offers], recent: [ending] };
 		expect(await views(f, id, at)).toEqual(ended);
 		await restart(f, at + 1);

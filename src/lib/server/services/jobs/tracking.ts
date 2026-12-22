@@ -5,7 +5,12 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import { isFresh } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { retryTaskHolds } from "../../db/draft-send";
-import { isExtensionRead, jobActionsClosed, jobStatusClosed } from "../../db/extension-trial";
+import {
+	isExtensionRead,
+	isOpenTrial,
+	jobActionsClosed,
+	jobStatusClosed,
+} from "../../db/extension-trial";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
 	canLookupSubmission,
@@ -89,6 +94,7 @@ import {
 	productionDelivery,
 	saveExpired,
 } from "./result-window";
+import { readSeedanceTrial } from "./seedance-status";
 import { type ProFixture, submitSeedanceTrial } from "./seedance-submit";
 import { isActive, jobSummaryState, recoverableSavePause } from "./state";
 
@@ -203,6 +209,32 @@ export function createJobTracking(
 	}
 	function schedule(job: ImageJob) {
 		if (!statusClosed(job)) polling.schedule(job);
+	}
+	// An open Pro trial has its own reader and timer. A posted Refresh cannot reach either.
+	const trials = createPolling(now, scheduleRead, (id) => supervise(checkTrial(id)));
+	async function checkTrial(id: string) {
+		const job = await store.get(id);
+		if (closed || !offlinePro || !job || !isOpenTrial(job)) return;
+		const read = await readSeedanceTrial(
+			{
+				installation,
+				fixture: offlinePro,
+				closed: () => closed,
+				credential: originalCredential,
+				now,
+				random,
+				holdQuery,
+				deliver: (file) => handOff(id, file),
+				completed: () => onResultLinksChanged?.(),
+			},
+			job,
+		);
+		if (read === "refused") return;
+		const latest = await store.get(id);
+		if (latest) scheduleTrial(latest, read === "sent" ? undefined : read.later);
+	}
+	function scheduleTrial(job: ImageJob, earliest?: number) {
+		if (offlinePro && isOpenTrial(job)) trials.schedule(job, earliest);
 	}
 	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
 	const holdQuery = queryHolds();
@@ -833,7 +865,7 @@ export function createJobTracking(
 					: undefined;
 			if (target.provider === "poyo" && isSharedOriginal(id) && isSeedanceTrialTarget(target)) {
 				if (closed) return;
-				return submitSeedanceTrial(
+				const sent = await submitSeedanceTrial(
 					{
 						installation,
 						store,
@@ -849,6 +881,8 @@ export function createJobTracking(
 					started,
 					proof,
 				);
+				if (sent) scheduleTrial(sent);
+				return;
 			}
 			const check = videoDispatchCheck(id, key, target, started, captureLimits, proof);
 			const current = async (tx: InstallationTransaction, time?: number) =>
@@ -1195,7 +1229,10 @@ export function createJobTracking(
 				for (const job of await store.list()) {
 					if (closed && pairTimers) return;
 					if (pairTimers && job.binding?.startsWith(pairBindingPrefix)) await pairTimers.start(job);
-					else schedule(job);
+					else {
+						schedule(job);
+						scheduleTrial(job);
+					}
 				}
 				for (const batch of await batches.list()) await finishBatchWallet(batch.id);
 			})();
@@ -1210,6 +1247,7 @@ export function createJobTracking(
 			shutdown.resolve();
 			pairTimers?.close();
 			polling.close();
+			trials.close();
 			cancelHoldRetry?.();
 			await Promise.allSettled([...dispatches, ...inFlight.values()]);
 			while (dispatches.size) await Promise.allSettled(dispatches);
