@@ -4,6 +4,7 @@ import {
 	isPoyoHappyWanPair,
 } from "../../../../src/lib/shared/media-catalog/poyo-happywan";
 import { klingReferences } from "../../../../src/lib/shared/video-studio/kling-references";
+import { omniClips } from "../../../../src/lib/shared/video-studio/omni-clips";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import { wanGuidance } from "../../../../src/lib/shared/video-studio/wan-guidance";
 import { type Key, p3, q } from "../../assignment";
@@ -147,7 +148,12 @@ export function referenceObligations(
 			...(state === "unknown" && { question: at.slice(4) }),
 		});
 	for (const option of ["reference_video_urls", "reference_audio_urls"])
-		if (row.inputs.includes(option) && !excluded.has(option))
+		if (
+			row.inputs.includes(option) &&
+			!excluded.has(option) &&
+			// Covered Omni rows offer every documented clip.
+			!(covered && option === "reference_video_urls" && omniClips(key))
+		)
 			input(option, mediaReferences, "pending");
 	if (row.inputs.includes("video_urls"))
 		input("video_urls", p3("source-video operations on Poyo.ai"), "pending");

@@ -166,6 +166,30 @@ function poyoVideoHint(rows: typeof videoQueue.videoComposerRows) {
 	return `Poyo.ai Seedance 2.5 can queue ${modes}.${operations.length > queue.length ? ` Its other modes are Review only: ${reason}.` : ""}`;
 }
 const queueNotes = {
+	files: {
+		mp4: "The MP4 to upload exceeds 50 MB. Choose a smaller clip.",
+		wav: "The WAV to upload exceeds 15 MB. Attach a smaller file or turn on metadata removal in Settings.",
+		image: "exceeds Siluet's 10,000,000-byte prepared-file limit. Choose a smaller JPEG or PNG.",
+		frame: "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file.",
+		shape: "Choose a file with an aspect ratio between 2:5 and 5:2.",
+		links: "This model does not take local frames yet. Use public links instead.",
+	},
+	seed: [
+		"Use a whole number from -1 to 4,294,967,295 or leave this blank.",
+		"Invalid seed. Enter a whole number from -1 to 4,294,967,295.",
+	],
+	access: [
+		"Poyo.ai confirms account access through your balance check.",
+		"access for this key is unverified until Poyo.ai accepts a request.",
+	],
+	cooldown: [
+		"Nothing sent. Provider cooldown until ",
+		". Retry this reviewed request after that time.",
+	],
+	listRates:
+		"Public list rates can differ from the charge on your account. Task credits and wallet changes appear in Jobs.",
+	unconfirmed: "The retry could not be confirmed. Check Jobs before queuing.",
+	earlier: "Check Jobs for the earlier request.",
 	newTotal: "Choose a new total longer than the replacement clip.",
 	total: "Total length includes the source clip.",
 	clipLimit: "The videos exceed 15 seconds in total. Choose shorter clips.",

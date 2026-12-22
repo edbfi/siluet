@@ -730,3 +730,120 @@ for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-vid
 		}
 	});
 }
+
+for (const { model, credits, clips, input } of [
+	{
+		model: "gemini-omni-1.1-flash",
+		credits: "120",
+		clips: 1,
+		input: { aspect_ratio: "16:9", resolution: "1080p" },
+	},
+	{
+		model: "gemini-omni-1.2-flash",
+		credits: "196.64",
+		clips: 3,
+		input: { aspect_ratio: "16:9", duration: 8, resolution: "1080p" },
+	},
+])
+	test(`${model} sends an image with ${clips} public clip${clips > 1 ? "s" : ""} once and saves the video`, async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		const directory = await createOwnerDirectory();
+		const bytes = h3MaxShape();
+		const sent: unknown[] = [];
+		const fixture = poyoFixtures(bytes, sent);
+		const links = Array.from(
+			{ length: clips },
+			(_, i) => `https://${referenceHost}/${i + 1}.mp4?X-Amz-Signature=clip-sentinel`,
+		);
+		let server: Studio | undefined;
+		try {
+			const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+			server = await startStudio(directory, "0", false, env);
+			const { origin } = server.origin;
+			await signInWithPoyo(page, server);
+			await page.goto(`${origin}/video`);
+			await page.getByLabel("Video model and provider").selectOption(model);
+			await page.getByRole("radio", { name: "Guide with reference images" }).check();
+			const prompt = "Follow the motion of the clip in the style of the image";
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const references = page.getByRole("group", { name: "Reference images and videos" });
+			const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
+			await references.getByRole("textbox", { name: "Reference image 1" }).fill(subject);
+			await expect(duration).toHaveValue("8");
+			await duration.selectOption("6");
+			const add = references.getByRole("button", { name: "Add a reference video" });
+			for (const [i, link] of [...links].reverse().entries()) {
+				await add.press("Enter");
+				const field = references.getByRole("textbox", { name: `Reference video ${i + 1}` });
+				await expect(field).toBeFocused();
+				await field.fill(link);
+			}
+			await expect(add).toHaveCount(0);
+			// Poyo.ai ignores the duration beside a clip on 1.1, so the choice leaves and returns.
+			await expect(duration).toHaveCount("duration" in input ? 1 : 0);
+			const remove = (label: string) =>
+				references.getByRole("button", { name: `Remove reference ${label}`, exact: true });
+			// The only clip can go even when no image is left. One empty image slot replaces it.
+			if (clips === 1) await remove("image 1").press("Enter");
+			await remove(`video ${clips}`).press("Enter");
+			const first = references.getByRole("textbox", { name: "Reference image 1" });
+			if (clips === 1) {
+				await expect(first).toBeFocused();
+				await expect(first).toHaveValue("");
+				await expect(remove("image 1")).toBeDisabled();
+				await first.fill(subject);
+			}
+			await expect(duration).toHaveValue("6");
+			await duration.selectOption("8");
+			await add.press("Enter");
+			const last = references.getByRole("textbox", { name: `Reference video ${clips}` });
+			await last.fill("ftp://clips.example.com/private.mp4");
+			await expect(last).toHaveAccessibleDescription(/Enter a public HTTP or HTTPS video URL/);
+			await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+			await last.fill(links[0]);
+			if (clips === 3) {
+				await references.getByRole("button", { name: "Move up reference video 3" }).press("Enter");
+				await references.getByRole("button", { name: "Move up reference video 2" }).press("Enter");
+				await references.getByRole("button", { name: "Move up reference video 3" }).press("Enter");
+			}
+			const reviewing = page.waitForResponse(`${origin}/video/review`);
+			await page.getByRole("button", { name: "Review request" }).press("Enter");
+			expect(await (await reviewing).text()).not.toMatch(/X-Amz-Signature|clip-sentinel/);
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			await expect(
+				review.getByRole("list", { name: "Reference images and videos" }).getByRole("listitem"),
+			).toHaveText([
+				`Reference image 1 · ${referenceHost}`,
+				...links.map((_, i) => `Reference video ${i + 1} · ${referenceHost}`),
+			]);
+			await expect(review).toContainText(`Estimated ${credits} Poyo.ai credits`);
+			await expect(review).toContainText("Public list rates can differ from the charge");
+			await review.getByRole("checkbox").first().check();
+			for (const box of await review.getByRole("checkbox").all()) await box.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+			await viewQueuedJob(page);
+			const article = page.getByRole("article");
+			await expect(article).toContainText("Reference image 1 · Reference video 1");
+			await expect(article.getByRole("link", { name: "Open saved video" })).toBeVisible({
+				timeout: 40_000,
+			});
+			expect(await page.content()).not.toMatch(/X-Amz-Signature|clip-sentinel/);
+			expect(sent).toEqual([
+				{
+					model,
+					input: {
+						prompt,
+						...input,
+						reference_image_urls: [subject],
+						reference_video_urls: links,
+					},
+				},
+			]);
+		} finally {
+			await server?.stop();
+			fixture.stop();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});

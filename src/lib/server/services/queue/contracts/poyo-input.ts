@@ -14,7 +14,8 @@ type Identity = Pick<ImageJob, "provider" | "model" | "operation">;
 type Job = Identity & Pick<ImageJob, "id" | "contract" | "binding" | "save_seconds">;
 const route = "POST /api/generate/submit";
 const clickPrefix = /^(poyo[12])\.([0-9a-f]{64})(?:\.|$)/;
-const proof = /^(poyo[12])\.([0-9a-f]{64})\.([0-9a-f]{64}(?:\.[0-9a-f]{64}){0,9})\.([0-9a-f]{64})$/;
+const proof =
+	/^(poyo[12])\.([0-9a-f]{64})\.([0-9a-f]{64}(?:\.[0-9a-f]{64}){0,12})\.([0-9a-f]{64})$/;
 
 type Key = Identity & { route: string };
 export function isPoyoInput(key: Key) {
@@ -58,6 +59,7 @@ function profile(contract: string, count: number) {
 		stored?.v !== 1 ||
 		!isPoyoInputV1(key) ||
 		stored.referenceVideo !== undefined ||
+		stored.referenceVideos !== undefined ||
 		stored.referenceAudio !== undefined ||
 		stored.subjectViews !== undefined
 	)

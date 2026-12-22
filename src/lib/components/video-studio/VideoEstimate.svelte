@@ -4,23 +4,25 @@ import { reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
 
-let { quote, showApproximateCredits }: { quote: PriceEstimate; showApproximateCredits: boolean } =
-	$props();
+let {
+	quote,
+	listRates,
+	showApproximateCredits,
+}: { quote: PriceEstimate; listRates: string; showApproximateCredits: boolean } = $props();
+const catalog = (revision: string) =>
+	`https://github.com/PoyoAPI/poyo-devtools/blob/${revision}/artifacts/capability-catalog.json`;
 </script>
 
 {#if quote.status !== "unknown" && quote.unit === "poyo_credit"}
 	{@const priceLabel = quote.status === "maximum" ? "At most" : "Estimated"}
 	<p>
 		{priceLabel} {quote.perRequest} Poyo.ai credits ·
-		<a
-			href={`https://github.com/PoyoAPI/poyo-devtools/blob/${quote.revision}/artifacts/capability-catalog.json`}
-			rel="noreferrer"
+		<a href={catalog(quote.revision)} rel="noreferrer"
 			>Public catalog, {quote.sourceDate.slice(0, 10)}</a
 		>
 	</p>
 	<p class={style.note}>
-		Public list rates can differ from the charge on your account. Task credits and wallet changes
-		appear in Jobs.
+		{listRates}
 	</p>
 {:else if quote.status === "known" && quote.unit === "toapis_credit"}
 	<p>
@@ -36,11 +38,7 @@ let { quote, showApproximateCredits }: { quote: PriceEstimate; showApproximateCr
 		{@const rate = quote.advertisedSecondRate}
 		<p>
 			Public rate · {rate.credits} credits per {output ? "output" : "billed"} second ·
-			<a
-				href={`https://github.com/PoyoAPI/poyo-devtools/blob/${rate.revision}/artifacts/capability-catalog.json`}
-				rel="noreferrer"
-				>Poyo.ai, {rate.sourceDate.slice(0, 10)}</a
-			>
+			<a href={catalog(rate.revision)} rel="noreferrer">Poyo.ai, {rate.sourceDate.slice(0, 10)}</a>
 			· Rate expires
 			<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
 		</p>

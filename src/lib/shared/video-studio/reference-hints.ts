@@ -2,6 +2,7 @@ import {
 	h3CombinedMediaMessage,
 	h3ReferenceFileLimits,
 } from "#lib/shared/video-studio/h3-local-references.ts";
+import { type OmniClips, omniClipLimits } from "#lib/shared/video-studio/omni-clips.ts";
 import { poyoReferenceHint } from "#lib/shared/video-studio/poyo-references.ts";
 import {
 	seedanceImageAudioPromptHint,
@@ -41,4 +42,21 @@ export const referenceHints = {
 	h3CombinedMediaMessage,
 	wanIntentWarning,
 	wanClipLimits,
+	omniLink:
+		"Public HTTP or HTTPS video URL. Siluet sends it to Poyo.ai exactly as entered and never opens it.",
+	/** The page reads each model's clip limits here, so the browser ships no copy. */
+	omni: {
+		"gemini-omni-1.1-flash": {
+			...omniClipLimits["gemini-omni-1.1-flash"],
+			guide:
+				"You can add one public clip lasting 3–10 seconds. With a clip, Poyo.ai chooses the length, from 4 to 10 seconds. It asks for HTTPS links and does not list accepted formats or file sizes.",
+		},
+		"gemini-omni-1.2-flash": {
+			...omniClipLimits["gemini-omni-1.2-flash"],
+			guide:
+				"You can add up to three public clips, each up to 15 seconds. Poyo.ai does not list accepted formats or file sizes.",
+		},
+	} satisfies Record<string, OmniClips & { guide: string }> as Partial<
+		Record<string, OmniClips & { guide: string }>
+	>,
 };

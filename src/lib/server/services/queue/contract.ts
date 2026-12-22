@@ -89,6 +89,7 @@ import {
 	type frameInputProof,
 	requiresInputProof,
 } from "./contracts/frame-input";
+import { issuedClips } from "./contracts/poyo-input-v2";
 
 const { adapter: poyoVideoAdapter, statusRoute } = contracts.poyo.video;
 const { adapter: toapisVideoAdapter, statusRoute: toapisVideoStatusRoute } = contracts.toapis.video;
@@ -243,6 +244,7 @@ export function videoJobContract(
 		references,
 		subjectViews,
 		referenceVideo,
+		referenceVideos,
 		referenceAudio,
 		frameAllowance,
 		frameCell,
@@ -252,6 +254,7 @@ export function videoJobContract(
 		references?: number;
 		subjectViews?: readonly number[];
 		referenceVideo?: boolean;
+		referenceVideos?: number;
 		referenceAudio?: boolean;
 		frameAllowance?: FrameAllowance;
 		frameCell?: { resolution: "1080p"; aspect_ratio: string };
@@ -263,6 +266,7 @@ export function videoJobContract(
 		...(references && { references }),
 		...(subjectViews && { subjectViews }),
 		...(referenceVideo && { referenceVideo: true }),
+		...(referenceVideos && { referenceVideos }),
 		...(referenceAudio !== undefined && { referenceAudio }),
 		...(shared && Object.keys(shared).length && { shared }),
 		...(frameAllowance && { frameAllowance }),
@@ -652,6 +656,23 @@ export function contractWanVideo(contract: string | null) {
 	}
 }
 
+/** How many Gemini Omni clips a stored video contract sent, or undefined, never throwing. */
+export function contractClips(contract: string | null) {
+	if (!contract) return;
+	try {
+		const stored = JSON.parse(contract) as StoredContract;
+		const max = stored.operationKey && issuedClips(stored.operationKey)?.clips;
+		return stored.v === 1 &&
+			stored.adapter === poyoVideoAdapter &&
+			max &&
+			isReferenceCount(stored.referenceVideos, max)
+			? stored.referenceVideos
+			: undefined;
+	} catch {
+		return;
+	}
+}
+
 /** The frame roles a stored video contract holds, or undefined, never throwing. */
 export function contractFrames(
 	contract: string | null,
@@ -755,6 +776,7 @@ type StoredContract = {
 	references?: unknown;
 	referenceLimit?: unknown;
 	referenceVideo?: unknown;
+	referenceVideos?: unknown;
 	referenceAudio?: unknown;
 	subjectViews?: unknown;
 	mediaCounts?: unknown;

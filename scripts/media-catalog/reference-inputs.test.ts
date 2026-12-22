@@ -10,7 +10,9 @@ import {
 	inputObligations,
 } from "./coverage";
 import { deriveRows, pinned } from "./derive";
-import { checkWanGuidance } from "./providers/poyo/verification";
+import { committedBaseline } from "./drift";
+import { checkClipEvidence } from "./providers/poyo/verification";
+import { reviewManuals } from "./review-manuals";
 import catalogSource from "./sources/poyo-51e1b35.json";
 
 const rows = deriveRows();
@@ -152,7 +154,9 @@ describe("G8b reference input items", () => {
 	});
 	test("the remaining public video and audio reference obligations", () => {
 		const media = items.filter((item) => item.slice === "P3 · video or audio references");
-		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(21);
+		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(19);
+		// Both Gemini Omni reference keys offer every documented clip.
+		expect(media.filter((item) => item.model.startsWith("gemini-omni-"))).toEqual([]);
 		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(18);
 		expect(media.find((item) => item.model === "muse-video-2")).toMatchObject({
 			option: "reference_audio_urls",
@@ -209,7 +213,7 @@ describe("G8b reference input items", () => {
 	});
 
 	test("counts all outstanding reference inputs once", () => {
-		expect(items.filter((item) => item.state !== "verified")).toHaveLength(63);
+		expect(items.filter((item) => item.state !== "verified")).toHaveLength(61);
 	});
 });
 
@@ -258,9 +262,14 @@ test("each frames-beside-references quote stands in its row's catalog image_urls
 	}
 });
 
-test("G8e binds both input schemas, the role, OpenAPI and output evidence per key", () => {
-	checkWanGuidance(rows);
-	for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"]) {
+test("each clip offer binds both input schemas, the role, OpenAPI and output evidence per key", () => {
+	checkClipEvidence(rows);
+	for (const model of [
+		"wan3.0-reference-to-video",
+		"wan3.0-prime-reference-to-video",
+		"gemini-omni-1.1-flash",
+		"gemini-omni-1.2-flash",
+	]) {
 		const current = row(model);
 		const stale = "0".repeat(64);
 		for (const patch of [
@@ -269,10 +278,12 @@ test("G8e binds both input schemas, the role, OpenAPI and output evidence per ke
 			{ inputs: current.inputs.filter((input) => input !== "reference_video_urls") },
 		])
 			expect(() =>
-				checkWanGuidance(rows.map((entry) => (entry === current ? { ...entry, ...patch } : entry))),
+				checkClipEvidence(
+					rows.map((entry) => (entry === current ? { ...entry, ...patch } : entry)),
+				),
 			).toThrow(model);
 		expect(() =>
-			checkWanGuidance(rows, {
+			checkClipEvidence(rows, {
 				...pinned,
 				manifest: { ...pinned.manifest, [String(current.spec)]: stale },
 			}),
@@ -280,6 +291,21 @@ test("G8e binds both input schemas, the role, OpenAPI and output evidence per ke
 		const pages = Object.fromEntries(
 			Object.entries(pinned.pages ?? {}).filter(([, page]) => !page.outputs?.[model]),
 		);
-		expect(() => checkWanGuidance(rows, { ...pinned, pages })).toThrow(model);
+		expect(() => checkClipEvidence(rows, { ...pinned, pages })).toThrow(model);
+	}
+});
+
+test("both Gemini Omni manuals are watched, stop derivation and leave other Reviews unbound", () => {
+	for (const [model, sha256] of [
+		["gemini-omni-1.1-flash", "28547c77d183b9d1121586cfbcecea54f9bb056e3a9dbbad6643508519aff78e"],
+		["gemini-omni-1.2-flash", "4c08e0e576a3e32372972c5b9933181e44070e891cc9ddaa3d3d82f902ca7687"],
+	]) {
+		const url = `https://docs.poyo.ai/api-manual/video-series/${model}.md`;
+		expect(committedBaseline().pages.find((page) => page.url === url)).toMatchObject({ sha256 });
+		const page = pinned.pages?.[url];
+		if (!page) throw new Error(`Unwatched manual for ${model}.`);
+		const pages = { ...pinned.pages, [url]: { ...page, sha256: "0".repeat(64) } };
+		expect(() => checkClipEvidence(rows, { ...pinned, pages })).toThrow(model);
+		expect(reviewManuals([model], committedBaseline().pages)).toEqual({});
 	}
 });

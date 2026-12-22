@@ -113,3 +113,32 @@ export function frameAndReferenceForms(textForms: readonly PriceForm[]) {
 		return operations.map((operation): PriceForm => ({ ...text, model, operation }));
 	});
 }
+
+// A clip replaces 1.1's duration price with one flat price per tier.
+export const omniClipForm: PriceForm = {
+	model: "gemini-omni-1.1-flash",
+	operation: "video-reference-to-video",
+	kind: "per-request-table",
+	rule: {
+		credits: null,
+		formula: "price_table[has_video_input][resolution_group][duration]",
+		parameters: {
+			has_video_input: "true when reference_video_urls is non-empty",
+			resolution_group: "4k for 4K output; standard for 360p, 720p, or 1080p",
+		},
+		type: "parameterized",
+		unit: "request",
+	},
+	prices: {
+		field: "price_table",
+		steps: [
+			{ fixed: "true", keys: ["false", "true"] },
+			{
+				wire: "resolution",
+				keys: ["4k", "standard"],
+				map: { "360p": "standard", "720p": "standard", "1080p": "standard", "4k": "4k" },
+			},
+		],
+	},
+	quote: "resolution_group",
+};

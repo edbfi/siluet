@@ -29,6 +29,7 @@ import { isWan26Frame, isWan26Generation } from "../../../../shared/media-catalo
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
+import { clipLabel, omniClips } from "../../../../shared/video-studio/omni-clips";
 import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../../shared/video-studio/poyo-frames";
 import {
 	hiddenReference,
@@ -49,7 +50,7 @@ import type { ResolvedVideo } from "./rows";
  */
 export function redacted(
 	body: PoyoVideoBody,
-	row?: Pick<VideoQueueRow, "frames" | "references">,
+	row?: Pick<VideoQueueRow, "frames" | "references"> & Partial<Pick<VideoQueueRow, "key">>,
 ): PoyoVideoBody {
 	// A blank optional prompt was left out, and stays out (G8).
 	const input: Record<string, unknown> = {
@@ -71,7 +72,10 @@ export function redacted(
 	if (Array.isArray(input.reference_audio_urls))
 		input.reference_audio_urls = ["[Reference audio 1 URL hidden]"];
 	if (Array.isArray(input.reference_video_urls))
-		input.reference_video_urls = ["[Reference video URL hidden]"];
+		input.reference_video_urls =
+			row?.key && omniClips(row.key)
+				? input.reference_video_urls.map((_, i) => `[${clipLabel(i + 1)} URL hidden]`)
+				: ["[Reference video URL hidden]"];
 	if (
 		body.model === "kling-4.0" &&
 		row?.references?.wire === "reference_image_urls" &&
@@ -241,6 +245,11 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 					: [
 							...poyoReferenceLabelsFor(references),
 							...(views ?? []),
+							...(provider === "poyo" && resolved.clips
+								? resolved.clips.map(
+										(url, i) => `${clipLabel(i + 1)} · ${parseReferenceUrl(url)?.hostname}`,
+									)
+								: []),
 							...(Array.isArray(audio)
 								? [`Reference audio 1 · ${parseReferenceUrl(audio[0])?.hostname}`]
 								: []),

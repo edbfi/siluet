@@ -69,6 +69,7 @@ import {
 	museVideoModel,
 	validMuseVideoMode,
 } from "../video-studio/muse-video";
+import { omniClips } from "../video-studio/omni-clips";
 import { isPixverseV7, pixverseModel, validPixverseMode } from "../video-studio/pixverse";
 import {
 	hailuo23Model,
@@ -555,7 +556,12 @@ export function estimateDerivedPrice(
 		}
 	}
 	if (row.key.provider !== "toapis" || row.key.route !== "POST /v1/videos/generations") {
-		return catalogPrice(feeds, row, input, nowMs, imageCountFor(row.key), videoPricing);
+		// A clip on Omni 1.1 has its own flat rate. Never quote the image rate, even when it is missing.
+		const flat = Object.hasOwn(input, "reference_video_urls") && omniClips(row.key)?.ignores;
+		const priced = flat
+			? { ...row, rateKey: `${rowModel}:video-reference-to-video`, price: { dims: ["resolution"] } }
+			: row;
+		return catalogPrice(feeds, priced, input, nowMs, imageCountFor(row.key), videoPricing);
 	}
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	if (

@@ -691,7 +691,18 @@ const keyOf = ({ model, operation }: DerivedOperation) => rateKeyFor(model, oper
 /** Each model's pinned entry once, for operations that share a model ID. */
 const entriesOf = (operations: readonly DerivedOperation[]) =>
 	[...new Set(operations.map(({ model }) => model))].map(pinnedEntry);
-const collectorRows = [...queueRows, ...videoQueueRows, poyoLayerRow];
+/** Gemini Omni 1.1's flat price with a clip, at the reference row's own basis. */
+const omniClipRow = {
+	key: { model: "gemini-omni-1.1-flash", operation: "video-reference-to-video" },
+	basis: "6e393c94f84b16c978b7833aafef29075104f314ab579f0cd2baf4acff10f2e2",
+} as const;
+const omniClipRate = {
+	"gemini-omni-1.1-flash:video-reference-to-video": {
+		kind: "per-request-table",
+		table: { "360p": "120", "720p": "120", "1080p": "120", "4k": "180" },
+	},
+};
+const collectorRows = [...queueRows, ...videoQueueRows, poyoLayerRow, omniClipRow];
 /** G8's frame rates: H3 Max's whole per-second table, its reference term zero outside reference mode. */
 const h3MaxFrameRate = {
 	kind: "per-second-table",
@@ -914,6 +925,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		[translatorKey]: perRequest("10"),
 		...formed,
 		...layerRate,
+		...omniClipRate,
 		...klingSetRate,
 		...klingAndHailuoRates,
 		...kling4Rates,
@@ -1474,7 +1486,8 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(158);
+		// Gemini Omni 1.1 adds its price with a clip.
+		expect(formOperations).toHaveLength(159);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1484,6 +1497,7 @@ describe("reviewed price forms", () => {
 		expect(derivedRates(feed.rates)).toEqual({
 			...current(derivedRates(fixtureRates)),
 			...layerRate,
+			...omniClipRate,
 			...klingSetRate,
 			...klingAndHailuoRates,
 			...kling4Rates,
@@ -1546,8 +1560,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(192);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(189);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(193);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(190);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

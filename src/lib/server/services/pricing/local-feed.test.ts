@@ -488,7 +488,10 @@ describe("the Poyo.ai price basis", () => {
 				digests[row.rateKey] === row.basis,
 		);
 		// Every rate the basis binds belongs to a pinned image or video row at the same digest.
-		expect(bound.map((row) => row.rateKey).sort()).toEqual(Object.keys(digests).sort());
+		// Gemini Omni 1.1 also binds its price with a clip to its reference row's digest.
+		const clip = "gemini-omni-1.1-flash:video-reference-to-video";
+		expect(digests[clip]).toBe(digests["gemini-omni-1.1-flash:reference-to-video"]);
+		expect([...bound.map((row) => row.rateKey), clip].sort()).toEqual(Object.keys(digests).sort());
 		// Each row quotes at its preselected options, with the fewest references it sends.
 		const status = (row: (typeof derived)[number]) => {
 			const options = Object.fromEntries(

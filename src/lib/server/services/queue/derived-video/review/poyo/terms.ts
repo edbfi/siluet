@@ -20,6 +20,7 @@ import {
 	klingReferences,
 } from "../../../../../../shared/video-studio/kling-references";
 import { isKling45 } from "../../../../../../shared/video-studio/kling45";
+import { omniClips } from "../../../../../../shared/video-studio/omni-clips";
 import { isPixverseV7 } from "../../../../../../shared/video-studio/pixverse";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
@@ -75,7 +76,11 @@ function verifiedSentence(row: VideoQueueRow) {
 	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
 }
 
-function billingNote(row: VideoQueueRow, happy: boolean, guidance: boolean) {
+function billingNote(row: VideoQueueRow, happy: boolean, guidance: boolean, clips?: boolean) {
+	if (clips)
+		return omniClips(row.key)?.ignores
+			? "With a clip, Poyo.ai charges one price per request at any output length."
+			: "Poyo.ai bills the requested duration. Clips do not change the estimate.";
 	if (isSeedance26Text(row.key))
 		return "Estimates use requested seconds. Poyo.ai bills the output duration.";
 	if (sameQueueKey(grokStartKey, row.key))
@@ -115,16 +120,19 @@ export function poyoWording(
 	const linkedStart =
 		row.frames && Array.isArray(input?.image_urls) && input.image_urls[0] !== slotPlaceholder(1);
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
+	const clips = !!omniClips(row.key) && Array.isArray(input?.reference_video_urls);
 	return {
 		...(input &&
 			isVeoImage(row.key) && {
 				routing: `${input.duration} seconds · Sound ${input.sound ? "on" : "off"}.`,
 			}),
 		// A recorded check scopes what was tested on this model.
-		samePath: guidance
-			? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`
-			: (verifiedSentence(row) ??
-				(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence)),
+		samePath: clips
+			? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence} This model was not tested individually.`
+			: guidance
+				? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`
+				: (verifiedSentence(row) ??
+					(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence)),
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: [
@@ -193,6 +201,6 @@ export function poyoWording(
 				.join(" "),
 		}),
 		...((guidance || happy) && { acceptance: unknownVideoPriceAcceptance }),
-		price: billingNote(row, happy, guidance),
+		price: billingNote(row, happy, guidance, clips),
 	};
 }

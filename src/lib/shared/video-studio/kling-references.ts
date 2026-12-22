@@ -1,4 +1,5 @@
 import { parseReferenceUrl } from "../image-studio/references";
+import { maxLinkLength } from "./poyo-references";
 import { isPoyoVideoModel } from "./poyo-video";
 
 const model = "kling-4.0";
@@ -24,7 +25,7 @@ export function klingDraftKeys(keys: string[], draft: Record<string, unknown>) {
 
 export const klingLink = (value: unknown): value is string =>
 	typeof value === "string" &&
-	value.length <= 8192 &&
+	value.length <= maxLinkLength &&
 	/^https?:\/\//.test(value.trim()) &&
 	!!parseReferenceUrl(value);
 

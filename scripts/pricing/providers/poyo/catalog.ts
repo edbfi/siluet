@@ -59,11 +59,19 @@ function operationsOf(rows: readonly { readonly key: QueueKey }[]): DerivedOpera
 		return [{ model, operation }];
 	});
 }
-/** Collect the generated Queue rows and M7's separate decomposition operation. */
+/** Omni 1.1 reference requests with a clip have their own flat price. This key never queues. */
+export const omniClipPriceKey = {
+	provider: "poyo",
+	model: "gemini-omni-1.1-flash",
+	route: "POST /api/generate/submit",
+	operation: "video-reference-to-video",
+} as const;
+/** Collect the generated Queue rows, M7's separate decomposition operation and Omni 1.1's clip price. */
 export const derivedOperations: readonly DerivedOperation[] = operationsOf([
 	...queueRows,
 	...videoQueueRows,
 	{ key: poyoLayerKey },
+	{ key: omniClipPriceKey },
 ]);
 
 function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {

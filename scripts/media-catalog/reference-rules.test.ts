@@ -659,7 +659,7 @@ describe("G8b: the per-row rules of reference mode", () => {
 			empty_values: true,
 			billing_duration: true,
 			mode_priority: true,
-			video_duration: false,
+			video_duration: true,
 		});
 		const kling = byId("kling-4.0-flash-server-validation-references");
 		expect(

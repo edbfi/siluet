@@ -262,10 +262,16 @@ export const videoDispositions: readonly ConstructDisposition[] = [
 				reason: "Billing follows the requested duration.",
 				quote: "Generation bills the requested duration.",
 			},
-			mode_priority: referencePriority,
-			video_duration: referenceMedia(
-				"It constrains input videos, which reference mode as Siluet sends it never carries.",
-			),
+			mode_priority: {
+				applies: true,
+				reason:
+					"With reference images or clips and no video_url, the request selects reference mode.",
+			},
+			video_duration: {
+				applies: true,
+				reason: "Review states the clip limit. Siluet cannot measure a public link.",
+				quote: "each must be at most 15 real seconds",
+			},
 		},
 	},
 	{

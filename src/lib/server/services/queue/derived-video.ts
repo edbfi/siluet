@@ -69,6 +69,7 @@ import { nextProviderStart } from "../../db/provider-gate";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
 import { isVeoImage } from "../../providers/poyo/catalog/video/schemas";
+import { omniClipPins } from "../../providers/poyo/omni-clips";
 import {
 	type ReviewManualPins,
 	reviewManualProblem,
@@ -335,6 +336,9 @@ export async function createDerivedVideoQueue(
 							: []),
 						...(Object.hasOwn(input, "reference_video_urls") && wanGuidance(row.key)
 							? [wanGuidancePins[row.key.model], wanGuidanceMaker]
+							: []),
+						...(resolved.provider === "poyo" && resolved.clips
+							? [omniClipPins[row.key.model as keyof typeof omniClipPins]]
 							: []),
 						body,
 						row.contract,
@@ -690,6 +694,8 @@ export async function createDerivedVideoQueue(
 											: undefined,
 									references: row.references ? references.length : undefined,
 									referenceVideo: live.draft.referenceVideo !== undefined,
+									referenceVideos:
+										resolved.provider === "poyo" ? resolved.clips?.length : undefined,
 									...(isHappyWanReference(row.key) && {
 										referenceAudio: live.draft.referenceAudio !== undefined,
 									}),

@@ -1554,6 +1554,40 @@ Show the selected per-second rate only from a [fresh paired feed](decisions.md#c
 
 **Qualification.** Run the seven D2 fixtures on Standard and a built-app journey through verified Save, offline reopen and byte-identical download. Use a guidance prompt without edit or extension cues, such as “Use the camera movement in Video1 for a city sunrise.” Check Prime’s D2 wording. For both IDs check the intent and MOV warnings, exact bodies against both schemas, fresh, missing and stale rates, refusal without consent, and changed terms. Exercise a MOV source with a valid MP4 result and a returned MOV that fails Save while retaining billing. Verify signed URL preservation, role swaps, bad inputs, duration boundaries, zero source reads, one submission per claim, redaction and zero downloads on multiple results. Verify prior image claims still replay. Only then qualify the Poyo.ai video family’s reference video class. Regenerate coverage, counting unoffered clips 2–5 and every remaining option on all affected keys. Keep mixed references, local files, editing and [extension](SPEC-video-extension.md) separate.
 
+### Gemini Omni 1.1 and 1.2 Flash clips on Poyo.ai
+
+**2026-12-22 (council).** Written before implementation. On Poyo.ai `gemini-omni-1.1-flash` and `gemini-omni-1.2-flash`, let **Guide with reference images** also take public video links, with or without images. Keep the `reference-to-video` key on `POST /api/generate/submit`. Requests with images alone keep their draft, body, price, contract and claims. This extends the reference video class that [G8e](#g8e--wan-30-public-video-guidance) qualified for the family. Source editing with `video_url`, frames, local files and 4K stay separate.
+
+**Evidence.** Read anonymously on 2026-12-22. The schema, OpenAPI and model page digests equal their existing pins. This slice adds the manual pins.
+
+| | 1.1 Flash | 1.2 Flash |
+| --- | --- | --- |
+| [Catalog](https://github.com/PoyoAPI/poyo-devtools/blob/51e1b3557cb54ff486c8781af96f687e151aa3b3/artifacts/capability-catalog.json) schema | `d6766e29ca57` | `ec6dba75339d` |
+| OpenAPI | [`27422776b05e`](https://docs.poyo.ai/api-manual/video-series/gemini-omni-1.1-flash.json) | [`ad7caf32507d`](https://docs.poyo.ai/api-manual/video-series/gemini-omni-1.2-flash.json) |
+| Model page | [`91b7de5954e7`](https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt) | [`4e9f73223c69`](https://poyo.ai/models/gemini-omni-1-2-flash/llms.txt) |
+| Manual, cited by line below | [`28547c77d183`](https://docs.poyo.ai/api-manual/video-series/gemini-omni-1.1-flash.md) | [`4c08e0e576a3`](https://docs.poyo.ai/api-manual/video-series/gemini-omni-1.2-flash.md) |
+| Clips | 1, from 3 to 10 seconds (43) | 1–3, each at most 15 seconds (52) |
+| Images beside a clip | 0–5 (33, 42) | 0–10 (51, 127) |
+| Requested duration | No effect with a clip (45) | 3–15 seconds (54) |
+| Output length | 4–10 seconds, including from a reference video (15) | The requested duration |
+| Price with a clip | 120 credits, or 180 at 4K (model page 28–29) | The per-second rate for the requested duration (catalog `billing_duration`) |
+
+Poyo.ai states no combined clip length on 1.2, clip format, codec, file size, prompt name for a clip or rule for repeated links. Review names the format and size gap.
+
+**Draft and wire.** Add `referenceVideos`, a list of 1 or 1–3 links, beside `references`, which may then be empty. Without a clip, `referenceVideos` is absent and `references` keeps its minimum of one. Use G8b’s public HTTP(S) checks on each trimmed link and send it verbatim. Refuse a clip link over 8,192 characters on its own slot. The 1.1 manual asks for HTTPS (120), so Review and the composer say so. Plain HTTP stays accepted, as it already is for 1.1’s images. Refuse extra fields, too many clips or images, blank slots, files and `video_url` before claim. On 1.1 leave `duration` out of a request with a clip, as Poyo.ai’s own example does. The draft keeps the creator’s choice for when the clip is removed. The `input` fields are, in order: `prompt`, `aspect_ratio`, `duration` (1.2 only), `resolution`, `reference_image_urls` when there are images, then `reference_video_urls`. D4 stays closed-absent. Validate against both schemas.
+
+**Compose and Review.** Show the clips after the images in one list, with add, remove and reorder within each kind. Start with one image slot and no clip. Hide 1.1’s duration while a clip is present. Review counts both kinds, names each link’s position and host, and masks the links in the request preview. It states the clip limits, that Siluet cannot check them, that a refused clip is not resent and that Poyo.ai lists no accepted format or size. On 1.1 it adds that Poyo.ai chooses a length from 4 to 10 seconds.
+
+**Price.** On 1.1 quote the published flat price for the tier under its own feed key, `gemini-omni-1.1-flash:video-reference-to-video`. Never fall back to the image price. Without a fresh rate at that key the price is unknown and needs the usual consent. Reviews sign the feed, so adding this rate makes every unclaimed Poyo.ai Review stale once. On 1.2 keep the existing estimate. The catalog says “Generation bills the requested duration”, which settles the [source-video question](decisions.md#source-video-duration-and-billed-seconds) for this route. The status schema of both OpenAPI files reports the charge as `credits_amount`. Neither manual documents rounding, so it is unknown.
+
+**Save.** Keep the stored [limits](SPEC-video-save-limits.md): 10 seconds on 1.1 and 15 on 1.2, each plus one second of container allowance. On 1.1 line 15 bounds the output at 10 seconds, and the pinned OpenAPI file repeats it. If the output followed the clip instead, the source-following rule would give the same 10 seconds from the clip’s own maximum. Keep the MP4, single output, ratio and tier evidence of the reference mode. The OpenAPI’s reference video example sends both `resolution` and `aspect_ratio`.
+
+**Claims.** Store the image count and `referenceVideos`, the clip count. Bind every link, images first, in the existing `poyo2` [input check](SPEC-job-result-links.md#which-files-count), which now accepts up to 13 links for 1.2 and still 10 elsewhere. Sign the schema, OpenAPI, manual and model page digests into a Review with clips. Image Reviews do not bind the manual. Keep the highest issued image and clip counts for replay and Save, and check the current limits only on new claims. Jobs names each input by position without its link.
+
+**What withdraws the offer.** `catalog:drift` reports a change to a pinned schema, OpenAPI file, manual or model page for either model. Recording the new digest stops `catalog:derive` until the clip evidence is reviewed, and the updated pin makes unclaimed Reviews with clips stale. Claimed jobs keep their limits and replay.
+
+**Qualification.** Run the D2 fixtures on both models: exact bodies, each count at and over its limit, clips alone, a duration on 1.1, the price at each offered tier, a missing rate, changed links and evidence, lowered limits after a claim, replay, redaction, and Save at the limit and one tick over. Run one Chromium journey through Queue. The browser reads the clip limits from page data. Then drop `reference_video_urls` from both keys’ pending items. The tag-blocking count falls by two, both C.
+
 ### Ordered images with one audio reference on ToAPIs Mini
 
 Extend [G11c](#video-save-limits) only on `(toapis, seedance-2-mini, POST /v1/videos/generations, multimodal-reference-to-video)`. The [generation guide](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md) at G11c’s `8159090d1eb1` pin allows up to nine reference images, requires a visual input with audio and lists this combination (lines 13, 102–139, 165–191 and 280). Its worked example includes video. Keep the existing output choices, defaults, access, recovery, consent and Save limits. For this key the following rules replace the single-image restriction. Use the original pair wording only for one image.

@@ -38,12 +38,14 @@ import {
 import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
+import { maxLinkLength } from "../../../../shared/video-studio/poyo-references";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
 import { fixedReferenceLimit } from "../contracts/frame-input";
+import { issuedClips } from "../contracts/poyo-input-v2";
 
 /** Operations whose known estimate and Gallery Save limitations share a signed acceptance. */
 export function usesEstimateTerms(key: QueueKey) {
@@ -90,8 +92,6 @@ const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
 const multiAudioDraftKeys = [...referenceDraftKeys, "referenceAudioUrls"];
 const keyKeys = ["provider", "model", "route", "operation"];
-// Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
-const frameUrlCeiling = 8192;
 const frameLimit = 2;
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
@@ -143,6 +143,11 @@ export function parseDerivedVideoRequest(
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
+	// A claimed click replays at its issued ceiling. New claims are checked against the current one.
+	const clips =
+		plain(key) && plain(draft) && Object.hasOwn(draft, "referenceVideos")
+			? issuedClips(key)
+			: undefined;
 	const happyLinks = plain(key) && isToapisHappyWanReference(key);
 	const referenced =
 		!guidance && (happyLinks || poyoReferences || imageLinks || referenceKind !== null);
@@ -159,7 +164,7 @@ export function parseDerivedVideoRequest(
 			!Array.isArray(links) ||
 			links.length < 2 ||
 			links.length > seedanceMediaWires.audio.documentedMax ||
-			!Array.from(links).every((link) => typeof link === "string" && link.length <= frameUrlCeiling)
+			!Array.from(links).every((link) => typeof link === "string" && link.length <= maxLinkLength)
 		)
 			return null;
 	}
@@ -219,37 +224,44 @@ export function parseDerivedVideoRequest(
 		resolveOperationKey(key) !== undefined ||
 		!plain(draft) ||
 		(audio &&
-			(typeof draft.referenceAudio !== "string" ||
-				draft.referenceAudio.length > frameUrlCeiling)) ||
+			(typeof draft.referenceAudio !== "string" || draft.referenceAudio.length > maxLinkLength)) ||
 		(guidance &&
-			(typeof draft.referenceVideo !== "string" ||
-				draft.referenceVideo.length > frameUrlCeiling)) ||
+			(typeof draft.referenceVideo !== "string" || draft.referenceVideo.length > maxLinkLength)) ||
 		!exactly(
 			draft,
 			guidance
 				? videoDraftKeys
-				: audio
-					? [...mediaKeys, "referenceAudio"]
-					: multiAudio
-						? multiAudioDraftKeys
-						: referenced && klingReferences(key)
-							? klingDraftKeys(referenceDraftKeys, draft)
-							: mediaKeys,
+				: clips
+					? [...referenceDraftKeys, "referenceVideos"]
+					: audio
+						? [...mediaKeys, "referenceAudio"]
+						: multiAudio
+							? multiAudioDraftKeys
+							: referenced && klingReferences(key)
+								? klingDraftKeys(referenceDraftKeys, draft)
+								: mediaKeys,
 		) ||
 		(referenced &&
 			(!Array.isArray(draft.references) ||
-				draft.references.length < 1 ||
+				draft.references.length < (clips ? 0 : 1) ||
 				draft.references.length > maxReferences ||
 				(klingReferences(key) && !klingImages(draft, draft.references)) ||
 				!Array.from(draft.references).every(
-					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
+					(link) => typeof link === "string" && link.length <= maxLinkLength,
+				))) ||
+		(clips &&
+			(!Array.isArray(draft.referenceVideos) ||
+				draft.referenceVideos.length < 1 ||
+				draft.referenceVideos.length > clips.clips ||
+				!Array.from(draft.referenceVideos).every(
+					(link) => typeof link === "string" && link.length <= maxLinkLength,
 				))) ||
 		(framed &&
 			(!Array.isArray(draft.frames) ||
 				draft.frames.length < 1 ||
 				draft.frames.length > frameLimit ||
 				!draft.frames.every(
-					(frame) => typeof frame === "string" && frame.length <= frameUrlCeiling,
+					(frame) => typeof frame === "string" && frame.length <= maxLinkLength,
 				))) ||
 		draft.model !== key.model ||
 		draft.operation !== key.operation ||
