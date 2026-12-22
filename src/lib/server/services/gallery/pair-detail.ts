@@ -132,13 +132,29 @@ function comparison(video: Member, frame: Member) {
 }
 
 export async function currentPairFile(
-	installation: RuntimeInstallation,
+	installation: Pick<RuntimeInstallation, "directory">,
 	file: Pick<PairFile, "revision" | "size" | "file_identity">,
 ) {
 	const stat = await memberStat(join(installation.directory, originalName(file.revision)));
 	return (
 		!!stat?.isFile() && stat.size === BigInt(file.size) && fileIdentity(stat) === file.file_identity
 	);
+}
+
+/** Withhold a member whose file is gone, replaced or cannot be checked. */
+export async function checkPairMember(
+	installation: Pick<RuntimeInstallation, "directory">,
+	member: Member,
+) {
+	const { file } = member;
+	if (!file) return;
+	const status = await currentPairFile(installation, file).then(
+		(current) => (current ? undefined : "changed"),
+		() => "unchecked" as const,
+	);
+	if (!status) return;
+	member.job = { position: file.position, status };
+	member.preview = undefined;
 }
 
 // A read-only fixture snapshot. Byte delivery authenticates every reference again.
@@ -177,23 +193,9 @@ export async function pairDetail(
 		if (!pair) return null;
 		const { video, frame } = pair;
 		for (const member of [video, frame]) {
-			const { file } = member;
-			if (!file) continue;
 			if (!enabled()) return null;
-			let current: boolean;
-			try {
-				current = await currentPairFile(installation, file);
-			} catch {
-				if (!enabled()) return null;
-				member.job = { position: file.position, status: "unchecked" };
-				member.preview = undefined;
-				continue;
-			}
+			await checkPairMember(installation, member);
 			if (!enabled()) return null;
-			if (!current) {
-				member.job = { position: file.position, status: "changed" };
-				member.preview = undefined;
-			}
 		}
 		return {
 			jobs: [video.job, frame.job] as const,

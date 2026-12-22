@@ -7,6 +7,7 @@ import {
 	type HistoryGroup,
 	type HistoryState,
 	memberAmounts,
+	memberPairs,
 	uploadCount,
 } from "../../db/job-overview";
 import { nextCheckAt, readsInSpan } from "../../db/status-cycle";
@@ -26,6 +27,7 @@ export async function groupTotals(
 		manual: 0,
 		saving: 0,
 		saved: 0,
+		"partly saved": 0,
 		completed: 0,
 		failed: 0,
 		rejected: 0,
@@ -62,11 +64,16 @@ export async function groupTotals(
 			maximum ||= quote.status === "maximum";
 		}
 	}
+	const pairs = await memberPairs(tx, group, state);
 	for await (const row of memberAmounts(tx, group, state)) {
 		total++;
 		verifying ||= !!row.verifying;
-		let phase = row.phase;
-		if (phase === "tracking") {
+		const pair = pairs?.get(row.job_id);
+		let phase = pair?.phase ?? row.phase;
+		if (pair) {
+			if (pair.resumeAt !== null)
+				checksResumeAt = Math.min(checksResumeAt ?? pair.resumeAt, pair.resumeAt);
+		} else if (phase === "tracking") {
 			const span = {
 				d0: row.deadline,
 				provider: row.provider,
@@ -125,6 +132,7 @@ export async function groupTotals(
 		...(verifying && { verifying }),
 		checksResumeAt,
 		...(pausedSaveExpiresAt !== undefined && { pausedSaveExpiresAt }),
+		...(pairs?.size && { timedPairs: true as const }),
 		cost: {
 			credits,
 			reported,

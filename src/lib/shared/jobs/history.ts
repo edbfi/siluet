@@ -53,6 +53,7 @@ export type HistoryPhase =
 	| "manual"
 	| "saving"
 	| "saved"
+	| "partly saved"
 	| "completed"
 	| "failed"
 	| "rejected"
@@ -67,6 +68,8 @@ export type GroupTotals = {
 	verifying?: boolean;
 	checksResumeAt: number | null;
 	pausedSaveExpiresAt?: number;
+	/** Includes an authenticated pair, whose counts can change while its row stays the same. */
+	timedPairs?: true;
 	cost: {
 		credits: string | null;
 		reported: string | null;

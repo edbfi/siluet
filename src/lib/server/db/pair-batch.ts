@@ -95,14 +95,19 @@ async function ownership(db: Reader, ids: readonly string[], originals: Original
 }
 
 // Read under one installation.use. No transfer or retry authority.
-export async function settledPairBatch(db: Reader, ids: readonly string[], now: number) {
+export async function settledPairBatch(
+	db: Reader,
+	ids: readonly string[],
+	now: number,
+	signer?: Awaited<ReturnType<typeof availableReviewSignerIn>>,
+) {
 	if (!Number.isSafeInteger(now) || ids.length > pairBatchLimit || new Set(ids).size !== ids.length)
 		throw Error("Invalid pair batch");
 	const result = new Map<string, Work>();
 	const valid = ids.filter((id) => typeof id === "string" && isSharedOriginal(id));
 	if (!valid.length) return result;
 	const rows = await db.all<ImageJob>(pairJobs(sql`id IN (${values(valid)})`, true));
-	const sign = await availableReviewSignerIn(db);
+	const sign = signer ?? (await availableReviewSignerIn(db));
 	if (!sign) return result;
 	const jobs = rows.filter(
 		(job) =>

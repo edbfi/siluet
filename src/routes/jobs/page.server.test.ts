@@ -88,6 +88,17 @@ test("a Jobs tab opened before the upgrade keeps its rows and poll inputs on inv
 	});
 });
 
+test("Jobs follows a pair whose files change while its row stays completed", async () => {
+	const refresh = async (fields: object) => {
+		const items = [{ ...group("clip"), counts: { saving: 1 }, ...fields }];
+		const studio = historyStudio({ overview: () => ({ items, total: 1, next: null }) });
+		const event = { locals: { studio }, request: jobsRequest(), depends() {} };
+		return (await load(event as never)).historyDelay;
+	};
+	expect(await refresh({ timedPairs: true })).toBe(2000);
+	expect(await refresh({})).toBe(Infinity);
+});
+
 test("Jobs keeps refreshing a set whose Retry missing positions finished during the history read", async () => {
 	let read = false;
 	const locals = {

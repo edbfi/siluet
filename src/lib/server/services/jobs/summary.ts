@@ -27,7 +27,7 @@ import { contractSetSave } from "../queue/contract";
 import { hasPairOutcome } from "../queue/contracts/contract-marker";
 import { type FileSlotSummary, jobMedia } from "./media";
 import { jobMessage } from "./message";
-import { type PairGuidance, pairCycle } from "./pair-guidance";
+import { type PairGuidance, pairCycle, pairNote } from "./pair-guidance";
 import { linksExpireAt, resultExpiresAt, saveExpired } from "./result-window";
 import { displayedBilling, storedBilling } from "./settlement";
 import { isActive, jobSummaryState, recoverableSavePause } from "./state";
@@ -315,7 +315,7 @@ export function summarizeJob(
 	else if (unsupportedSet) note = "unsupported-image-set";
 	else if (malformedImage) note = "unsupported-image-result";
 	else if (pairGuidance?.kind === "key") note = "credential-changed";
-	else if (statusClosed && (note === "held-contract" || note === "credential-changed")) note = null;
+	else if (statusClosed && !pairNote(note)) note = null;
 	else if (!statusClosed && (job.task_id || lookupPending) && !readable)
 		note = "credential-changed";
 	else if (

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import type { TaskObservation } from "../providers/image-job";
 import { pairCompletion } from "../providers/toapis/video/happywan-pair";
 import type { statusUpdate } from "../services/jobs/observation";
@@ -11,6 +12,7 @@ import {
 	isReadPaused,
 } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { currentSnapshot } from "./inventory-store";
 import { sameDelivery } from "./job-delivery";
 import type { resultLinkStore } from "./job-result-links";
 import { admitPairAgain, pairAgainDecision } from "./pair-again-admission";
@@ -21,7 +23,7 @@ import {
 	pairExpiry,
 	recordPairIntents,
 } from "./pair-completion";
-import { pairListing } from "./pair-dispatch";
+import { listedAt, pairListing } from "./pair-dispatch";
 import { narrowPairIntent } from "./pair-intent";
 import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
 import { isolatedPairRead } from "./pair-removal-receipt";
@@ -33,8 +35,12 @@ import { nextCheckAt, readAllowedAt, readAllowedAtSql } from "./status-cycle";
 
 // The signed task and the original listing must still agree at both writes.
 // No single-video status or Save permission is granted by this fixture.
-async function authenticTask(tx: Pick<InstallationTransaction, "get">, job: ImageJob) {
-	const signer = await availableReviewSignerIn(tx);
+async function authenticTask(
+	tx: Pick<InstallationTransaction, "get">,
+	job: ImageJob,
+	shared?: PairLookups,
+) {
+	const signer = shared ? shared.sign : await availableReviewSignerIn(tx);
 	return !!job.task_id && !!signer && validPairClaim(job, signer);
 }
 
@@ -50,11 +56,22 @@ async function readableListing(
 	return (await isolatedPairRead(db, job.id)) ? listed(db, job, now) : null;
 }
 
+/** What every pair in one read shares. Never keep it for a later read or a claim. */
+export async function pairLookups(db: Pick<InstallationTransaction, "get">, now: number) {
+	return {
+		sign: await availableReviewSignerIn(db),
+		snapshot: await currentSnapshot(db, toapisOrigin, "video"),
+		gate: await nextProviderStart(db, "toapis", "query", now),
+	};
+}
+export type PairLookups = Awaited<ReturnType<typeof pairLookups>>;
+
 // Detail may show the next manual read time. Only reservePairRead can claim a read.
 export async function pairDetailAccess(
 	db: Pick<InstallationTransaction, "get" | "all">,
 	job: ImageJob,
 	now: number,
+	shared?: PairLookups,
 ) {
 	if (
 		job.pause_reason === "private-task-id" ||
@@ -65,14 +82,17 @@ export async function pairDetailAccess(
 			(!Number.isSafeInteger(job.updated_at) || job.updated_at < 0 || job.updated_at > now)) ||
 		(job.read_token !== null && job.next_read_at === null) ||
 		!(await isolatedPairRead(db, job.id)) ||
-		!(await authenticTask(db, job))
+		!(await authenticTask(db, job, shared))
 	)
 		return;
-	const checkedAt = await pairListing(db, job, now);
+	const checkedAt = shared ? listedAt(shared.snapshot, job, now) : await pairListing(db, job, now);
 	if (checkedAt === null) return null;
 	return {
 		checkedAt,
-		gate: Math.max(readAllowedAt(job), await nextProviderStart(db, "toapis", "query", now)),
+		gate: Math.max(
+			readAllowedAt(job),
+			shared ? shared.gate : await nextProviderStart(db, "toapis", "query", now),
+		),
 	};
 }
 

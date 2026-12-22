@@ -177,6 +177,7 @@ async function readPage(studio: Studio, params: RequestEvent["params"], search: 
 				rows.push({ id, batch: group.dispatch, description, thumbnails });
 			} else if (group.total === 1) {
 				const job = group.anchor;
+				if (group.timedPairs) schedule(group);
 				rows.push({ id: job.id, job, href: group.href, description, thumbnails });
 			} else {
 				schedule(group);

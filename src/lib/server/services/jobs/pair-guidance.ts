@@ -1,6 +1,8 @@
+import { sql } from "drizzle-orm";
 import { isFresh } from "../../../shared/providers/inventory";
 import { automaticDue, cycleSpan, type ImageJob, isReadPaused } from "../../db/image-job-store";
 import { endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
+import { isActive } from "./state";
 import type { JobSummary } from "./summary";
 
 export type PairGuidance =
@@ -12,6 +14,13 @@ export type PairGuidance =
 			at: number;
 			timer: number | "checking" | null;
 	  };
+
+/** A closed build's own notes do not stop a pair's checks. */
+export function pairNote(note: ImageJob["pause_reason"]) {
+	return note === "held-contract" || note === "credential-changed" ? null : note;
+}
+/** The notes that `pairNote` ignores. */
+export const closedNoteSql = sql`image_job.pause_reason IN ('held-contract','credential-changed')`;
 
 type Guidance = Pick<JobSummary, "tracking" | "checksResumeAt" | "trackingEnd"> & {
 	guidance?: string;
@@ -38,6 +47,12 @@ export function pairCycle(
 				access.kind === "listing"
 					? "Check the ToAPIs model list again before refreshing this task."
 					: unavailable,
+		};
+	if (!isActive(job))
+		return {
+			...idle,
+			tracking: paused ? "paused" : "done",
+			guidance: "Open the job for file and status details.",
 		};
 	if (paused)
 		return { ...idle, tracking: "paused", ...(access.kind === "ready" && { guidance: manual }) };

@@ -443,7 +443,13 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 					if (close && status === "ok") batches.close(scope);
 					return status;
 				}),
-			activity: createActivity(installation, uploadProgress, store.jobReadability, Date.now),
+			activity: createActivity(
+				installation,
+				uploadProgress,
+				store.jobReadability,
+				Date.now,
+				jobs.pairActivity,
+			),
 			access,
 			providers,
 			hasOwner: installation.hasOwner,

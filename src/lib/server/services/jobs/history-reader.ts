@@ -13,6 +13,7 @@ import type { Installation, StudioDatabase } from "../../db/installation";
 import {
 	dispatchAnchor,
 	dispatchRows,
+	type HistoryState,
 	historyState,
 	overviewPage,
 	thumbnails,
@@ -22,6 +23,7 @@ import { extensionEnabled } from "../../db/runtime-installation";
 import { batchHistory } from "./batch-history";
 import { groupTotals } from "./group-totals";
 import { type PairPolling, type Readable, selectedJobs } from "./job-snapshot";
+import { type PairActivity, pairActivity, pairFileProbe, pairReader } from "./pair-facts";
 
 export function createHistoryReader(
 	db: Installation,
@@ -30,6 +32,9 @@ export function createHistoryReader(
 	offlinePair?: () => boolean,
 	polling?: PairPolling,
 ) {
+	const timed = polling && offlinePair ? { polling, enabled: offlinePair } : undefined;
+	const source = crypto.randomUUID();
+	const probe = pairFileProbe(db);
 	async function read<T>(
 		work: (
 			tx: StudioDatabase,
@@ -43,15 +48,48 @@ export function createHistoryReader(
 		// full read, including the streaming decimal aggregate.
 		return db.use((c) => work(c, readable, now(), extensionEnabled(db)));
 	}
+	/** Filters and counts share one set of pair facts. Other builds have none and keep their rules. */
+	function readLists<T>(
+		work: (
+			tx: StudioDatabase,
+			state: HistoryState,
+			readable: Readable,
+			at: number,
+			extensionTrial: boolean,
+		) => Promise<T>,
+	) {
+		return read(async (tx, readable, at, extensionTrial) => {
+			async function build(paired: boolean) {
+				const facts =
+					timed && paired ? await pairReader(tx, db, readable, at, timed.polling) : undefined;
+				const lists = facts && {
+					source: `${source} ${facts.listing}`,
+					read: facts.read,
+					moved: () => probe(tx),
+				};
+				const state = await historyState(tx, readable, at, extensionTrial, lists);
+				return work(tx, state, readable, at, extensionTrial);
+			}
+			const paired = !!timed?.enabled();
+			const result = await build(paired);
+			// Pair work can be withdrawn at any await. Drop everything it contributed.
+			return paired && !timed?.enabled() ? build(false) : result;
+		});
+	}
 	const pairs = offlinePair && { enabled: offlinePair, polling };
 	const results = resultLinkStore(db, now, offlinePair);
 	return {
 		resultMetadata(ids: readonly string[]) {
 			return db.use((tx) => results.metadata(tx, ids));
 		},
+		pairActivity:
+			timed &&
+			({
+				enabled: timed.enabled,
+				read: (tx, since, readable, at) => pairActivity(tx, db, since, readable, at, timed.polling),
+			} satisfies PairActivity),
 		overview(query: OverviewQuery = {}) {
-			return read(async (tx, readable, at, extensionTrial) => {
-				const state = await historyState(tx, readable, at, extensionTrial);
+			return readLists(async (tx, state, readable, at, extensionTrial) => {
 				const page = await overviewPage(tx, query, state);
 				const jobs = await selectedJobs(
 					tx,
@@ -112,13 +150,9 @@ export function createHistoryReader(
 			});
 		},
 		batch(batch: string, { membersAfter = 0, copiesAfter }: BatchCursor = {}) {
-			return read(async (tx, readable, at, extensionTrial) => {
+			return readLists(async (tx, state, readable, at, extensionTrial) => {
 				if (!(await draftSize(tx, batch))) return null;
-				const totals = await groupTotals(
-					tx,
-					{ type: "draft", id: batch },
-					await historyState(tx, readable, at, extensionTrial),
-				);
+				const totals = await groupTotals(tx, { type: "draft", id: batch }, state);
 				const { total } = totals;
 				const page = await draftMembers(tx, batch, membersAfter);
 				const jobs = await selectedJobs(
