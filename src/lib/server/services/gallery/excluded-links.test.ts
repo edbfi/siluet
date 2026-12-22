@@ -14,7 +14,7 @@ import {
 
 type Guarded = Awaited<ReturnType<typeof guardedJob>>;
 const operations = (Object.keys(guardedOperations) as GuardedOperation[]).filter(
-	(name) => !name.endsWith("text") && !name.includes("Mini"),
+	(name) => !name.endsWith("text") && !name.includes("Mini") && name !== "ToAPIs edit",
 );
 const withBackup = operations.slice(0, 2);
 const first = "https://cdn.example.net/r.mp4?sig=1";

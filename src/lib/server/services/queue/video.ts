@@ -71,6 +71,7 @@ import {
 	videoJobContract,
 } from "./contract";
 import { h3DeliveryContract, h3Disclosures, productionH3Contract } from "./contracts/h3-delivery";
+import { acceptedMediaClick, mediaBinding, signsMedia } from "./contracts/media-input";
 import { hasOriginalClaim, originalBinding, originalClaim } from "./contracts/original-claim";
 import { authenticH3Claim, authenticH3TrialReplay } from "./contracts/single-claim";
 import { videoDispatchProof } from "./contracts/video-dispatch";
@@ -371,7 +372,8 @@ export async function createVideoQueue(
 			type Stored = ImageJob & { binding: string };
 			const production = isProductionH3(id);
 			const replay = async (row: Stored, tx: Parameters<typeof availableReviewSignerIn>[0]) => {
-				if (!hasOriginalClaim(row)) return row.binding === binding ? { jobId: id } : invalid;
+				if (!hasOriginalClaim(row))
+					return acceptedMediaClick(row.binding) === binding ? { jobId: id } : invalid;
 				if (row.binding !== originalBinding(binding)) return invalid;
 				const authenticate = production ? authenticH3Claim : authenticH3TrialReplay;
 				const signer = await availableReviewSignerIn(tx);
@@ -404,7 +406,11 @@ export async function createVideoQueue(
 						);
 						const pricing = await feeds(now());
 						const until = await nextProviderStart(tx, provider, "submit", now());
-						const currentSigner = production ? await availableReviewSignerIn(tx) : sign;
+						// A proof sealed with a lost or replaced key could never be checked, so its paid
+						// result would be withheld. Read the key again before anything is sent.
+						const signedMedia = signsMedia(input.operation.key);
+						const sealsInput = production || signedMedia;
+						const currentSigner = sealsInput ? await availableReviewSignerIn(tx) : sign;
 						const time = now();
 						const evidence = accessAt(snapshot, time);
 						const revision = videoAccessRevision(evidence);
@@ -421,8 +427,8 @@ export async function createVideoQueue(
 						if (until > time) return { error: "cooldown" as const, until };
 						const business = provider === "toapis" ? `siluet-${crypto.randomUUID()}` : null;
 						if (
-							production &&
-							(!currentSigner ||
+							!currentSigner ||
+							(sealsInput &&
 								members.verify(
 									editor,
 									signed,
@@ -435,14 +441,13 @@ export async function createVideoQueue(
 						if (!send) return invalid;
 						// No blocker means the operation has a valid Save limit; the job keeps it.
 						const save = input.operation.save?.seconds ?? null;
-						const storedBinding = termsNow.original ? originalBinding(binding) : binding;
 						let contract: string | null = null;
 						if (termsNow.original)
 							contract = originalClaim(
 								sign,
 								id,
 								context.saved.revision,
-								storedBinding,
+								originalBinding(binding),
 								termsNow.original,
 							);
 						else if (flash)
@@ -456,6 +461,22 @@ export async function createVideoQueue(
 							contract = videoJobContract(input.operation.key, null, {
 								frameAllowance: termsNow.allowance,
 							});
+						const storedBinding = termsNow.original
+							? originalBinding(binding)
+							: signedMedia
+								? mediaBinding(
+										currentSigner,
+										{
+											id,
+											...input.operation.key,
+											business_id: business,
+											contract,
+											save_seconds: save,
+										},
+										binding,
+										send.body,
+									)
+								: binding;
 						const quote = JSON.stringify(termsNow.quote);
 						const accepted_unknown = Number(termsNow.quote.status === "unknown");
 						const proof = production

@@ -41,7 +41,7 @@ import { projectPending } from "./pending";
 import { createFileQueue, type FileQueue, type FileQueueOptions } from "./queue";
 import type { PinPost } from "./upload-attempts";
 import * as previews from "./video/toapis/preview";
-import { expectVideoRecovery } from "./video-recovery.fixture";
+import { completeFileJob, expectVideoRecovery, returnedMessage } from "./video-recovery.fixture";
 
 const key = seedanceEditOperation.key;
 const flashKey = flashEditOperation.key;
@@ -893,4 +893,51 @@ test("recovery after an MP4 upload but before submission sends no edit or lookup
 	} finally {
 		await jobs.close();
 	}
+});
+
+test.each([
+	["Standard", undefined, true],
+	["Standard", undefined, false],
+	["Flash", "720P", true],
+	["Flash", "720P", false],
+] as const)(
+	"%s never saves the uploaded source clip as its own edit (%s, returned: %s)",
+	async (_, tier, returned) => {
+		const scheduled = Promise.withResolvers<ImageJob>();
+		const api = await queue(true, { flash: true, schedule: scheduled.resolve });
+		const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, !!tier), tier);
+		const submitted = request(click, "submit");
+		const queued = await api.submit(accepted, submitted);
+		const job = await scheduled.promise;
+		const url = returned
+			? source.replace("sig=private-upload", "sig=again")
+			: "https://files.example.org/edited.mp4";
+		expect(await completeFileJob(db, job, time, url)).toEqual(
+			returned
+				? { library: "unsupported", message: returnedMessage, downloads: 0 }
+				: { library: "saved", message: null, downloads: 1 },
+		);
+		expect(await api.submit(accepted, submitted)).toEqual(queued);
+	},
+);
+
+test("a lookup after an uncertain edit refuses the uploaded source as the result", async () => {
+	const scheduled = Promise.withResolvers<ImageJob>();
+	const api = await queue(true, {
+		schedule: scheduled.resolve,
+		pin: async () => async (url, init) => {
+			const response = await transport(url, init);
+			return url === submit ? new Response(null, { status: 503 }) : response;
+		},
+	});
+	const { accepted, click } = await reviewed(api, await stage());
+	await api.submit(accepted, request(click, "submit"));
+	const job = await scheduled.promise;
+	expect(job.state).toBe("unknown");
+	const url = source.replace("sig=private-upload", "sig=again");
+	expect(await completeFileJob(db, job, time, url)).toEqual({
+		library: "unsupported",
+		message: returnedMessage,
+		downloads: 0,
+	});
 });

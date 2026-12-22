@@ -2617,7 +2617,7 @@ const editTarget = () => {
 async function insertEdit(id = "edit", saveSeconds = seedanceEditOperation.save?.seconds ?? null) {
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,operation,poll_deadline,business_id,video_terms,save_seconds)
-			VALUES (${id},'binding','toapis',1,${JSON.stringify(quote)},'submitting',${now},'seedance-2-5',
+			VALUES (${id},${"a".repeat(64)},'toapis',1,${JSON.stringify(quote)},'submitting',${now},'seedance-2-5',
 				'video-edit',${now + videoClaimWindowMs},${editBusiness},'["terms"]',${saveSeconds})`),
 	);
 }

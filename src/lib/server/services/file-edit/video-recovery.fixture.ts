@@ -130,4 +130,4 @@ export async function completeFileJob(
 }
 
 export const returnedMessage =
-	"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.";
+	"The returned link matches a video or audio file you submitted, so Siluet didn’t save it. Check provider history.";

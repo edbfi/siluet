@@ -1,3 +1,8 @@
+import { isToapisVideoGeneration } from "../../../../shared/media-catalog/queue-row";
+import {
+	flashEditOperation,
+	seedanceEditOperation,
+} from "../../../../shared/media-catalog/registry";
 import { wanMediaAddress } from "../../../../shared/media-catalog/toapis-wan26";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import type { ImageJob } from "../../../db/image-job-store";
@@ -20,10 +25,16 @@ const prefix = "media1.";
 const proof = /^media1\.([0-9a-f]{64})((?:\.[if][0-9a-f]{64}){1,12})\.([0-9a-f]{64})$/;
 const click = /^[0-9a-f]{64}$/;
 
+// An edit returns a clip much like the one it was sent.
+const editsClip = (key: Readonly<Record<string, unknown>>) =>
+	isToapisVideoGeneration(key) &&
+	key.operation === seedanceEditOperation.key.operation &&
+	(key.model === seedanceEditOperation.key.model || key.model === flashEditOperation.key.model);
+
 /** New jobs on these operations sign what they send. */
 export function signsMedia(key: Readonly<Record<string, unknown>>) {
 	const kind = seedanceReferenceKind(key);
-	return kind === "video" || kind === "image-audio";
+	return kind === "video" || kind === "image-audio" || editsClip(key);
 }
 
 /**
