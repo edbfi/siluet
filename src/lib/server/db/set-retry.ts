@@ -46,11 +46,14 @@ const sharedProfile = (
 	ELSE 0 END)`;
 
 // Warning only. A damaged signature still matches, so this must never permit work.
-export const pairClaimShape = sql`(${sharedOriginal} AND CASE WHEN image_job.binding GLOB ${`${pairBindingPrefix}v1:${hex.repeat(64)}`}
+export const pairClaimShape = sql`(${sharedOriginal} AND image_job.model='happywan' AND image_job.operation='text-to-video'
+	AND image_job.video_terms IS NOT NULL AND image_job.business_id IS NULL AND CASE WHEN image_job.binding GLOB ${`${pairBindingPrefix}v1:${hex.repeat(64)}`}
 	AND instr(image_job.binding,char(0))=0 AND instr(image_job.contract,char(0))=0
 	AND json_valid(image_job.contract) THEN
 		json_extract(image_job.contract,'$.delivery.issuer') IS 'shared-original'
 		AND json_extract(image_job.contract,'$.delivery.kind') IS 'video-and-last-frame'
+		AND json_type(image_job.contract,'$.delivery.version')='integer'
+		AND json_extract(image_job.contract,'$.delivery.version') IN (1,2)
 	ELSE 0 END)`;
 
 export const pairStoragePresent = sql`(EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)

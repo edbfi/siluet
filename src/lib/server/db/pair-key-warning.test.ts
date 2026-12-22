@@ -36,12 +36,21 @@ test("only the polling archive warns that an active pair needs the current ToAPI
 		sql`contract=${job.contract}||char(0)`,
 		sql`contract=json_set(${job.contract},'$.delivery.kind','single-video')`,
 		sql`binding=binding||'0'`,
+		sql`model='wan2.6'`,
+		sql`operation='image-to-video'`,
+		sql`business_id='lookup'`,
+		sql`contract=json_set(${job.contract},'$.delivery.version',3)`,
+		sql`contract=json_set(${job.contract},'$.delivery.version','2')`,
 	]) {
-		await set(sql`state='waiting',contract=${job.contract},binding=${job.binding}`);
+		await set(
+			sql`state='waiting',contract=${job.contract},binding=${job.binding},model='happywan',operation='text-to-video',business_id=NULL`,
+		);
 		await set(change);
 		expect(await needed("toapis", true)).toBe(0);
 	}
-	await set(sql`state='waiting',contract=${job.contract},binding=${job.binding}`);
+	await set(
+		sql`state='waiting',contract=${job.contract},binding=${job.binding},model='happywan',operation='text-to-video',business_id=NULL`,
+	);
 	expect(await needed("toapis", true)).toBe(1);
 	await store.save("toapis", "replacement", now + 1, false, 1);
 	expect(await needed("toapis", true)).toBe(0);
