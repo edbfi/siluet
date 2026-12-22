@@ -14,7 +14,7 @@ import { videoByteLimit } from "../video-media/limits";
 import { createAutoSave } from "./auto-save";
 import type { Transport } from "./download";
 import { createGallery } from "./gallery";
-import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
+import { type DeliveryFixture, now, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { offlineGallery } from "./pair-verification.fixture";
 import { pausedExport } from "./paused-export.fixture";
@@ -43,10 +43,11 @@ function start(
 	request: Transport["request"],
 	stagingBytes?: number,
 	verification?: ReturnType<typeof createSlots>,
+	resolve: Transport["resolve"] = transport.resolve,
 ) {
 	const tracker = h.jobs.pairWorker;
 	if (!tracker) throw Error("Missing guarded worker");
-	const source = { resolve: transport.resolve, request };
+	const source = { resolve, request };
 	const worker = createAutoSave(f.db, {
 		transport: source,
 		now: () => h.controls.time,
@@ -117,6 +118,8 @@ test("worker retries only failed primaries at 30 and 120 seconds, ignoring repla
 		{ tries: 1, outcome: "saved" },
 	]);
 	expect(controls.reads).toBe(2);
+	// A settled failure never asks for a new link.
+	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(false);
 	expect(f.calls).toBeEmpty();
 	await h.jobs.close();
 });
@@ -444,43 +447,52 @@ test("the shared recovery read wakes after the provider gate without polling", a
 	await h.jobs.close();
 });
 
-test("a lost deferral reply cannot rearm the old primary or spend a second try at restart", async () => {
-	await using f = await openDelivery();
-	const h = await setup(f);
-	delete h.controls.item.last_frame_url;
-	await h.refresh();
-	let lost = false;
-	let transfers = 0;
-	const use = f.db.use;
-	{
-		using _lost = spyOn(f.db, "use").mockImplementation(async (work) => {
-			const value = await use(work);
-			if (Array.isArray(value) && value[0]?.kind === "deferred") {
-				lost = true;
-				throw Error("lost reply");
+test.each([false, true])(
+	"a lost deferral reply reads a new link without rearming the old primary or spending a second try (restart %s)",
+	async (restart) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		delete h.controls.item.last_frame_url;
+		await h.refresh();
+		let lost = false;
+		const requests: string[] = [];
+		const request = async (url: URL) => {
+			requests.push(url.pathname);
+			return url.pathname === "/clip" ? new Response(null, { status: 503 }) : success(url);
+		};
+		const use = f.db.use;
+		{
+			using _lost = spyOn(f.db, "use").mockImplementation(async (work) => {
+				const value = await use(work);
+				if (Array.isArray(value) && value[0]?.kind === "deferred") {
+					lost = true;
+					throw Error("lost reply");
+				}
+				return value;
+			});
+			const worker = start(f, h, request);
+			await worker.idle();
+			expect(lost).toBe(true);
+			expect((await members(f))[0]).toMatchObject({ outcome: "pending", tries: 1 });
+			h.controls.item = { url: "https://cdn.example.net/new-clip" };
+			h.controls.time += 30000;
+			if (!restart) {
+				worker.recheck();
+				await worker.idle();
 			}
-			return value;
-		});
-		const worker = start(f, h, async () => {
-			transfers++;
-			return new Response(null, { status: 503 });
-		});
-		await worker.idle();
-		expect(lost).toBe(true);
-		h.controls.time += 30000;
-		worker.recheck();
-		await worker.idle();
-		expect(transfers).toBe(1);
-		expect(h.controls.reads).toBe(1);
-		await worker.close();
-		f.worker = undefined;
-	}
-	expect(await h.reopen()).toBe(0);
-	await start(f, h, transport.request).idle();
-	expect(h.controls.reads).toBe(2);
-	expect((await members(f))[0]).toMatchObject({ outcome: "saved", tries: 1 });
-	await h.jobs.close();
-});
+			await worker.close();
+			f.worker = undefined;
+		}
+		if (restart) {
+			expect(await h.reopen()).toBe(0);
+			await start(f, h, request).idle();
+		}
+		expect(requests).toEqual(["/clip", "/new-clip"]);
+		expect(h.controls.reads).toBe(2);
+		expect((await members(f))[0]).toMatchObject({ outcome: "saved", tries: 1 });
+		await h.jobs.close();
+	},
+);
 
 test("the pending frame uses the shared decoder before the reopened clip's single recovery read", async () => {
 	await using f = await openDelivery();
@@ -916,6 +928,8 @@ test("failed replacement cleanup keeps the charge and the original second backof
 	expect((await members(f))[1]).toMatchObject({ outcome: "saved" });
 	expect(frames).toBe(3);
 	expect(controls.reads).toBe(2);
+	// Nor does a file stored on the last try.
+	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(false);
 	await h.jobs.close();
 });
 
@@ -1254,3 +1268,191 @@ test("a failed joint unlink waits for the worker retry delay while unrelated sav
 	expect(await Bun.file(video.path).exists()).toBeFalse();
 	await h.jobs.close();
 });
+
+async function settled(f: DeliveryFixture, outcome: string) {
+	for (let i = 0; i < 2000; i++) {
+		const [clip] = (await members(f)) as { outcome: string }[];
+		if (clip?.outcome === outcome) return;
+		await Bun.sleep(1);
+	}
+	throw Error(`clip never ${outcome}`);
+}
+
+const checkModels = (f: DeliveryFixture, at: number) =>
+	f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${at}`));
+
+test.each(["both", "frame", "spent"] as const)(
+	"a stopped transfer reads its lost link once, after the model list is fresh (%s)",
+	async (lost) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls } = h;
+		if (lost === "spent") delete controls.item.url;
+		await h.refresh();
+		const requests: string[] = [];
+		const waiting = Promise.withResolvers<void>();
+		let resolved = 0;
+		const worker = start(
+			f,
+			h,
+			async (url) => {
+				requests.push(url.pathname);
+				return success(url);
+			},
+			undefined,
+			undefined,
+			async () => {
+				// The list lapses after the claim, before the first request.
+				const call = ++resolved;
+				if (lost === "both") {
+					if (call === 2) waiting.resolve();
+					await waiting.promise;
+				}
+				// The frame resolves first. Let the clip finish before it stops.
+				if (lost === "frame" && call === 1) await settled(f, "saved");
+				if (lost === "frame" ? call === 1 : call <= 2) await checkModels(f, 1);
+				return transport.resolve();
+			},
+		);
+		const again = async () => {
+			controls.time += 15000;
+			worker.recheck();
+			await worker.idle();
+		};
+		await worker.idle();
+		const pending = { outcome: "pending", tries: 0, attempt: null, due: expect.any(Number) };
+		expect(requests).toEqual(lost === "frame" ? ["/clip"] : []);
+		expect((await members(f))[1]).toMatchObject(pending);
+		// A list that stays stale never causes a read, and an unsent one stays available.
+		for (let i = 0; i < 3; i++) await again();
+		expect(controls.reads).toBe(1);
+		await checkModels(f, controls.time);
+		await h.refresh();
+		expect(controls.reads).toBe(2);
+		await again();
+		expect(controls.reads).toBe(3);
+		if (lost === "spent") {
+			// Losing the replacement as well waits for a restart.
+			await checkModels(f, controls.time);
+			for (let i = 0; i < 3; i++) await again();
+			expect(controls.reads).toBe(3);
+			expect(requests).toBeEmpty();
+			expect((await members(f))[1]).toMatchObject(pending);
+		} else {
+			for (let i = 0; i < 3; i++) await again();
+			expect(controls.reads).toBe(3);
+			expect(requests.sort()).toEqual(["/clip", "/frame"]);
+			expect(await members(f)).toMatchObject([
+				{ outcome: "saved", tries: 0 },
+				{ outcome: "saved", tries: 0 },
+			]);
+		}
+		await h.jobs.close();
+	},
+);
+
+test("a lost link waits for the captured sibling before its one read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	await h.refresh();
+	const requests: string[] = [];
+	const open = fs.open;
+	const read = new Set<string>();
+	let busy = true;
+	using _defer = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
+		// Capture writes the file and reads it once. Only verification stays blocked.
+		const name = String(path);
+		if (busy && flags !== "wx" && name.startsWith(`${f.db.directory}/original-`)) {
+			if (read.has(name)) throw Object.assign(Error("busy"), { code: "EBUSY" });
+			read.add(name);
+		}
+		return open(path, flags, mode);
+	});
+	let resolved = 0;
+	const worker = start(
+		f,
+		h,
+		async (url) => {
+			requests.push(url.pathname);
+			return success(url);
+		},
+		undefined,
+		undefined,
+		async () => {
+			// Withdraw only the frame's transfer, after the clip is stored.
+			if (++resolved === 1) {
+				await settled(f, "captured");
+				await checkModels(f, 1);
+			}
+			return transport.resolve();
+		},
+	);
+	await worker.idle();
+	await checkModels(f, controls.time);
+	controls.time += 15000;
+	worker.recheck();
+	await worker.idle();
+	expect(await members(f)).toMatchObject([{ outcome: "captured" }, { outcome: "pending" }]);
+	expect(controls.reads).toBe(1);
+	busy = false;
+	for (let i = 0; i < 3; i++) {
+		controls.time += 30000;
+		worker.recheck();
+		await worker.idle();
+	}
+	expect(controls.reads).toBe(2);
+	expect(requests).toEqual(["/clip", "/frame"]);
+	expect(await members(f)).toMatchObject([{ outcome: "saved" }, { outcome: "saved" }]);
+	await h.jobs.close();
+});
+
+test.each(["clock", "invalid clock", "pause", "key", "cutoff", "removed", "closed"] as const)(
+	"a lost link keeps the recovery limits (%s)",
+	async (limit) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls } = h;
+		delete controls.item.url;
+		await h.refresh();
+		controls.time += 15000;
+		const at = controls.time;
+		let stopped = false;
+		const worker = start(f, h, async (url) => {
+			if (!stopped && limit === "clock") controls.time -= 5000;
+			else if (!stopped && limit === "invalid clock") controls.time = NaN;
+			else if (!stopped) await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
+			stopped = true;
+			return success(url);
+		});
+		await worker.idle();
+		expect((await members(f))[1]).toMatchObject({ outcome: "pending", tries: 0, attempt: null });
+		expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(true);
+		await f.db.use((db) =>
+			db.run(
+				sql`INSERT OR IGNORE INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
+			),
+		);
+		if (limit === "invalid clock") controls.time = at - 5000;
+		if (limit === "pause")
+			await f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason='unknown-status'`));
+		if (limit === "key")
+			await providerStore(f.db).save("toapis", "replacement", controls.time, false, 1);
+		if (limit === "cutoff") controls.time = controls.expiry;
+		if (limit === "removed") await worker.discard(h.id);
+		if (limit === "closed") await h.jobs.close();
+		for (let i = 0; i < 3; i++) {
+			worker.recheck();
+			await worker.idle();
+		}
+		expect(controls.reads).toBe(1);
+		if (limit.endsWith("clock")) {
+			controls.time = at;
+			worker.recheck();
+			await worker.idle();
+			expect(controls.reads).toBe(2);
+			expect((await members(f))[1]).toMatchObject({ outcome: "saved", tries: 0 });
+		}
+		await h.jobs.close();
+	},
+);

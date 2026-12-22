@@ -29,6 +29,8 @@ type Pending = {
 	latest: number;
 	observedAt: number;
 	reserve: (position: 1 | 2, url: string) => boolean;
+	/** Transfers that stopped without a settled result. Their rows may still wait. */
+	lost: Map<1 | 2, Reopened>;
 	urls: Map<
 		1 | 2,
 		{
@@ -60,6 +62,8 @@ export function pairHandoffs(
 	// or retirement cannot trigger a read until its damage retry commits.
 	const eligible = new Map<string, number>();
 	const startup = new Map<string, Map<1 | 2, Reopened>>();
+	// A lost link shares that one read. Losing its replacement grants no other.
+	const spent = new Set<string>();
 	// A live completion can race startup. It already had its observation.
 	let live: Set<string> | undefined = new Set();
 	function resume(rows?: Awaited<ReturnType<typeof reopenedPairs>>) {
@@ -80,6 +84,7 @@ export function pairHandoffs(
 		// must also still own the exact rank committed for its damage retry.
 		const positions = startup.get(id);
 		startup.delete(id);
+		if (eligible.has(id)) spent.add(id);
 		return (
 			eligible.delete(id) &&
 			!!snapshot &&
@@ -110,7 +115,8 @@ export function pairHandoffs(
 		const id = entry.job.id;
 		if (pending.get(id) !== entry) return;
 		const time = now();
-		entry.latest = Math.max(entry.latest, time);
+		const floor = entry.latest;
+		entry.latest = Math.max(floor, time);
 		let next = Infinity;
 		for (const [position, source] of entry.urls) {
 			source.cutoff = Math.min(source.cutoff, sharedEnd);
@@ -119,7 +125,15 @@ export function pairHandoffs(
 			else next = Math.min(next, source.cutoff);
 		}
 		const delay = next - time;
-		if (!Number.isSafeInteger(delay) || delay <= 0) return discard(id);
+		if (!Number.isSafeInteger(delay) || delay <= 0) {
+			discard(id);
+			// A reply cannot join a live entry, so wait until the sibling's link is gone.
+			if (entry.lost.size && !spent.has(id)) {
+				startup.set(id, entry.lost);
+				eligible.set(id, Number.isSafeInteger(entry.latest) ? entry.latest : floor);
+			}
+			return;
+		}
 		entry.cancel?.();
 		entry.cancel = schedule(async () => arm(entry), delay);
 	}
@@ -274,6 +288,10 @@ export function pairHandoffs(
 					});
 					return;
 				}
+				if (!revision && result?.kind !== "held") {
+					const { generation, cause } = snapshot;
+					entry.lost.set(position, { job_id: id, position, generation, cause, revision: null });
+				}
 				entry.urls.delete(position);
 				arm(entry);
 			};
@@ -419,6 +437,7 @@ export function pairHandoffs(
 				job,
 				observedAt,
 				latest,
+				lost: new Map(),
 				urls,
 			};
 			pending.set(job.id, entry);
