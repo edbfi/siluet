@@ -63,7 +63,7 @@ export function createActivity(
 	progress: Pick<UploadProgressMap, "read">,
 	readability: () => Promise<(job: JobCredentialScope) => boolean>,
 	now = Date.now,
-	pairs?: (since: number) => Promise<PairActivity | undefined>,
+	pairs?: PairActivity,
 ) {
 	return {
 		/** Jobs reads its own active uploads when older groups fill the Activity strip. */
@@ -104,15 +104,7 @@ export function createActivity(
 			};
 		},
 		async read(): Promise<Activity> {
-			const at = now();
-			const rows = await activityRows(
-				db,
-				at,
-				recentWindowMs,
-				activityLimit,
-				readability,
-				await pairs?.(at - recentWindowMs),
-			);
+			const rows = await activityRows(db, now(), recentWindowMs, activityLimit, readability, pairs);
 			const items: ActivityItem[] = [];
 			const dispatches = new Map<string, DispatchActivity>();
 			const drafts = new Map<string, DraftActivity>();

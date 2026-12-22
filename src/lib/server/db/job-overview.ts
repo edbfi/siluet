@@ -39,6 +39,14 @@ import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
 export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
 type Group = HistoryGroup & { started: number; first: string };
 type PairFacts = ReadonlyMap<string, PairFact>;
+/** Pair facts for one read. A repeated ID returns the same fact. */
+export type PairReads = {
+	/** Cached pair filters hold only for one runtime, its availability and its model list. */
+	source: string;
+	read: (ids: string[]) => Promise<PairFacts>;
+	/** Jobs with a file that disappeared or came back since the last call. */
+	moved: () => Promise<string[]>;
+};
 // A primary can already count as saved while its preview is being checked.
 export const verifyingJob = (
 	now: number,
@@ -59,7 +67,7 @@ export async function historyState(
 	readable: (scope: JobCredentialScope) => boolean,
 	now: number,
 	extensionTrial = false,
-	pairs?: (ids: string[]) => Promise<PairFacts>,
+	pairs?: PairReads,
 ) {
 	const workEnabled = sql`(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
 	const { credential, access } = await jobCredentialState(tx, readable);
@@ -138,10 +146,11 @@ function dispatchFilter(filter: MemberFilter, state: HistoryState) {
 }
 
 export const pairBound = sql`coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1`;
+const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
+const among = (values: readonly string[]) =>
+	sql`IN (SELECT value FROM json_each(${JSON.stringify(values)}))`;
 const listed = (facts: PairFacts, include: (fact: PairFact) => boolean) =>
-	sql`image_job.id IN (SELECT value FROM json_each(${JSON.stringify(
-		[...facts].filter(([, fact]) => include(fact)).map(([id]) => id),
-	)}))`;
+	sql`image_job.id ${among([...facts].filter(([, fact]) => include(fact)).map(([id]) => id))}`;
 
 function groupFilters(filter: MemberFilter, state: HistoryState, pairs?: PairFacts) {
 	const member = filter === "active" ? sql`image_job` : sql`image_job ${galleryJoin}`;
@@ -164,10 +173,17 @@ function nextRefresh(type: HistoryGroup["type"], now: number, pairs?: PairFacts)
 	// Unlink can finish after the job update, without another job or manifest write.
 	// Keep an orphan reservation due until it clears. Member changes
 	// already invalidate the anchor through the layout's triggers.
-	const timed = pairs?.size ? sql`WHEN ${listed(pairs, (fact) => fact.live)} THEN 0` : sql.empty();
-	const next = sql`CASE ${timed} WHEN ${removing} OR EXISTS(SELECT 1 FROM gallery_staging
- WHERE job_id=image_job.id AND media_position>0 AND NOT EXISTS
- (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)) THEN 0
+	const soonest = Math.min(
+		...[...(pairs?.values() ?? [])].map(({ recheckAt }) => recheckAt || manual),
+	);
+	const timed = pairs?.size
+		? sql`WHEN ${listed(pairs, ({ recheckAt }) => recheckAt === 0)} THEN 0
+ WHEN ${listed(pairs, ({ recheckAt }) => !!recheckAt)} THEN ${soonest}
+ WHEN ${listed(pairs, ({ recheckAt }) => recheckAt === null)} THEN ${manual}`
+		: sql.empty();
+	const next = sql`CASE WHEN ${removing} OR EXISTS(SELECT 1 FROM gallery_staging
+ WHERE job_id=image_job.id AND (media_position>0)<>EXISTS
+ (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)) THEN 0 ${timed}
 		WHEN image_job.state='submitting' AND ${extensionMarker} THEN ${manual}
 		WHEN image_job.state IN ('waiting','running')
 			THEN COALESCE(${cycleBoundarySql(pollDeadlineSql, now)},${manual})
@@ -184,19 +200,47 @@ function nextRefresh(type: HistoryGroup["type"], now: number, pairs?: PairFacts)
 	return sql`(SELECT MIN(${next}) FROM ${from} WHERE ${id}=d.id)`;
 }
 
-async function duePairs(tx: Tx, due: SQL) {
-	const rows = await tx.all<{ id: string }>(sql`
-		SELECT image_job.id FROM draft_overview d INDEXED BY draft_overview_refresh
+type GroupPair = { id: string; group_id: string };
+function duePairs(tx: Tx, due: SQL) {
+	return tx.all<GroupPair>(sql`
+		SELECT image_job.id,d.id AS group_id FROM draft_overview d INDEXED BY draft_overview_refresh
 			CROSS JOIN image_job ON image_job.id=d.id WHERE ${due} AND d.type='job' AND ${pairBound}
-		UNION ALL SELECT image_job.id FROM draft_overview d INDEXED BY draft_overview_refresh
+		UNION ALL SELECT image_job.id,d.id AS group_id FROM draft_overview d INDEXED BY draft_overview_refresh
 			CROSS JOIN draft_member m ON m.batch_id=d.id CROSS JOIN image_job ON image_job.id=m.job_id
 			WHERE ${due} AND d.type='draft' AND ${pairBound}`);
-	return rows.map((row) => row.id);
+}
+
+async function invalidate(tx: Tx, jobs: readonly string[]) {
+	if (jobs.length)
+		await tx.run(sql`UPDATE draft_overview SET refresh=0 WHERE refresh IS NOT 0 AND id IN (
+ SELECT COALESCE((SELECT batch_id FROM draft_member WHERE job_id=s.value),
+ (SELECT batch_id FROM image_job WHERE id=s.value),s.value)
+ FROM json_each(${JSON.stringify(jobs)}) s)`);
+}
+
+/** Recompute the matching groups. Returns the pairs among them. */
+async function updateFilters(tx: Tx, state: HistoryState, due: SQL) {
+	const pending = await tx.all<{ type: HistoryGroup["type"] }>(
+		sql`SELECT DISTINCT type FROM draft_overview d INDEXED BY draft_overview_refresh WHERE ${due}`,
+	);
+	const members = state.pairs && pending.length ? await duePairs(tx, due) : [];
+	const pairs = await state.pairs?.read(ids(members));
+	for (const { type } of pending)
+		await tx.run(sql`UPDATE draft_overview AS d INDEXED BY draft_overview_refresh
+			SET active=${groupFilters("active", state, pairs)[type]},
+				attention=${groupFilters("attention", state, pairs)[type]},
+				saved=${groupFilters("saved", state, pairs)[type]},
+				refresh=${nextRefresh(type, state.now, pairs)}
+			WHERE ${due} AND type=${type}`);
+	return members;
 }
 
 // One connection owns the projection. Restart, a backward clock step or
 // changed access rechecks every sensitive group, even after an interrupted read.
-const previous = new WeakMap<Tx, Pick<HistoryState, "now" | "access" | "extensionTrial">>();
+const previous = new WeakMap<
+	Tx,
+	Pick<HistoryState, "now" | "access" | "extensionTrial"> & { source?: string }
+>();
 async function refreshFilters(tx: Tx, state: HistoryState) {
 	const last = previous.get(tx);
 	// Earlier builds could retain disputed Save state indefinitely in
@@ -212,31 +256,27 @@ async function refreshFilters(tx: Tx, state: HistoryState) {
 	// Layout v15 has no trigger for staging. Invalidate only the owning groups
 	// from the live staging queue, including drafts and dispatches.
 	const orphaned = await tx.all<{ job_id: string }>(sql`SELECT s.job_id FROM gallery_staging s
- WHERE s.media_position>0 AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=s.job_id)`);
-	if (orphaned.length)
-		await tx.run(sql`UPDATE draft_overview SET refresh=0 WHERE refresh IS NOT 0 AND id IN (
- SELECT COALESCE((SELECT batch_id FROM draft_member WHERE job_id=s.value),
- (SELECT batch_id FROM image_job WHERE id=s.value),s.value)
- FROM json_each(${JSON.stringify(orphaned.map((row) => row.job_id))}) s)`);
-	const { now, access, extensionTrial } = state;
+ WHERE (s.media_position>0)<>EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=s.job_id)`);
+	await invalidate(
+		tx,
+		orphaned.map((row) => row.job_id),
+	);
+	const { now, access, extensionTrial, pairs } = state;
+	const source = pairs?.source;
+	if (last?.source !== source)
+		await invalidate(
+			tx,
+			ids(await tx.all<{ id: string }>(sql`SELECT id FROM image_job WHERE ${pairBound}`)),
+		);
+	if (pairs) await invalidate(tx, await pairs.moved());
 	const due =
 		last?.access === access && last.extensionTrial === extensionTrial && last.now <= now
 			? sql`refresh IS NOT NULL AND refresh<=${now}`
 			: sql`refresh IS NOT NULL`;
-	const pending = await tx.all<{ type: HistoryGroup["type"] }>(
-		sql`SELECT DISTINCT type FROM draft_overview INDEXED BY draft_overview_refresh WHERE ${due}`,
-	);
-	const pairs =
-		state.pairs && pending.length ? await state.pairs(await duePairs(tx, due)) : undefined;
 	previous.delete(tx);
-	for (const { type } of pending)
-		await tx.run(sql`UPDATE draft_overview AS d INDEXED BY draft_overview_refresh
-			SET active=${groupFilters("active", state, pairs)[type]},
-				attention=${groupFilters("attention", state, pairs)[type]},
-				saved=${groupFilters("saved", state, pairs)[type]},
-				refresh=${nextRefresh(type, now, pairs)}
-			WHERE ${due} AND type=${type}`);
-	previous.set(tx, { now, access, extensionTrial });
+	const members = await updateFilters(tx, state, due);
+	previous.set(tx, { now, access, extensionTrial, source });
+	return members;
 }
 
 /** Diagnostics can name the dispatch itself or one of its attempts. */
@@ -245,15 +285,40 @@ export function dispatchAnchor(tx: Tx, id: string) {
 		WHERE type='dispatch' AND id=COALESCE((SELECT batch_id FROM image_job WHERE id=${id}),${id})`);
 }
 
+/** List a pair only under the facts its counts use. A cached match can predate them. */
+export async function overviewPage(tx: Tx, query: OverviewQuery, state: HistoryState) {
+	const { pairs } = state;
+	const filtered = query.filter && query.filter !== "all";
+	const refreshed = filtered ? await refreshFilters(tx, state) : [];
+	const checked = new Set(refreshed.map((row) => row.group_id));
+	for (;;) {
+		const page = await selectPage(tx, query);
+		if (!pairs) return page;
+		const members = await pagePairs(tx, page.items);
+		const cached = members.filter((row) => !checked.has(row.group_id));
+		if (!filtered || !cached.length) {
+			// Authenticate the page together rather than group by group.
+			await pairs.read(ids(members));
+			return page;
+		}
+		const groups = [...new Set(cached.map((row) => row.group_id))];
+		for (const id of groups) checked.add(id);
+		await updateFilters(tx, state, sql`refresh IS NOT NULL AND d.id ${among(groups)}`);
+	}
+}
+
+function pagePairs(tx: Tx, groups: readonly Group[]) {
+	const type = (value: HistoryGroup["type"]) => among(ids(groups.filter((g) => g.type === value)));
+	return tx.all<GroupPair>(sql`SELECT id,id AS group_id FROM image_job
+		WHERE id ${type("job")} AND ${pairBound}
+		UNION ALL SELECT image_job.id,m.batch_id AS group_id FROM draft_member m
+			CROSS JOIN image_job ON image_job.id=m.job_id WHERE m.batch_id ${type("draft")} AND ${pairBound}`);
+}
+
 /** Count matching anchors independently of the cursor. Seek the remaining
  * ties and the older starts separately so Turso can use both index keys. */
-export async function overviewPage(
-	tx: Tx,
-	{ filter = "all", after, at }: OverviewQuery,
-	state: HistoryState,
-) {
+async function selectPage(tx: Tx, { filter = "all", after, at }: OverviewQuery) {
 	const all = filter === "all";
-	if (!all) await refreshFilters(tx, state);
 	const match = all ? sql`1` : sql`${sql.identifier(filter)}=1`;
 	const count = await tx.get<{ total: number }>(
 		all
@@ -329,7 +394,7 @@ export async function memberPairs(tx: Tx, group: HistoryGroup, { pairs }: Histor
 	const rows = await tx.all<{ id: string }>(
 		sql`SELECT image_job.id FROM ${from} WHERE ${where} AND ${pairBound}`,
 	);
-	return pairs(rows.map((row) => row.id));
+	return pairs.read(ids(rows));
 }
 
 const dialect = new SQLiteDialect();

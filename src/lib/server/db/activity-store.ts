@@ -14,7 +14,7 @@ import {
 	unpausedSql,
 	videoJobSql,
 } from "./image-job-store";
-import type { Installation } from "./installation";
+import type { Installation, StudioDatabase } from "./installation";
 import { extensionEnabled } from "./runtime-installation";
 import { expiredSave, originalWorkEnabled, pairMarkerPresent } from "./set-retry";
 import { readsInSpanSql, statusCycle } from "./status-cycle";
@@ -198,7 +198,7 @@ export async function activityRows(
 			),
 		),
 	);
-	const readable = scopes.length ? await readability() : () => true;
+	const readable = scopes.length || pairs ? await readability() : () => true;
 	const unreadable = scopes.filter(
 		(scope) => !readable({ ...scope, video_terms: scope.video ? "" : null }),
 	);
@@ -208,15 +208,26 @@ export async function activityRows(
     image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
     ${since} AS time, image_job.created_at, image_job.batch_id, image_job.slot,
     image_job.attempt, image_job.video_progress AS progress`;
-	// The ordinary branches never match a pair.
-	const pairWork = pairs?.active.length
-		? sql` UNION ALL SELECT ${columns} FROM image_job WHERE ${selected(pairs.active)}
-			AND image_job.state IN ('submitting','waiting','running','completed')`
-		: sql.empty();
-	const pairEnded = pairs?.ended.length
-		? sql`(${wanStatus} OR ${selected(pairs.ended)})`
-		: wanStatus;
-	return use(async (db) => {
+	// Select pairs and project their rows in one use, so a pause cannot fall between them.
+	const read = (paired: boolean) =>
+		use(async (db) =>
+			project(
+				db,
+				pairs && paired ? await pairs.read(db, now - windowMs, readable, now) : undefined,
+			),
+		);
+	const paired = !!pairs?.enabled();
+	const rows = await read(paired);
+	return paired && !pairs?.enabled() ? read(false) : rows;
+
+	async function project(db: StudioDatabase, found?: Awaited<ReturnType<PairActivity["read"]>>) {
+		// The ordinary branches never match a pair.
+		const pairWork = found?.active.length
+			? sql` UNION ALL SELECT ${columns} FROM image_job WHERE ${selected(found.active)}`
+			: sql.empty();
+		const pairEnded = found?.ended.length
+			? sql`(${wanStatus} OR ${selected(found.ended)})`
+			: wanStatus;
 		// A grant can outlive its initiating job. It keeps the group visible,
 		// but never contributes a live member or displaces a member's figure.
 		const items =
@@ -338,5 +349,5 @@ export async function activityRows(
 			recentUploads,
 			recent,
 		};
-	});
+	}
 }

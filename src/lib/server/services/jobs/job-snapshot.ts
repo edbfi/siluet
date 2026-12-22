@@ -14,7 +14,7 @@ import {
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
 import { isolatedPairRead } from "../../db/pair-removal-receipt";
-import { manualPairReadAt, pairDetailAccess } from "../../db/pair-status";
+import { manualPairReadAt, type PairLookups, pairDetailAccess } from "../../db/pair-status";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { previewRevisionSql } from "../../db/save-intent";
 import { requiresSaveInputProof, videoInputGuard } from "../queue/contracts/poyo-input";
@@ -49,8 +49,9 @@ export async function pairDetail(
 	readable: Readable,
 	now: number,
 	polling: PairPolling,
+	shared?: PairLookups,
 ): Promise<PairGuidance> {
-	const access = await pairDetailAccess(db, job, now);
+	const access = await pairDetailAccess(db, job, now, shared);
 	if (access === undefined) return { kind: "hidden" };
 	try {
 		if (!readable(job) || !(await polling.readable(job, db))) return { kind: "key" };

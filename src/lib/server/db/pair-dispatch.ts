@@ -6,7 +6,7 @@ import { acknowledgePair, validPairClaim } from "../services/queue/contracts/hap
 import type { VideoTarget } from "../services/queue/video";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
-import { currentSnapshot } from "./inventory-store";
+import { currentSnapshot, type InventorySnapshot } from "./inventory-store";
 import { availableReviewSignerIn } from "./review-signature";
 
 export type PairDispatch = {
@@ -60,7 +60,16 @@ export async function pairListing(
 	now: number,
 	purpose: "retrieve" | "commit" = "retrieve",
 ) {
-	const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
+	return listedAt(await currentSnapshot(tx, toapisOrigin, "video"), job, now, purpose);
+}
+
+/** The listing rule alone, for a caller that has already read the snapshot. */
+export function listedAt(
+	snapshot: InventorySnapshot | null,
+	job: Pick<ImageJob, "revision">,
+	now: number,
+	purpose: "retrieve" | "commit" = "retrieve",
+) {
 	if (
 		!snapshot ||
 		snapshot.revision !== job.revision ||

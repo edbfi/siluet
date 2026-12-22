@@ -45,10 +45,14 @@ export function pairCycle(
 					? "Check the ToAPIs model list again before refreshing this task."
 					: unavailable,
 		};
+	if (!isActive(job))
+		return {
+			...idle,
+			tracking: paused ? "paused" : "done",
+			guidance: "Open the job for file and status details.",
+		};
 	if (paused)
 		return { ...idle, tracking: "paused", ...(access.kind === "ready" && { guidance: manual }) };
-	if (!isActive(job))
-		return { ...idle, tracking: "done", guidance: "Open the job for file and status details." };
 	if (access.kind !== "ready")
 		return { ...idle, tracking: "detail", guidance: "Open the job for status check details." };
 	const now = access.at;
