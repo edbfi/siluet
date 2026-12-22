@@ -620,6 +620,8 @@ On 2026-11-26 the owner asked Gallery to support every output size the providers
 
 Accept only exact URL strings. Copy and validate the request before calling the bound preload. Connect supplies plain headers. Jobs uses `Headers` for submission and tracking. Require exactly the fixture bearer and JSON Accept header. Only submission adds the JSON content type. Recheck loopback and preload identity immediately before the call. Inventory, ToAPIs Connect, the file queue including file edits and Gallery are separate. Before activation, guard DNS and media independently and check the claim, stamp, shutdown and credential at handoff.
 
+**Pro fixture media, 2026-12-21 (council).** The preload maps several links to one video. In the disposable Pro archive, refuse DNS and allow automatic Save to request only the designated fixture URL. Check the downloader’s pinned options before rebuilding an anonymous GET for loopback. Check shutdown and transfer cancellation before and after the request. Cancel the body on refusal, including a redirect back to the same URL. This covers ordinary 720p Save. Keep trial dispatch off until each handoff checks the stamp, claim, credential and shutdown.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
