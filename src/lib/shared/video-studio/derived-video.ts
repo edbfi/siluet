@@ -57,7 +57,13 @@ import { type OmniClips, omniClips } from "./omni-clips";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { isPoyoHailuo } from "./poyo-hailuo";
-import { maxLinkLength, poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
+import {
+	linkProblem,
+	maxLinkLength,
+	poyoReferenceProblem,
+	referenceErrorKey,
+	tooLongError,
+} from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
 	documentedPrompt,
@@ -106,8 +112,6 @@ const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
-const tooLong = (link: string) => link.length > maxLinkLength;
-const tooLongError = "Shorten each link to 8,192 characters or fewer.";
 const linkError = (medium: "audio" | "video") =>
 	`Enter a public HTTP or HTTPS ${medium} URL without credentials.`;
 const toapisFrameRole = { start: "first_frame", end: "last_frame" } as const;
@@ -401,7 +405,7 @@ export function checkVideoFields(
 								? "http-or-https"
 								: "https",
 						)
-					: poyoFrameProblem(slot.role, frames[index]);
+					: poyoFrameProblem(slot.role, value.frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
 			else if (checkUnicode && !frames[index].isWellFormed())
 				errors[frameErrorKey(slot.role)] = "Enter valid Unicode text.";
@@ -426,8 +430,8 @@ export function checkVideoFields(
 		if (issue) errors.referenceAudio = issue;
 	} else if (value.referenceVideo !== undefined) {
 		referenceVideo = value.referenceVideo.trim();
-		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
-			errors.referenceVideo = linkError("video");
+		const problem = linkProblem(value.referenceVideo, linkError("video"));
+		if (problem) errors.referenceVideo = problem;
 		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
 	} else if (row.references && value.references) {
 		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
@@ -438,10 +442,8 @@ export function checkVideoFields(
 			max = omni.images;
 			referenceVideos = value.referenceVideos.map((entry) => entry.trim());
 			for (const [index, link] of value.referenceVideos.entries()) {
-				if (tooLong(link) || !parseReferenceUrl(link))
-					errors[referenceErrorKey(references.length + index + 1)] = tooLong(link)
-						? tooLongError
-						: linkError("video");
+				const problem = linkProblem(link, linkError("video"));
+				if (problem) errors[referenceErrorKey(references.length + index + 1)] = problem;
 			}
 		}
 		if (Object.hasOwn(value, "referenceAudio")) {
@@ -456,10 +458,8 @@ export function checkVideoFields(
 			else if (references.includes(referenceAudio))
 				errors.referenceAudio = "Use a different link for audio and images.";
 		}
-		if (isHappyWanReference(row.key)) {
-			if (value.references.some(tooLong)) errors.references = tooLongError;
-			if (tooLong(value.referenceAudio ?? "")) errors.referenceAudio = tooLongError;
-		}
+		if (isHappyWanReference(row.key) && (value.referenceAudio ?? "").length > maxLinkLength)
+			errors.referenceAudio = tooLongError;
 		const audioCount = value.audioCount ?? 1;
 		if (
 			references.length < min ||
@@ -488,7 +488,7 @@ export function checkVideoFields(
 					"Enter a public HTTP or HTTPS image URL without credentials, up to 2,048 UTF-8 bytes."
 				: kind
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
-					: poyoReferenceProblem(index + 1, link);
+					: poyoReferenceProblem(index + 1, value.references[index]);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
 			else if (klingOmni && !link.isWellFormed())
 				errors[referenceErrorKey(index + 1)] = "Enter valid Unicode text.";

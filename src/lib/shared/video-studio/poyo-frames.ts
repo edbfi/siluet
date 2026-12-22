@@ -3,6 +3,7 @@
 import { parseReferenceUrl } from "../image-studio/references";
 import type { FrameRole, FrameSlot } from "../media-catalog/frame-roles";
 import type { QueueKey, QueueRow } from "../media-catalog/queue-row";
+import { linkProblem } from "./poyo-references";
 
 /** What the composer, Review, the request preview and Jobs call each frame. */
 export const poyoFrameLabels: Readonly<Record<FrameRole, string>> = {
@@ -37,9 +38,7 @@ export function poyoFrameNote(row: Pick<QueueRow, "key" | "following" | "fields"
 export function poyoFrameProblem(role: FrameRole, value: string): string | null {
 	const label = poyoFrameLabels[role];
 	if (!value.trim()) return `Enter a public URL for the ${label.toLowerCase()}.`;
-	if (!parseReferenceUrl(value))
-		return `${label} requires a public HTTP or HTTPS URL without credentials.`;
-	return null;
+	return linkProblem(value, `${label} requires a public HTTP or HTTPS URL without credentials.`);
 }
 
 /** Review names each frame by role and host; the complete URL never returns. */

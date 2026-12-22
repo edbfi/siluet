@@ -108,7 +108,7 @@ import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-ref
 import { isMuseVideoGeneration } from "#lib/shared/video-studio/muse-video.ts";
 import { isPixverseV7 } from "#lib/shared/video-studio/pixverse.ts";
 import { poyoFrameLabels } from "#lib/shared/video-studio/poyo-frames.ts";
-import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
+import { linkProblem, referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
 import { seedanceSeed, videoDefaults } from "#lib/shared/video-studio/seedance.ts";
 import {
@@ -464,10 +464,12 @@ const derivedErrors = $derived.by(() => {
 	if (extra) {
 		const { klingError } = referenceHints;
 		for (const [index, url] of derivedReferences.entries())
-			if (!klingLink(url)) errors[referenceErrorKey(index + 1)] = klingError;
+			if (!klingLink(url))
+				errors[referenceErrorKey(index + 1)] = linkProblem(url, klingError) ?? klingError;
 		// Empty required slots block Review silently until there is a link to correct.
 		for (const url of groups.flat())
-			if (!klingLink(url)) errors[url ? "kling" : "draft"] = klingError;
+			if (!klingLink(url))
+				errors[url ? "kling" : "draft"] = linkProblem(url, klingError) ?? klingError;
 	}
 	return localVideo && overMiniDuration(localCopies.files)
 		? { ...errors, references: queueNotes.clipLimit }

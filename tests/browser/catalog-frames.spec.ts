@@ -1725,13 +1725,17 @@ test("Kling 4.0 saves a starting frame and ordered subjects beside reference ima
 			const link = field(name);
 			await expect(link).not.toHaveAccessibleDescription(/Enter public links/);
 			await expect(button).toBeDisabled();
-			for (const bad of ["not a link", "HTTPS://example.org/view"]) {
+			for (const [bad, message] of [
+				["not a link", problem],
+				["HTTPS://example.org/view", problem],
+				["https://example.org/".padEnd(8193, "a"), /Shorten each link to 8,192 characters/],
+			] as const) {
 				await link.fill(bad);
 				await expect(link).toHaveAttribute("aria-invalid", "true");
-				await expect(link).toHaveAccessibleDescription(problem);
-				await expect(button).toHaveAccessibleDescription(problem);
+				await expect(link).toHaveAccessibleDescription(message);
+				await expect(button).toHaveAccessibleDescription(message);
 				if (name.startsWith("@Element"))
-					await expect(field("Starting frame")).not.toHaveAccessibleDescription(problem);
+					await expect(field("Starting frame")).not.toHaveAccessibleDescription(message);
 				await expect(button).toBeDisabled();
 			}
 			await link.fill(value);
