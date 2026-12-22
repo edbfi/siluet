@@ -15,6 +15,7 @@ import type { DraftTerms } from "../file-edit/numbered-copies";
 import { createAutoSave } from "../gallery/auto-save";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
 import { queryHolds } from "../jobs/query-holds";
+import { trackJobs, tryOrdinaryReads, withJobs } from "../jobs/seedance-pro.fixture";
 import { readSeedanceTrial } from "../jobs/seedance-status";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
@@ -541,3 +542,31 @@ test("the regular build never checks a captured Pro file", async () => {
 	expect(await imageJobStore(f.db).get(id)).toEqual(job);
 	expect(f.calls).toEqual([]);
 });
+
+test.each(["waiting", "running", "completed"])(
+	"the regular build never reads a %s Pro task",
+	async (state) => {
+		await using f = await openDelivery();
+		const { sign, id, time, accepted } = await signedTrial(f);
+		const due = time + 5000;
+		await f.db.use((db) =>
+			db.run(sql`UPDATE image_job SET state=${state},skipped=NULL,poll_deadline=${time + 300000},
+ task_id=${accepted.task_id},submission_recorded_at=${time},contract=${accepted.contract},next_read_at=${due} WHERE id=${id}`),
+		);
+		if (state === "completed")
+			await f.db.use((db) =>
+				db.run(
+					sql`UPDATE image_job SET completion_seen=1,save_due=${time},save_attempt='claimed',save_claimed_at=${time} WHERE id=${id}`,
+				),
+			);
+		const job = await imageJobStore(f.db).get(id);
+		if (!job) throw Error("Missing trial");
+		expect(sharedClaims(trial.stamp)(job, sign)).toBeTrue();
+		await withJobs(
+			trackJobs(f, () => due + 60_000),
+			(jobs) => tryOrdinaryReads(jobs, id, "claimed"),
+		);
+		expect(f.calls).toEqual([]);
+		expect(await imageJobStore(f.db).get(id)).toEqual(job);
+	},
+);

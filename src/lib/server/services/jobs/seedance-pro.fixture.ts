@@ -198,6 +198,20 @@ export async function withJobs<T>(
 	}
 }
 
+/** Every ordinary way to ask for a task's status, as Jobs and the Save worker use them. */
+export async function tryOrdinaryReads(
+	jobs: ReturnType<typeof trackJobs>,
+	id: string,
+	attempt: string,
+) {
+	await jobs.resume();
+	await jobs.refresh(id);
+	await jobs.refresh(id, "status");
+	await jobs.lookup(id);
+	expect(await jobs.refreshPausedSave(id)).toBe(false);
+	expect(await jobs.readForSave(id, attempt)).not.toHaveProperty("delivery");
+}
+
 export type Reader = Awaited<ReturnType<typeof acceptedTrial>>;
 
 /** Submit a trial through Jobs and return a controllable reader for its first status check. */

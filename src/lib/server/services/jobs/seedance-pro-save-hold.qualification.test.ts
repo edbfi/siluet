@@ -16,7 +16,9 @@ import {
 	due,
 	openDelivery,
 	stampedSuite,
+	status,
 	trackJobs,
+	tryOrdinaryReads,
 	withJobs,
 } from "./seedance-pro.fixture";
 import type { OriginalDelivery } from "./tracking";
@@ -180,6 +182,28 @@ stampedSuite("Seedance Pro Save hold", () => {
 		);
 		expect(f.calls).toEqual([]);
 	});
+
+	test.each(["waiting", "running", "completed"])(
+		"no ordinary read reaches a %s trial while Save is held",
+		async (state) => {
+			await using f = await openDelivery();
+			const { id, control, read, change, current, starts } = await acceptedTrial(f);
+			if (state === "running") control.reply = async () => status("running");
+			if (state !== "waiting") expect(await read()).toBe(true);
+			// Even a claimed Save whose cooldown has ended must not reach the provider.
+			if (state === "completed") await change(sql`save_attempt='claimed',save_claimed_at=${due}`);
+			await change(sql`next_read_at=${due}`);
+			f.calls.length = 0;
+			const before = [await current(), await starts()];
+			expect(before[0]).toMatchObject({ state });
+			await withJobs(
+				trackJobs(f, () => due + 60_000),
+				(jobs) => tryOrdinaryReads(jobs, id, "claimed"),
+			);
+			expect(f.calls).toEqual([]);
+			expect([await current(), await starts()]).toEqual(before);
+		},
+	);
 
 	test("Jobs never polls or offers Refresh for an accepted trial, even after a restart", async () => {
 		await using f = await openDelivery();
