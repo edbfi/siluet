@@ -143,14 +143,11 @@ async function isolatePolling() {
 		"if (!recovery && (await initializationInProgress(directory))) throw inUse();",
 		"",
 	);
-	for (const path of ["scripts/start.ts", "src/lib/server/platform.ts"]) {
-		await replaceOnce(
-			path,
-			path === "scripts/start.ts"
-				? ' && process.platform !== "darwin"'
-				: ' && platform !== "darwin"',
-			"",
-		);
+	for (const [path, darwin] of [
+		["scripts/start.ts", ' && process.platform !== "darwin"'],
+		["src/lib/server/platform.ts", ' && platform !== "darwin"'],
+	]) {
+		await replaceOnce(path, darwin, "");
 		await replaceOnce(path, "Siluet runs on Linux and macOS only.", linuxOnly);
 	}
 	await bindPreload();
