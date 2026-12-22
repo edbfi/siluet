@@ -39,9 +39,20 @@ export async function pollBuild() {
 	return stampedBuild(root, "pair-poll-candidate");
 }
 
+export async function proBuild() {
+	const root = process.env.SILUET_SEEDANCE_PRO_CANDIDATE;
+	if (!root) throw new Error("Expected a guarded Seedance Pro build.");
+	return stampedBuild(root, "seedance-pro-candidate");
+}
+
 async function stampedBuild(
 	root: string,
-	mode: "shared-video" | "shared-control" | "pair-candidate" | "pair-poll-candidate",
+	mode:
+		| "shared-video"
+		| "shared-control"
+		| "pair-candidate"
+		| "pair-poll-candidate"
+		| "seedance-pro-candidate",
 ) {
 	const stamp = await readFile(join(root, "wide-source"), "utf8");
 	const { commit, tree } = wideSource();

@@ -38,7 +38,7 @@ export function fixturePreload(key: symbol, name: string) {
 		return !!bound && immutable(globalThis, key) === bound.record && current(bound.fetch);
 	}
 
-	function send(url: string, init: BunFetchRequestInit, onSend?: () => void) {
+	function send(url: string | URL, init: BunFetchRequestInit, onSend?: () => void) {
 		if (!bound || !ready()) throw new Error(`Missing ${name} fixture preload.`);
 		onSend?.();
 		return bound.fetch(url, init);

@@ -22,10 +22,14 @@ if (fixedTime !== undefined) {
 	Date.now = () => systemTime() + offset;
 }
 
+// Requests to the fixture skip HTTP_PROXY, so a configured proxy never sees them.
 // Record each server DNS resolution attempt as `/dns/<host>`, bypassing the proxy below.
 const direct = globalThis.fetch;
 const record = (hostname: string) =>
-	direct(new URL(`/dns/${encodeURIComponent(hostname)}`, fixtureOrigin), { method: "POST" });
+	direct(new URL(`/dns/${encodeURIComponent(hostname)}`, fixtureOrigin), {
+		method: "POST",
+		proxy: false,
+	});
 
 // File POSTs connect to a pinned numeric address carrying the original TLS and Host
 // identity. Resolve only the two upload hosts, to a public documentation address.
@@ -96,7 +100,7 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 		if (url.origin === "https://93.184.216.34" && url.pathname === "/result/reference-edit.png")
 			path = `/media/reference-edit.png${url.search}`;
 		if (path) {
-			const response = await read(new URL(path, fixtureOrigin), init);
+			const response = await read(new URL(path, fixtureOrigin), { ...init, proxy: false } as const);
 			if (
 				((process.env.SILUET_SEEDREAM_OVERLAP && path.startsWith("/media/image?")) ||
 					(process.env.SILUET_H3_OVERLAP && path.startsWith("/media/"))) &&
@@ -109,7 +113,7 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 			return response;
 		}
 		// Track every other server-side request without contacting its destination.
-		await read(new URL("/unexpected", fixtureOrigin), { method: "POST" });
+		await read(new URL("/unexpected", fixtureOrigin), { method: "POST", proxy: false });
 		throw new Error("Unexpected outbound request in provider fixture.");
 	},
 });
