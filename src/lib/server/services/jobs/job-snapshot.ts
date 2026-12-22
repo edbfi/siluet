@@ -14,13 +14,16 @@ import {
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
 import { isolatedPairRead } from "../../db/pair-removal-receipt";
-import { manualPairReadAt } from "../../db/pair-status";
+import { manualPairReadAt, pairDetailAccess } from "../../db/pair-status";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { previewRevisionSql } from "../../db/save-intent";
 import { requiresSaveInputProof, videoInputGuard } from "../queue/contracts/poyo-input";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { pairBindingPrefix, sharedClosed } from "../queue/contracts/shared-video-binding";
+import { isSharedOriginal } from "../queue/review-signature";
+import type { PairGuidance } from "./pair-guidance";
 import { savedSets } from "./set-summary";
+import { isActive } from "./state";
 import { type GalleryState, summarizeJob } from "./summary";
 
 export type Snapshot = {
@@ -29,7 +32,49 @@ export type Snapshot = {
 	ahead?: ReadonlyMap<string, number>;
 };
 export type Readable = (job: JobCredentialScope) => boolean;
-type PairHistory = { enabled: () => boolean; detail?: true };
+export type PairPolling = {
+	now: () => number;
+	readable: (job: ImageJob, db: Pick<StudioDatabase, "get">) => Promise<boolean>;
+	state: (id: string, now: number) => "checking" | number | null;
+};
+type PairHistory = { enabled: () => boolean; detail?: true; polling?: PairPolling };
+
+function activePair(job: ImageJob) {
+	return (
+		isActive(job) &&
+		job.task_id &&
+		isSharedOriginal(job.id) &&
+		job.binding?.startsWith(pairBindingPrefix)
+	);
+}
+
+async function pairDetail(
+	db: Pick<StudioDatabase, "all" | "get">,
+	job: ImageJob,
+	readable: Readable,
+	now: number,
+	polling: PairPolling,
+): Promise<PairGuidance> {
+	const access = await pairDetailAccess(db, job, now);
+	if (access === undefined) return { kind: "hidden" };
+	try {
+		if (!readable(job) || !(await polling.readable(job, db))) return { kind: "key" };
+	} catch {
+		return { kind: "blocked" };
+	}
+	if (!access) return { kind: "listing" };
+	if (!Number.isSafeInteger(access.gate) || access.gate < 0 || access.gate > 8.64e15)
+		return { kind: "blocked" };
+	// The key lookup can outlast a deadline. After a clock rollback a wake discards itself.
+	const at = polling.now();
+	const valid = Number.isSafeInteger(at) && at >= now;
+	return {
+		kind: "ready",
+		...access,
+		at: valid ? at : now,
+		timer: valid ? polling.state(job.id, at) : null,
+	};
+}
 
 export async function selectedJobs(
 	tx: Pick<InstallationTransaction, "all" | "get">,
@@ -122,8 +167,12 @@ export async function summarizeSnapshot(
 	// A one-row overview still cannot offer a manual status read.
 	const single = pairs?.detail && rows.length === 1 ? rows[0] : undefined;
 	const pair = single?.task_id && single.binding?.startsWith(pairBindingPrefix) && pairs?.enabled();
+	const detail =
+		pair && pairs?.polling && activePair(single)
+			? await pairDetail(db, single, readable, now, pairs.polling)
+			: undefined;
 	const pairRefreshAt =
-		pair && readable(single) ? await manualPairReadAt(db, single, now) : undefined;
+		!detail && pair && readable(single) ? await manualPairReadAt(db, single, now) : undefined;
 	return rows.map((job) => {
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
@@ -150,6 +199,10 @@ export async function summarizeSnapshot(
 				extensionClosed: jobActionsClosed(job, extensionTrial),
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
 				pairRefreshAt: pair && pairs?.enabled() ? (pairRefreshAt ?? null) : undefined,
+				pairGuidance:
+					pairs?.polling && pairs.enabled() && activePair(job)
+						? (detail ?? { kind: "overview" })
+						: undefined,
 			},
 		);
 		if (!closed && entry?.preview) {

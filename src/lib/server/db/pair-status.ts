@@ -33,10 +33,13 @@ import { nextCheckAt, readAllowedAt, readAllowedAtSql } from "./status-cycle";
 
 // The signed task and the original listing must still agree at both writes.
 // No single-video status or Save permission is granted by this fixture.
-async function listed(tx: Pick<InstallationTransaction, "get">, job: ImageJob, now: number) {
+async function authenticTask(tx: Pick<InstallationTransaction, "get">, job: ImageJob) {
 	const signer = await availableReviewSignerIn(tx);
-	if (!job.task_id || !signer || !validPairClaim(job, signer)) return null;
-	return pairListing(tx, job, now);
+	return !!job.task_id && !!signer && validPairClaim(job, signer);
+}
+
+async function listed(tx: Pick<InstallationTransaction, "get">, job: ImageJob, now: number) {
+	return (await authenticTask(tx, job)) ? pairListing(tx, job, now) : null;
 }
 
 async function readableListing(
@@ -48,7 +51,7 @@ async function readableListing(
 }
 
 // Detail may show the next manual read time. Only reservePairRead can claim a read.
-export async function manualPairReadAt(
+export async function pairDetailAccess(
 	db: Pick<InstallationTransaction, "get" | "all">,
 	job: ImageJob,
 	now: number,
@@ -61,10 +64,24 @@ export async function manualPairReadAt(
 		(job.updated_at !== null &&
 			(!Number.isSafeInteger(job.updated_at) || job.updated_at < 0 || job.updated_at > now)) ||
 		(job.read_token !== null && job.next_read_at === null) ||
-		(await readableListing(db, job, now)) === null
+		!(await isolatedPairRead(db, job.id)) ||
+		!(await authenticTask(db, job))
 	)
 		return;
-	return Math.max(readAllowedAt(job), await nextProviderStart(db, "toapis", "query", now));
+	const checkedAt = await pairListing(db, job, now);
+	if (checkedAt === null) return null;
+	return {
+		checkedAt,
+		gate: Math.max(readAllowedAt(job), await nextProviderStart(db, "toapis", "query", now)),
+	};
+}
+
+export async function manualPairReadAt(
+	db: Pick<InstallationTransaction, "get" | "all">,
+	job: ImageJob,
+	now: number,
+) {
+	return (await pairDetailAccess(db, job, now))?.gate;
 }
 
 function matchesRead(job: ImageJob, reservation?: string) {

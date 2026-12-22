@@ -3,7 +3,7 @@ import type { Installation, StudioDatabase } from "../../db/installation";
 import { automaticPairAt } from "../../db/pair-status";
 import { maxTimerMs, type scheduleReadTimer } from "./polling";
 
-type Entry = { cancel?: () => void };
+type Entry = { cancel?: () => void; start?: number; at?: number };
 
 // Direct tests and the polling archive can supply a timer. The paired reader
 // checks admission itself. A stale wake must never start ordinary polling.
@@ -56,10 +56,10 @@ export function pairPolling<T>(
 			// delay or a newly advanced due time after a dispatched read.
 			if (!delay && after !== undefined && (after === null || (job.next_read_at ?? 0) <= after))
 				return discard();
-			entry.cancel = timer(
-				() => supervise(tick(start, delay).catch(discard)),
-				Math.min(maxTimerMs, delay),
-			);
+			const wait = Math.min(maxTimerMs, delay);
+			entry.start = start;
+			entry.at = start + wait;
+			entry.cancel = timer(() => supervise(tick(start, delay).catch(discard)), wait);
 		}
 		async function tick(start: number, delay: number) {
 			if (!entry.cancel) return;
@@ -75,6 +75,7 @@ export function pairPolling<T>(
 			if (busy) {
 				await busy.catch(() => {});
 				if (current()) await arm(id, time);
+				else discard();
 				return;
 			}
 			let sent = false;
@@ -104,11 +105,21 @@ export function pairPolling<T>(
 			inFlight.set(key, flight);
 			await flight.catch(() => {});
 			if (current()) await arm(id, latest, sent ? time : null);
+			else discard();
 		}
 		return supervise(schedule().catch(discard));
 	}
 	return {
 		arm,
+		state(id: string, at: number): "checking" | number | null {
+			if (!enabled() || !Number.isSafeInteger(at)) return null;
+			const entry = entries.get(id);
+			if (entry?.start !== undefined && at < entry.start) return null;
+			if (inFlight.has(`pair:${id}`) || (entry && !entry.cancel)) return "checking";
+			return entry?.at !== undefined && Number.isSafeInteger(entry.at) && entry.at <= 8.64e15
+				? entry.at
+				: null;
+		},
 		close() {
 			for (const id of entries.keys()) stop(id);
 		},

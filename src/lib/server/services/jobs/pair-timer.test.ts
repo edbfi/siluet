@@ -263,3 +263,168 @@ test("close drains an arming lookup and invalidates the outstanding callback", a
 	expect(h.timers.size).toBe(0);
 	expect(c.reads).toBe(0);
 });
+
+test("Jobs detail shows only eligible checks while the overview points to detail", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const detail = async () => (await h.jobs.detail(h.id))?.job;
+	const wake = h.tick(now + 5000);
+	expect(await detail()).toMatchObject({
+		tracking: "automatic",
+		canRefresh: true,
+		nextReadAt: now + 5000,
+		message: "Automatic status checks are on.",
+	});
+	expect((await h.jobs.overview()).items[0]).toMatchObject({
+		anchor: {
+			tracking: "detail",
+			canRefresh: false,
+			message: "Open the job for status check details.",
+		},
+	});
+	const later = now + 900000;
+	await f.db.use((db) => recordQueryHold(db, "toapis", now + 600000));
+	expect(await detail()).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: later,
+		canRefresh: true,
+		nextReadAt: now + 600000,
+	});
+	await f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${later - 86400000}`));
+	expect(await detail()).toMatchObject({
+		tracking: "unscheduled",
+		checksResumeAt: null,
+		canRefresh: true,
+		message: "Check the ToAPIs model list again to keep automatic checks running.",
+	});
+	await f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${now - 86400000}`));
+	expect(await detail()).toMatchObject({
+		tracking: "unscheduled",
+		canRefresh: false,
+		nextReadAt: null,
+		message: "Check the ToAPIs model list again before refreshing this task.",
+	});
+	expect(h.tick(now + 5000)).toBe(wake);
+	expect(h.c.reads).toBe(0);
+});
+
+test("Jobs detail follows a check in progress, a failed key lookup and the end of polling", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const detail = async () => (await h.jobs.detail(h.id))?.job;
+	c.credential = async () => {
+		throw Error("unavailable");
+	};
+	expect(await detail()).toMatchObject({
+		tracking: "unscheduled",
+		canRefresh: false,
+		nextReadAt: null,
+		message: "Refresh status is unavailable for this task.",
+	});
+	c.credential = async () => {};
+	c.time = now + 5000;
+	const sent = Promise.withResolvers<void>();
+	const reply = Promise.withResolvers<void>();
+	c.beforeReply = () => {
+		sent.resolve();
+		return reply.promise;
+	};
+	const reading = h.tick(c.time)();
+	await sent.promise;
+	try {
+		expect(await detail()).toMatchObject({
+			tracking: "automatic",
+			checksResumeAt: null,
+			message: "Checking status now.",
+		});
+	} finally {
+		reply.resolve();
+		await reading;
+	}
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET expires_at=${c.time} WHERE id=${h.id}`));
+	expect(await detail()).toMatchObject({
+		tracking: "manual",
+		checksResumeAt: null,
+		trackingEnd: expect.any(String),
+	});
+});
+
+test.each([
+	[
+		"rollback",
+		now + 500,
+		"No automatic check is scheduled. Use Refresh status to check this task manually.",
+	],
+	[
+		"stale model list",
+		now + 5001,
+		"Check the ToAPIs model list again to keep automatic checks running.",
+	],
+])("Jobs promises no check after a %s during the key lookup", async (_, later, message) => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	await f.db.use((db) =>
+		db.run(sql`UPDATE provider_inventory SET checked_at=${now + 5001 - 86400000}`),
+	);
+	c.time = now + 1000;
+	await h.restart();
+	const wake = h.tick(now + 5000);
+	c.credential = async () => {
+		c.credential = async () => {};
+		c.time = later;
+	};
+	expect((await h.jobs.detail(h.id))?.job).toMatchObject({
+		tracking: "unscheduled",
+		checksResumeAt: null,
+		canRefresh: true,
+		message,
+	});
+	await wake();
+	expect(c.reads).toBe(0);
+});
+
+test("a missing key takes precedence over a pause only on authenticated pair detail", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const detail = async () => (await h.jobs.detail(h.id))?.job;
+	const pause = (reason: string) =>
+		f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason=${reason} WHERE id=${h.id}`));
+	for (const reason of ["held-contract", "credential-changed"]) {
+		await pause(reason);
+		expect(await detail()).toMatchObject({
+			tracking: "unscheduled",
+			canRefresh: true,
+			nextReadAt: now + 5000,
+			message: "No automatic check is scheduled. Use Refresh status to check this task manually.",
+		});
+	}
+	await pause("authorization");
+	expect(await detail()).toMatchObject({
+		tracking: "paused",
+		canRefresh: true,
+		nextReadAt: now + 5000,
+		message: expect.stringMatching(
+			/denied access.*Use Refresh status to check this task manually\.$/,
+		),
+	});
+	await providerStore(f.db).save("toapis", "replacement", now + 1, false, 1);
+	h.c.time = now + 1;
+	expect(await detail()).toMatchObject({
+		tracking: "paused",
+		canRefresh: false,
+		nextReadAt: null,
+		message: "Status and downloads of unsaved results require the original API key for this job.",
+	});
+	await pause("private-task-id");
+	const hidden = await detail();
+	expect(hidden).toMatchObject({
+		tracking: "paused",
+		canRefresh: false,
+		nextReadAt: null,
+		message: expect.stringContaining("Refresh status is unavailable for this task."),
+	});
+	expect(hidden?.message).not.toContain("original API key");
+	expect(h.c.reads).toBe(0);
+});

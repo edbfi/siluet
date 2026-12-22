@@ -52,6 +52,15 @@ deepStrictEqual(
 	]),
 	actions.map(() => [false, "omit", false]),
 );
+const [, , download] = sent;
+await rejects(
+	media.request(new URL("https://93.184.216.34/result/video?task=task_poll"), {
+		...download,
+		signal: AbortSignal.abort(),
+	}),
+	{ name: "AbortError" },
+);
+deepStrictEqual(sent.length, actions.length, "after its own signal aborts");
 for (const key of ["fetch", marker]) {
 	install(key, async () => new Response("replaced"));
 	await refused(`after ${String(key)} is replaced`);
