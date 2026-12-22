@@ -29,6 +29,7 @@ import {
 	type TabulatedVideoComposer,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
+import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import {
 	editAcceptance,
 	flashSourceHint,
@@ -115,6 +116,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		regularHint: sourceClipHint,
 		flashHint: flashSourceHint,
 		regularAcceptance: editAcceptance,
+		unknownPrice: unknownVideoPriceAcceptance,
 	});
 	const reviewRows = data.reviewOnlyVideoRows;
 	if (!Array.isArray(reviewRows)) throw new Error("Missing Video Studio review-only rows.");

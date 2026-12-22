@@ -118,7 +118,6 @@ import {
 	extensionTotals,
 } from "#lib/shared/video-studio/seedance-extension.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
-import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import { wanGuidance } from "#lib/shared/video-studio/wan-guidance.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -417,6 +416,13 @@ const acceptedReview = $derived(
 		? acceptChargeRisk && (reviewed.quote.status !== "unknown" || acceptTerms)
 		: acceptTerms,
 );
+/** Every box the open Review shows is checked. */
+const consented = $derived(
+	acceptedReview &&
+		(!reviewed?.acknowledgement || acknowledgedToken === reviewed.token) &&
+		(!reviewed?.terms || acceptTransfer) &&
+		(!reviewed?.batch?.terms.requiresUploadConsent || acceptUploadCost),
+);
 const flashBlocked = $derived(!extending && flashEdit && !!reviewed && flashEditBlocked(reviewed));
 let pending = $state(false);
 let notice = $state("");
@@ -498,15 +504,19 @@ $effect(() => {
 	frameStatus = `Aspect ratio changed from ${draft.aspect_ratio} to ${offered}, which this model offers with ${draft.resolution}.`;
 	draft.aspect_ratio = offered;
 });
-function clearReview() {
-	acceptUploadCost = false;
-	editor = undefined;
-	reviewed = null;
-	blockedAccess = null;
+/** Consent belongs to one Review, so a fresh or expired one starts unchecked. */
+function withdrawConsent() {
 	acceptTerms = false;
 	acceptTransfer = false;
 	acceptChargeRisk = false;
 	acknowledgedToken = null;
+}
+function clearReview() {
+	withdrawConsent();
+	acceptUploadCost = false;
+	editor = undefined;
+	reviewed = null;
+	blockedAccess = null;
 	notice = "";
 }
 function edit() {
@@ -820,9 +830,7 @@ $effect(() => {
 		if (time < expiresAt) return;
 		composer.cancel(queueNotes.expired);
 		reviewed = null;
-		acceptTerms = false;
-		acceptTransfer = false;
-		acceptChargeRisk = false;
+		withdrawConsent();
 		// An interrupted Queue may already be claimed; its retry is the safe next step.
 		notice = attempt ? queueNotes.expiredRetry : queueNotes.expiredRates;
 	});
@@ -845,6 +853,7 @@ async function act(
 	const revision = composer.revision;
 	const provisional = !queue && preparing;
 	const slots = reviewSlots(localCopies.files);
+	const retried = replay && JSON.parse(replay);
 	const accepted: Accepted = automatic ?? {
 		acceptUploadCost,
 		acceptUnknown: acceptTerms && reviewed?.quote.status === "unknown",
@@ -868,15 +877,7 @@ async function act(
 				composer.waiting
 			)
 				return;
-			if (
-				!automatic &&
-				!reviewOnlyWhenReady &&
-				(!acceptedReview ||
-					(reviewed.acknowledgement && acknowledgedToken !== reviewed.token) ||
-					(reviewed.terms && !acceptTransfer) ||
-					(reviewed.batch.terms.requiresUploadConsent && !acceptUploadCost))
-			)
-				return;
+			if (!automatic && !reviewOnlyWhenReady && !consented) return;
 			if (reviewed.provisional) {
 				composer.wait(reviewed, reviewOnlyWhenReady ? null : accepted, videoRowLabel(currentModel));
 				return;
@@ -969,7 +970,7 @@ async function act(
 							derivedRow.fields.some(({ wire }) => wire === "tools")))
 				: matchesReview(result, editor, slots));
 		if (replay) {
-			const confirmed = await composer.confirmEdits(JSON.parse(replay).batch);
+			const confirmed = await composer.confirmEdits(retried.batch);
 			if (!mounted || generation !== prefillGeneration) return;
 			if (!confirmed) {
 				notice = queueNotes.unconfirmed;
@@ -1027,7 +1028,7 @@ async function act(
 			// An old body's slot numbers never describe the current attachments.
 			if (replay && answer?.error === "stale") {
 				attempt = null;
-				if (JSON.parse(replay).token === reviewed?.token) clearReview();
+				if (retried.token === reviewed?.token) clearReview();
 				notice = queueNotes.notQueued;
 				return;
 			}
@@ -1035,7 +1036,7 @@ async function act(
 			if (refusal) {
 				if (refusal.positions) localCopies.renew(refusal.positions);
 				if (body === attempt?.body) attempt = null;
-				if (!replay || JSON.parse(replay).token === reviewed?.token) clearReview();
+				if (!replay || retried.token === reviewed?.token) clearReview();
 				notice = refusal.message;
 				return;
 			}
@@ -1057,7 +1058,7 @@ async function act(
 				}
 				attempt = null;
 				// A newer Review keeps its consent; the refused one does not.
-				if (JSON.parse(replay).token !== reviewed?.token) {
+				if (retried.token !== reviewed?.token) {
 					notice = queueNotes.notQueued;
 					return;
 				}
@@ -1080,10 +1081,7 @@ async function act(
 			if (unclaimed && matches(refusal.review) && revision === composer.revision) {
 				acceptUploadCost = false;
 				reviewed = shownReview(refusal.review, videoFiles);
-				acceptTerms = false;
-				acceptTransfer = false;
-				acceptChargeRisk = false;
-				acknowledgedToken = null;
+				withdrawConsent();
 				notice = changedTerms(refusal.categories);
 				return;
 			}
@@ -1100,15 +1098,12 @@ async function act(
 			if (!matches(result)) throw new Error();
 			const shown = shownReview(result, videoFiles);
 			reviewed = shown;
-			acceptTransfer = false;
+			withdrawConsent();
 			// Review moved each reviewed copy's idle deadline on the server.
 			const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
 			for (const { position, stage } of result.files ?? [])
 				if (typeof stage?.deadline === "number")
 					localCopies.at(position)?.extend(stage.deadline, serverNow);
-			acceptTerms = false;
-			acceptChargeRisk = false;
-			acknowledgedToken = null;
 			notice = "Request reviewed.";
 			return !provisional && !shown.blockers.length;
 		}
@@ -1716,7 +1711,7 @@ const frame = css({
 												: (reviewed.acceptance ??
 													(editing
 														? sourceEditCopy.regularAcceptance
-														: unknownVideoPriceAcceptance)),
+														: sourceEditCopy.unknownPrice)),
 								acceptTerms,
 								(checked) => (acceptTerms = checked),
 							)}
@@ -1729,12 +1724,7 @@ const frame = css({
 						class={style.queue}
 						disabled={pending ||
 							!!interrupted ||
-							(!reviewOnlyWhenReady &&
-								(!!reviewed.blockers.length ||
-									!acceptedReview ||
-									(!!reviewed.terms && !acceptTransfer) ||
-									(!!reviewed.batch?.terms.requiresUploadConsent && !acceptUploadCost) ||
-									(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)))}
+							(!reviewOnlyWhenReady && (!!reviewed.blockers.length || !consented))}
 						aria-describedby={[
 							reviewed.access ? "video-access" : null,
 							newUploads ? "video-uploads" : null,

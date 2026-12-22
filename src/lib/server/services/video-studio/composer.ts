@@ -100,6 +100,7 @@ import {
 } from "#lib/shared/video-studio/poyo-frames.ts";
 import { isPoyoHailuoStart } from "#lib/shared/video-studio/poyo-hailuo.ts";
 import { referenceHints } from "#lib/shared/video-studio/reference-hints.ts";
+import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import {
 	editAcceptance,
 	flashSourceHint,
@@ -591,6 +592,7 @@ export function prepareVideoComposer(
 			regularHint: sourceClipHint,
 			flashHint: flashSourceHint,
 			regularAcceptance: editAcceptance,
+			unknownPrice: unknownVideoPriceAcceptance,
 		},
 		modelGroups: modelGroups("video", routes, queueVideoModels, reviews),
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
