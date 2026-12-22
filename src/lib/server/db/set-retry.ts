@@ -114,13 +114,18 @@ export function sharedRoutingSql(stamp: string | null) {
 	const offlineTrial = sql`(${sharedOriginal} AND ${trials} AND NOT ${pairMarkerPresent})`;
 	// A stamped archive can record Pro status before Save supports its video limits.
 	// Preserve the reservation even if the binding's digest is damaged.
+	const trialHeld = sql`(${sharedOriginal} AND coalesce(instr(image_job.binding,${sharedSinglePrefix(6)}),0)=1)`;
 	const saveIntentEnabled =
+		stamp === null ? singleSaveEnabled : sql`(${singleSaveEnabled} AND NOT ${trialHeld})`;
+	// Nothing checks or saves a sent trial yet, so its page shows it as paused
+	// (jobStatusClosed). Count it the same way in Jobs lists and Activity.
+	const listedWorkEnabled =
 		stamp === null
-			? singleSaveEnabled
-			: sql`(${singleSaveEnabled} AND NOT (${sharedOriginal} AND coalesce(instr(image_job.binding,${sharedSinglePrefix(6)}),0)=1))`;
-	return { originalWorkEnabled, offlineTrial, saveIntentEnabled };
+			? originalWorkEnabled
+			: sql`(${originalWorkEnabled} AND (image_job.state='submitting' OR NOT ${trialHeld}))`;
+	return { originalWorkEnabled, offlineTrial, saveIntentEnabled, listedWorkEnabled };
 }
-export const { originalWorkEnabled, offlineTrial, saveIntentEnabled } =
+export const { originalWorkEnabled, offlineTrial, saveIntentEnabled, listedWorkEnabled } =
 	sharedRoutingSql(activeSeedanceStamp);
 
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.

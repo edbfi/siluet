@@ -61,5 +61,5 @@ export const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND 
 		AND NOT ${pairStoragePresent}
 	ELSE 0 END,0)`;
 
-export const jobWorkEnabled = (enabled: boolean) =>
-	sql`((${originalWorkEnabled} AND ${extensionWorkEnabled(enabled)}) OR ${wanStatus})`;
+export const jobWorkEnabled = (enabled: boolean, work = originalWorkEnabled) =>
+	sql`((${work} AND ${extensionWorkEnabled(enabled)}) OR ${wanStatus})`;
