@@ -197,26 +197,6 @@ describe.each(operations)("%s", (operation) => {
 		expect(await job.state()).toMatchObject(ended);
 	});
 
-	test("a paused Save with closed links offers no Retry download", async () => {
-		await using job = await guardedJob(operation, [60_000, 60_000]);
-		job.serve({ url: first }, () => redirect(input));
-		await job.refresh();
-		await job.run(
-			"UPDATE image_job SET save_hold=NULL, save_outcome=NULL, save_due=1, expires_at=NULL, pause_reason='authorization'",
-		);
-		expect(await job.state()).toMatchObject({ library: "paused", retryable: true });
-		await job.run("UPDATE image_job SET link_expires_at=0");
-		// HappyWan keeps its own Retry rules.
-		if (operation.includes("HappyWan")) return;
-		expect(await job.state()).toMatchObject({
-			library: "paused",
-			retryable: false,
-			message: uncheckable,
-		});
-		expect(await job.resumePaused()).toBe(false);
-		expect(job.transfers).toEqual([first]);
-	});
-
 	test("a missing installation key delays Save, and a changed one never opens the links", async () => {
 		await using job = await guardedJob(operation, [60_000, 60_000]);
 		job.serve({ url: first }, gone);
@@ -291,7 +271,7 @@ describe.each(operations)("%s", (operation) => {
 	});
 });
 
-// HappyWan originals refuse Retry download once their links expire.
+// HappyWan originals keep their own Retry rules and refuse it once their links expire.
 describe.each(operations.filter((name) => !name.includes("HappyWan")))(
 	"%s after its links expire",
 	(operation) => {
@@ -340,20 +320,39 @@ describe.each(operations.filter((name) => !name.includes("HappyWan")))(
 			expect(await job.saved()).toBe(false);
 		});
 
+		test("a paused Save with closed links offers no Retry download", async () => {
+			await using job = await guardedJob(operation, [60_000, 60_000]);
+			job.serve({ url: first }, () => redirect(input));
+			await job.refresh();
+			await job.run(
+				"UPDATE image_job SET save_hold=NULL, save_outcome=NULL, save_due=1, expires_at=NULL, pause_reason='authorization'",
+			);
+			expect(await job.state()).toMatchObject({ library: "paused", retryable: true });
+			await job.run("UPDATE image_job SET link_expires_at=0");
+			expect(await job.state()).toMatchObject({
+				library: "paused",
+				retryable: false,
+				message: uncheckable,
+			});
+			expect(await job.resumePaused()).toBe(false);
+			expect(job.transfers).toEqual([first]);
+		});
+
 		test("cleanup of a closed cutoff keeps the job closed", async () => {
 			await using job = await guardedJob(operation, [60_000, 60_000]);
+			const refusals = {
+				refuse_window: "ON job_result_window",
+				refuse_job: "OF link_expires_at ON image_job",
+			};
 			job.serve({ url: first }, async () => {
-				for (const when of [
-					"BEFORE UPDATE ON job_result_window",
-					"BEFORE UPDATE OF link_expires_at ON image_job",
-				])
+				for (const [name, when] of Object.entries(refusals))
 					await job.run(
-						`CREATE TRIGGER refuse_${when.length} ${when} BEGIN SELECT RAISE(ABORT,'refused'); END`,
+						`CREATE TRIGGER ${name} BEFORE UPDATE ${when} BEGIN SELECT RAISE(ABORT,'refused'); END`,
 					);
 				return redirect(input);
 			});
 			await job.refresh();
-			for (const n of [34, 45]) await job.run(`DROP TRIGGER refuse_${n}`);
+			for (const name of Object.keys(refusals)) await job.run(`DROP TRIGGER ${name}`);
 			// Leave Retry download open, as a job from before this rule could be.
 			await job.run("UPDATE image_job SET save_hold='failed', save_outcome=NULL");
 			await job.sweep();

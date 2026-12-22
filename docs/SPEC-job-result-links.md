@@ -44,7 +44,7 @@ Jobs always gives a reason.
 
 Limits:
 
-- For Save, a missing history counts as clean, because cleanup has closed every job that needs it. Jobs is stricter: the next status read closes such a job, unless its first write is known to have failed. A single row lost, edited or restored outside Siluet is not covered.
+- For Save, a missing history counts as clean, because cleanup has closed every job that needs it. Jobs is stricter: the next status read closes such a job, unless its first write is known to have failed. A single row lost, edited or restored outside Siluet is not covered. Neither are histories that an earlier development build cleaned up or marked.
 - If no write succeeds and Siluet stops before the next try or cleanup, the exclusion is lost. A marker before every guarded transfer would prevent that, but would add a write to every such Save and could withhold good results after an ordinary crash.
 
 Images, sets and layers record no exclusions, and preview retry reads only the local file. On ToAPIs, Grok, Kling 4.0, Kling v3 Omni and Gemini Omni refuse an input at every hop but record no exclusion, so neither Jobs nor Save remembers the address.
