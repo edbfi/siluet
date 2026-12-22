@@ -103,7 +103,7 @@ Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, compl
 
 **2026-12-22 (council).** Complete the disposable `seedance-pro-candidate` archive so one 1080p trial can go from the composer to a saved, playable file. Everything stays on the loopback fixture. Production keeps `activeSeedanceStamp` null.
 
-**What is missing.** The archive sends, checks and saves a trial. Only a passing hosted run of the measurements below remains.
+**Status, 2026-12-22.** The archive sends, checks and saves a trial. Its [hosted measurements](#stamped-archive-for-pro-trials) passed. Production admission still needs the points under **Accepted for this archive** and any owner-approved [paid sample](decisions.md#docs-first).
 
 **Sending.** `issueSharedClaim` issues the dispatch proof only when the claim’s stamp is active. A trial never joins a draft, and `claimDraftMember` refuses every v6 job. Queue still checks the composer’s revision, fingerprint and terms in the claim transaction, after replay. A trial with no dispatch start was never sent, so settle it as interrupted, live in `finishDraftSend` and at startup in `recover`, before the general rule. Do nothing without an active stamp.
 
@@ -160,7 +160,14 @@ Each Review queues one trial. A second deliberate Review may queue another.
 
 `qualify-journeys.ts` runs the unmeasured journeys after the HappyWan pair ones, beside the local MP4 journeys. A unit test refuses a Pro spec file or journey missing from its list. The two measured rows are part of `wideCases`, with the 11-second [Pro extremes](#seedance-10-pro-text) and [existing ceilings](#wide-video-memory-budgets). Each reading needs its exact clip and fresh processes. A Save also needs 660 video and 567 AAC samples and two balance readings. That makes 26 cases in Chromium and 17 elsewhere.
 
-Start [Qualification](../.github/workflows/qualification.yml) by hand on the pushed commit and report its x64 duration.
+[Linux Qualification 51158716815](https://github.com/edbfi/siluet/actions/runs/51158716815) passed on `6f2cfe4d55ae7f7cac0ce53c5ddc25ba0f829324` on 2026-12-22, in 124 minutes on x64 and 41 on arm64. First-attempt peaks in MiB, landscape / portrait:
+
+| Workload | x64 | arm64 | Limit |
+| --- | --- | --- | --- |
+| Automatic Save, server | 195 / 186 | 200 / 200 | 320 / 320 |
+| Playback, Chromium | 854 / 829 | 829 / 802 | 2304 / 2208 |
+| Playback, Firefox | 1084 / 1115 | – | 2304 / 2208 |
+| Playback, WebKit | 1440 / 1465 | – | 2304 / 2208 |
 
 **Slices.** One PR each, in order. Checks land before sending, so no sent trial is left unchecked.
 
@@ -175,7 +182,7 @@ In `decisions.md`, 5b updates **Pro trial lists** and **Standalone Pro status in
 
 **Accepted for this archive.** A seal broken by hand stops the timer while the page still says checking. Trials take no place in the draft queue. While other composer requests hold all 20 places, one from the composer is still refused. If the opening balance, the provider’s answer or an interruption cannot be stored, the page says **Submitting** until a restart. A crash after the recorded start then says **May have been submitted**, even if the request never left. Production admission first needs these cases settled without a restart, a manual recovery check for a provider pause, a visible stopped state for every lost authority, and a limit on repeated unusable replies. It must also tell a key file that cannot be read for a moment from a missing key. A clock a day behind also delays the next check until the stored time, and an open trial has no Refresh.
 
-All four slices are free of provider charges. Only the hosted run and any [paid sample](decisions.md#docs-first) need the owner.
+All four slices are free of provider charges. Any [paid sample](decisions.md#docs-first) needs the owner.
 
 ## What the creator sees
 

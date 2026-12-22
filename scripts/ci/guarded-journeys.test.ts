@@ -3,13 +3,13 @@ import { checkGuardedJourneys, guardedJourneys } from "./guarded-journeys";
 import { wideCases } from "./wide-measurement";
 
 /** Each listed file with its titles, in Playwright's order. */
-async function listed(files: string[], env: Record<string, string> = {}) {
+async function listed(files: string[]) {
 	const list = Bun.spawn(
 		[process.execPath, "--bun", "playwright", "test", "--list", "--project=chromium"].concat(
 			"--reporter=json",
 			files.map((file) => `tests/browser/${file}`),
 		),
-		{ env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: undefined, ...env }, stderr: "inherit" },
+		{ env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: undefined }, stderr: "inherit" },
 	);
 	const report: { suites: Listed[] } = await new Response(list.stdout).json();
 	expect(await list.exited).toBe(0);
@@ -48,7 +48,7 @@ test("every spec file that opens the Pro archive is run or measured", async () =
 	for (const file of found) expect(qualified).toContain(file);
 	const save = "seedance-pro-save.spec.ts";
 	const measured = wideCases("chromium").filter(({ file }) => file === save);
-	expect(await listed([save], { SILUET_WIDE_SAVE: "1" })).toEqual({
+	expect(await listed([save])).toEqual({
 		[save]: measured.map(({ title }) => title),
 	});
 });
