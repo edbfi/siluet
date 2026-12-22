@@ -351,6 +351,7 @@ export function createAutoSave(
 		if (isProductionH3(job.id)) return saveProfile(15);
 		// Single capture authenticates the job again at retrieval and classification.
 		if (isSharedOriginal(job.id)) {
+			// Seedance Pro has no Save profile yet. Never apply the HappyWan limits below to it.
 			if (
 				sharedVersion(job.binding) === 6 ||
 				!(await installation.use((db) => currentOriginal(db, job)))

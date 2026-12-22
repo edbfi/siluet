@@ -158,7 +158,7 @@ test("a stamped archive keeps even damaged Pro bindings out of ordinary Save", a
 	const ordinary = sharedRoutingSql(null);
 	const digest = "d".repeat(64);
 	await f.db.use(async (db) => {
-		for (const version of [1, 2, 3, 4, 5, 6]) {
+		for (const version of [1, 2, 3, 4, 5, 6, 7]) {
 			const contract = JSON.stringify({
 				...(version === 6 && { candidateStamp: stamp }),
 				delivery: { version, issuer: "shared-original", kind: "single-video" },
