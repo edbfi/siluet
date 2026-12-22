@@ -1,9 +1,10 @@
 import { readSetSave, sameSetSave } from "../../shared/gallery/image-set";
 import {
+	isKlingElementJob,
 	isKlingElementKey,
 	isKlingSet,
 	klingSeriesSave,
-	klingSetKey,
+	minElementViews,
 } from "../../shared/gallery/kling-image-set";
 import {
 	elementSources,
@@ -87,7 +88,7 @@ export function contractSources(
 				if (!save || save.count > 10 || !sameSetSave(save, klingSeriesSave(save.count)))
 					return undefined;
 			}
-			const roles = elementSources(references, stored.sources.elementViews);
+			const roles = elementSources(references, stored.sources.elementViews, minElementViews(key));
 			return roles && roles.references === stored.sources.references ? roles : undefined;
 		}
 		const sources = validSources(stored.sources);
@@ -102,12 +103,7 @@ export function validFilePositions(job: FileOperation, total: number, files: num
 	if (job.operation === "localized-mask-image-edit") return false;
 	if (!Number.isSafeInteger(total) || total < 1 || files > localReferenceLimit(job.provider))
 		return false;
-	if (
-		job.provider !== klingSetKey.provider ||
-		job.model !== klingSetKey.model ||
-		(job.operation !== "reference-image-edit" && job.operation !== klingSetKey.operation)
-	)
-		return total <= maxReferenceSlots;
+	if (!isKlingElementJob(job)) return total <= maxReferenceSlots;
 	if (total <= referenceCap) return true;
 	const sources = contractSources(job.contract, total, job.operation);
 	return !!sources && "elementViews" in sources;

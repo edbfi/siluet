@@ -1,4 +1,5 @@
 import { fillTemplate } from "../../../../shared/image-studio/derived-request";
+import { mapElements } from "../../../../shared/image-studio/element-fields";
 import { isPublicReferenceUrl, slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { poyoImageUrl } from "../../../../shared/image-studio/poyo-derived";
 import { slotLabel } from "../../../../shared/image-studio/references";
@@ -92,19 +93,19 @@ export function derivedSend(
 			if (!elements) return request;
 			if (!request || request.url !== poyoImageUrl || urls.length !== live.slots.length)
 				return null;
-			const { image_urls, kling_elements } = request.body.input;
+			const { image_urls } = request.body.input;
+			const groups: (readonly string[])[] = [];
+			mapElements(request.body.input, (views) => {
+				groups.push(views);
+				return [...views];
+			});
 			if (
 				image_urls?.length !== elements.references ||
-				kling_elements?.length !== elements.elementViews.length ||
-				kling_elements.some(
-					(group, i) => group.element_input_urls.length !== elements.elementViews[i],
-				)
+				groups.length !== elements.elementViews.length ||
+				groups.some((views, i) => views.length !== elements.elementViews[i])
 			)
 				return null;
-			const actual = [
-				...image_urls,
-				...kling_elements.flatMap((group) => group.element_input_urls),
-			];
+			const actual = [...image_urls, ...groups.flat()];
 			if (
 				actual.length !== urls.length ||
 				actual.some((url, i) => url !== urls[i] || !isPublicReferenceUrl(url))

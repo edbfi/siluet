@@ -4,6 +4,7 @@
 // intentional row changes. Each pin hashes named fields, never the whole projection.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { isKlingNamedEdit } from "../gallery/kling-image-set";
 import { canonicalJson } from "./canonical";
 import { queueRevision, poyoQueueRows as queueRows } from "./image-queue";
 import { poyoPickerRows } from "./picker";
@@ -122,8 +123,15 @@ test("the image queue rows keep today's values and property order", () => {
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	// Kling Image 4.0 records element availability on edit and ordered series inputs.
 	// 51e1b35 also moves the price basis of GPT Image 2.6 Fixed, whose catalog drops 2K and 4K.
+	// Kling O1 and O3 edits then offer elements. Without that one flag every row is as it was.
+	const plain = queueRows.map((row) => {
+		if (!isKlingNamedEdit(row.key) || !row.references) return row;
+		const { elements, ...references } = row.references;
+		expect(elements).toBe("named");
+		return Object.assign({}, row, { references });
+	});
 	const { publishedAt } = imageProjection;
-	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
+	expect(canonical({ publishedAt, revision: queueRevision, rows: plain })).toBe(
 		"ad6968c7a71945f307342c152ac5cdfc5ee24a9978ea3ac7b956455882d99b06",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
@@ -135,7 +143,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
 	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
 	// before).
-	expect(order(queueRows)).toBe("cd2a9440de6471309a427711d46524c0fe4090e2607ec92c246644118c3a8c0a");
+	expect(order(plain)).toBe("cd2a9440de6471309a427711d46524c0fe4090e2607ec92c246644118c3a8c0a");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

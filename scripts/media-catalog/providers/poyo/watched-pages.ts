@@ -28,6 +28,7 @@ export function poyoReviewedPages() {
 					: "rest",
 			url: page.url,
 			sha256: page.sha256,
+			...("elementSchema" in page && { elementSchema: page.elementSchema }),
 			...("sections" in page &&
 				page.sections && {
 					quoted: {

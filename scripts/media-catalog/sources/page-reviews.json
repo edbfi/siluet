@@ -1120,6 +1120,50 @@
 			"note": "The visible size statement still gives 8192×8192 at 1:1 and 10880×6120 at 16:9. The introduction and closing text changed on the 18 December read. The ten comparison rows are unchanged. The price column shows 9 and 18 credits at 4K and 8K against the catalog’s 10 and 30. Watch the complete table including headers and spans so that moved cells also count as drift."
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/kling-o1.md",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "e70da87f1b3cd465577e24a8affd0cbf622a812229f107d033134e07b97b6e30",
+			"watched": "kling-o1-image-edit elements"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/kling-o3.md",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "291dba58aba0677f5704cd322373af7f9f3641c483feea4ed6827442993132f4",
+			"watched": "kling-o3-image-edit elements"
+		},
+		{
+			"url": "https://kling.ai/document-api/api/image/o1/image-generation/create-image-generation.md",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "ca9ece8cc84bb66c70aef3b63d991bc345dedc1abbf404d1509cec232710dcb2",
+			"watched": "Kling O1 image and element total"
+		},
+		{
+			"url": "https://kling.ai/document-api/api/image/o1/elements/create-element.md",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "520769ea55d73ef7687f7e265beb2a3ffe72360a5b4e147c0dcf4440f9070a58",
+			"watched": "Kling O1 element views and file limits"
+		},
+		{
+			"url": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o1",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "30c3685852d1110766c53c110a23479e587f45ea178827db87ff17f3b1e5a8ea",
+			"watched": "Kling O1 inline element total and file limits",
+			"elementSchema": "KlingImageO1Input"
+		},
+		{
+			"url": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o3/image-to-image",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "b6cea4c7406d0df3ef1bd0ab62ec4b44e91c38210c0638a674152d29555b245f",
+			"watched": "Kling O3 inline element views and file limits",
+			"elementSchema": "KlingImageO3ImageToImageInput"
+		},
+		{
 			"url": "https://poyo.ai/models/flux-3-1-image/llms.txt",
 			"accessed": "2026-12-18",
 			"silent": {},

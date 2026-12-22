@@ -884,6 +884,37 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: undefined,
 			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
 		},
+		// The sources behind elements on Kling O1 and O3 edits. The host schemas pin those fields alone.
+		{
+			url: `${image}/kling-o1.md`,
+			sha256: "e70da87f1b3cd465577e24a8affd0cbf622a812229f107d033134e07b97b6e30",
+			note: "watched: kling-o1-image-edit elements",
+		},
+		{
+			url: `${image}/kling-o3.md`,
+			sha256: "291dba58aba0677f5704cd322373af7f9f3641c483feea4ed6827442993132f4",
+			note: "watched: kling-o3-image-edit elements",
+		},
+		{
+			url: "https://kling.ai/document-api/api/image/o1/image-generation/create-image-generation.md",
+			sha256: "ca9ece8cc84bb66c70aef3b63d991bc345dedc1abbf404d1509cec232710dcb2",
+			note: "watched: Kling O1 image and element total",
+		},
+		{
+			url: "https://kling.ai/document-api/api/image/o1/elements/create-element.md",
+			sha256: "520769ea55d73ef7687f7e265beb2a3ffe72360a5b4e147c0dcf4440f9070a58",
+			note: "watched: Kling O1 element views and file limits",
+		},
+		{
+			url: "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o1",
+			sha256: "30c3685852d1110766c53c110a23479e587f45ea178827db87ff17f3b1e5a8ea",
+			note: "watched: Kling O1 inline element total and file limits",
+		},
+		{
+			url: "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o3/image-to-image",
+			sha256: "b6cea4c7406d0df3ef1bd0ab62ec4b44e91c38210c0638a674152d29555b245f",
+			note: "watched: Kling O3 inline element views and file limits",
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at the
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.

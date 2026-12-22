@@ -10,7 +10,7 @@ const docsOrigin = "https://docs.poyo.ai";
 
 // These manuals keep the original frame, Save or container evidence pins recorded in the inventory.
 // Seedance 2 Mini's backs text Auto alone, so only that contract binds it. Gemini Omni's back
-// clips alone, so only Reviews with a clip bind them.
+// clips alone, so only Reviews with a clip bind them. Kling O1 and O3 Image's back elements alone.
 const heldManuals = new Set(
 	[
 		"flux-3",
@@ -20,7 +20,10 @@ const heldManuals = new Set(
 		"omni-flash",
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
-	].map((slug) => `${docsOrigin}/api-manual/video-series/${slug}.md`),
+	]
+		.map((slug) => `video-series/${slug}`)
+		.concat("image-series/kling-o1", "image-series/kling-o3")
+		.map((page) => `${docsOrigin}/api-manual/${page}.md`),
 );
 
 /** Bind watched Markdown manuals, or the OpenAPI document itself for Hailuo 2.3. */

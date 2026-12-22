@@ -346,20 +346,32 @@ function enter(field: QueueField, text: string) {
 const groups = $derived(referenceDraft.elements ?? []);
 const offset = (index: number) =>
 	sources.length + groups.slice(0, index).reduce((sum, g) => sum + g.views.length, 0);
-function add() {
+// At its limit Add is disabled, so focus moves to the new element's file input.
+const full = $derived(groups.length >= 7 || sources.length + groups.length >= 10);
+async function add() {
 	onEdit();
 	const key = reserveIdentity(referenceDraft);
 	referenceDraft.elements = [
 		...groups,
 		{ key, slots: [{ key, identity: key, privateName: "" }], views: [] },
 	];
+	selectionStatus = `Element ${groups.length} added.`;
+	await tick();
+	if (full) document.getElementById(`${id}-element-${key}-${key}`)?.focus();
 }
-function change(index: number, by?: number) {
+// The pressed button may have gone or be disabled now, so focus the next useful one.
+async function change(index: number, by: number) {
 	onEdit();
 	const [group] = groups.splice(index, 1);
 	if (by) groups.splice(index + by, 0, group);
 	previewIndex = 0;
-	selectionStatus = copy.elementsMoved;
+	selectionStatus = `Element ${index + 1} ${by ? `is now ${index + by + 1} of ${groups.length}` : `removed, ${groups.length} left`}. ${copy.checkTags}`;
+	await tick();
+	const at = Math.min(index + by, groups.length - 1);
+	const button = (name: string) =>
+		document.getElementById(at < 0 ? `${id}-add` : `${id}-${at}-${name}`) as HTMLButtonElement;
+	const same = button(by ? (by < 0 ? "up" : "down") : "remove");
+	(same.disabled ? button(by < 0 ? "down" : "up") : same).focus();
 }
 </script>
 {#snippet slots(
@@ -460,13 +472,16 @@ function change(index: number, by?: number) {
 			{/if}
 			{#if !guided}
 				{help.webp ?? ""} {help.limit} {help.order}
-				{#if kling}
-					{sources.length + groups.length} of 10 images and elements · {offset(groups.length)} of
-					{maxInputPositions}
-					positions
-				{/if}
 			{/if}
 		</p>
+		{#if kling}
+			<p class={requestHelp}>{help.elementRules}</p>
+			<p class={requestHelp}>
+				{sources.length + groups.length} of 10 images and elements · {offset(groups.length)} of
+				{maxInputPositions}
+				positions
+			</p>
+		{/if}
 		{#if duplicateWarning}
 			<p class={requestError} role="status">{duplicateWarning}</p>
 		{:else if errors.references}
@@ -480,7 +495,7 @@ function change(index: number, by?: number) {
 			0,
 			guided
 				? sourceLabel
-				: kling
+				: kling === true
 					? (index) => `Reference image ${index + 1} · @Image${index + 1}`
 					: undefined,
 		)}
@@ -490,7 +505,7 @@ function change(index: number, by?: number) {
 			<fieldset class={requestFieldset}>
 				<legend class={requestLegend}>@Element{index + 1}</legend>
 				<p class={requestHelp} id={`${id}-element-${group.key}-help`}>
-					{copy.element}
+					{help.elementHelp}
 				</p>
 				{@render slots(
 					group.views,
@@ -500,33 +515,24 @@ function change(index: number, by?: number) {
 					offset(index),
 					(i) => `@Element${index + 1} ${i ? `angle ${i}` : "frontal view"}`,
 				)}
-				<button
-					class={referenceAction}
-					type="button"
-					disabled={!index}
-					onclick={() => change(index, -1)}
-				>
-					Move element {index + 1} up
-				</button>
-				<button
-					class={referenceAction}
-					type="button"
-					disabled={index === groups.length - 1}
-					onclick={() => change(index, 1)}
-				>
-					Move element {index + 1} down
-				</button>
-				<button class={referenceAction} type="button" onclick={() => change(index)}>
-					Remove element {index + 1}
-				</button>
+				{#each [
+					["up", -1],
+					["down", 1],
+					["remove", 0],
+				] as const as [name, by] (name)}
+					<button
+						class={referenceAction}
+						type="button"
+						id={`${id}-${index}-${name}`}
+						disabled={!!by && !groups[index + by]}
+						onclick={() => change(index, by)}
+					>
+						{by ? "Move" : "Remove"} element {index + 1} {by ? name : ""}
+					</button>
+				{/each}
 			</fieldset>
 		{/each}
-		<button
-			class={referenceAction}
-			type="button"
-			disabled={groups.length >= 7 || sources.length + groups.length >= 10}
-			onclick={add}
-		>
+		<button class={referenceAction} type="button" id={`${id}-add`} disabled={full} onclick={add}>
 			Add element
 		</button>
 	{/if}

@@ -29,6 +29,8 @@ export type WatchedPage = {
 	publishedSha256?: string;
 	/** A page whose body does not reproduce: the words a record quotes must still stand on it. */
 	quoted?: Quoted;
+	/** A host's OpenAPI input whose element fields alone are pinned. Its examples reorder. */
+	elementSchema?: string;
 	note: string;
 	/**
 	 * A model page's recorded Output Schema problems per mode (G8b): drift reports only a problem

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isKlingElementKey } from "../../../shared/gallery/kling-image-set";
+import { isKlingElementKey, minElementViews } from "../../../shared/gallery/kling-image-set";
 import { elementSources, maxReferenceSlots } from "../../../shared/image-studio/references";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
@@ -37,7 +37,11 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 				!isKlingElementKey(body.operationKey as InventoryKey) ||
 				draft.operation !== body.operationKey.operation ||
 				draft.model !== body.operationKey.model ||
-				!elementSources(slots.length, draft.elementViews) ||
+				!elementSources(
+					slots.length,
+					draft.elementViews,
+					minElementViews(body.operationKey as InventoryKey),
+				) ||
 				Object.hasOwn(draft, "guides"))
 		)
 			return false;

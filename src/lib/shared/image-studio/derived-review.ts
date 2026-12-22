@@ -4,7 +4,7 @@ import { grouped } from "../text";
 // admission", "Gallery size limits" and condition 5). Review shows each part, and the Review
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
-import { isKlingImageEdit, isKlingSet } from "../gallery/kling-image-set";
+import { isKlingImageEdit, isKlingNamedEdit, isKlingSet } from "../gallery/kling-image-set";
 import {
 	galleryMegapixels,
 	largeStatedPixels,
@@ -217,6 +217,22 @@ export function referenceRequirement({ min, max }: { min: number; max: number })
 	return `Queue requires ${range} public image ${max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. ${offline}`;
 }
 
+/**
+ * What a request with elements adds on Kling O1 and O3 edits. Poyo.ai states no counts or file
+ * limits there, so each sentence names its source. A plain edit shows and signs none of it.
+ */
+function namedElementGuidance(model: string, schemaSentence: string) {
+	const o1 = model === "kling-o1-image-edit";
+	return {
+		path: `Kling Image 4.0 edits with elements were verified offline on Poyo.ai. This model takes elements in another format and was not tested individually. ${schemaSentence}`,
+		limit: ` Poyo.ai does not state how many elements or views this model accepts. The limits here are Siluet's.${o1 ? " Kling asks for at least one other angle of each element." : ""}`,
+		fileLimits: [
+			`${o1 ? "Kling" : "fal.ai, another host of this model,"} limits each image to 10 MB, at least 300 pixels per side and a width-to-height ratio from 0.4 to 2.5. Poyo.ai states no limits. Siluet does not check linked images.`,
+		],
+		price: "Poyo.ai lists no extra charge for elements.",
+	};
+}
+
 /** The browser fills in the local preparation setting and keeps the selected slots live. */
 function referenceHelp({ key, guides }: GuidanceRow, { min, max }: QueueReferences) {
 	const range = min === max ? max : min ? `${min}–${max}` : `up to ${max}`;
@@ -426,10 +442,13 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 							(linked?.minSide
 								? ` Every image needs at least ${linked.minSide} pixels per side.`
 								: "") +
-							(row.references.elements
-								? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
-								: "") +
 							(translation ? ` ${translationInput}` : ""),
+						...(row.references.elements && {
+							elementRules: isKlingNamedEdit(row.key)
+								? "Elements are optional. Each shows one character or object: a frontal view and up to 3 other angles. Use up to 7 elements, and up to 10 images and elements combined. Name one in the prompt as @Element1. Check the tags after moving or removing elements. Siluet leaves your prompt unchanged. Attach at most 10 local files in total."
+								: " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours.",
+							elementHelp: `Add a frontal view and ${isKlingNamedEdit(row.key) ? "up to 3" : "1–3"} other angles of the same subject.`,
+						}),
 					},
 		}),
 		gallery: gallerySentence(row) + delivery,
@@ -470,6 +489,10 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		...(series &&
 			row.references?.elements && {
 				elementPath: `Kling Image 4.0 edits with elements were verified offline on Poyo.ai. Support for combining elements with an ordered series is inferred from separate examples. Elements require at least one ordinary image. ${schemaSentence}`,
+			}),
+		...(isKlingNamedEdit(row.key) &&
+			row.references?.elements && {
+				elements: namedElementGuidance(row.key.model, schemaSentence),
 			}),
 		...(fileLimits && { fileLimits }),
 	};
@@ -670,7 +693,9 @@ export function draftWording(
 	const singleSize = size ? `${(references && guidance.autoWithReferences?.[key]) || size} ` : "";
 	if (estimate) priceNotes.push(estimate);
 	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
-	let samePath = guidance.samePath;
+	const named = elementViews?.length ? guidance.elements : undefined;
+	if (named) priceNotes.push(named.price);
+	let samePath = named?.path ?? guidance.samePath;
 	if (guidance.search && options[seedreamSearchWire] === "web_search") {
 		priceNotes.push(guidance.search.price);
 		samePath += references ? guidance.search.withReferences : guidance.search.withoutReferences;
@@ -719,8 +744,11 @@ export function draftWording(
 					row.key.operation === "image-translation"
 						? `Source language: ${languageLabel(options.source_language ?? "auto")}. Target language: ${options.target_language ? languageLabel(options.target_language) : "choose a language"}.`
 						: guidance.reference.order + autoSize,
-				limit: guidance.reference.limit,
-				...(guidance.fileLimits && { fileLimits: guidance.fileLimits }),
+				// Kling Image 4.0 signs its rules on every edit, O1 and O3 with elements alone.
+				limit:
+					guidance.reference.limit +
+					((guidance.elements ? named?.limit : guidance.reference.elementRules) ?? ""),
+				...((named ?? guidance).fileLimits && { fileLimits: (named ?? guidance).fileLimits }),
 				...(row.guides && { guides: guidesCaveat }),
 			},
 		}),

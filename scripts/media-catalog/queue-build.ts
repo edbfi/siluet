@@ -3,6 +3,7 @@ import {
 	klingSchema as klingImageSchema,
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
+import { namedEvidenceFor } from "../../src/lib/server/providers/poyo/catalog/image/kling-named";
 import { frameAutoEvidence, withFrameAuto } from "./providers/poyo/frame-auto";
 import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
 import { guidesMatch, textAutoEvidence } from "./providers/poyo/text-auto";
@@ -59,6 +60,7 @@ import {
 } from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import {
 	isKlingImageEdit,
+	isKlingNamedEdit,
 	isKlingSet,
 	klingSetKey,
 } from "../../src/lib/shared/gallery/kling-image-set";
@@ -161,6 +163,33 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** Siluet's prompt envelope where neither schema nor page states a limit (spec). */
 export const imagePromptEnvelope = 5000;
+
+/**
+ * Whether O1 or O3 may offer elements: the class is qualified, and each source is still pinned at
+ * the digest its review read. A changed pin leaves the plain edit as it was.
+ */
+function klingNamedReady(row: DerivedRow, key: QueueKey) {
+	const pins = isKlingNamedEdit(key) ? namedEvidenceFor(row.model) : undefined;
+	return (
+		!!pins &&
+		imageVerifiedOperations.some(
+			({ key, classes }) => isKlingImageEdit(key) && classes.includes("elements"),
+		) &&
+		row.inputs.includes("elements") &&
+		row.references?.wire === "image_urls" &&
+		row.references.min === 1 &&
+		row.references.max === 10 &&
+		row.d4.d4 === "open-absent" &&
+		row.catalog === pins.catalog &&
+		row.rest === pins.rest &&
+		row.basis === pins.basis &&
+		row.spec === pins.spec &&
+		openapi.manifest.some(({ path, sha256 }) => path === pins.spec && sha256 === pins.document) &&
+		Object.entries(pins.pages).every(([url, digest]) =>
+			pageReviews.pages.some((page) => page.url === url && page.sha256 === digest),
+		)
+	);
+}
 
 const route = "POST /api/generate/submit";
 
@@ -1104,7 +1133,9 @@ function buildQueueRow(
 						file: klingReferenceFile,
 						...(elements && { elements: true as const }),
 					}
-				: sentReferences;
+				: sentReferences && klingNamedReady(row, key)
+					? { ...sentReferences, elements: "named" as const }
+					: sentReferences;
 	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
 	const guides = operation === "reference-image-edit" ? row.guides : localized?.guides;
@@ -1364,6 +1395,11 @@ function buildQueueRow(
 			}),
 		...(slots && !happy && classes.includes(localFramesClass) && { localFrames: true as const }),
 	};
+	// Plain O1 and O3 edits keep their digest. A request with elements binds its evidence itself.
+	const hashed =
+		isKlingNamedEdit(key) && sentReferences
+			? { ...contract, references: sentReferences }
+			: contract;
 	return {
 		...contract,
 		contract: sha256(
@@ -1382,7 +1418,7 @@ function buildQueueRow(
 								? { contract, translator }
 								: evidence
 									? { contract, evidence }
-									: contract,
+									: hashed,
 			),
 		),
 	};

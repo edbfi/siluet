@@ -2,6 +2,7 @@ import { applySpans, urlSpans } from "../diagnostics/patterns";
 import { expectedImageType, statedImageType } from "../media-catalog/formats";
 import type { StatedType } from "../media-catalog/queue-row";
 import type { PricingProvider } from "../pricing/feeds";
+import { type ElementFields, mapElements } from "./element-fields";
 import type { ReviewPricingInput } from "./review-price";
 import type { SeedreamOperation } from "./seedream";
 import { seedream3kSquareDefault } from "./seedream-options";
@@ -30,8 +31,8 @@ export type ImageFields = Readonly<
 		image_urls?: readonly string[];
 		mask_url?: string;
 		reference_image_urls?: readonly string[];
-		kling_elements?: readonly { element_input_urls: readonly string[] }[];
-	} & Record<string, unknown>
+	} & ElementFields &
+		Record<string, unknown>
 >;
 
 type WireBody =
@@ -53,9 +54,9 @@ export const redactPrompt = (prompt: string) =>
 
 const hiddenLink = "[remote URL hidden]";
 
-/** Both previews number media in role order. Never copy other fields from an element. */
+/** Both previews number media in role order. */
 export function mapPreviewMedia(
-	{ image_urls, mask_url, reference_image_urls, kling_elements }: ImageFields,
+	{ image_urls, mask_url, reference_image_urls, kling_elements, elements }: ImageFields,
 	label: (position: number, value: string) => string,
 ) {
 	let position = 0;
@@ -66,11 +67,7 @@ export function mapPreviewMedia(
 	return {
 		...(sources && { image_urls: sources }),
 		...(mask_url !== undefined && { mask_url: hiddenLink }),
-		...(kling_elements && {
-			kling_elements: kling_elements.map((group) => ({
-				element_input_urls: group.element_input_urls.map(replace),
-			})),
-		}),
+		...mapElements({ kling_elements, elements }, (views) => views.map(replace)),
 		...(reference_image_urls && { reference_image_urls: reference_image_urls.map(replace) }),
 	};
 }
@@ -95,6 +92,7 @@ export function createImageReview(
 		mask_url: _mask,
 		reference_image_urls: _guides,
 		kling_elements: _elements,
+		elements: _named,
 		...options
 	} = fields;
 	const metadata = fields.metadata && { ...fields.metadata };

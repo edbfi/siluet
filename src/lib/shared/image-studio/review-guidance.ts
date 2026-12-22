@@ -77,8 +77,7 @@ export const imageReviewGuidance = {
 		safety:
 			"Choose a threshold to set a method. Model default leaves a setting out. ToAPIs does not document the defaults.",
 		maskOrder: "Remove guides before the mask and the mask before the source.",
-		element: "Add a frontal view and 1–3 other angles of the same subject.",
-		elementsMoved: "Element numbers changed. Check the tags in your prompt.",
+		checkTags: "Check the tags in your prompt.",
 		clears: "Changing operation clears attached images and links.",
 	},
 	zImage: { generate: zImageDisclosure("generate"), edit: zImageDisclosure("edit") },

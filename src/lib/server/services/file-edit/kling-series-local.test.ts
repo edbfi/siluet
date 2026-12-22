@@ -15,9 +15,14 @@ import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
-import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
+import type {
+	ImageQueueOperation,
+	ImageQueueRow,
+	QueueKey,
+} from "../../../shared/media-catalog/queue-row";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { activityRows } from "../../db/activity-store";
 import * as attempts from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { claimOwner } from "../../db/owner-session.fixture";
@@ -68,7 +73,7 @@ let posts: unknown[];
 let uploads: number;
 let reads: number;
 let transfers: number[];
-let submit: () => Response;
+let submit: () => Response | Promise<Response>;
 let status: () => Response;
 let pngs: Buffer[];
 
@@ -347,12 +352,18 @@ test.each([
 	},
 );
 
+const editKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
+const o1Key = { ...editKey, model: "kling-o1-image-edit" } as const;
+const o3Key = { ...editKey, model: "kling-o3-image-edit" } as const;
+/** O1 and O3 disclose the filtering choice instead of asking for an acknowledgement (D4). */
+const d4 = (key: { model: string }) =>
+	key.model === klingSetKey.model ? { acknowledgeD4: true } : {};
+
 function wideInput(
 	stage: StageDescriptor,
 	extra = {},
-	operation: "reference-image-edit" | typeof klingSetKey.operation = "reference-image-edit",
+	operationKey: QueueKey<ImageQueueOperation> = editKey,
 ) {
-	const operationKey = { ...klingSetKey, operation } as const;
 	const edit = queueRowFor(operationKey) as ImageQueueRow;
 	return {
 		...body(stage),
@@ -374,8 +385,7 @@ test("a direct claim or changed manual holds grouped series before any transfer"
 	const manualPins: Record<string, string> = { [klingSetKey.model]: klingElementEvidence.manual };
 	runtime = await open(derivedRows, undefined, manualPins);
 	const stage = await stagePng(conforming);
-	const input = (slot: StageDescriptor, extra = {}) =>
-		wideInput(slot, extra, klingSetKey.operation);
+	const input = (slot: StageDescriptor, extra = {}) => wideInput(slot, extra, klingSetKey);
 	const submit = (slot: StageDescriptor, token?: string) =>
 		parse(input(slot, { token, acceptUnknown: true, acknowledgeD4: true }), "submit");
 	expect(await runtime.files.submit(scope, submit(stage))).not.toHaveProperty("jobId");
@@ -394,8 +404,14 @@ test("a direct claim or changed manual holds grouped series before any transfer"
 	expect(uploads).toBe(0);
 	expect(posts).toEqual([]);
 });
-describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (operation) => {
-	const wideEdit = (stage: StageDescriptor, extra = {}) => wideInput(stage, extra, operation);
+describe.each([
+	[editKey.operation, editKey],
+	[klingSetKey.operation, klingSetKey],
+	[o1Key.model, o1Key],
+	[o3Key.model, o3Key],
+] as const)("%s", (_label, operationKey) => {
+	const { operation } = operationKey;
+	const wideEdit = (stage: StageDescriptor, extra = {}) => wideInput(stage, extra, operationKey);
 	test("pending edits require the exact grouping and count each file across roles", async () => {
 		runtime = await open();
 		const stage = await stagePng(conforming);
@@ -405,7 +421,7 @@ describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (o
 		);
 		const body = { ...input, draft: { ...input.draft, references } };
 		for (const bad of [
-			{ ...body, operationKey: { ...klingSetKey, route: "wrong" } },
+			{ ...body, operationKey: { ...operationKey, route: "wrong" } },
 			{ ...body, draft: { ...body.draft, guides: [] } },
 			{ ...body, draft: { ...body.draft, elementViews: [4, 4, 4, 4, 4, 4, 3] } },
 		])
@@ -438,7 +454,7 @@ describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (o
 			input(review.files[0].stage, [4, 3, 4, 4, 4, 4, 4], {
 				token: review.token,
 				acceptUnknown: true,
-				acknowledgeD4: true,
+				...d4(operationKey),
 			}),
 			"submit",
 		);
@@ -469,11 +485,12 @@ describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (o
 				wideEdit(review.files[0].stage, {
 					token: review.token,
 					acceptUnknown,
-					...(consent && { acknowledgeD4: true }),
+					...(consent && d4(operationKey)),
 				}),
 				"submit",
 			);
-		expect(await runtime.files.submit(scope, click(false))).not.toHaveProperty("jobId");
+		if (operationKey.model === klingSetKey.model)
+			expect(await runtime.files.submit(scope, click(false))).not.toHaveProperty("jobId");
 		if (operation === klingSetKey.operation)
 			expect(await runtime.files.submit(scope, click(true, false))).not.toHaveProperty("jobId");
 		expect(uploads).toBe(0);
@@ -503,11 +520,7 @@ describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (o
 	test("mixed elements bind each view to its position across Review, substitution and replay", async () => {
 		runtime = await open();
 		feeds = {};
-		const operationKey = { ...klingSetKey, operation } as const;
-		const edit = queueRowFor({
-			...klingSetKey,
-			operation: operation as "reference-image-edit" | "sequential-image-set",
-		}) as ImageQueueRow;
+		const edit = queueRowFor(operationKey) as ImageQueueRow;
 		const links = Array.from({ length: 6 }, (_, i) => ({
 			kind: "url",
 			url: `https://example.org/ref${i}`,
@@ -522,9 +535,14 @@ describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (o
 			},
 			...extra,
 		});
-		expect(
-			await runtime.files.review(scope, parse(input(await stagePng({ width: 299, height: 500 })))),
-		).toMatchObject({ error: "invalid", position: 4 });
+		// Only Kling Image 4.0 documents file limits on Poyo.ai.
+		const small = await runtime.files.review(
+			scope,
+			parse(input(await stagePng({ width: 299, height: 500 }))),
+		);
+		if (operationKey.model === klingSetKey.model)
+			expect(small).toMatchObject({ error: "invalid", position: 4 });
+		else expect(small).toHaveProperty("token");
 		const live = parse(input(await stagePng(conforming)));
 		const resolved = resolveImage(live, derivedRows, derivedImageContract, derivedWording);
 		if (!resolved || resolved === "blocked") throw new Error("Missing file edit.");
@@ -532,6 +550,9 @@ describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (o
 		const urls = links.map((x) => x.url);
 		urls[3] = uploaded(1);
 		expect(send.build(urls)).not.toBeNull();
+		// The same links under other boundaries never match the claimed grouping.
+		const regrouped = { ...resolved, sources: { references: 1, elementViews: [3, 2] } };
+		expect(derivedSend(live, regrouped).build(urls)).toBeNull();
 		for (const url of [
 			urls[0],
 			slotPlaceholder(4),
@@ -553,7 +574,7 @@ describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (o
 				input(review.files[0].stage, views, {
 					token: review.token,
 					acceptUnknown,
-					acknowledgeD4: true,
+					...d4(operationKey),
 				}),
 				"submit",
 			);
@@ -594,4 +615,131 @@ test("Kling elements price expiring during the file slot write rolls back before
 	expect(await runtime.jobs.list()).toEqual([]);
 	expect(uploads).toBe(0);
 	expect(posts).toEqual([]);
+});
+
+describe.each([
+	[o1Key, { output_format: "png", resolution: "2K", size: "auto" }, "3.5"],
+	[o3Key, { output_format: "png", resolution: "4K", size: "16:9" }, "7"],
+] as const)("$model", (operationKey, options, credits) => {
+	const [base, side] = ["https://example.org/base.png", "https://example.org/side.png"];
+	const input = (stage: StageDescriptor, elementViews = [1, 2], extra = {}) => ({
+		draft: {
+			model: operationKey.model,
+			operation: operationKey.operation,
+			prompt: "Put @Element2 beside the vase",
+			options: { ...options, n: 1 },
+			references: [
+				{ kind: "url", url: base },
+				{ kind: "url", url: "https://example.org/front.png" },
+				{ kind: "file", stage },
+				{ kind: "url", url: side },
+			],
+			elementViews,
+		},
+		operationKey,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+		...extra,
+	});
+
+	test("one uploaded view fills its own slot, saves, and replays after restart without its row", async () => {
+		status = () => klingSeriesStatus(klingSeriesFiles.slice(0, 1));
+		// Activity reads the grouping while the file job is still in flight.
+		let contract: unknown;
+		submit = async () => {
+			const rows = await activityRows(installation, now, 60_000, 20, async () => () => true);
+			contract = JSON.parse(rows.items[0]?.contract ?? "null");
+			return klingSeriesAck();
+		};
+		runtime = await open();
+		const review = await runtime.files.review(scope, parse(input(await stagePng(conforming))));
+		if (!("token" in review)) throw new Error("No Review");
+		expect(review.quote).toMatchObject({ status: "known", perRequest: credits });
+		const click = (views?: number[]) =>
+			parse(input(review.files[0].stage, views, { token: review.token }), "submit");
+		// The same four slots under other boundaries are another request.
+		expect(await runtime.files.submit(scope, click([2, 1]))).not.toHaveProperty("jobId");
+		expect(uploads).toBe(0);
+		const accepted = await runtime.files.submit(scope, click());
+		if (!("jobId" in accepted)) throw new Error("No claim");
+		const id = accepted.jobId as string;
+		await runtime.edited;
+		for (let i = 0; i < 200 && (await summary(id))?.filePhase === "editing"; i++)
+			await Bun.sleep(5);
+		// Written by hand, including the field order.
+		expect(JSON.stringify(posts)).toBe(
+			JSON.stringify([
+				{
+					model: operationKey.model,
+					input: {
+						prompt: "Put @Element2 beside the vase",
+						...options,
+						image_urls: [base],
+						elements: [
+							{ frontal_image_url: "https://example.org/front.png" },
+							{ frontal_image_url: uploaded(1), reference_image_urls: [side] },
+						],
+						n: 1,
+						enable_safety_checker: false,
+					},
+				},
+			]),
+		);
+		expect(contract).toMatchObject({ sources: { references: 1, elementViews: [1, 2] } });
+		now += 20_000;
+		await runtime.jobs.refresh(id);
+		await Bun.sleep(5);
+		await runtime.autoSave.idle();
+		expect(await runtime.gallery.get(id)).toMatchObject({ available: true });
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open({ row: () => undefined, schemas: () => undefined });
+		expect(await runtime.files.submit(scope, click())).toEqual(accepted);
+		expect(await summary(id)).toMatchObject({
+			library: "saved",
+			file: {
+				sources: { references: 1, elementViews: [1, 2] },
+				slots: [{ position: 3, label: "@Element2 frontal view" }],
+			},
+		});
+		expect(uploads).toBe(1);
+		expect(posts).toHaveLength(1);
+	});
+
+	test("a pending request above 16 slots may hold a lone frontal view", () => {
+		const elementViews = [1, 4, 4, 4, 4];
+		const slot = { kind: "pending", draft: crypto.randomUUID(), generation: 1 };
+		const references = Array.from({ length: 18 }, (_, i) =>
+			i ? { kind: "url", url: `https://example.org/${i}.png` } : slot,
+		);
+		const pending = (views: number[]) => ({
+			operationKey,
+			draft: { ...operationKey, references: structuredClone(references), elementViews: views },
+		});
+		expect(projectPending(pending(elementViews), { ...scope })).toBeTrue();
+		expect(projectPending(pending([0, ...elementViews]), { ...scope })).toBeFalse();
+	});
+
+	test("an uncertain send is never uploaded or sent again", async () => {
+		submit = klingSeriesUncertain;
+		runtime = await open();
+		const review = await runtime.files.review(scope, parse(input(await stagePng(conforming))));
+		if (!("token" in review)) throw new Error("No Review");
+		const click = parse(input(review.files[0].stage, undefined, { token: review.token }), "submit");
+		const accepted = await runtime.files.submit(scope, click);
+		if (!("jobId" in accepted)) throw new Error("No claim");
+		await runtime.edited;
+		for (let i = 0; i < 200 && (await summary(accepted.jobId as string))?.state !== "unknown"; i++)
+			await Bun.sleep(5);
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open();
+		expect(await summary(accepted.jobId as string)).toMatchObject({ state: "unknown" });
+		expect(await runtime.files.submit(scope, click)).toEqual(accepted);
+		expect(uploads).toBe(1);
+		expect(posts).toHaveLength(1);
+	});
 });

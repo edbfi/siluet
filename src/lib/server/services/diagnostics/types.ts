@@ -44,7 +44,7 @@ const seconds = (value: number) => `${(value / 1000).toFixed(1)} s`;
 // SPEC-diagnostics "Upload events"; SPEC-upload-activity §6 owns when they fire.
 const uploadDetail = {
 	role: set(
-		...Array.from({ length: 9 }, (_, i) => `@Image${i + 1}`),
+		...Array.from({ length: 9 }, (_, i) => [`@Image${i + 1}`, `reference image ${i + 1}`]).flat(),
 		...Array.from({ length: 7 }, (_, i) =>
 			["frontal view", "angle 1", "angle 2", "angle 3"].map((view) => `@Element${i + 1} ${view}`),
 		).flat(),
