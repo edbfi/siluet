@@ -224,6 +224,16 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **2026-12-21.** Apply [vendor frame evidence](#docs-first) to [Flash text Auto](SPEC-catalog-engine.md#video-save-limits). Poyo.ai says the model chooses the ratio without media. BytePlus identifies the choice by prompt and lists the available dimensions. Both guides also require automatic framing for image mode, consistent with Poyo.ai’s `auto` corresponding to BytePlus’s `adaptive`. Use the BytePlus 2.5 series column as an inferred ceiling. The widest 720p frame and the largest area come from different ratios. Do not predict a single frame size or transfer the rule to other editions or media inputs.
 
+### Seedance 2 Fast and 2 Mini text Auto on Poyo.ai
+
+**2026-12-22 (council review, revised text awaiting confirmation).** Apply [vendor frame evidence](#docs-first) to [both text keys](SPEC-catalog-engine.md#video-save-limits). The Flash decision above says not to transfer its rule to other editions. That limit does not apply here, because nothing is carried over from Flash. Each model has its own schemas, manual and model page, and its own column in the maker’s table. Poyo.ai does not explain Auto for these models, so reading it as the maker’s adaptive mode is an inference. The limit covers all six listed ratios, however one is picked, and D6 still checks the file.
+
+Offer Auto as a choice and keep the 720p 1:1 start. Changing what a new draft starts on without a documented default is the owner’s call.
+
+Keep Kling 4.5 Preview Auto held at both tiers. Kling follows any ratio named in the prompt and publishes no pixel sizes, so its limit would be a tier-label estimate. A pinned source that bounds the ratios a prompt can select would release it.
+
+Keep Seedance 2 and 2.5 text Auto held. Their approved 1080p settings bind the whole row, so adding a choice would withdraw them until each approval is reissued.
+
 ### Hailuo 2.3 first frames on Poyo.ai
 
 **2026-12-21.** Apply the [named host rule](#owner-decisions-2026-12-10) to [Hailuo 2.3](SPEC-catalog-engine.md#poyoai-hailuo-23-first-frames) at 768p. Poyo.ai names the starting image and omits the output shape. Leonardo describes the same model at both lengths and ties framing to that image. Neither its examples nor its AUTO setting predicts exact Poyo.ai pixel dimensions. Use the input-following limit and keep 1080p held.
