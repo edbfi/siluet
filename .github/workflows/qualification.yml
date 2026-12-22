@@ -14,7 +14,9 @@ jobs:
           - { runner: ubuntu-24.04, arch: x64 }
           - { runner: ubuntu-24.04-arm, arch: arm64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    # x64 took 84 to 109 minutes on December 18-21, 2026. One browser install may add 20 when the
+    # apt mirror stalls, because install-linux-browser.sh gives each of its two tries ten.
+    timeout-minutes: 140
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
