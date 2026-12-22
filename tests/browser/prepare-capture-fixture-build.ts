@@ -200,10 +200,9 @@ if (mode === "h3-ordinary") {
                     ? ${JSON.stringify({ stamp: wideSource, evidence })} : null }`,
 	);
 	await replaceOnce("src/lib/shared/media-catalog/poyo-video-queue.json", before, after);
-} else if (mode === "pair-poll-candidate") {
-	await isolatePolling();
-} else if (mode === "pair-candidate") {
-	await isolateStorage("pair");
+} else if (polling || mode === "pair-candidate") {
+	if (polling) await isolatePolling();
+	else await isolateStorage("pair");
 	const runtime = "src/lib/server/services/owner/runtime.ts";
 	await replaceOnce(
 		"src/routes/video/+page.server.ts",
@@ -213,7 +212,11 @@ if (mode === "h3-ordinary") {
 	await replaceOnce(
 		runtime,
 		"import type { EventEmitter }",
-		`import { happyWanPairCallbacks, happyWanPairMedia } from "../../../../../tests/fixtures/happywan-pair-callbacks";
+		polling
+			? `import { pollingPair } from "../../../../../tests/fixtures/happywan-polling";
+ import { scheduleReadTimer } from "../jobs/polling";
+ import type { EventEmitter }`
+			: `import { happyWanPairCallbacks, happyWanPairMedia } from "../../../../../tests/fixtures/happywan-pair-callbacks";
  import type { EventEmitter }`,
 	);
 	await replaceOnce(
@@ -224,9 +227,9 @@ if (mode === "h3-ordinary") {
 	await replaceOnce(
 		runtime,
 		"const jobs = createJobTracking(installation, store, {",
-		`const enabled = () => !shutdown.signal.aborted && Reflect.get(globalThis, Symbol.for("siluet.fixture.fetch")) === globalThis.fetch;
+		`${polling ? "const { enabled, callbacks: happyWanPairCallbacks, media: happyWanPairMedia } = pollingPair(shutdown.signal);" : 'const enabled = () => !shutdown.signal.aborted && Reflect.get(globalThis, Symbol.for("siluet.fixture.fetch")) === globalThis.fetch;'}
  const jobs = createJobTracking(installation, store, {
- offlinePair: { ...happyWanPairCallbacks, enabled, wake: (): void => autoSave.recheck() },`,
+ offlinePair: { ...happyWanPairCallbacks, enabled,${polling ? " statusTimer: scheduleReadTimer," : ""} wake: (): void => autoSave.recheck() },`,
 	);
 	await replaceOnce(
 		runtime,
@@ -255,6 +258,24 @@ if (mode === "h3-ordinary") {
 	);
 	await replaceOnce(runtime, "await jobs.resume();", "await jobs.resume(recovered?.pairs);");
 
+	if (!polling) await measurePairThumbnail();
+} else if (mode === "ordinary") {
+	// Keep global capture off. Disable only new production claims in this archive.
+	await replaceOnce(
+		"src/lib/server/services/queue/review-binding.ts",
+		": productionSeedreamContract(live);",
+		": undefined;",
+	);
+} else {
+	if (mode !== undefined) throw new Error("Unknown Gallery fixture mode.");
+	await replaceOnce(
+		"src/hooks.server.ts",
+		"studio = await initializeOwner(dev);",
+		`studio = await initializeOwner(dev, ${JSON.stringify(captureTrial)});`,
+	);
+}
+
+async function measurePairThumbnail() {
 	const media = "src/lib/server/services/gallery/pair-media.ts";
 	await replaceOnce(
 		media,
@@ -290,21 +311,8 @@ if (mode === "h3-ordinary") {
 		`if (result.bytes) timing.record?.(result.bytes.byteLength);
  return result.bytes ?`,
 	);
-} else if (mode === "ordinary") {
-	// Keep global capture off. Disable only new production claims in this archive.
-	await replaceOnce(
-		"src/lib/server/services/queue/review-binding.ts",
-		": productionSeedreamContract(live);",
-		": undefined;",
-	);
-} else {
-	if (mode !== undefined) throw new Error("Unknown Gallery fixture mode.");
-	await replaceOnce(
-		"src/hooks.server.ts",
-		"studio = await initializeOwner(dev);",
-		`studio = await initializeOwner(dev, ${JSON.stringify(captureTrial)});`,
-	);
 }
+
 await build();
 
 // Exercise the compiled hook directly. With no fixture preload it must refuse
