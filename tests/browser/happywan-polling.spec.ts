@@ -101,16 +101,21 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 			const { jobId } = await (await queued).json();
 			await expect.poll(() => calls.at(-1)).toBe("POST /toapis/video-submit");
 			// Settings warns while the pair is active and refuses a change sent without the warning.
-			await page.goto(`${origin}/settings/providers/toapis`);
-			const seen = page.locator('input[name="jobWarning"][value="seen"]');
-			await expect(seen).toHaveCount(2);
-			await expect(page.locator("#job-key-warning")).toContainText("Jobs still need this key.");
-			await seen.evaluateAll((inputs) => {
-				for (const input of inputs) input.remove();
-			});
-			const removal = page.waitForResponse((r) => r.request().method() === "POST");
-			await page.getByRole("button", { name: "Remove key" }).click();
-			expect(await (await removal).json()).toMatchObject({ type: "failure", status: 409 });
+			for (const action of ["Remove key", "Replace key"]) {
+				await page.goto(`${origin}/settings/providers/toapis`);
+				const seen = page.locator('input[name="jobWarning"][value="seen"]');
+				await expect(seen).toHaveCount(2);
+				await expect(page.locator("#job-key-warning")).toContainText("Jobs still need this key.");
+				await seen.evaluateAll((inputs) => {
+					for (const input of inputs) input.remove();
+				});
+				if (action === "Replace key")
+					await page.getByLabel("API key", { exact: true }).fill("replacement-key");
+				const change = page.waitForResponse((r) => r.request().method() === "POST");
+				await page.getByRole("button", { name: action, exact: true }).click();
+				expect(await (await change).json()).toMatchObject({ type: "failure", status: 409 });
+			}
+			expect(calls.at(-1)).toBe("POST /toapis/video-submit");
 			return jobId as string;
 		});
 		const state = page.locator(`#job-${id} [data-state]`);

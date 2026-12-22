@@ -27,6 +27,9 @@ test("only the polling archive warns that an active pair needs the current ToAPI
 		expect(await needed("toapis", true)).toBe(1);
 		expect(await needed("poyo", true)).toBe(0);
 	}
+	// Pairs accepted under the first contract version still need their key.
+	await set(sql`contract=json_set(${job.contract},'$.delivery.version',1)`);
+	expect(await needed("toapis", true)).toBe(1);
 	expect(
 		await f.db.use((db) => db.get(sql`SELECT ${legacyToapisJobCount(now, false)} AS count`)),
 	).toEqual({ count: 0 });
