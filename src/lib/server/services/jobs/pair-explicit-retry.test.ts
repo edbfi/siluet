@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { lifetimeMs } from "../../db/access-store";
+import { imageStagingLimit } from "../../db/gallery-staging";
 import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { firstPairWork } from "../../db/pair-completion";
 import { providerStore } from "../../db/provider-store";
@@ -376,4 +377,78 @@ test("a damaged frame changed during Retry prevents replacement without losing b
 		cutoff: controls.expiry,
 	});
 	expect((await jobs.resultMetadata([id])).get(id)).toHaveLength(4);
+});
+
+test("a refused recovery snapshot sends nothing and leaves the one read for a later lost link", async () => {
+	await using f = await openDelivery();
+	await claimOwner(f.db, "owner", digest, now);
+	const h = await setup(f);
+	const { id, controls, jobs, saves } = h;
+	const tracker = jobs.pairWorker;
+	if (!tracker || !jobs.recoverPair || !jobs.retryPair) throw Error("Missing guarded actions");
+	const checkModels = (at: number) =>
+		f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${at}`));
+	const lapse = {
+		resolve: async () => {
+			await checkModels(1);
+			return "93.184.216.34";
+		},
+		request: async () => new Response(frame),
+	};
+	await h.refresh();
+	// The waiting clip loses its link without a transfer, so a read cannot cover it.
+	const first = await h.claim(2);
+	expect(
+		await tracker.capture(first, {
+			...lapse,
+			resolve: async () => {
+				tracker.cleanupSnapshot()([], controls.time, new Map());
+				return lapse.resolve();
+			},
+		}),
+	).toBe("fenced");
+	controls.time += 15000;
+	await checkModels(controls.time);
+	expect(await tracker.pendingRead(id)).toBe(true);
+	for (let i = 0; i < 3; i++) {
+		await jobs.recoverPair(id);
+		expect(await tracker.pendingRead(id)).toBe(false);
+		controls.time += 15000;
+	}
+	expect(controls.reads).toBe(1);
+	for (const position of [2, 1] as const) {
+		const claim = await h.claim(position);
+		await saves.settlePairStaged(claim, () => controls.time, "disk");
+		claim.releaseWriter();
+	}
+	const signature = (await jobs.pairRetryOptions?.(id, digest))?.find(
+		(o) => o.position === 2,
+	)?.signature;
+	if (!signature) throw Error("Missing frame retry");
+	expect(
+		await jobs.retryPair({ id, digest, position: 2, signature }, new AbortController().signal),
+	).toBe(true);
+	expect(controls.reads).toBe(2);
+	// Lose the retried link, then its replacement. Only the first gets a read.
+	for (const reads of [3, 3]) {
+		const queue = await saves.stagedPairs(controls.time, () => controls.time);
+		const job = queue?.[0]?.job;
+		if (!job) throw Error("Missing retried frame");
+		const claim = await saves.claimPairStaged(
+			{ job, position: 2, generation: 2, cause: "retry" },
+			{
+				clock: () => controls.time,
+				limit: imageStagingLimit,
+				canSchedule: () => true,
+				reserveWriter: () => () => {},
+			},
+		);
+		if (!claim || typeof claim === "string") throw Error("Missing frame claim");
+		expect(await tracker.capture(claim, lapse)).toBe("fenced");
+		controls.time += 15000;
+		await checkModels(controls.time);
+		await jobs.recoverPair(id);
+		expect(controls.reads).toBe(reads);
+	}
+	await jobs.close();
 });

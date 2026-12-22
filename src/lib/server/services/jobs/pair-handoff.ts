@@ -84,8 +84,7 @@ export function pairHandoffs(
 		// must also still own the exact rank committed for its damage retry.
 		const positions = startup.get(id);
 		startup.delete(id);
-		if (eligible.has(id)) spent.add(id);
-		return (
+		const accepted =
 			eligible.delete(id) &&
 			!!snapshot &&
 			snapshot.every((member) => {
@@ -96,8 +95,10 @@ export function pairHandoffs(
 					member.due === null ||
 					(row.revision === null && (!row.slot || isDeepStrictEqual(row.slot, pendingSlot(member))))
 				);
-			})
-		);
+			});
+		// A refusal sends nothing. It also dropped both lists, so it cannot repeat.
+		if (accepted) spent.add(id);
+		return accepted;
 	}
 	function discard(id: string) {
 		pending.get(id)?.cancel?.();
@@ -114,9 +115,10 @@ export function pairHandoffs(
 	function arm(entry: Pending, sharedEnd = Infinity) {
 		const id = entry.job.id;
 		if (pending.get(id) !== entry) return;
-		const time = now();
-		const floor = entry.latest;
-		entry.latest = Math.max(floor, time);
+		const sample = now();
+		// An invalid clock proves no expiry. Keep both links and the last valid time.
+		const time = Number.isSafeInteger(sample) ? sample : entry.latest;
+		entry.latest = Math.max(entry.latest, time);
 		let next = Infinity;
 		for (const [position, source] of entry.urls) {
 			source.cutoff = Math.min(source.cutoff, sharedEnd);
@@ -130,7 +132,7 @@ export function pairHandoffs(
 			// A reply cannot join a live entry, so wait until the sibling's link is gone.
 			if (entry.lost.size && !spent.has(id)) {
 				startup.set(id, entry.lost);
-				eligible.set(id, Number.isSafeInteger(entry.latest) ? entry.latest : floor);
+				eligible.set(id, entry.latest);
 			}
 			return;
 		}
@@ -259,11 +261,15 @@ export function pairHandoffs(
 			// A stopped worker may retain its private source only after commit.
 			cached.active = true;
 			const finish = (result?: PairResult, revision?: string, floor = end) => {
+				// Nothing for this job may run before the transfer's last allowed time.
+				entry.latest = Math.max(entry.latest, floor);
+				const reading = eligible.get(id);
+				if (reading !== undefined) eligible.set(id, Math.max(reading, floor));
 				if (entry.urls.get(position) !== cached) return;
 				if (
 					revision &&
 					snapshot.tries + 1 < saveTryLimit &&
-					current(entry, position, Math.max(entry.latest, floor))
+					current(entry, position, entry.latest)
 				) {
 					entry.urls.set(position, {
 						url: cached.url,
@@ -273,7 +279,10 @@ export function pairHandoffs(
 					});
 					return;
 				}
-				if (result?.kind === "deferred" && current(entry, position, now())) {
+				if (
+					result?.kind === "deferred" &&
+					current(entry, position, Math.max(entry.latest, now()))
+				) {
 					entry.urls.set(position, {
 						url: cached.url,
 						cutoff: cached.cutoff,

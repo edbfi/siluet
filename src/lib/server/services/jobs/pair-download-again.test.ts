@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import { imageStagingLimit } from "../../db/gallery-staging";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { firstPairWork } from "../../db/pair-completion";
@@ -216,4 +217,58 @@ test("an unsuccessful Download again closes a position expiring during the check
 	expect(current?.members.map((m) => m.reason)).toEqual(before?.members.map((m) => m.reason));
 	expect(waiting).toMatchObject({ delay: "pending", until: now + 45000 });
 	expect(waiting).not.toHaveProperty("signature", expect.any(String));
+});
+
+test("removing a file with an unsent recovery read leaves one for a later Download again", async () => {
+	await using f = await openDelivery();
+	await using t = await removed(f);
+	const { h, controls, remove, option } = t;
+	const { id, jobs, saves } = h;
+	const tracker = jobs.pairWorker;
+	if (!tracker) throw Error("Missing pair worker");
+	const checkModels = (at: number) =>
+		f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${at}`));
+	const again = async () => {
+		const signature = (await option())?.signature;
+		if (!signature) throw Error("Expected Download again");
+		return jobs.retryPair?.({ id, digest, signature }, new AbortController().signal);
+	};
+	const transfer = async (position: 1 | 2, generation: number, lapse: boolean) => {
+		const job = (await t.read())?.job;
+		if (!job) throw Error("Missing queued pair");
+		const writer = await saves.claimPairStaged(
+			{ job, position, cause: "download-again", generation },
+			{
+				clock: () => controls.time,
+				limit: imageStagingLimit,
+				canSchedule: (_, slot) => slot !== 0 && slot.position === position,
+				reserveWriter: () => () => {},
+			},
+		);
+		if (!writer || typeof writer === "string") throw Error("Expected writer");
+		const result = await tracker.capture(writer, {
+			resolve: async () => {
+				if (lapse) await checkModels(1);
+				return "93.184.216.34";
+			},
+			request: async () => new Response(frame),
+		});
+		if (lapse) await checkModels(controls.time);
+		return result;
+	};
+	expect(await again()).toBe(true);
+	expect(await transfer(2, 2, true)).toBe("fenced");
+	expect(await transfer(1, 2, false)).toBe("saved");
+	tracker.cleanupSnapshot()([], controls.time, new Map());
+	expect(await tracker.pendingRead(id)).toBe(true);
+	await remove();
+	tracker.discard(id);
+	expect(await tracker.pendingRead(id)).toBe(false);
+	controls.time += 15000;
+	expect(await again()).toBe(true);
+	expect(controls.reads).toBe(3);
+	for (const position of [2, 1] as const) expect(await transfer(position, 3, true)).toBe("fenced");
+	controls.time += 15000;
+	await jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(4);
 });

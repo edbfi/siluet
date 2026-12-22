@@ -10,6 +10,7 @@ import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { freeSpaceFloor } from "../media-staging/disk-space";
 import { capture } from "../queue/contracts/original-delivery";
+import { pairFiles } from "../queue/happywan-pair.fixture";
 import { videoByteLimit } from "../video-media/limits";
 import { createAutoSave } from "./auto-save";
 import type { Transport } from "./download";
@@ -1416,15 +1417,26 @@ test.each(["clock", "invalid clock", "pause", "key", "cutoff", "removed", "close
 		delete controls.item.url;
 		await h.refresh();
 		controls.time += 15000;
-		const at = controls.time;
+		// The transfer is last allowed here, after its link was handed over.
+		const at = controls.time + 30000;
 		let stopped = false;
-		const worker = start(f, h, async (url) => {
-			if (!stopped && limit === "clock") controls.time -= 5000;
-			else if (!stopped && limit === "invalid clock") controls.time = NaN;
-			else if (!stopped) await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
-			stopped = true;
-			return success(url);
-		});
+		const worker = start(
+			f,
+			h,
+			async (url) => {
+				if (!stopped && limit === "clock") controls.time -= 10000;
+				else if (!stopped && limit === "invalid clock") controls.time = NaN;
+				else if (!stopped) await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
+				stopped = true;
+				return success(url);
+			},
+			undefined,
+			undefined,
+			async () => {
+				if (!stopped) controls.time = at;
+				return transport.resolve();
+			},
+		);
 		await worker.idle();
 		expect((await members(f))[1]).toMatchObject({ outcome: "pending", tries: 0, attempt: null });
 		expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(true);
@@ -1433,7 +1445,7 @@ test.each(["clock", "invalid clock", "pause", "key", "cutoff", "removed", "close
 				sql`INSERT OR IGNORE INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
 			),
 		);
-		if (limit === "invalid clock") controls.time = at - 5000;
+		if (limit === "invalid clock") controls.time = at - 10000;
 		if (limit === "pause")
 			await f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason='unknown-status'`));
 		if (limit === "key")
@@ -1456,3 +1468,120 @@ test.each(["clock", "invalid clock", "pause", "key", "cutoff", "removed", "close
 		await h.jobs.close();
 	},
 );
+
+test("an invalid clock costs only the stopped file its link", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	await h.refresh();
+	const at = controls.time;
+	const stop = async (url: URL) => {
+		controls.time = NaN;
+		return success(url);
+	};
+	expect(await h.jobs.capturePair?.(await h.claim(2), { ...transport, request: stop })).toBe(
+		"fenced",
+	);
+	controls.time = at + 15000;
+	controls.item = {
+		url: "https://cdn.example.net/clip?new",
+		last_frame_url: "https://cdn.example.net/frame?new",
+	};
+	const requests: string[] = [];
+	const worker = start(f, h, async (url) => {
+		requests.push(url.pathname + url.search);
+		return success(url);
+	});
+	await worker.idle();
+	// The clip keeps its first link. Only the frame needs a new one.
+	expect(requests).toEqual([
+		new URL(pairFiles.url).pathname + new URL(pairFiles.url).search,
+		"/frame?new",
+	]);
+	expect(controls.reads).toBe(2);
+	expect(await members(f)).toMatchObject([{ outcome: "saved" }, { outcome: "saved" }]);
+	await h.jobs.close();
+});
+
+test("a retry deferred after a clock rollback keeps its link until the last allowed time", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	delete controls.item.url;
+	await h.refresh();
+	const at = controls.time + 60000;
+	const claim = await h.claim(2);
+	expect(
+		await h.jobs.capturePair?.(claim, {
+			resolve: async () => {
+				controls.time = at;
+				return transport.resolve();
+			},
+			request: async () => {
+				controls.time = at - 50000;
+				return new Response(null, { status: 503 });
+			},
+		}),
+	).toBe("failed");
+	const requests: string[] = [];
+	const worker = start(f, h, async (url) => {
+		requests.push(url.pathname);
+		return success(url);
+	});
+	// The retry is due before the clock has caught up.
+	for (const time of [at - 20000, at - 1, at]) {
+		controls.time = time;
+		worker.recheck();
+		await worker.idle();
+		expect(requests).toEqual(time < at ? [] : ["/frame"]);
+	}
+	expect(controls.reads).toBe(1);
+	expect((await members(f))[1]).toMatchObject({ outcome: "saved", tries: 1 });
+	await h.jobs.close();
+});
+
+test("a sibling finishing past its cutoff still moves the lost link's clock floor", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	await h.refresh();
+	const at = controls.time;
+	await f.db.use((db) =>
+		db.run(
+			sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: at + 20000 })} WHERE position=1`,
+		),
+	);
+	const claims = [await h.claim(2), await h.claim(1)] as const;
+	const opened = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const clip = h.jobs.capturePair?.(claims[1], {
+		...transport,
+		request: async (url) => {
+			opened.resolve();
+			await release.promise;
+			return success(url);
+		},
+	});
+	await opened.promise;
+	controls.time = at + 20000;
+	for (const run of [...controls.timers.keys()]) await run();
+	const stop = async (url: URL) => {
+		await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
+		return success(url);
+	};
+	expect(await h.jobs.capturePair?.(claims[0], { ...transport, request: stop })).toBe("fenced");
+	await f.db.use((db) =>
+		db.run(
+			sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
+		),
+	);
+	controls.time = at + 60000;
+	release.resolve();
+	expect(await clip).toBe("saved");
+	for (const time of [at + 40000, at + 60000]) {
+		controls.time = time;
+		await h.jobs.recoverPair?.(h.id);
+		expect(controls.reads).toBe(time < at + 60000 ? 1 : 2);
+	}
+	await h.jobs.close();
+});
