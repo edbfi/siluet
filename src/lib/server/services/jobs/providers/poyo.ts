@@ -12,6 +12,7 @@ import { qualifiedLayers } from "../../queue/contracts/layer-delivery";
 import { hasOriginalClaim, isProductionSeedream } from "../../queue/contracts/original-claim";
 import { hasLayerBinding } from "../../queue/contracts/original-set-binding";
 import { isPoyoInput, protectsPoyoInput, videoInputGuard } from "../../queue/contracts/poyo-input";
+import { sharedVersion } from "../../queue/contracts/shared-video-binding";
 import { contractPositionedSave } from "../../queue/positioned-contract";
 import { isProductionH3, isSharedOriginal } from "../../queue/review-signature";
 import { held, type StatusReader } from "./status";
@@ -29,12 +30,20 @@ export function poyoJobs(installation: Installation, read: CheckFetch = fetch) {
 			if (isProductionH3(job.id))
 				return readPoyoStatus(read, key, task, { kind: "h3-original", model });
 			if (isSharedOriginal(job.id)) {
-				if (
-					!shared ||
-					job.revision !== revision ||
-					(model !== "happywan" && model !== "happywan-prime")
-				)
-					return held;
+				if (!shared || job.revision !== revision) return held;
+				if (sharedVersion(job.binding) === 6) {
+					// The trial's own reader handles a task that is still open.
+					if (model !== "seedance-1.0-pro" || job.state !== "completed") return held;
+					return readPoyoStatus(
+						read,
+						key,
+						task,
+						"video",
+						{ kind: "seedance-pro-text-original", model, distinctOutput: shared.distinctOutput },
+						model,
+					);
+				}
+				if (model !== "happywan" && model !== "happywan-prime") return held;
 				return readPoyoStatus(
 					read,
 					key,
