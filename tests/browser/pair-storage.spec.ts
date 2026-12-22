@@ -1,9 +1,10 @@
 import { Database } from "bun:sqlite";
-import { chmod, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startProviderFixtures } from "../fixtures/provider-connections";
+import { expectMarkersRefused, snapshot, storage } from "./archive-storage";
 import { startStudio } from "./built-studio";
 import { claimOwner } from "./owner-session";
 import { test } from "./studio-test";
@@ -14,24 +15,6 @@ test.skip(
 	({ browserName }) => browserName !== "chromium",
 	"Storage isolation is independent of playback",
 );
-
-async function snapshot(directory: string) {
-	const entries = [];
-	for (const name of [".", ...(await readdir(directory, { recursive: true })).sort()]) {
-		const path = join(directory, name);
-		const info = await lstat(path, { bigint: true });
-		const digest = info.isFile()
-			? new Bun.CryptoHasher("sha256").update(await readFile(path)).digest("hex")
-			: null;
-		entries.push([name, info.ino, info.mode, info.ctimeNs, digest]);
-	}
-	return entries;
-}
-
-const storage = async (
-	archive: string,
-): Promise<typeof import("../../src/lib/server/db/installation")> =>
-	import(join(archive, "src/lib/server/db/installation.ts"));
 
 test("pair storage never creates the studio or resumes first setup from a stale lock", async () => {
 	const { pair } = await pairBuild();
@@ -158,37 +141,18 @@ test("the polling archive requires its own preload and marker", async ({ page })
 		} finally {
 			await studio.stop();
 		}
-		const path = join(directory, "installation.id");
-		const marker = await readFile(path, "utf8");
+		const marker = await readFile(join(directory, "installation.id"), "utf8");
 		const stamp = await readFile(join(poll, "wide-source"), "utf8");
 		expect(marker.slice(0, -36)).toBe(`q15 ${stamp}\n`);
 		const own = await storage(poll);
 		const altered = marker.replace(/^q15 ./, marker[4] === "0" ? "q15 1" : "q15 0");
-		const lock = new Database(join(directory, "owner-recovery.sqlite"), {
-			readwrite: true,
-			create: false,
-		});
-		try {
-			lock.exec("BEGIN EXCLUSIVE");
-			for (const [content, build] of [
-				[marker, await storage(pair)],
-				[marker, await storage(single)],
-				[altered, own],
-				[`p15\n${marker.slice(-36)}`, own],
-				[`v15\n${marker.slice(-36)}`, own],
-			] as const) {
-				await writeFile(path, content);
-				const before = await snapshot(directory);
-				for (const mode of ["startup", "recovery"] as const)
-					await expect(build.openInstallation(directory, mode)).rejects.toThrow(
-						"Studio storage could not be verified",
-					);
-				expect(await snapshot(directory)).toEqual(before);
-			}
-		} finally {
-			lock.close();
-		}
-		await writeFile(path, marker);
+		await expectMarkersRefused(directory, [
+			[marker, await storage(pair)],
+			[marker, await storage(single)],
+			[altered, own],
+			[`p15\n${marker.slice(-36)}`, own],
+			[`v15\n${marker.slice(-36)}`, own],
+		]);
 		const reopened = await own.openInstallation(directory, "recovery");
 		expect(reopened.id).toBe(marker.slice(-36));
 		await reopened.close();

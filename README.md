@@ -122,7 +122,7 @@ Use `bun run --bun test:browser tests/browser/studio.spec.ts --project=chromium`
 Run the [Seedance 1.0 Pro trial](docs/decisions.md#seedance-10-pro-text-trial) suite with `bun scripts/ci/qualify-seedance-pro.ts` from a clean checkout with dependencies installed. It copies the current commit to a temporary directory, sets the build stamp only there, runs each of its nine files in a separate process and deletes the copy. A missing or extra file, a skipped test or `test.only` fails the run. All provider replies are fixtures. Ordinary test discovery excludes these files. Without the stamp, running them directly skips every test. `qualify.sh` runs the suite on Linux x64 only.
 
 <details>
-<summary>Run the offline HappyWan storage, wide Save and mixed export checks on Linux</summary>
+<summary>Run the offline HappyWan and Seedance Pro archive, wide Save and mixed export checks on Linux</summary>
 
 Start in a clean checkout with dependencies and Chromium installed. The fixture builds need the full commit and tree IDs, even locally. Run each title in a fresh process with a new invocation ID.
 
@@ -134,11 +134,12 @@ Start in a clean checkout with dependencies and Chromium installed. The fixture 
   export GITHUB_SHA=$(git rev-parse HEAD) SILUET_WIDE_TREE=$(git rev-parse 'HEAD^{tree}')
   export SILUET_WIDE_CONTROL="$root/shared-control" SILUET_WIDE_CANDIDATE="$root/shared-video"
   export SILUET_PAIR_CANDIDATE="$root/pair-candidate" SILUET_PAIR_POLL_CANDIDATE="$root/pair-poll-candidate"
-  for mode in shared-control shared-video pair-candidate pair-poll-candidate; do
+  export SILUET_SEEDANCE_PRO_CANDIDATE="$root/seedance-pro-candidate"
+  for mode in shared-control shared-video pair-candidate pair-poll-candidate seedance-pro-candidate; do
     mkdir "$root/$mode"
     bun tests/browser/prepare-capture-fixture-build.ts "$root/$mode" "$GITHUB_SHA" "$mode"
   done
-  bun run --bun test:browser tests/browser/pair-storage.spec.ts tests/browser/happywan-pair.spec.ts tests/browser/happywan-polling.spec.ts --project=chromium --workers=1 --retries=0 --forbid-only
+  bun run --bun test:browser tests/browser/pair-storage.spec.ts tests/browser/happywan-pair.spec.ts tests/browser/happywan-polling.spec.ts tests/browser/seedance-pro.spec.ts --project=chromium --workers=1 --retries=0 --forbid-only
   export SILUET_WIDE_SAVE=1 SILUET_WIDE_MIXED_TEST=1
   for spec in wide-save gallery-wide-mixed; do
     for title in ordinary landscape portrait; do

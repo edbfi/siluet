@@ -1,5 +1,5 @@
 import { readdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { seedanceStamp } from "../../src/lib/server/services/queue/contracts/seedance-generation-v6";
 import { captureTrial } from "./gallery-capture-fixture";
 import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
@@ -177,17 +177,46 @@ if (mode === "h3-ordinary") {
 		join(root, "tests/fixtures/seedance-pro-composer.ts")
 	);
 	const { before, after, evidence } = seedanceProComposer();
+	await replaceOnce(
+		"src/lib/server/services/queue/contracts/shared-video-binding.ts",
+		"export const activeSeedanceStamp: string | null = null;",
+		`export const activeSeedanceStamp: string | null = ${JSON.stringify(wideSource)};`,
+	);
 	await bindPreload();
+	// Uploads and file edits share one transport. Their dispatcher reads balances on its own.
+	for (const [path, anchor, before] of [
+		["file-post.ts", 'import { isIP } from "node:net";', "=> fetch(url, init)"],
+		["poyo/image.ts", "import { type CheckFetch, isRecord }", "read: CheckFetch = fetch"],
+	]) {
+		const file = `src/lib/server/providers/${path}`;
+		const preload = relative(dirname(file), "tests/fixtures/seedance-preload");
+		await replaceOnce(
+			file,
+			anchor,
+			`import { fetchSeedanceFixture } from "${preload}";\n${anchor}`,
+		);
+		await replaceOnce(file, before, before.replace("fetch", "fetchSeedanceFixture"));
+	}
 	const runtime = "src/lib/server/services/owner/runtime.ts";
 	await replaceOnce(
 		runtime,
 		"import type { EventEmitter }",
-		`import { seedancePreloadReady } from "../../../../../tests/fixtures/seedance-preload";
+		`import { fetchSeedanceFixture, seedancePreloadReady } from "../../../../../tests/fixtures/seedance-preload";
  import { seedanceMedia } from "../../../../../tests/fixtures/seedance-media";
  import { seedanceRequest } from "../../../../../tests/fixtures/seedance-request";
  import type { EventEmitter }`,
 	);
 	await replaceOnce(runtime, "checkPoyoConnection()", "checkPoyoConnection(seedanceRequest)");
+	await replaceOnce(
+		runtime,
+		"checkToapisConnection()",
+		"checkToapisConnection(fetchSeedanceFixture)",
+	);
+	await replaceOnce(
+		runtime,
+		"createInventory(installation, store)",
+		"createInventory(installation, store, { read: fetchSeedanceFixture })",
+	);
 	const tracking = "const jobs = createJobTracking(installation, store, {";
 	await replaceOnce(runtime, tracking, `${tracking} fetch: seedanceRequest,`);
 	const save = "const autoSave = createAutoSave(installation, {";
