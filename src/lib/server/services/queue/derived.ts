@@ -8,8 +8,10 @@ import { createHash } from "node:crypto";
 import {
 	isKlingElementKey,
 	isKlingImageEdit,
+	isKlingNamedEdit,
 	isKlingSet,
 	klingSetKey,
+	minElementViews,
 } from "../../../shared/gallery/kling-image-set";
 import { layerOperation, poyoLayerModel } from "../../../shared/gallery/positioned-layers";
 import {
@@ -64,6 +66,10 @@ import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { fluxOrMuseImage } from "../../providers/poyo/catalog/image/flux-muse";
 import { klingElementEvidence, klingSchema } from "../../providers/poyo/catalog/image/kling";
+import {
+	namedElementContract,
+	namedEvidenceFor,
+} from "../../providers/poyo/catalog/image/kling-named";
 import { translator } from "../../providers/poyo/catalog/image/translator";
 import { ideogramMaskEvidence } from "../../providers/poyo/catalog/references";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
@@ -249,7 +255,11 @@ export function derivedShape(
 		if (
 			!isKlingElementKey(key as QueueKey) ||
 			!Array.isArray(draft.references) ||
-			!elementSources(draft.references.length, draft.elementViews) ||
+			!elementSources(
+				draft.references.length,
+				draft.elementViews,
+				minElementViews(key as QueueKey),
+			) ||
 			Object.hasOwn(draft, "guides")
 		)
 			return null;
@@ -383,7 +393,18 @@ export function resolveDerived(
 		)
 			return null;
 	}
-	const row: ContractedImageRow = { ...found, contract };
+	const named = live.draft.elementViews && isKlingNamedEdit(live.key);
+	if (
+		named &&
+		(!sameQueueKey(found.key, live.key) ||
+			found.basis !== namedEvidenceFor(live.key.model)?.basis ||
+			found.d4.d4 !== "open-absent")
+	)
+		return null;
+	const row: ContractedImageRow = {
+		...found,
+		contract: named ? namedElementContract(live.key.model, contract) : contract,
+	};
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const request = buildDerivedFor(row, validated.draft);
@@ -391,7 +412,7 @@ export function resolveDerived(
 	const total = validated.draft.references?.length ?? 0;
 	const sources = isLocalizedKey(live.key)
 		? maskSources(validated.draft.guides?.length ?? 0)
-		: elementSources(total, validated.draft.elementViews);
+		: elementSources(total, validated.draft.elementViews, minElementViews(live.key));
 	return validDerivedBody(live.key, schemas, request)
 		? { row, schemas, request, options: validated.draft.options, sources }
 		: null;
@@ -472,6 +493,18 @@ export function validDerivedBody(
 				!matchesSchema(schemas.rest, klingSchema))
 		)
 			return false;
+		if (Object.hasOwn(input, "elements")) {
+			const pins = namedEvidenceFor(key.model);
+			if (
+				!pins ||
+				!isKlingNamedEdit(key) ||
+				request.method !== "POST" ||
+				!exactly(request.body, ["model", "input"]) ||
+				!matchesSchema(schemas.catalog, pins.catalog) ||
+				!matchesSchema(schemas.rest, pins.rest)
+			)
+				return false;
+		}
 		// Series elements rely on the same grouping passing the independent edit rules.
 		if (
 			isKlingSet(key) &&

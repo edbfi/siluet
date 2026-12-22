@@ -1,6 +1,7 @@
 import { isExtMixedJob, isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isKling4Model } from "#lib/shared/media-catalog/toapis-kling4.ts";
 import { capitalised } from "#lib/shared/text.ts";
+import { isKlingElementJob } from "../../../shared/gallery/kling-image-set";
 import {
 	type FrameSources,
 	labelList,
@@ -137,14 +138,7 @@ function imageSources(job: ImageJob, video: boolean) {
 			job.model !== "ideogram-v4.6-edit"
 		)
 			return;
-	} else if (
-		!job.file_phase &&
-		(video ||
-			job.provider !== "poyo" ||
-			job.model !== "kling-4.0-image" ||
-			(job.operation !== "reference-image-edit" && job.operation !== "sequential-image-set"))
-	)
-		return;
+	} else if (!job.file_phase && (video || !isKlingElementJob(job))) return;
 	return contractSources(job.contract, job.file_references, job.operation);
 }
 
@@ -214,7 +208,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 			"elementViews" in sources && {
 				references: Array.from(
 					{ length: sources.references + sources.elementViews.reduce((sum, n) => sum + n, 0) },
-					(_, index) => slotLabel(index + 1, sources),
+					(_, index) => capitalised(slotLabel(index + 1, sources)),
 				),
 			}),
 		...(frames && {

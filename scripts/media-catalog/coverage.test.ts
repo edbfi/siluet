@@ -2350,14 +2350,13 @@ test.each(["series-elements-rest", "series-elements-catalog", "elements-rest"])(
 	},
 );
 
-test("Kling image elements leave only the three O keys pending", () => {
+test("Kling image elements leave only O3 text pending", () => {
 	const all = result.items.filter(
 		(item) => item.option === "elements" || item.option === "kling_elements",
 	);
 	const elements = all.filter(
 		(item) => item.model.endsWith("-image") || item.model.endsWith("-image-edit"),
 	);
-	expect(elements.every((item) => item.values === undefined)).toBeTrue();
 	const video = all.filter((item) => !elements.includes(item) && item.state !== "verified");
 	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
 	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
@@ -2406,8 +2405,15 @@ test("Kling image elements leave only the three O keys pending", () => {
 			"kling-o1-image-edit",
 			"reference-image-edit",
 			"elements",
-			"pending",
-			"P3 · character and object elements",
+			"contract-covered",
+			"Kling Image 4.0 edit elements, sent with named views",
+		],
+		[
+			"kling-o1-image-edit",
+			"reference-image-edit",
+			"elements",
+			"unknown",
+			"Poyo.ai does not document how many elements this model accepts",
 		],
 		[
 			"kling-o3-image",
@@ -2420,8 +2426,15 @@ test("Kling image elements leave only the three O keys pending", () => {
 			"kling-o3-image-edit",
 			"reference-image-edit",
 			"elements",
-			"pending",
-			"P3 · character and object elements",
+			"contract-covered",
+			"Kling Image 4.0 edit elements, sent with named views",
+		],
+		[
+			"kling-o3-image-edit",
+			"reference-image-edit",
+			"elements",
+			"unknown",
+			"Poyo.ai does not document how many elements this model accepts",
 		],
 	]);
 });
@@ -2521,13 +2534,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1492,
+		pending: 1490,
 		envelope: 277,
-		withoutPath: 789,
+		withoutPath: 791,
 		total: 2558,
 	});
-	expect(result.tagBlocking).toBe(655);
-	expect(result.blocking).toEqual({ A: 386, B: 0, "B-local": 0, C: 113, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(653);
+	expect(result.blocking).toEqual({ A: 386, B: 0, "B-local": 0, C: 111, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2638,8 +2651,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1498,
-		withoutPath: 789,
+		pending: 1496,
+		withoutPath: 791,
 		total: 2564,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -4402,8 +4415,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	// Gemini Omni clips leave two pending options.
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
+	// Kling O1 and O3 edits cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3974 (Poyo.ai 2361, ToAPIs 1613); verified 388, contract-covered 1458, pending 1413, unsupported 0, unknown 715.",
+		"3976 (Poyo.ai 2363, ToAPIs 1613); verified 388, contract-covered 1460, pending 1411, unsupported 0, unknown 717.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

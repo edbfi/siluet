@@ -314,6 +314,7 @@ const roleCounts = $derived(
 			? {
 					references: composer.sources.length,
 					...(elementViews ? { elementViews } : { guides: composer.guideSources.length }),
+					named: derivedRow?.references?.elements === "named",
 				}
 			: undefined,
 );
@@ -444,7 +445,7 @@ const preview = $derived.by(() => {
 	if (composer.model !== "derived" || !composer.request.guides)
 		return {
 			reference: editSources()?.[previewIndex],
-			name: elementLabel(previewIndex + 1, roleCounts),
+			name: capitalised(elementLabel(previewIndex + 1, roleCounts) ?? "") || undefined,
 		};
 	if (linksOnly)
 		return {

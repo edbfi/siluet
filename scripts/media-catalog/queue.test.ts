@@ -4,10 +4,15 @@ import {
 	klingElementEvidence,
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
+import { klingNamedEvidence } from "../../src/lib/server/providers/poyo/catalog/image/kling-named";
 import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
-import { isKlingImageEdit, isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
+import {
+	isKlingImageEdit,
+	isKlingNamedEdit,
+	isKlingSet,
+} from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { qualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
@@ -686,6 +691,40 @@ test.each([edit, "sequential-image-set"] as const)(
 	},
 );
 
+test.each(["kling-o1-image-edit", "kling-o3-image-edit"] as const)(
+	"%s withdraws elements alone when any element source changes",
+	(model) => {
+		const entry = rows.find((row) => row.model === model) as DerivedRow;
+		const current = row(model, edit);
+		expect(current?.references?.elements).toBe("named");
+		const withdrawn = (changed: DerivedRow = entry) => {
+			const next = queueRow(changed, edit);
+			if (typeof next === "string") throw new Error(next);
+			expect(next.references).toEqual({ ...entry.references, max: 10 } as typeof next.references);
+			return next;
+		};
+		const pins = klingNamedEvidence[model];
+		const sources = [
+			openapi.manifest.find(({ path }) => path === pins.spec),
+			...Object.keys(pins.pages).map((url) => pageReviews.pages.find((page) => page.url === url)),
+		];
+		expect(sources).toHaveLength(model === "kling-o1-image-edit" ? 5 : 3);
+		for (const source of sources) {
+			if (!source?.sha256) throw new Error("Missing Kling evidence.");
+			const original = source.sha256;
+			try {
+				source.sha256 = "0".repeat(64);
+				// The plain edit keeps its digest, so its unused Reviews and claims stand.
+				expect(withdrawn().contract).toBe(current?.contract as string);
+			} finally {
+				source.sha256 = original;
+			}
+		}
+		withdrawn({ ...entry, basis: "changed" });
+		withdrawn({ ...entry, inputs: ["image_urls"] });
+	},
+);
+
 test("series elements depend on the qualified edit and the manual’s mode and order statements", () => {
 	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
 	const series = "sequential-image-set";
@@ -735,6 +774,11 @@ test("each row carries its prompt limits, formats, combinations, rate key and co
 		);
 		expect(entry.gallery).toBe(true);
 		const { contract, ...rest } = entry;
+		// O1 and O3 edits leave the element offer out of a plain request's digest.
+		if (isKlingNamedEdit(entry.key) && rest.references) {
+			const { elements: _elements, ...references } = rest.references;
+			rest.references = references;
+		}
 		expect(contract).toBe(
 			sha256(
 				canonicalJson(

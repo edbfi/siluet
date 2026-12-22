@@ -37,3 +37,11 @@ export function poyoPagePath({ host, href, pathname }: URL) {
 	// A rendered model page sits beside its slug's folder, which holds the slug's llms.txt.
 	if (renderedModelPage.test(pathname)) return `${pathname}.html`;
 }
+
+// fal.ai answers one endpoint per query string, so only these exact URLs are read.
+const falImage = "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/";
+const falSchemas = new Set(["o1", "o3/image-to-image"].map((endpoint) => falImage + endpoint));
+
+/** The mirror path of a reviewed host schema, whose URL needs its query. */
+export const poyoSchemaPath = (url: string) =>
+	falSchemas.has(url) ? `pages/fal.ai/kling-image/${url.slice(falImage.length)}.json` : undefined;

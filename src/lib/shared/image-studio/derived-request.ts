@@ -1,6 +1,7 @@
 import type { ComposerRow } from "../media-catalog/queue-row";
 import type { ProviderId } from "../providers/connections";
 import type { DerivedDraft } from "./derived";
+import { mapElements } from "./element-fields";
 import { slotPlaceholder } from "./file-edit";
 import { buildPoyoDerivedTemplate, poyoImageUrl } from "./poyo-derived";
 import { buildToapisDerivedTemplate, toapisImageUrl } from "./toapis-derived";
@@ -84,18 +85,15 @@ export function fillTemplate(
 			const image_urls = fill(urls, 0);
 			const reference_image_urls = guides && fill(guides, urls.length);
 			if (!image_urls || reference_image_urls === null) return null;
-			const elements = template.body.input.kling_elements;
-			const filled = [];
-			if (elements) {
-				let offset = urls.length;
-				for (const element of elements) {
-					const list = fill(element.element_input_urls, offset);
-					if (!list) return null;
-					filled.push({ ...element, element_input_urls: list });
-					offset += list.length;
-				}
-				if (remaining.size) return null;
-			}
+			let offset = urls.length;
+			let missing = false;
+			const elements = mapElements(template.body.input, (views) => {
+				const filled = fill(views, offset);
+				offset += views.length;
+				missing ||= !filled;
+				return filled ?? [];
+			});
+			if (missing || (offset > urls.length && remaining.size)) return null;
 			return {
 				...template,
 				body: {
@@ -104,7 +102,7 @@ export function fillTemplate(
 						...template.body.input,
 						image_urls,
 						...(reference_image_urls && { reference_image_urls }),
-						...(elements && { kling_elements: filled }),
+						...elements,
 					},
 				},
 			};

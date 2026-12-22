@@ -1,5 +1,6 @@
+import { elementSchemaDigest } from "../element-schema";
 import { sha256 } from "../project";
-import { poyoPagePath } from "../providers/poyo/page-paths";
+import { poyoPagePath, poyoSchemaPath } from "../providers/poyo/page-paths";
 import { toapisPagePath } from "../providers/toapis/page-paths";
 import { safePageUrl } from "./mirror";
 import { quoteProblems } from "./quotes";
@@ -8,6 +9,8 @@ import { type Mirror, redirectText, type WatchedPage } from "./sources";
 
 /** Map a watched page to its provider-approved path under the original host. */
 export function mirrorPath(url: string) {
+	const schema = poyoSchemaPath(url);
+	if (schema) return schema;
 	const parsed = safePageUrl(url);
 	if (parsed) {
 		const path = poyoPagePath(parsed) ?? toapisPagePath(parsed);
@@ -20,7 +23,12 @@ export function mirrorPath(url: string) {
 export function comparePage(page: WatchedPage, source: string, read: Mirror) {
 	const findings: Finding[] = [];
 	const text = read(mirrorPath(page.url));
-	const digest = text === undefined ? undefined : sha256(text);
+	const digest =
+		text === undefined
+			? undefined
+			: page.elementSchema
+				? elementSchemaDigest(text, page.elementSchema)
+				: sha256(text);
 	if (digest === undefined)
 		findings.push({ source, change: "unreadable", subject: page.url, detail: page.note });
 	else if (page.quoted)

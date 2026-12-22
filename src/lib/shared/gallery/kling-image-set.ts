@@ -19,10 +19,44 @@ export function isKlingImageEdit(key: InventoryKey) {
 	);
 }
 
+/** O1 and O3 edits send `elements` with a named frontal view. Its other views are optional. */
+const namedEdits = ["kling-o1-image-edit", "kling-o3-image-edit"];
+export function isKlingNamedEdit(key: {
+	provider?: string;
+	model?: string;
+	route?: string;
+	operation?: string | null;
+}) {
+	return (
+		key.provider === klingSetKey.provider &&
+		namedEdits.includes(key.model ?? "") &&
+		(key.route === undefined || key.route === klingSetKey.route) &&
+		key.operation === "reference-image-edit"
+	);
+}
+
+/** The fewest views one element takes. */
+export const minElementViews = (key: InventoryKey) => (isKlingNamedEdit(key) ? 1 : 2);
+
 /** Unlike a job identity, an element request must include the exact route. */
 export function isKlingElementKey(key: InventoryKey) {
-	return isKlingImageEdit(key) || (key.route === klingSetKey.route && isKlingSet(key));
+	return (
+		isKlingImageEdit(key) ||
+		(key.route === klingSetKey.route && (isKlingSet(key) || isKlingNamedEdit(key)))
+	);
 }
+
+/** Whether a stored job's contract may group element views. A job identity has no route. */
+export const isKlingElementJob = (job: {
+	provider: string;
+	model: string;
+	operation?: string | null;
+}) =>
+	isKlingSet(job) ||
+	isKlingNamedEdit(job) ||
+	(job.provider === klingSetKey.provider &&
+		job.model === klingSetKey.model &&
+		job.operation === "reference-image-edit");
 
 export function isKlingSet(key: {
 	provider?: string;

@@ -160,7 +160,11 @@ const sources = $derived<SlotSources | undefined>(
 		? maskSources(guides.length)
 		: catalogRow?.guides
 			? { references: references.length, guides: guides.length }
-			: elementSources(references.length, "elementViews" in draft ? draft.elementViews : undefined),
+			: elementSources(
+					references.length,
+					"elementViews" in draft ? draft.elementViews : undefined,
+					catalogRow?.references?.elements === "named" ? 1 : 2,
+				),
 );
 const nameOf = (position: number) => slotLabel(position, sources);
 // Every local file the draft holds, counted from the draft itself: the staged copies are empty

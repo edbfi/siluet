@@ -5,6 +5,7 @@ import { fluxKleinRules } from "./image/flux-klein";
 import { gptImage2Rules } from "./image/gpt-image-2";
 import { ideogramImageRules } from "./image/ideogram";
 import { klingImageRules } from "./image/kling";
+import { klingNamedRules } from "./image/kling-named";
 import { maiImageRules } from "./image/mai";
 import { minimaxRules } from "./image/minimax";
 import { nanoBanana3Rules } from "./image/nano-banana-3";
@@ -49,6 +50,7 @@ const imageRules: readonly ReviewedRule[] = [
 	...flareImageRules,
 	...ideogramImageRules,
 	...klingImageRules,
+	...klingNamedRules,
 	...maiImageRules,
 	...minimaxRules,
 	...nanoBanana3Rules,

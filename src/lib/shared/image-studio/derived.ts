@@ -445,21 +445,23 @@ export function checkImageFields(
 		errors.prompt = `Use ${grouped(min)}–${grouped(max)} characters for this model.`;
 	let references: DerivedReference[] | undefined;
 	let guides: DerivedReference[] | undefined;
+	const minViews = row.references?.elements === "named" ? 1 : 2;
 	const elements = elementSources(
 		Array.isArray(value.references) ? value.references.length : 0,
 		value.elementViews,
+		minViews,
 	);
 	if (Object.hasOwn(value, "elementViews") && !elements) {
 		const at = Array.isArray(value.elementViews)
-			? value.elementViews.findIndex((n) => n < 2 || n > 4)
+			? value.elementViews.findIndex((n) => n < minViews || n > 4)
 			: -1;
 		return {
 			ok: false,
 			errors: {
 				references:
 					at < 0
-						? "Add @Image1 and check the image, element and position limits."
-						: `@Element${at + 1} needs a frontal view and 1–3 other angles.`,
+						? `Add ${minViews < 2 ? "a reference image" : "@Image1"} and check the image, element and position limits.`
+						: `@Element${at + 1} needs a frontal view and ${minViews < 2 ? "up to 3" : "1–3"} other angles.`,
 			},
 		};
 	}

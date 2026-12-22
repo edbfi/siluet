@@ -23,6 +23,7 @@ import {
 	isKlingElementKey,
 	isKlingSet,
 	klingSeriesSave,
+	minElementViews,
 } from "../../../shared/gallery/kling-image-set";
 import { profileNameOf } from "../../../shared/gallery/limits";
 import type { ImageTemplate } from "../../../shared/image-studio/derived-request";
@@ -152,7 +153,8 @@ export function imageJobTerms(
 		elements &&
 		(!isKlingElementKey(operationKey) ||
 			(isKlingSet(operationKey) && (images === 1 || sentFormat !== undefined)) ||
-			elementSources(total ?? 0, elements.elementViews)?.references !== elements.references)
+			elementSources(total ?? 0, elements.elementViews, minElementViews(operationKey))
+				?.references !== elements.references)
 	)
 		throw new Error("Element positions do not match the reviewed edit.");
 	const configured = contractsFor(operationKey.provider)?.image;

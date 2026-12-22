@@ -314,6 +314,121 @@ test("Kling keeps a later element's preview when removing a view from a full ele
 	});
 });
 
+for (const model of ["kling-4.0-image", "kling-o3-image-edit"])
+	test(`${model} keeps keyboard focus while elements move and go`, async ({ page }) => {
+		await withSeriesStudio(page, 2, async () => {
+			if (model === "kling-4.0-image")
+				await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			else await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
+			const button = (name: string) => page.getByRole("button", { name, exact: true });
+			const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+			const add = button("Add element");
+			for (let n = 1; n <= 3; n++) {
+				await add.press("Enter");
+				await expect(status(`Element ${n} added.`)).toBeVisible();
+			}
+			// The rules and the counter describe the reference group, never its file inputs.
+			const rules =
+				model === "kling-4.0-image" ? /Use @Image1 and @Element1/ : /Elements are optional/;
+			const group = page.getByRole("group", { name: "Reference images", exact: true });
+			await expect(group).toHaveAccessibleDescription(rules);
+			await expect(group).toHaveAccessibleDescription(
+				/3 of 10 images and elements · 0 of 31 positions/,
+			);
+			const file = group.locator('input[type="file"]').first();
+			await expect(file).toHaveAccessibleDescription(/Queue supports/);
+			await expect(file).not.toHaveAccessibleDescription(rules);
+			await expect(file).not.toHaveAccessibleDescription(/31 positions/);
+			// Moving element 1 down twice moves two different elements, and says so twice.
+			const moved = "Element 1 is now 2 of 3. Check the tags in your prompt.";
+			await status("Element 3 added.").evaluate((region) => {
+				const texts: string[] = [];
+				Object.assign(window, { announced: texts });
+				new MutationObserver(() => texts.push(region.textContent?.trim() ?? "")).observe(region, {
+					characterData: true,
+					childList: true,
+					subtree: true,
+				});
+			});
+			await button("Move element 1 down").press("Enter");
+			await expect(status(moved)).toBeVisible();
+			await button("Move element 1 down").press("Enter");
+			await expect
+				.poll(() => page.evaluate(() => (window as never as { announced: string[] }).announced))
+				.toEqual(["", moved, "", moved]);
+			// The moved element keeps focus, on its other button once it reaches an end.
+			await button("Move element 1 down").press("Enter");
+			await expect(button("Move element 2 down")).toBeFocused();
+			await expect(status("Element 1 is now 2 of 3. Check the tags in your prompt.")).toBeVisible();
+			await page.keyboard.press("Enter");
+			await expect(button("Move element 3 up")).toBeFocused();
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Enter");
+			await expect(button("Move element 1 down")).toBeFocused();
+			// A removal moves to the element that took its place, then the one before, then Add.
+			await button("Remove element 2").press("Enter");
+			await expect(button("Remove element 2")).toBeFocused();
+			await expect(
+				status("Element 2 removed, 2 left. Check the tags in your prompt."),
+			).toBeVisible();
+			// The same number again reads differently, so it is announced again.
+			await page.keyboard.press("Enter");
+			await expect(button("Remove element 1")).toBeFocused();
+			await expect(
+				status("Element 2 removed, 1 left. Check the tags in your prompt."),
+			).toBeVisible();
+			await page.keyboard.press("Enter");
+			await expect(add).toBeFocused();
+			await expect(status("Element 1 removed, 0 left.")).toBeVisible();
+			await page.keyboard.press("Enter");
+			await expect(status("Element 1 added.")).toBeVisible();
+			await expect(status("removed")).toHaveCount(0);
+			await button("Remove element 1").press("Enter");
+			// Only Kling Image 4.0 documents a tag for an ordinary image.
+			const tagged = model === "kling-4.0-image";
+			await page
+				.getByLabel(tagged ? "Reference image 1 · @Image1" : "Reference image 1", { exact: true })
+				.setInputFiles(await markedFile("png"));
+			await add.press("Enter");
+			await link(page, "@Element1", 0, klingSeriesReferences[1]);
+			await page.getByRole("button", { name: /^Preview reference image 1/ }).press("Enter");
+			await expect(
+				page.getByRole("img", { name: tagged ? "@Image1" : "Reference image 1", exact: true }),
+			).toBeVisible();
+		});
+	});
+
+for (const model of ["kling-4.0-image", "kling-o3-image-edit"])
+	test(`${model} moves focus to the new element when it is the last one allowed`, async ({
+		page,
+	}) => {
+		await withSeriesStudio(page, 2, async () => {
+			if (model === "kling-4.0-image")
+				await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			else await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
+			const add = page.getByRole("button", { name: "Add element", exact: true });
+			const front = (n: number) => page.getByLabel(`@Element${n} frontal view`, { exact: true });
+			// Add keeps focus while it can be pressed again.
+			await add.focus();
+			for (let n = 1; n <= 6; n++) {
+				await page.keyboard.press("Enter");
+				await expect(front(n)).toBeVisible();
+				await expect(add).toBeFocused();
+			}
+			await page.keyboard.press("Enter");
+			await expect(add).toBeDisabled();
+			await expect(front(7)).toBeFocused();
+			// Four images leave room for six elements.
+			for (const n of [7, 6])
+				await page.getByRole("button", { name: `Remove element ${n}`, exact: true }).press("Enter");
+			for (let i = 0; i < 4; i++)
+				await link(page, "Reference images", i, `https://example.org/limit-${i}.png`);
+			await add.press("Enter");
+			await expect(add).toBeDisabled();
+			await expect(front(6)).toBeFocused();
+		});
+	});
+
 for (const mixed of [false, true])
 	test(`Kling elements with ${mixed ? "mixed files" : "public links"} save once and reopen offline`, async ({
 		page,

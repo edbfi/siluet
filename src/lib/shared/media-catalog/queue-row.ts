@@ -134,8 +134,11 @@ export type QueueReferences = {
 	readonly documentedMax: number | null;
 	/** Slot one is the base, without a promise about the order of the rest. */
 	readonly base?: true;
-	/** Kling edits and series may also send ordered groups of views in kling_elements. */
-	readonly elements?: true;
+	/**
+	 * Kling edits and series may also send ordered groups of views: `true` in `kling_elements`, or
+	 * `"named"` in `elements`, whose frontal view has its own field and may stand alone.
+	 */
+	readonly elements?: true | "named";
 	/** Public image links subject to G11c's HTTPS and byte limits. */
 	readonly httpsOnly?: true;
 	/** Maximum local files this provider row accepts in one request. Defaults to Poyo's ten. */

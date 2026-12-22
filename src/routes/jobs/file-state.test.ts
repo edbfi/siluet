@@ -68,6 +68,13 @@ test("a second-role job names its uploading slot and counts each role", () => {
 	).toBe("Uploading reference image 1 · file 2 of 3");
 	const files = (count: number) => Array.from({ length: count }, (_, index) => index);
 	expect(
+		fileCountLabel({
+			references: 4,
+			slots: files(1),
+			sources: { references: 1, elementViews: [1, 2] },
+		}),
+	).toBe("1 image · @Element1 · 1 view · @Element2 · 2 views · 1 file");
+	expect(
 		fileCountLabel({ references: 1, slots: files(1), sources: { references: 1, guides: 0 } }),
 	).toBe("1 source image · 1 file");
 	expect(

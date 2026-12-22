@@ -67,11 +67,17 @@ export function isLocalizedKey(key: {
 export type ElementSources = {
 	readonly references: number;
 	readonly elementViews: readonly number[];
+	/** O1 and O3 document no tag for an ordinary image. */
+	readonly named?: boolean;
 };
 export type SlotSources = GuidedSources | MaskSources | ElementSources;
 
 /** The last slots are grouped views. The remaining prefix is the ordinary image list. */
-export function elementSources(total: number, views: unknown): ElementSources | undefined {
+export function elementSources(
+	total: number,
+	views: unknown,
+	minViews = 2,
+): ElementSources | undefined {
 	if (
 		!Number.isSafeInteger(total) ||
 		total > maxInputPositions ||
@@ -82,11 +88,11 @@ export function elementSources(total: number, views: unknown): ElementSources | 
 		return;
 	let references = total;
 	for (const n of views) {
-		if (!Number.isInteger(n) || n < 2 || n > 4) return;
+		if (!Number.isInteger(n) || n < minViews || n > 4) return;
 		references -= n;
 	}
 	if (references >= 1 && references + views.length <= 10)
-		return { references, elementViews: views };
+		return { references, elementViews: views, ...(minViews < 2 && { named: true }) };
 }
 
 export function elementLabel(position: number, value: unknown) {
@@ -101,7 +107,8 @@ export function elementLabel(position: number, value: unknown) {
 	)
 		return;
 	let index = position - Number(value.references);
-	if (index <= 0) return `@Image${position}`;
+	if (index <= 0)
+		return `${(value as ElementSources).named ? "reference image " : "@Image"}${position}`;
 	for (const [i, n] of value.elementViews.entries()) {
 		if (index <= n)
 			return `@Element${i + 1} ${index === 1 ? "frontal view" : `angle ${index - 1}`}`;

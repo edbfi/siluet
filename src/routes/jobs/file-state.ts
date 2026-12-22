@@ -166,7 +166,7 @@ export function fileCountLabel(file: {
 	if ("elementViews" in file.sources)
 		return [
 			plural(file.sources.references, "image"),
-			...file.sources.elementViews.map((n, i) => `@Element${i + 1} · ${n} views`),
+			...file.sources.elementViews.map((n, i) => `@Element${i + 1} · ${plural(n, "view")}`),
 			files,
 		].join(" · ");
 	const { references, guides } = file.sources;

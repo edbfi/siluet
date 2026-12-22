@@ -1,4 +1,8 @@
-import { isKlingImageEdit, isKlingSet } from "../../../src/lib/shared/gallery/kling-image-set";
+import {
+	isKlingImageEdit,
+	isKlingNamedEdit,
+	isKlingSet,
+} from "../../../src/lib/shared/gallery/kling-image-set";
 import { isLocalizedKey, referenceCap } from "../../../src/lib/shared/image-studio/references";
 import {
 	manyReferencesClass,
@@ -125,6 +129,27 @@ export function inputObligations(
 				reason: "Kling Image 4.0 edit fixtures through position 31",
 			});
 			continue;
+		}
+		if (isKlingNamedEdit(key) && covered && qualified.includes("elements")) {
+			const edit = queueRow(row, "reference-image-edit");
+			if (typeof edit !== "string" && edit.references?.elements) {
+				items.push(
+					{
+						...base,
+						values: "1–7 elements, 1–4 views each, up to 10 with ordinary images",
+						state: "contract-covered",
+						reason: "Kling Image 4.0 edit elements, sent with named views",
+					},
+					{
+						...base,
+						values: "above 7 elements or 4 views",
+						state: "unknown",
+						reason: `${policy.name} does not document how many elements this model accepts`,
+						question: 11,
+					},
+				);
+				continue;
+			}
 		}
 		if (
 			input === "kling_elements" &&

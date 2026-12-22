@@ -321,6 +321,56 @@ describe.each(klingORows.map((each) => [each.label, each] as const))("%s", (_lab
 	});
 });
 
+test.each(klingORows.filter(({ key }) => key.operation === "reference-image-edit"))(
+	"$label sends linked elements once and names each view in Jobs without its link",
+	async (each) => {
+		row = each;
+		const links = ["front", "robot", "robot-side"].map(
+			(name) => `https://93.184.216.34/${name}.png`,
+		);
+		const base = request(each, 1);
+		const body = {
+			...base,
+			draft: {
+				...base.draft,
+				references: [klingOSource, ...links].map((url) => ({ kind: "url", url })),
+				elementViews: [1, 2],
+			},
+		};
+		const live = parseDerivedRequest(body);
+		if (!live) throw new Error("Expected a request with elements.");
+		const reviewed = await studio().queue.review(owner, live);
+		if (!("token" in reviewed)) throw new Error("Expected a Review.");
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: each.credits });
+		const click = parseDerivedRequest({ ...body, token: reviewed.token }, "submit");
+		if (!click) throw new Error("Expected a click.");
+		const accepted = await studio().queue.submit(owner, click);
+		if (!("jobId" in accepted)) throw new Error("Expected a job.");
+		expect(sent).toMatchObject([
+			{
+				input: {
+					image_urls: [klingOSource],
+					elements: [
+						{ frontal_image_url: links[0] },
+						{ frontal_image_url: links[1], reference_image_urls: [links[2]] },
+					],
+				},
+			},
+		]);
+		await restart();
+		expect(await studio().queue.submit(owner, click)).toEqual(accepted);
+		expect(sent).toHaveLength(1);
+		const [job] = await studio().jobs.list();
+		expect(job.references).toEqual([
+			"Reference image 1",
+			"@Element1 frontal view",
+			"@Element2 frontal view",
+			"@Element2 angle 1",
+		]);
+		expect(JSON.stringify(job)).not.toContain("93.184.216.34");
+	},
+);
+
 // The O3 text row stands for all three: one page shape, one adapter path.
 const representative = klingORows.find(({ label }) => label === "kling-o3-image");
 

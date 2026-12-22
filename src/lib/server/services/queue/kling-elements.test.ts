@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { activityStatus } from "../../../shared/activity/presentation";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
-import { reviewGuidance } from "../../../shared/image-studio/catalog-review";
+import { derivedWording, reviewGuidance } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { fillTemplate } from "../../../shared/image-studio/derived-request";
 import { createImageReview } from "../../../shared/image-studio/review";
@@ -99,6 +99,15 @@ test("a row without element evidence admits ordinary edits alone", () => {
 	expect(guidance.samePath).not.toContain("elements");
 	expect(guidance.priceNotes).toEqual([]);
 	expect(guidance.reference?.limit).not.toContain("@Element");
+});
+
+test("Review keeps the element rules that the composer shows apart from its file help", () => {
+	const guidance = reviewGuidance(row);
+	expect(guidance.reference?.limit).toBe("This model takes 1–10 references.");
+	for (const views of [undefined, [2]])
+		expect(derivedWording(row, {}, 3, false, views).edit?.limit).toBe(
+			"This model takes 1–10 references. Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours.",
+		);
 });
 
 test("both pinned inputs require the exact edit wire, unique public URLs and unchanged slot assignments", () => {
