@@ -76,8 +76,16 @@ test("ordinary and paired reads share starts, 429 backoff and resets, separately
 	}
 });
 
-test.each(["key replaced", "clock reversed", "depleted bucket", "failed retime"])(
-	"a paired query hold survives restart with %s",
+const holds = [
+	"key replaced",
+	"clock reversed",
+	"depleted bucket",
+	"failed retime",
+	"delayed success",
+];
+
+test.each(holds)(
+	"the shared paired query hold survives reopening the installation after %s",
 	async (reason) => {
 		await using f = await openDelivery();
 		const h = await setup(f);
@@ -85,7 +93,7 @@ test.each(["key replaced", "clock reversed", "depleted bucket", "failed retime"]
 		const started = now + 15000;
 		let time = started;
 		const credentials = providerStore(f.db);
-		const failed = reason === "failed retime";
+		const failed = reason === "failed retime" || reason === "delayed success";
 		// The reversed clock case also proves a successful retime to the delayed handoff.
 		const delay = failed || reason === "clock reversed" ? 900 : 0;
 		if (failed)
@@ -111,17 +119,16 @@ test.each(["key replaced", "clock reversed", "depleted bucket", "failed retime"]
 					if (reason === "key replaced")
 						await credentials.save("toapis", "replacement", time, false, 1);
 					if (reason === "clock reversed") time--;
+					const queued = { object: "generation.task", model: "happywan", id, status: "queued" };
+					if (reason === "delayed success") return Response.json(queued);
 					if (reason === "depleted bucket")
-						return Response.json(
-							{ object: "generation.task", model: "happywan", id, status: "queued" },
-							{
-								headers: {
-									"X-RateLimit-Category": "async_query",
-									"X-RateLimit-Remaining": "0",
-									"X-RateLimit-Reset": String((time + 90000) / 1000),
-								},
+						return Response.json(queued, {
+							headers: {
+								"X-RateLimit-Category": "async_query",
+								"X-RateLimit-Remaining": "0",
+								"X-RateLimit-Reset": String((time + 90000) / 1000),
 							},
-						);
+						});
 					return new Response(null, { status: 429, headers: { "retry-after": "90" } });
 				},
 			},
@@ -135,11 +142,17 @@ test.each(["key replaced", "clock reversed", "depleted bucket", "failed retime"]
 		if (failed) await f.db.use((db) => db.run(sql`DROP TRIGGER no_retime`));
 		await f.reopenInstallation();
 		const sent = started + delay;
+		if (reason === "delayed success")
+			expect(await imageJobStore(f.db).get(h.id)).toMatchObject({
+				state: "waiting",
+				read_token: null,
+				updated_at: sent,
+			});
 		expect(
 			await f.db.use((db) => db.get(sql`SELECT started FROM provider_start WHERE kind='query'`)),
 		).toEqual({ started: failed ? started : sent });
 		expect(await f.db.use((db) => nextProviderStart(db, "toapis", "query", sent))).toBe(
-			sent + 90000,
+			sent + (reason === "delayed success" ? 1000 : 90000),
 		);
 	},
 );
