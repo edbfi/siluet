@@ -29,7 +29,7 @@ export function jobStatusClosed(job: ImageJob, extensionTrial: boolean) {
 }
 
 /** An accepted Pro trial that this build may still check. Ordinary reads stay closed to it. */
-export function isOpenTrial(job: ImageJob) {
+export function isOpenProTrial(job: ImageJob) {
 	return (
 		sharedVersion(job.binding) === 6 &&
 		isActive(job) &&

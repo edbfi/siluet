@@ -306,7 +306,7 @@ stampedSuite("Seedance Pro submission", () => {
 	});
 
 	test.each([-1, created - 1])(
-		"an invalid start time %d leaves the claim for recovery",
+		"an invalid start time %d leaves the claim unsent, also after a restart",
 		async (at) => {
 			await using f = await openDelivery();
 			const s = await submission(f);
@@ -316,7 +316,7 @@ stampedSuite("Seedance Pro submission", () => {
 				expect(await s.current()).toMatchObject({ dispatch_started_at: null });
 				expect(await s.starts()).toEqual([]);
 				expect(await s.overlapsNext()).toBe(false);
-				expect((await s.restart()).state).toBe("unknown");
+				expect(await s.restart()).toMatchObject(interrupted);
 			});
 			expect(f.calls).toEqual([]);
 		},

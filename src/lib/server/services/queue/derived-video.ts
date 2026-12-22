@@ -773,16 +773,17 @@ export async function createDerivedVideoQueue(
 				}
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${quote},${accepted_unknown},'submitting',${time},${time + videoClaimWindowMs},${video_terms},${business},${save},${issued?.contract ?? contract})`);
+				const unsent = resolved.trial && !issued?.proof;
 				if (resolved.trial) {
-					// A draft member must be submitting until finishDraftSend records the interruption.
-					// Without a member, settle in this transaction so a restart never implies a possible send.
-					if (!drafts) await skipImageSend(tx, id, "interrupted", time, null);
+					// Without a proof this trial can never be sent. Settle it in this transaction,
+					// so a restart never implies a possible send.
+					if (unsent) await skipImageSend(tx, id, "interrupted", time, null);
 					const stored = await tx.get<ImageJob & { dispatch_started_at: number | null }>(existing);
 					if (
 						!stored ||
-						stored.state !== (drafts ? "submitting" : "rejected") ||
-						stored.skipped !== (drafts ? null : "interrupted") ||
-						stored.submission_recorded_at !== (drafts ? null : time) ||
+						stored.state !== (unsent ? "rejected" : "submitting") ||
+						stored.skipped !== (unsent ? "interrupted" : null) ||
+						stored.submission_recorded_at !== (unsent ? time : null) ||
 						stored.task_id !== null ||
 						stored.dispatch_started_at !== null ||
 						!validSharedClaim(stored, liveSigner, "replay")
@@ -790,10 +791,11 @@ export async function createDerivedVideoQueue(
 						throw new DraftContractChanged();
 				}
 				return {
-					// Draft finalization needs the key field. Local trials get no credential
-					// or dispatch proof and skip the send callback below.
-					key: resolved.trial ? "" : context.saved.key,
+					// The checks before commit need the key field. An unsent trial gets no
+					// credential and skips the send callback below.
+					key: unsent ? "" : context.saved.key,
 					proof: issued?.proof,
+					standalone: !!resolved.trial,
 					...((isDerivedSeedanceText(row.key) ||
 						isExtReference(row.key) ||
 						isKlingOmniReference(row.key) ||
@@ -838,7 +840,7 @@ export async function createDerivedVideoQueue(
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
 		await members.dispatch(id, async () => {
-			if (resolved.trial) return;
+			if (resolved.trial && !claim.proof) return;
 			if (resolved.pair && !offlinePair?.()) {
 				await installation.use((db) =>
 					db.transaction((tx) => skipImageSend(tx, id, "interrupted", now(), null), {

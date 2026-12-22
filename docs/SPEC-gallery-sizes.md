@@ -103,13 +103,9 @@ Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, compl
 
 **2026-12-22 (council).** Complete the disposable `seedance-pro-candidate` archive so one 1080p trial can go from the composer to a saved, playable file. Everything stays on the loopback fixture. Production keeps `activeSeedanceStamp` null.
 
-**What is missing.** The builder already isolates storage, sets the stamp, offers 1080p in the composer and binds every provider request to the preload. Jobs already checks a sent trial and shows its state.
+**What is missing.** The archive already sends, checks and saves a trial. Only the hosted measurements below remain.
 
-| Part | Today | Needed |
-| --- | --- | --- |
-| Dispatch proof | `issueSharedClaim` withholds it, so Jobs says **Not submitted** | Issue it only when the claim’s stamp is active |
-| Draft membership | Queue makes every trial a draft member, and the send check refuses members | Claim without a member. Still check the composer’s revision, fingerprint and terms in the claim transaction, after replay. `claimDraftMember` refuses every v6 job |
-| Unsent trials | Only a draft member can show that no send began | Settle a trial with no dispatch start as interrupted, live in `finishDraftSend` and at startup in `recover`, before the general rule. Do nothing without an active stamp |
+**Sending.** `issueSharedClaim` issues the dispatch proof only when the claim’s stamp is active. A trial never joins a draft, and `claimDraftMember` refuses every v6 job. Queue still checks the composer’s revision, fingerprint and terms in the claim transaction, after replay. A trial with no dispatch start was never sent, so settle it as interrupted, live in `finishDraftSend` and at startup in `recover`, before the general rule. Do nothing without an active stamp.
 
 Each Review queues one trial. A second deliberate Review may queue another.
 
@@ -129,7 +125,7 @@ Each Review queues one trial. A second deliberate Review may queue another.
 | Shutdown | Cancel timers and wait for a sent check. Drop its reply. The next start reads again after the ten-second reservation |
 | Refresh | Not offered or mentioned while a trial is open. A posted Refresh sends nothing. Ordinary Refresh returns after completion |
 
-`jobStatusClosed` keeps guarding ordinary reads. The page ignores it for an open trial that `isOpenTrial` accepts. Lists use `originalWorkEnabled` in every build.
+`jobStatusClosed` keeps guarding ordinary reads. The page ignores it for an open trial that `isOpenProTrial` accepts. Lists use `originalWorkEnabled` in every build.
 
 **Stamp.** The builder writes `<commit> <tree> seedance-pro-candidate` into the constant, the preload record, the Queue option, the `wide-source` file and the `s15` marker.
 
@@ -177,7 +173,7 @@ No workflow file changes. Start [Qualification](../.github/workflows/qualificati
 
 In `decisions.md`, 5b updates **Pro trial lists** and **Standalone Pro status in tests**, and 5c updates **Pro dispatch and tracking** and **Standalone Pro submission in tests**, whose invalid start time then settles as interrupted instead of unknown. Each also updates the matching sentences in the section above.
 
-**Accepted for this archive.** A seal broken by hand stops the timer while the page still says checking. Trials do not use the draft queue’s place limit. Production admission first needs a manual recovery check for a provider pause, a visible stopped state for every lost authority, and a limit on repeated unusable replies. It must also tell a key file that cannot be read for a moment from a missing key. A clock a day behind also delays the next check until the stored time, and an open trial has no Refresh.
+**Accepted for this archive.** A seal broken by hand stops the timer while the page still says checking. Trials take no place in the draft queue. While other composer requests hold all 20 places, one from the composer is still refused. If the opening balance, the provider’s answer or an interruption cannot be stored, the page says **Submitting** until a restart. A crash after the recorded start then says **May have been submitted**, even if the request never left. Production admission first needs these cases settled without a restart, a manual recovery check for a provider pause, a visible stopped state for every lost authority, and a limit on repeated unusable replies. It must also tell a key file that cannot be read for a moment from a missing key. A clock a day behind also delays the next check until the stored time, and an open trial has no Refresh.
 
 All four slices are free of provider charges. Only the hosted run and any [paid sample](decisions.md#docs-first) need the owner.
 

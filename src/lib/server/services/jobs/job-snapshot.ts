@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-	isOpenTrial,
+	isOpenProTrial,
 	jobActionsClosed,
 	jobStatusClosed,
 	wanStatus,
@@ -178,9 +178,10 @@ export async function summarizeSnapshot(
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
 		const trialClosed = !extensionTrial && isExtensionClaim(job);
-		const openTrial = isOpenTrial(job);
+		const openProTrial = isOpenProTrial(job);
 		const statusClosed =
-			(jobStatusClosed(job, extensionTrial) && !openTrial) || (!entry && !independent.has(job.id));
+			(jobStatusClosed(job, extensionTrial) && !openProTrial) ||
+			(!entry && !independent.has(job.id));
 		const closed = trialClosed || sharedClosed(job);
 		const state = entry?.state ?? null;
 		// Do not reconstruct a disputed set or Save action from the job's
@@ -198,7 +199,7 @@ export async function summarizeSnapshot(
 			entry?.delivered == null ? undefined : entry.delivered - 1,
 			{
 				statusClosed,
-				refreshClosed: openTrial,
+				refreshClosed: openProTrial,
 				extensionClosed: jobActionsClosed(job, extensionTrial),
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
 				pairRefreshAt: pair && pairs?.enabled() ? (pairRefreshAt ?? null) : undefined,

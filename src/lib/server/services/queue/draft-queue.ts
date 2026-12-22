@@ -102,7 +102,14 @@ export function createQueueDrafts(
 		 * plan must be visible to the next db.use caller. */
 		claim<
 			T extends
-				| { key: string; quoteExpiry?: number; listedAt?: number; currentEvidence?: () => boolean }
+				| {
+						key: string;
+						quoteExpiry?: number;
+						listedAt?: number;
+						currentEvidence?: () => boolean;
+						/** Check the composer without joining its draft or taking a dispatch place. */
+						standalone?: boolean;
+				  }
 				| { error: string }
 				| { jobId: string },
 		>(
@@ -135,7 +142,8 @@ export function createQueueDrafts(
 							if (!editor) {
 								// A tab without a composer can only create an isolated single job.
 								// Its signed job ID fixes the batch and it still takes a dispatch place.
-								if (drafts) await claimDraftMember(tx, drafts.runtime, job, job, [], now);
+								if (drafts && !value.standalone)
+									await claimDraftMember(tx, drafts.runtime, job, job, [], now);
 								return checked();
 							}
 							if (!drafts || !("terms" in editor)) throw new Changed();
@@ -147,6 +155,10 @@ export function createQueueDrafts(
 							);
 							if (prepared === "changed") throw new Changed();
 							if (prepared === "busy") throw new DraftDispatchFull();
+							if (value.standalone) {
+								prepared.abort();
+								return checked();
+							}
 							plan = prepared;
 							const position = await claimDraftMember(
 								tx,

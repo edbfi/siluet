@@ -87,6 +87,9 @@ const misplaced = sql`(coalesce(instr(image_job.binding,${sharedBindingPrefix}),
 // disabled pair or a shared delivery moved under a different ID as a single.
 export const singleSaveEnabled = sql`(NOT ${pairMarkerPresent} AND (${sharedOriginal} OR NOT ${misplaced}))`;
 
+// Match the prefix, so a trial with a damaged digest still counts as one.
+export const trialRow = sql`(${sharedOriginal} AND coalesce(instr(image_job.binding,${sharedSinglePrefix(6)}),0)=1)`;
+
 /** Match sharedClosed for Jobs and Activity. Provider and preview operations
  * authenticate the complete claim independently. */
 export function sharedRoutingSql(stamp: string | null) {
@@ -112,9 +115,8 @@ export function sharedRoutingSql(stamp: string | null) {
 	const trials =
 		stamp === null ? sql`(${sharedProfile(1)} OR ${sharedProfile(6)})` : sharedProfile(1);
 	const offlineTrial = sql`(${sharedOriginal} AND ${trials} AND NOT ${pairMarkerPresent})`;
-	// Only the owning archive may work on a v6 row. Match the prefix, so a damaged
-	// digest or another build's stamp also keeps its Save and reservation untouched.
-	const trialRow = sql`(${sharedOriginal} AND coalesce(instr(image_job.binding,${sharedSinglePrefix(6)}),0)=1)`;
+	// Only the owning archive may work on a v6 row. A damaged digest or another
+	// build's stamp keeps its Save and reservation untouched.
 	const saveIntentEnabled =
 		stamp === null
 			? singleSaveEnabled

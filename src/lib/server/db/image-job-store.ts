@@ -23,7 +23,7 @@ import {
 	isProductionOriginal,
 	isSharedOriginal,
 } from "../services/queue/review-signature";
-import { retryTaskHolds } from "./draft-send";
+import { retryTaskHolds, settleUnsentTrials } from "./draft-send";
 import { permitsExtension } from "./extension-read";
 import {
 	extensionMarker,
@@ -548,6 +548,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						// Keep live sends submitting until the privacy decision commits. The same
 						// immediate transaction excludes a competing send reservation.
 						const pending = pendingTaskChecks(installation.id);
+						await settleUnsentTrials(tx, now);
 						await tx.run(sql`UPDATE image_job SET state='unknown', updated_at=${now}, phase_changed_at=${now}
 						WHERE state='submitting' AND file_phase IS NULL AND task_id IS NULL
 						AND ${notInArray(sql`id`, pending)}`);
