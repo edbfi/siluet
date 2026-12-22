@@ -82,6 +82,8 @@ const holds = [
 	"depleted bucket",
 	"failed retime",
 	"delayed success",
+	"ignored retime",
+	"failed fallback",
 ];
 
 test.each(holds)(
@@ -93,13 +95,23 @@ test.each(holds)(
 		const started = now + 15000;
 		let time = started;
 		const credentials = providerStore(f.db);
-		const failed = reason === "failed retime" || reason === "delayed success";
+		const success = reason === "delayed success" || reason === "ignored retime";
+		const failed = success || reason === "failed retime" || reason === "failed fallback";
 		// The reversed clock case also proves a successful retime to the delayed handoff.
 		const delay = failed || reason === "clock reversed" ? 900 : 0;
 		if (failed)
 			await f.db.use((db) =>
 				db.run(
-					sql`CREATE TRIGGER no_retime BEFORE UPDATE OF started ON provider_start BEGIN SELECT RAISE(ABORT,'no'); END`,
+					reason === "ignored retime"
+						? sql`CREATE TRIGGER no_retime BEFORE UPDATE OF started ON provider_start BEGIN SELECT RAISE(IGNORE); END`
+						: sql`CREATE TRIGGER no_retime BEFORE UPDATE OF started ON provider_start BEGIN SELECT RAISE(ABORT,'no'); END`,
+				),
+			);
+		if (reason === "failed fallback")
+			await f.db.use((db) =>
+				db.run(
+					sql`CREATE TRIGGER no_fallback BEFORE UPDATE OF query_after ON provider_gate
+            WHEN NEW.query_after < ${started + 5000} BEGIN SELECT RAISE(ABORT,'no'); END`.inlineParams(),
 				),
 			);
 		// Delay the INSERT returning its numeric provider_start rowid.
@@ -120,7 +132,7 @@ test.each(holds)(
 						await credentials.save("toapis", "replacement", time, false, 1);
 					if (reason === "clock reversed") time--;
 					const queued = { object: "generation.task", model: "happywan", id, status: "queued" };
-					if (reason === "delayed success") return Response.json(queued);
+					if (success) return Response.json(queued);
 					if (reason === "depleted bucket")
 						return Response.json(queued, {
 							headers: {
@@ -140,9 +152,10 @@ test.each(holds)(
 			await jobs.close();
 		}
 		if (failed) await f.db.use((db) => db.run(sql`DROP TRIGGER no_retime`));
+		if (reason === "failed fallback") await f.db.use((db) => db.run(sql`DROP TRIGGER no_fallback`));
 		await f.reopenInstallation();
 		const sent = started + delay;
-		if (reason === "delayed success")
+		if (success)
 			expect(await imageJobStore(f.db).get(h.id)).toMatchObject({
 				state: "waiting",
 				read_token: null,
@@ -152,7 +165,7 @@ test.each(holds)(
 			await f.db.use((db) => db.get(sql`SELECT started FROM provider_start WHERE kind='query'`)),
 		).toEqual({ started: failed ? started : sent });
 		expect(await f.db.use((db) => nextProviderStart(db, "toapis", "query", sent))).toBe(
-			sent + (reason === "delayed success" ? 1000 : 90000),
+			sent + (success ? 1000 : 90000),
 		);
 	},
 );
