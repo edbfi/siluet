@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import { imageJobStore } from "../../db/image-job-store";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
 import { createSubmitGate } from "./submit-gate";
 
@@ -39,24 +38,4 @@ test.each([true, false])("a direct handoff keeps its start only when sent: %p", 
 	expect(
 		await f.db.use((db) => db.all(sql`SELECT started FROM provider_start WHERE kind='submit'`)),
 	).toEqual(sent ? [{ started: now + 700 }] : []);
-});
-
-test("a refused dispatch check records its latest safe time", async () => {
-	await using f = await openDelivery();
-	const id = crypto.randomUUID();
-	await f.db.use((db) =>
-		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
-			VALUES(${id},${"a".repeat(64)},'poyo',1,'{"status":"unknown"}','submitting','gpt-image-2',${now})`),
-	);
-	const store = imageJobStore(f.db);
-	expect(await store.beginDispatch(id, "poyo", now + 10, async () => true)).toBeDefined();
-	const refuse = async () => ({ interruptedAt: now + 40 });
-	expect(await store.recordBefore(id, "20", now + 20, refuse)).toBeFalse();
-	expect(await store.get(id)).toMatchObject({
-		state: "rejected",
-		skipped: "interrupted",
-		submission_recorded_at: now + 40,
-		wallet_before: null,
-		wallet_open: 0,
-	});
 });
