@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { active, jobUpdate, stateText } from "../../../../routes/jobs/presentation";
+import { galleryStagingStore } from "../../db/gallery-staging";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { createActivity } from "../activity/activity";
@@ -147,6 +148,8 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 		expect(await read()).toBe(true);
 		const completed = await current();
 		expect(completed).toMatchObject({ state: "completed", save_due: due });
+		const reserved = await galleryStagingStore(f.db).charges();
+		expect(reserved).toHaveLength(1);
 		const paused = {
 			...quiet,
 			page: "Completed · Download paused",
@@ -165,6 +168,7 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 			counts: ["1 failed"],
 		});
 		expect(await current()).toEqual(completed);
+		expect(await galleryStagingStore(f.db).charges()).toEqual(reserved);
 	});
 
 	test.each([
