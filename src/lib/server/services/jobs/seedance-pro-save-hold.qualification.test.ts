@@ -4,19 +4,16 @@ import { galleryStagingStore } from "../../db/gallery-staging";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore } from "../../db/save-intent";
-import { createActivity } from "../activity/activity";
 import { createAutoSave } from "../gallery/auto-save";
 import type { DeliveryFixture } from "../gallery/original-delivery.fixture";
 import { insert } from "../gallery/seedream-save.fixture";
 import { capture } from "../queue/contracts/original-delivery";
 import { sealSharedJob, validSharedClaim } from "../queue/contracts/shared-video-claim";
-import { selectedJobs } from "./job-snapshot";
 import {
 	acceptedTrial,
 	created,
 	day,
 	due,
-	finished,
 	openDelivery,
 	stampedSuite,
 	trackJobs,
@@ -201,50 +198,5 @@ stampedSuite("Seedance Pro Save hold", () => {
 		expect(await starts()).toEqual([]);
 		expect(f.calls).toEqual([]);
 		expect((await current()).pause_reason).toBeNull();
-	});
-
-	async function views(f: DeliveryFixture, id: string, at: number) {
-		const [job] = await f.db.use((db) => selectedJobs(db, [id], () => true, at));
-		const readability = providerStore(f.db).jobReadability;
-		const activity = createActivity(f.db, { read: () => undefined }, readability, () => at);
-		return { job, active: (await activity.read()).items[0] };
-	}
-
-	// Jobs and Activity disagree here. Reconcile them before a build exposes the trial.
-	test("a held Save shows as paused, then expired, in Jobs and as saving in Activity", async () => {
-		await using f = await openDelivery();
-		const { id, expectHeld } = await heldSave(f);
-		for (const [at, library] of [
-			[due, "paused"],
-			[due + 4 * day, "expired"],
-		] as const) {
-			const { job, active } = await views(f, id, at);
-			expect(job).toMatchObject({
-				state: "completed",
-				library,
-				canRefresh: false,
-				retryable: false,
-				tracking: "done",
-			});
-			expect(active).toMatchObject({ phase: "saving" });
-		}
-		await expectHeld();
-	});
-
-	test.each([
-		["failed", [], due],
-		["unsupported", [null, null], due],
-		["expired", undefined, due + 3 * day],
-	])("a completion without a Save intent shows as %s in Jobs only", async (library, files, at) => {
-		await using f = await openDelivery();
-		const { id, control, read } = await acceptedTrial(f);
-		control.reply = async () => {
-			control.time = at;
-			return finished(files);
-		};
-		expect(await read()).toBe(true);
-		const { job, active } = await views(f, id, control.time);
-		expect(job.library).toBe(library as typeof job.library);
-		expect(active).toBeUndefined();
 	});
 });

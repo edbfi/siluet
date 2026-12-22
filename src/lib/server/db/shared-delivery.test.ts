@@ -175,6 +175,31 @@ test("a stamped archive keeps even damaged Pro bindings out of ordinary Save", a
 	});
 });
 
+test("only a stamped archive lists a sent Pro trial as closed work", async () => {
+	await using f = await openDelivery();
+	// Every other build keeps the ordinary rule itself, not an equivalent one.
+	const ordinary = sharedRoutingSql(null);
+	expect(ordinary.listedWorkEnabled).toBe(ordinary.originalWorkEnabled);
+	const stamp = `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`;
+	const { listedWorkEnabled } = sharedRoutingSql(stamp);
+	const id = sharedReviewId(now);
+	await f.db.use(async (db) => {
+		for (const version of [2, 6, 7])
+			for (const state of ["submitting", "waiting", "running", "completed"]) {
+				const contract = JSON.stringify({
+					...(version === 6 && { candidateStamp: stamp }),
+					delivery: { version, issuer: "shared-original", kind: "single-video" },
+				});
+				const binding = `original-shared-single-v${version}:${"d".repeat(64)}`;
+				const row = await db.get(sql`WITH image_job(id,binding,contract,save_outcome,state) AS
+					(VALUES (${id},${binding},${contract},NULL,${state}))
+					SELECT ${listedWorkEnabled} AS listed FROM image_job`);
+				const listed = Number(version !== 6 || state === "submitting");
+				expect(row, `v${version} ${state}`).toEqual({ listed });
+			}
+	});
+});
+
 test("shared markers cannot reopen ordinary work under another UUID", async () => {
 	await using f = await openDelivery();
 	const id = sharedReviewId(now);

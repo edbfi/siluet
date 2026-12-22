@@ -8,7 +8,7 @@ import { extractCheckout } from "../../tests/browser/prepare-offline-fixture";
 import { chunk, defaultWorkers, runBatches, summarize } from "../test";
 
 const jobs = "src/lib/server/services/jobs";
-const expected = ["completion", "receipt", "save-hold", "status", "submit"].map(
+const expected = ["completion", "lists", "receipt", "save-hold", "status", "submit"].map(
 	(name) => `${jobs}/seedance-pro-${name}.qualification.test.ts`,
 );
 const checkout = resolve(import.meta.dir, "../..");
