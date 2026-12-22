@@ -150,6 +150,31 @@ test("only the owning archive routes a Pro job and keeps it out of paused cleanu
 	});
 });
 
+test("a stamped archive keeps even damaged Pro bindings out of ordinary Save", async () => {
+	await using f = await openDelivery();
+	const id = sharedReviewId(now);
+	const stamp = `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`;
+	const stamped = sharedRoutingSql(stamp);
+	const ordinary = sharedRoutingSql(null);
+	const digest = "d".repeat(64);
+	await f.db.use(async (db) => {
+		for (const version of [1, 2, 3, 4, 5, 6]) {
+			const contract = JSON.stringify({
+				...(version === 6 && { candidateStamp: stamp }),
+				delivery: { version, issuer: "shared-original", kind: "single-video" },
+			});
+			for (const suffix of [digest, "broken"]) {
+				const binding = `original-shared-single-v${version}:${suffix}`;
+				const result = await db.get(sql`WITH image_job(id,binding,contract,save_outcome) AS
+					(VALUES (${id},${binding},${contract},NULL))
+					SELECT ${stamped.saveIntentEnabled} AS stamped, ${ordinary.saveIntentEnabled} AS ordinary
+					FROM image_job`);
+				expect(result, binding).toEqual({ stamped: Number(version !== 6), ordinary: 1 });
+			}
+		}
+	});
+});
+
 test("shared markers cannot reopen ordinary work under another UUID", async () => {
 	await using f = await openDelivery();
 	const id = sharedReviewId(now);
