@@ -40,7 +40,8 @@ export function seedancePreloadReady() {
 	return !!bound && immutable(globalThis, key) === bound.record && current(bound.fetch);
 }
 
-export function fetchSeedanceFixture(url: string, init: BunFetchRequestInit) {
+export function fetchSeedanceFixture(url: string, init: BunFetchRequestInit, onSend?: () => void) {
 	if (!bound || !seedancePreloadReady()) throw new Error("Missing Seedance fixture preload.");
+	onSend?.();
 	return bound.fetch(url, init);
 }
