@@ -5,7 +5,7 @@ import {
 	extensionRevisionMarker,
 	isExtensionClaim,
 } from "../services/queue/contracts/seedance-extension";
-import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
+import { sharedClosed, sharedVersion } from "../services/queue/contracts/shared-video-binding";
 import { wanStatusProfile } from "../services/queue/contracts/wan-input";
 import type { ImageJob } from "./image-job-store";
 import { originalWorkEnabled, pairStoragePresent } from "./set-retry";
@@ -18,7 +18,10 @@ export function isExtensionRead(job: ImageJob) {
 
 export function jobStatusClosed(job: ImageJob, extensionTrial: boolean) {
 	return (
-		(sharedClosed(job) || (!extensionTrial && isExtensionClaim(job))) && !wanStatusProfile(job)
+		(sharedVersion(job.binding) === 6 ||
+			sharedClosed(job) ||
+			(!extensionTrial && isExtensionClaim(job))) &&
+		!wanStatusProfile(job)
 	);
 }
 

@@ -6,7 +6,7 @@ import type { CaptureBudget } from "../../gallery/capture";
 import { isProductionH3, isSharedOriginal } from "../review-signature";
 import type { VideoTarget } from "../video";
 import { hasOriginalClaim, permitsTrialDispatch } from "./original-claim";
-import { sharedClosed } from "./shared-video-binding";
+import { sharedClosed, sharedVersion } from "./shared-video-binding";
 import { validSharedClaim } from "./shared-video-claim";
 import { authenticH3Claim, type Signer } from "./single-claim";
 
@@ -35,6 +35,16 @@ export function videoDispatchProof(
 	);
 }
 
+// Identify trial requests before the unsigned dispatch shortcut. The signed
+// claim still has to match every field of a permitted request.
+export function isSeedanceTrialTarget(target: VideoTarget) {
+	return (
+		target.provider === "poyo" &&
+		target.body.model === "seedance-1.0-pro" &&
+		target.body.input.resolution === "1080p"
+	);
+}
+
 export function videoDispatchCheck(
 	id: string,
 	key: string,
@@ -46,6 +56,13 @@ export function videoDispatchCheck(
 	return async (tx: InstallationTransaction) => {
 		const job = await tx.get<DispatchJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
 		if (!job || job.provider !== target.provider || sharedClosed(job)) return false;
+		const trial = isSeedanceTrialTarget(target);
+		if (trial !== (isSharedOriginal(id) && sharedVersion(job.binding) === 6)) return false;
+		if (
+			trial &&
+			(job.batch_id !== null || (await tx.get(sql`SELECT 1 FROM draft_member WHERE job_id=${id}`)))
+		)
+			return false;
 		if (!hasOriginalClaim(job)) return !proof;
 		if (
 			(!isSharedOriginal(id) && target.provider !== "poyo") ||

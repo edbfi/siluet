@@ -58,9 +58,13 @@ import {
 	videoInputGuard,
 } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
-import { pairBindingPrefix, sharedClosed } from "../queue/contracts/shared-video-binding";
+import {
+	pairBindingPrefix,
+	sharedClosed,
+	sharedVersion,
+} from "../queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
-import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
+import { isSeedanceTrialTarget, videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { wanStatusProfile } from "../queue/contracts/wan-input";
 import { isOriginalVideoId, isSharedOriginal, reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
@@ -201,7 +205,11 @@ export function createJobTracking(
 	const adapters = jobAdapters(installation, read);
 	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
 	function downloadClosed(job: ImageJob) {
-		return sharedClosed(job) || (isExtensionClaim(job) && !extensionEnabled(installation));
+		return (
+			sharedVersion(job.binding) === 6 ||
+			sharedClosed(job) ||
+			(isExtensionClaim(job) && !extensionEnabled(installation))
+		);
 	}
 	function statusClosed(job: ImageJob) {
 		return jobStatusClosed(job, extensionEnabled(installation));
@@ -254,6 +262,10 @@ export function createJobTracking(
 
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
+		if (sharedVersion(job.binding) === 6) {
+			await store.finishWallet(job, null, now());
+			return;
+		}
 		const key = (await originalCredential(job))?.key;
 		const reviewed = isProductionOriginal(job.id);
 		const balance =
@@ -796,6 +808,7 @@ export function createJobTracking(
 				pair
 					? pairAllowed(tx, id, pair, started, time ?? now())
 					: !closed &&
+						!isSeedanceTrialTarget(target) &&
 						(await check(tx)) &&
 						!!(await tx.get(
 							sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,

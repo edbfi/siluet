@@ -735,3 +735,30 @@ test.each([
 	expect(seen.urls.some((url) => url.endsWith(`/api/generate/status/${task}`))).toBe(true);
 	expect(await tracker.list()).toMatchObject([{ state: "completed", operation: "text-to-video" }]);
 });
+
+test.each(["720p", "1080p"] as const)(
+	"unsigned Pro %s dispatch respects the trial boundary",
+	async (resolution) => {
+		const id = crypto.randomUUID();
+		const model = "seedance-1.0-pro";
+		await db.use((tx) =>
+			tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline,operation)
+				VALUES(${id},'binding','poyo',1,'{}','submitting',${now},${model},${now + 300000},'text-to-video')`),
+		);
+		const seen = calls();
+		const { jobs, store } = await studio(poyo(seen, () => new Response(null, { status: 401 })));
+		await store.save("poyo", "fixture-key", now, true, 0);
+		await jobs.dispatchVideo(id, "fixture-key", {
+			provider: "poyo",
+			body: {
+				model,
+				input: { prompt: "harbour", duration: 5, resolution, enable_safety_checker: false },
+			},
+		});
+		expect(seen.posts).toBe(resolution === "720p" ? 1 : 0);
+		if (resolution === "1080p") {
+			expect(seen.urls).toBeEmpty();
+			expect((await imageJobStore(db).get(id))?.skipped).toBe("interrupted");
+		}
+	},
+);
