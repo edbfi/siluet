@@ -47,6 +47,7 @@ async function views(f: DeliveryFixture, id: string, at: number) {
 		}
 		return {
 			page: [stateText(job), jobUpdate(job)].filter(Boolean).join(" · "),
+			library: job.library,
 			// The page keeps polling only while it shows work in progress.
 			busy: active(job, false),
 			counts: counted(group.counts),
@@ -56,7 +57,13 @@ async function views(f: DeliveryFixture, id: string, at: number) {
 		};
 	});
 }
-const quiet = { busy: false, filters: ["attention"], activity: [], recent: [] };
+const quiet = {
+	library: "none" as const,
+	busy: false,
+	filters: ["attention"],
+	activity: [],
+	recent: [],
+};
 
 async function restart(f: DeliveryFixture, at: number) {
 	await f.reopenInstallation();
@@ -72,6 +79,7 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 			if (draft) await addDraftMember(f, id);
 			expect(await views(f, id, sentAt)).toEqual({
 				page: "Submitting",
+				library: "none",
 				busy: true,
 				counts: ["1 submitting"],
 				filters: ["active"],
@@ -139,7 +147,12 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 		expect(await read()).toBe(true);
 		const completed = await current();
 		expect(completed).toMatchObject({ state: "completed", save_due: due });
-		const paused = { ...quiet, page: "Completed · Download paused", counts: ["1 paused"] };
+		const paused = {
+			...quiet,
+			page: "Completed · Download paused",
+			library: "paused" as const,
+			counts: ["1 paused"],
+		};
 		expect(await views(f, id, due)).toEqual(paused);
 		await restart(f, due + 1);
 		expect(await views(f, id, due + 1)).toEqual(paused);
@@ -148,23 +161,25 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 		expect(await views(f, id, due + 4 * day)).toEqual({
 			...quiet,
 			page: "Completed · Not saved · the provider link has expired",
+			library: "expired",
 			counts: ["1 failed"],
 		});
 		expect(await current()).toEqual(completed);
 	});
 
 	test.each([
-		["no file", [], due, "Completed", "failed"],
-		["two files", [null, null], due, "Completed", "failed"],
+		["no file", [], due, "Completed", "failed", "failed"],
+		["two files", [null, null], due, "Completed", "unsupported", "failed"],
 		[
 			"an expired file",
 			undefined,
 			due + 3 * day,
 			"Completed · Not saved · the provider link has expired",
+			"expired",
 			"completed",
 		],
 	] as const)("a completion with %s needs attention everywhere", async (...row) => {
-		const [, files, at, page, ending] = row;
+		const [, files, at, page, library, ending] = row;
 		await using f = await openDelivery();
 		const { id, control, read } = await acceptedTrial(f);
 		control.reply = async () => {
@@ -172,7 +187,7 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 			return finished(files);
 		};
 		expect(await read()).toBe(true);
-		const ended = { ...quiet, page, counts: ["1 failed"], recent: [ending] };
+		const ended = { ...quiet, page, library, counts: ["1 failed"], recent: [ending] };
 		expect(await views(f, id, at)).toEqual(ended);
 		await restart(f, at + 1);
 		expect(await views(f, id, at + 1)).toEqual(ended);
