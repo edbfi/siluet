@@ -12,6 +12,7 @@ import { reviewSignerIn } from "../../db/review-signature";
 import { createDraftBatches } from "../file-edit/draft-batches";
 import { inClaim } from "../file-edit/in-claim.fixture";
 import type { DraftTerms } from "../file-edit/numbered-copies";
+import { createAutoSave } from "../gallery/auto-save";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
 import { queryHolds } from "../jobs/query-holds";
 import { readSeedanceTrial } from "../jobs/seedance-status";
@@ -506,4 +507,37 @@ test("the regular build refuses a signed, due Pro status read before the credent
 	).toBeFalse();
 	expect(attempts).toEqual([]);
 	expect(await imageJobStore(f.db).get(id)).toEqual(due);
+});
+
+test("the regular build never checks a captured Pro file", async () => {
+	await using f = await openDelivery();
+	const { sign, id, time, accepted } = await signedTrial(f);
+	await f.db.use(async (db) => {
+		await db.run(sql`UPDATE image_job SET state='completed',skipped=NULL,completion_seen=1,poll_deadline=${time + 300000},
+ task_id=${accepted.task_id},submission_recorded_at=${time},contract=${accepted.contract} WHERE id=${id}`);
+		await db.run(sql`INSERT INTO gallery_original
+ (job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+ VALUES (${id},1,${"a".repeat(32)},${crypto.randomUUID()},'video',1,'1/2/3',${"b".repeat(64)},'pending',1,0)`);
+	});
+	const job = await imageJobStore(f.db).get(id);
+	if (!job) throw Error("Missing completed trial");
+	expect(sharedClaims(trial.stamp)(job, sign)).toBeTrue();
+	const files = () => f.db.use((db) => db.all(sql`SELECT * FROM gallery_original`));
+	const before = await files();
+	const refuse = async () => {
+		f.calls.push("request");
+		throw Error("Unexpected request");
+	};
+	f.worker = createAutoSave(f.db, {
+		now: () => time + 5000,
+		readability: providerStore(f.db).jobReadability,
+		readForSave: refuse,
+		transport: { resolve: refuse, request: refuse },
+	});
+	f.worker.start();
+	await f.worker.idle();
+	// The missing file shows that nothing opened it. A check would have recorded the loss.
+	expect(await files()).toEqual(before);
+	expect(await imageJobStore(f.db).get(id)).toEqual(job);
+	expect(f.calls).toEqual([]);
 });
