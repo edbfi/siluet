@@ -1,4 +1,4 @@
-import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMediaJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { layerOperation } from "../../../../shared/gallery/positioned-layers";
 import { imageCountFor } from "../../../../shared/media-catalog/image-counts";
 import {
@@ -56,7 +56,7 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 				});
 			}
 			if (reader === "held") return held;
-			const ext = isExtReferenceJob(job);
+			const ext = isExtMediaJob(job);
 			if (
 				ext &&
 				(business !== `siluet-${job.id}` ||
@@ -85,7 +85,8 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 				recovery?.frameInput || model === "wan2.6"
 					? await installation.use(availableReviewSignerIn)
 					: undefined;
-			const guard = ext ? videoInputGuard(job, signer) : wanDelivery(job, signer);
+			const guarded = ext ? videoInputGuard(job, signer) : undefined;
+			const guard = guarded ?? wanDelivery(job, signer);
 			const withholdOutput = guard !== undefined && !guard.distinctOutput;
 			// A damaged delivery contract can misstate audio presence in either direction.
 			const profile = !ext && withholdOutput ? wanStatusProfile(job) : undefined;
@@ -108,6 +109,7 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 							? undefined
 							: recovery?.strictMp4,
 				withholdOutput,
+				submittedFile: guarded?.submittedFile,
 				distinctOutput: guard
 					? guard.distinctOutput
 					: recovery?.frameInput

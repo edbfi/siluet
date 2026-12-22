@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMediaJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { isFresh } from "../../../shared/providers/inventory";
@@ -122,6 +122,8 @@ export type ResultDelivery =
 			expiresAt?: number;
 			extension?: ReturnType<typeof deliveryIdentity>;
 			guardedInput?: ReturnType<typeof deliveryIdentity>;
+			/** A dropped backup link was a clip or sound this job submitted. */
+			returnedBackup?: true;
 	  })
 	| SetDelivery
 	| PositionedDelivery;
@@ -635,7 +637,7 @@ export function createJobTracking(
 		// reservation without retaining a closure over the old signer.
 		const guardedInput = resultUrl && videoInputGuard(reserved, undefined);
 		// A successful lookup records the first task ID. Preserve the rest of the reservation.
-		const recovered = guardedInput && lookup && isExtReferenceJob(reserved);
+		const recovered = guardedInput && lookup && isExtMediaJob(reserved);
 		if (recovered && (!observation.taskId || observation.taskId !== saved.task_id)) return null;
 		const expiresAt =
 			deliveryExpiry !== null && (saved.expires_at === null || deliveryExpiry < saved.expires_at)
@@ -658,6 +660,8 @@ export function createJobTracking(
 											),
 										}
 									: observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
+								...(observation.kind === "observed" &&
+									observation.returnedBackup && { returnedBackup: true as const }),
 								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
 								...(isVideoJob(saved) && expiresAt !== null && { expiresAt }),

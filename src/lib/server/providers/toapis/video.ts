@@ -7,7 +7,11 @@ import { isSeedance2FrameModel } from "../../../shared/media-catalog/seedance-2-
 import { klingNegative } from "../../../shared/media-catalog/toapis/video/legacy-kling-frames";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
-import { validExtBody } from "../../../shared/video-studio/ext-body";
+import {
+	hasExtFiles,
+	validExtBody,
+	validExtMixedBody,
+} from "../../../shared/video-studio/ext-body";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	imageResultUrl,
@@ -301,8 +305,12 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			if (issuer && (!happyWan(body.model) || business !== null || privateTaskId))
 				return { kind: "rejected", reason: "validation" };
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
-			const extReference = isExtModel(body.model) && "reference_images" in body;
-			if (extReference && (!business || !validExtBody(body, body.model)))
+			const extFiles = isExtModel(body.model) && hasExtFiles(body);
+			const extReference = extFiles || (isExtModel(body.model) && "reference_images" in body);
+			if (
+				extReference &&
+				(!business || !(extFiles ? validExtMixedBody(body) : validExtBody(body, body.model)))
+			)
 				return { kind: "rejected", reason: "validation" };
 			const klingReference = isKling4Model(body.model) && "image_urls" in body;
 			const grokReference =
@@ -449,12 +457,15 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				withholdOutput = false,
 				strictMp4,
 				distinctOutput,
+				submittedFile,
 			}: {
 				container?: boolean;
 				requireUniqueLookup?: boolean;
 				flashEdit?: boolean;
 				withholdOutput?: boolean;
 				distinctOutput?: (url: unknown) => boolean;
+				/** Names a returned clip or sound, so Jobs can explain why nothing was saved. */
+				submittedFile?: (url: unknown) => boolean;
 				strictMp4?:
 					| "primary"
 					| "allow-fallback"
@@ -630,6 +641,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				candidate !== item &&
 				(rejectedOutput || !resultLinkUrl(resultUrl));
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput || rejectedEcho;
+			const returnedInput = guarded && !!candidate && !!submittedFile?.(candidate.url);
 			const billing = videoBilling(result.billing);
 			const tokens =
 				(extReference || strictEdit || extension || seedanceFrame || seedanceText) &&
@@ -642,6 +654,10 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				taskId: result.id,
 				...(happyExtension && happyWanUsage(result.usage)),
 				...(unsupportedVideoResult && { unsupportedVideoResult: true as const }),
+				...(returnedInput && { returnedInput: true as const }),
+				...(guarded &&
+					candidate &&
+					submittedFile?.(candidate.fallback_url) && { returnedBackup: true as const }),
 				state,
 				progress:
 					typeof result.progress === "number" &&

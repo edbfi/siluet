@@ -36,7 +36,7 @@ import {
 	sameQueueKey,
 } from "../media-catalog/queue-row";
 import { isSeedance2Frame } from "../media-catalog/seedance-2-frames";
-import { isExtModel, isExtReference } from "../media-catalog/seedance-ext";
+import { isExtMixed, isExtModel, isExtReference } from "../media-catalog/seedance-ext";
 import {
 	grokReferenceLimit,
 	isGrokMedia,
@@ -49,7 +49,7 @@ import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/t
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
-import { validExtBody } from "../video-studio/ext-body";
+import { hasExtFiles, validExtBody, validExtMixedBody } from "../video-studio/ext-body";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
 import { kling21Start, kling21StartTier, validKling21Start } from "../video-studio/kling21";
 import {
@@ -478,14 +478,15 @@ export function estimateDerivedPrice(
 		(isExtModel(rowModel) || isExtModel(rateModel)) &&
 		(mode === "image-reference-to-video" ||
 			row.rateKey?.endsWith(":image-reference-to-video") ||
-			Object.hasOwn(input, "reference_images"))
+			mode === "multimodal-reference-to-video" ||
+			row.rateKey?.endsWith(":multimodal-reference-to-video") ||
+			Object.hasOwn(input, "reference_images") ||
+			hasExtFiles(input))
 	) {
-		if (
-			!isExtReference(row.key) ||
-			row.rateKey !== `${rowModel}:image-reference-to-video` ||
-			!validExtBody(input, rowModel)
-		)
-			return unknown("unsupported-input");
+		const valid = isExtMixed(row.key)
+			? validExtMixedBody(input)
+			: isExtReference(row.key) && validExtBody(input, rowModel);
+		if (row.rateKey !== `${rowModel}:${mode}` || !valid) return unknown("unsupported-input");
 		return unknown(isPricingClock(nowMs) ? "unsupported-model" : "invalid-clock");
 	}
 	if (rowModel === kling21Start.model || rateModel === kling21Start.model) {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
-import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMediaJob, isExtMixedJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { parseReferenceUrl } from "../../shared/image-studio/references";
 import { isWan26Generation, wanMediaAddress } from "../../shared/media-catalog/toapis-wan26";
@@ -12,6 +12,7 @@ import {
 import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
+import { mediaFile } from "../services/queue/contracts/media-file";
 import { protectsPoyoInput, videoInputGuard } from "../services/queue/contracts/poyo-input";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
@@ -96,7 +97,7 @@ const tracksRedirects = (job: ImageJob) =>
 	isExtensionClaim(job) ||
 	isSharedOriginal(job.id) ||
 	protectsPoyoInput(job) ||
-	isExtReferenceJob(job) ||
+	isExtMediaJob(job) ||
 	isWan26Generation(videoKey(job));
 
 async function redirectGuard(db: Reader, job: ImageJob) {
@@ -119,10 +120,13 @@ function distinctLinks(
 	return accepted;
 }
 
-const redirectDigest = (keys: Keys, url: string) => keys.digest(wanMediaAddress(new URL(url)));
+// Seedance 2.5 Ext's mixed requests exclude a redirector whatever its signature. Every other
+// operation keeps the query.
+const redirectDigest = (keys: Keys, url: string, job?: ImageJob) =>
+	keys.digest(job && isExtMixedJob(job) ? mediaFile(new URL(url)) : wanMediaAddress(new URL(url)));
 
-function blocked(history: History, keys: Keys, url: string) {
-	return !Array.isArray(history) && history.redirects?.includes(redirectDigest(keys, url));
+function blocked(history: History, keys: Keys, url: string, job: ImageJob) {
+	return !Array.isArray(history) && history.redirects?.includes(redirectDigest(keys, url, job));
 }
 
 const valid = (value: number) => Number.isSafeInteger(value) && value >= 0;
@@ -417,7 +421,7 @@ function prepare(
 			position > 100 ||
 			(role !== "primary" && role !== "alternate") ||
 			!safeUrl(url) ||
-			blocked(stored, keys, url)
+			blocked(stored, keys, url, job)
 		)
 			continue;
 		const address = rememberAddress(
@@ -449,6 +453,7 @@ async function excludeRedirects(
 	job: ImageJob,
 	urls: readonly string[],
 	closeItem: boolean,
+	returnedInput: boolean,
 ) {
 	// Save can learn of a redirect after the job row changed. The window
 	// authenticates the original task and binding for this denial-only write.
@@ -471,7 +476,7 @@ async function excludeRedirects(
 	if (closeItem || wanExclusionFailed(installation, job.id)) window.cutoff = 0;
 	const history = historyFields(JSON.parse(window.history));
 	const redirects = new Set(history.redirects);
-	for (const url of urls) redirects.add(redirectDigest(keys, url));
+	for (const url of urls) redirects.add(redirectDigest(keys, url, job));
 	if (redirects.size > 32) throw Error("Full redirect history");
 	// Drop any matching ciphertext and change its signed head. Restoring
 	// an earlier window alone must not undo the exclusion on Refresh.
@@ -482,7 +487,7 @@ async function excludeRedirects(
 		if (!row.ciphertext) continue;
 		if (window.cutoff !== 0) {
 			const url = keys.decrypt(linkData(row), row.ciphertext);
-			if (!redirects.has(redirectDigest(keys, url))) continue;
+			if (!redirects.has(redirectDigest(keys, url, job))) continue;
 		}
 		await tx.run(sql`UPDATE job_result_link SET ciphertext=NULL,seal=NULL
 			WHERE job_id=${job.id} AND position=${row.position} AND role=${row.role}`);
@@ -490,7 +495,11 @@ async function excludeRedirects(
 		delete heads[slotKey(row)].revision;
 	}
 	window.heads = JSON.stringify(heads);
-	window.history = JSON.stringify({ ...history, redirects: [...redirects] });
+	window.history = JSON.stringify({
+		...history,
+		redirects: [...redirects],
+		...(returnedInput && { returnedInput: true as const }),
+	});
 	await sealWindow(tx, job.id, window, keys);
 }
 
@@ -501,12 +510,19 @@ export async function blockWanRedirects(
 	job: ImageJob,
 	urls: readonly string[],
 	role: Slot["role"] = "primary",
+	returnedInput = false,
 ): Promise<void> {
 	if (!urls.length || !tracksRedirects(job)) return;
 	// A disclosure may already be queued on the installation connection.
 	const finish = holdWanRedirects(installation, job.id);
 	try {
-		await persistWanRedirects(installation, job, urls, role === "primary" && isExtensionClaim(job));
+		await persistWanRedirects(
+			installation,
+			job,
+			urls,
+			role === "primary" && isExtensionClaim(job),
+			returnedInput,
+		);
 	} catch {
 		finish(limit(job).deadline);
 		throw Error("Could not save result link exclusions.");
@@ -519,12 +535,14 @@ async function persistWanRedirects(
 	job: ImageJob,
 	urls: readonly string[],
 	closeItem: boolean,
+	returnedInput: boolean,
 ) {
 	await installation.use(async (db) => {
 		try {
-			await db.transaction((tx) => excludeRedirects(tx, installation, job, urls, closeItem), {
-				behavior: "immediate",
-			});
+			await db.transaction(
+				(tx) => excludeRedirects(tx, installation, job, urls, closeItem, returnedInput),
+				{ behavior: "immediate" },
+			);
 		} catch {
 			// Restoring the original binding must not reopen an observed redirect.
 			// The stable job ID can close disclosure even if its proof is damaged.
@@ -532,6 +550,32 @@ async function persistWanRedirects(
 			wanCutoffSaved(installation);
 		}
 	});
+}
+
+/**
+ * The redirectors Save must refuse on Seedance 2.5 Ext's mixed requests, from the signed history
+ * Jobs reads. A history that cannot be authenticated gives no answer, so nothing is saved. Neither
+ * does a job whose links Jobs closed because an exclusion was lost or could not be stored, even
+ * when only this session knows it. A missing window may have held an exclusion, unless its first
+ * write is known to have failed.
+ */
+export async function redirectExclusions(installation: Installation, job: ResultJob) {
+	const { window, closed } = await installation.use(async (db) => {
+		const window = await readWindow(db, job.id);
+		const cutoff = await readCutoff(db, job.id);
+		const lost = !window && !cutoff?.covers_first;
+		return { window, closed: lost || window?.cutoff === 0 || cutoff?.deadline === 0 };
+	});
+	if (closed || job.link_expires_at === 0 || wanExclusionFailed(installation, job.id)) return;
+	if (!window) return { excludes: () => false, returnedInput: false };
+	using crypto = resultCrypto(installation);
+	const keys = await crypto.forJob(job, window.origin);
+	if (!keys || window.seal !== keys.sealHistory(historyData(window))) return;
+	const history = historyFields(JSON.parse(window.history));
+	return {
+		excludes: (url: string) => !!blocked(history, keys, url, job),
+		returnedInput: history.returnedInput === true,
+	};
 }
 
 async function closeWanLinks(db: Pick<Reader, "get">, current: SQL, end: number) {
@@ -928,7 +972,7 @@ export function resultLinkStore(
 				if (slot || redirects || pair) {
 					try {
 						url = keys.decrypt(linkData(row), ciphertext);
-						if (!safeUrl(url) || (distinct && !distinct(url)) || blocked(history, keys, url))
+						if (!safeUrl(url) || (distinct && !distinct(url)) || blocked(history, keys, url, job))
 							return { metadata };
 					} catch {
 						return { metadata };

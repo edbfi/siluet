@@ -2,6 +2,11 @@
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
 import {
+	type ExtMediaCounts,
+	isExtMediaCounts,
+	isExtMediaJob,
+	isExtMixed,
+	isExtMixedJob,
 	isExtReference,
 	isExtReferenceJob,
 	issuedExtLimit,
@@ -76,7 +81,12 @@ import {
 import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
 import { contracts, contractsFor } from "./contracts/adapters";
 import { type frameInputProof, requiresInputProof, signsReferences } from "./contracts/frame-input";
-import { issuedKlingLimits, issuedMini, issuedReferenceLimit } from "./contracts/issued-references";
+import {
+	issuedExtMixed,
+	issuedKlingLimits,
+	issuedMini,
+	issuedReferenceLimit,
+} from "./contracts/issued-references";
 import { issuedClips } from "./contracts/poyo-input-v2";
 
 const { adapter: poyoVideoAdapter, statusRoute } = contracts.poyo.video;
@@ -288,7 +298,7 @@ export function toapisVideoJobContract(
 	}: {
 		references?: number;
 		referenceLimit?: number;
-		mediaCounts?: SeedanceMediaCounts | HappyWanMediaCounts;
+		mediaCounts?: SeedanceMediaCounts | HappyWanMediaCounts | ExtMediaCounts;
 		/** Decision 2: no business ID; the job reads only by its acknowledged task ID. */
 		uncorrelated?: true;
 		/**
@@ -372,6 +382,11 @@ export function contractRecovery(contract: string | null) {
 							rowDigest: stored.rowDigest,
 							revision: stored.revision,
 							referenceLimit: stored.referenceLimit,
+						}),
+						...(isExtMixed(stored.operationKey) && {
+							rowDigest: stored.rowDigest,
+							revision: stored.revision,
+							mediaCounts: stored.mediaCounts,
 						}),
 						references: stored.references,
 					},
@@ -901,9 +916,10 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 			contract.shared === undefined &&
 			isSeedanceImageAudioCounts(mediaCounts, issuedMini)
 		);
-	if (mediaCounts !== undefined) return false;
+	const mixed = isExtMixed(key);
+	if (mediaCounts !== undefined && !mixed) return false;
 	// A damaged count must not interrupt billing reads. distinctFrameOutput checks it before delivery.
-	if (isExtReference(key))
+	if (isExtReference(key) || mixed)
 		return (
 			contract.recovery === undefined &&
 			contract.container === undefined &&
@@ -947,6 +963,24 @@ export function contractMediaCounts(contract: string | null): SeedanceMediaCount
 			: undefined;
 	} catch {
 		return undefined;
+	}
+}
+
+/** The role counts a stored Seedance 2.5 Ext mixed contract holds, or undefined, never throwing. */
+export function contractExtCounts(
+	contract: string | null,
+	job: VideoJobIdentity,
+): ExtMediaCounts | undefined {
+	if (contract === null || !isExtMixedJob(job)) return;
+	try {
+		const stored = JSON.parse(contract) as StoredContract | null;
+		return stored &&
+			matchesToapisVideo(stored, job) &&
+			isExtMediaCounts(stored.mediaCounts, issuedExtMixed)
+			? stored.mediaCounts
+			: undefined;
+	} catch {
+		return;
 	}
 }
 
@@ -1065,7 +1099,7 @@ export function contractReader(
 			(toapisImage && isToapisMuseImage(job?.model)) ||
 			(media === "video" &&
 				(standardJob ||
-					(job && isExtReferenceJob({ provider, ...job })) ||
+					(job && isExtMediaJob({ provider, ...job })) ||
 					isKlingReferenceJob(provider, job)))
 			? "held"
 			: "shipped";

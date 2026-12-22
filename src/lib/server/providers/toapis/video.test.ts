@@ -963,6 +963,35 @@ describe("Seedance Ext image references", () => {
 		expect(calls).toBe(0);
 	});
 
+	test("a body with clips or sounds but no images is still held to Ext's closed form", async () => {
+		const { reference_images: _, ...scalars } = body;
+		const clips = [{ url: "http://clips.example.org/1.mp4", role: "reference_video" }];
+		const sounds = [{ url: "https://sounds.example.org/1.mp3", role: "reference_audio" }];
+		const files = { ...scalars, video_with_roles: clips };
+		let calls = 0;
+		const adapter = createToapisVideo(async () => {
+			calls++;
+			return Response.json({ ...envelope, model });
+		});
+		expect(await adapter.submit("fixture", files, business)).toMatchObject({ kind: "accepted" });
+		expect(calls).toBe(1);
+		for (const [invalid, id] of [
+			[files, null],
+			[{ ...files, callback_url: "https://me.example.org" }, business],
+			[{ ...files, model: "seedance-2-ext" }, business],
+			[{ ...files, seconds: 15 }, business],
+			[{ ...files, reference_images: [] }, business],
+			[{ ...files, video_with_roles: [{ ...clips[0], role: "first_frame" }] }, business],
+			[{ ...files, audio_with_roles: [{ ...sounds[0], url: clips[0].url }] }, business],
+			[{ ...scalars, audio_with_roles: sounds }, business],
+		] as const)
+			expect(await adapter.submit("fixture", invalid, id)).toEqual({
+				kind: "rejected",
+				reason: "validation",
+			});
+		expect(calls).toBe(1);
+	});
+
 	const clip = { url: "https://cdn.example.net/clip.mp4" };
 	const video = { type: "video", data: [clip] };
 	const read = (result: unknown, guard = true, lookup = false) =>

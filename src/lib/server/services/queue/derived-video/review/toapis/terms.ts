@@ -1,4 +1,4 @@
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMedia, isExtMixed } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { seedreamEligibilityNote } from "../../../../../../shared/image-studio/seedream-options";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
 import { isFlashFrame } from "../../../../../../shared/media-catalog/flash-frames";
@@ -87,14 +87,21 @@ function operationWording(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
-	if (isExtReference(row.key)) {
-		const count = Array.isArray(input?.reference_images) ? input.reference_images.length : 0;
+	if (isExtMedia(row.key)) {
+		const sent = (wire: string) => {
+			const list = input?.[wire];
+			return Array.isArray(list) ? list.length : 0;
+		};
+		const mixed = isExtMixed(row.key);
+		const count = sent("reference_images");
+		const counted = (n: number, name: string) => n && `${n} ${name}${n === 1 ? "" : "s"}`;
 		const source = admittedText[row.key.model];
 		return {
 			samePath: [
 				"Seedance 2.5 Ext is the offline representative for image references and recovery.",
 				row.key.model === "seedance-2-ext" &&
 					"Seedance 2 Ext shares this path without an individual lifecycle check.",
+				mixed && "Clips and sounds use the same request, recovery and Save checks.",
 				`ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}).`,
 			]
 				.filter(Boolean)
@@ -102,10 +109,21 @@ function operationWording(
 			evidence: row.page && { url: source.page, date: row.page.accessed, title: source.title },
 			routing:
 				"ToAPIs receives the full links, including signed queries. Siluet never opens them. After a lost reply, use Check submission in Jobs. Siluet checks the business ID and never resubmits.",
-			framing:
-				"Images guide the clip. ToAPIs does not guarantee acceptance of repeats or how the order affects the result.",
+			framing: mixed
+				? "The references guide the result. ToAPIs states no length, size or format for clips and sounds, and does not guarantee acceptance of repeats or how the order affects the result. Siluet does not save a returned link that matches a clip or sound you submitted. If ToAPIs returns a copy of one from a new address, Siluet cannot tell it from a result."
+				: "Images guide the clip. ToAPIs does not guarantee acceptance of repeats or how the order affects the result.",
 			scalarOptions: [
-				`720p · Size ${input?.size} · ${input?.seconds} seconds · ${count} reference image${count === 1 ? "" : "s"}.`,
+				`720p · Size ${input?.size} · ${input?.seconds} seconds · ${
+					mixed
+						? [
+								counted(count, "image"),
+								counted(sent("video_with_roles"), "video"),
+								counted(sent("audio_with_roles"), "audio file"),
+							]
+								.filter(Boolean)
+								.join(", ")
+						: `${count} reference image${count === 1 ? "" : "s"}`
+				}.`,
 			],
 			references: null,
 			d4: [...(d4Wording("toapis", row.d4) ?? []), seedreamEligibilityNote],

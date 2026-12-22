@@ -10,6 +10,9 @@ import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-
 
 type Key = { provider?: string; model?: string; route?: string; operation?: string | null };
 
+/** Seedance 2.5 Ext's images, clips and sounds together. */
+export const issuedExtMixed = { image: 30, video: 10, audio: 10 } as const;
+
 /** Seedance 2 Mini's references by medium. Its images can go beside its audio. */
 export const issuedMini = { image: 9, video: 3, audio: 3 } as const;
 

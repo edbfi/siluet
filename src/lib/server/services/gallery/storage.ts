@@ -1,7 +1,7 @@
 import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMediaJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import { permitsExtension } from "../../db/extension-read";
 import * as items from "../../db/gallery-items";
@@ -103,7 +103,7 @@ export async function syncDirectory(path: string) {
 
 /** Re-authenticate the exact delivery in the same transaction that checks its writer. */
 async function guardedOutput(tx: Write, job: ImageJob) {
-	const ext = isExtReferenceJob(job);
+	const ext = isExtMediaJob(job);
 	if (
 		!job.task_id ||
 		job.business_id !== (ext ? `siluet-${job.id}` : null) ||
@@ -113,14 +113,15 @@ async function guardedOutput(tx: Write, job: ImageJob) {
 		!job.save_attempt
 	)
 		return;
-	const output = videoInputGuard(job, await availableReviewSignerIn(tx))?.distinctOutput;
+	const guard = videoInputGuard(job, await availableReviewSignerIn(tx));
+	const output = guard?.distinctOutput;
 	if (
 		!output ||
 		!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
 		AND state='completed' AND save_attempt=${job.save_attempt} AND save_hold IS NULL AND ${currentCredential}`))
 	)
 		return;
-	return output;
+	return { output, submittedFile: guard.submittedFile };
 }
 
 export function galleryStorage(installation: Installation, record?: RecordEvent) {

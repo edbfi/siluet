@@ -1,5 +1,5 @@
 import { isSeedance2Text } from "#lib/shared/media-catalog/seedance-2-frames.ts";
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMedia, isExtMixed, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
 import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
@@ -36,6 +36,7 @@ import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
 import { signsReferences } from "../contracts/frame-input";
 import {
+	issuedExtMixed,
 	issuedKlingLimits,
 	issuedMini,
 	issuedReferenceLimit,
@@ -59,7 +60,7 @@ export function usesEstimateTerms(key: QueueKey) {
 export type DerivedVideoRequest = {
 	readonly derivedVideo: true;
 	readonly key: QueueKey<VideoQueueOperation>;
-	readonly draft: DerivedVideoDraft & { referenceAudioUrls?: string[] };
+	readonly draft: DerivedVideoDraft;
 	readonly acceptUnknown: boolean;
 	/**
 	 * A separate transfer or Save acceptance, present only on submit and
@@ -91,6 +92,13 @@ const frameLimit = 2;
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
 const maxOptions = 64;
+
+const extFiles = { referenceVideos: "video", referenceAudioUrls: "audio" } as const;
+const isLinks = (value: unknown, min: number, max: number) =>
+	Array.isArray(value) &&
+	value.length >= min &&
+	value.length <= max &&
+	Array.from(value).every((link) => typeof link === "string" && link.length <= maxLinkLength);
 
 const plain = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" &&
@@ -139,8 +147,22 @@ export function parseDerivedVideoRequest(
 			? issuedClips(key)
 			: undefined;
 	const happyLinks = plain(key) && isToapisHappyWanReference(key);
+	// Images can be empty here. Every list that is present stays within its issued ceiling.
+	const mixed = plain(key) && isExtMixed(key);
+	const mixedLists =
+		mixed && plain(draft) ? Object.keys(extFiles).filter((k) => Object.hasOwn(draft, k)) : [];
+	if (
+		mixed &&
+		(!plain(draft) ||
+			!mixedLists.length ||
+			!isLinks(draft.references, 0, issuedExtMixed.image) ||
+			!mixedLists.every((k) =>
+				isLinks(draft[k], 1, issuedExtMixed[extFiles[k as keyof typeof extFiles]]),
+			))
+	)
+		return null;
 	const referenced =
-		!guidance && (happyLinks || poyoReferences || imageLinks || referenceKind !== null);
+		!mixed && !guidance && (happyLinks || poyoReferences || imageLinks || referenceKind !== null);
 	const standard = plain(key) && isHappyWanReference(key);
 	const miniAudio = referenceKind === "image-audio";
 	const audio =
@@ -195,6 +217,7 @@ export function parseDerivedVideoRequest(
 					framed ||
 					happyLinks ||
 					imageLinks ||
+					mixed ||
 					referenceKind !== null))
 		) ||
 		typeof key.model !== "string" ||
@@ -208,17 +231,19 @@ export function parseDerivedVideoRequest(
 			(typeof draft.referenceVideo !== "string" || draft.referenceVideo.length > maxLinkLength)) ||
 		!exactly(
 			draft,
-			guidance
-				? videoDraftKeys
-				: clips
-					? [...referenceDraftKeys, "referenceVideos"]
-					: audio
-						? [...mediaKeys, "referenceAudio"]
-						: multiAudio
-							? multiAudioDraftKeys
-							: referenced && klingReferences(key)
-								? klingDraftKeys(referenceDraftKeys, draft)
-								: mediaKeys,
+			mixed
+				? [...referenceDraftKeys, ...mixedLists]
+				: guidance
+					? videoDraftKeys
+					: clips
+						? [...referenceDraftKeys, "referenceVideos"]
+						: audio
+							? [...mediaKeys, "referenceAudio"]
+							: multiAudio
+								? multiAudioDraftKeys
+								: referenced && klingReferences(key)
+									? klingDraftKeys(referenceDraftKeys, draft)
+									: mediaKeys,
 		) ||
 		(referenced &&
 			(!Array.isArray(draft.references) ||
@@ -257,7 +282,7 @@ export function parseDerivedVideoRequest(
 		(action !== "submit" ||
 			(referenceKind !== "image-audio" &&
 				!isSeedance2Text(key) &&
-				!isExtReference(key) &&
+				!isExtMedia(key) &&
 				!isHappyWanKey(key) &&
 				!usesEstimateTerms(operationKey)) ||
 			typeof value.acceptTerms !== "boolean")

@@ -18,6 +18,7 @@ import {
 	type ImageJob,
 	isReadPaused,
 	type JobState,
+	returnedInputOutcome,
 	type StatusNote,
 	unsupportedImageOutcome,
 } from "../../db/image-job-store";
@@ -313,10 +314,14 @@ export function summarizeJob(
 	const unsupportedSet =
 		library === "unsupported" && (isKlingSet(job) || contractSetSave(job.contract) !== null);
 	const malformedImage = library === "unsupported" && job.save_outcome === unsupportedImageOutcome;
+	const returnedInput =
+		(library === "unsupported" || library === "failed") &&
+		job.save_outcome === returnedInputOutcome;
 	let note: StatusNote | null = job.pause_reason;
 	if (library === "unsupported" && job.operation === layerOperation) note = "unsupported-layers";
 	else if (unsupportedSet) note = "unsupported-image-set";
 	else if (malformedImage) note = "unsupported-image-result";
+	else if (returnedInput) note = "returned-input";
 	else if (pairGuidance?.kind === "key") note = "credential-changed";
 	else if (statusClosed && !pairNote(note)) note = null;
 	else if (!statusClosed && (job.task_id || lookupPending) && !readable)

@@ -1,9 +1,9 @@
-import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMediaJob, isExtMixed } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { wanMediaAddress } from "../../../../shared/media-catalog/toapis-wan26";
 import type { ImageJob } from "../../../db/image-job-store";
 import { contractReader, contractRecovery } from "../contract";
 import { reviewIdV4, type reviewSigner } from "../review-signature";
-import { distinctFrameOutput } from "./frame-input";
+import { distinctFrameOutput, submittedFile } from "./frame-input";
 import { isPoyoInputV2, matchesInputCount, poyoInputSeconds } from "./poyo-input-v2";
 import { wanDelivery } from "./wan-input";
 
@@ -41,7 +41,7 @@ export function protectsPoyoInput(job: Identity & Pick<Job, "binding">) {
 }
 
 export function requiresSaveInputProof(job: Identity & Pick<Job, "binding">) {
-	return protectsPoyoInput(job) || isExtReferenceJob(job);
+	return protectsPoyoInput(job) || isExtMediaJob(job);
 }
 
 // The contract fixes the roles and counts, while the binding can vary by batch member.
@@ -168,8 +168,17 @@ function distinctPoyoOutput(job: Job, sign: Sign | undefined) {
 }
 
 /** An absent guard means ordinary delivery. A guard without a predicate withholds media. */
-export function videoInputGuard(job: Job, sign: Sign | undefined) {
-	if (isExtReferenceJob(job)) {
+export function videoInputGuard(
+	job: Job,
+	sign: Sign | undefined,
+):
+	| {
+			distinctOutput: ((value: unknown) => boolean) | undefined;
+			/** Names a returned clip or sound, on the operation that explains one. */
+			submittedFile?: (value: unknown) => boolean;
+	  }
+	| undefined {
+	if (isExtMediaJob(job)) {
 		const input =
 			sign && contractReader(job.contract, "video", job.provider, job) === "current"
 				? contractRecovery(job.contract)?.frameInput
@@ -177,6 +186,10 @@ export function videoInputGuard(job: Job, sign: Sign | undefined) {
 		return {
 			distinctOutput:
 				input && distinctFrameOutput(sign, job.id, input.key, input.proof, input.references, input),
+			...(input &&
+				isExtMixed(input.key) && {
+					submittedFile: submittedFile(sign, job.id, input.key, input.proof, undefined, input),
+				}),
 		};
 	}
 	return protectsPoyoInput(job)
