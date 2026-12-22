@@ -70,7 +70,10 @@ export async function submitSeedanceTrial(
 			return false;
 		}
 	}
-	if (!(await store.beginDispatch(id, "poyo", started, current))) return;
+	async function checkDispatch(tx: InstallationTransaction) {
+		return (await current(tx)) || { interruptedAt: latest };
+	}
+	if (!(await store.beginDispatch(id, "poyo", started, checkDispatch))) return;
 	const interrupt = (tx: InstallationTransaction) =>
 		skipImageSend(tx, id, "interrupted", latest, null);
 	const allowed = () => live() && advance(now());
@@ -91,7 +94,7 @@ export async function submitSeedanceTrial(
 	const valid = advance(recorded);
 	if (
 		!(await store.recordBefore(id, sample, latest, (tx) =>
-			valid ? current(tx) : Promise.resolve(false),
+			valid ? checkDispatch(tx) : Promise.resolve(false),
 		))
 	)
 		return;

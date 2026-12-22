@@ -442,6 +442,20 @@ export async function skipImageSend(
 		submission_recorded_at=${now},wallet_open=0,retry_state=NULL WHERE id=${id} AND file_phase IS NULL AND state='submitting' AND submission_recorded_at IS NULL`);
 }
 
+type DispatchCheck = (tx: InstallationTransaction) => Promise<boolean | { interruptedAt: number }>;
+
+async function checkDispatch(
+	tx: InstallationTransaction,
+	id: string,
+	now: number,
+	check: DispatchCheck,
+) {
+	const allowed = await check(tx);
+	if (allowed === true) return true;
+	await skipImageSend(tx, id, "interrupted", allowed === false ? now : allowed.interruptedAt, null);
+	return false;
+}
+
 export function imageJobStore(installation: Installation, clock: () => number = Date.now) {
 	const { use } = installation;
 	const links = resultLinkStore(installation, clock);
@@ -497,7 +511,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			id: string,
 			provider: ProviderId,
 			now: number,
-			check?: (tx: InstallationTransaction) => Promise<boolean>,
+			check?: DispatchCheck,
 			pair?: PairDispatch,
 		) {
 			return use((db) =>
@@ -528,10 +542,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						AND file_phase IS NULL AND ${pair ? sql`1` : originalWorkEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))}
 						RETURNING id`);
 						if (!job) return;
-						if (check && !(await check(tx))) {
-							await skipImageSend(tx, id, "interrupted", now, null);
-							return;
-						}
+						if (check && !(await checkDispatch(tx, id, now, check))) return;
 						if (provider !== "poyo") return job;
 						// Replacement keys can still debit the same wallet. An uncertain send
 						// stays open because the provider's terminal outcome is unverified.
@@ -543,12 +554,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			);
 		},
 
-		recordBefore(
-			id: string,
-			balance: string | null,
-			now: number,
-			check?: (tx: InstallationTransaction) => Promise<boolean>,
-		) {
+		recordBefore(id: string, balance: string | null, now: number, check?: DispatchCheck) {
 			const write = (db: Pick<StudioDatabase, "run">) =>
 				db.run(sql`UPDATE image_job SET wallet_before=${balance},
 				wallet_before_at=${balance === null ? null : now}
@@ -558,12 +564,9 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						if (await check(tx)) {
-							await write(tx);
-							return true;
-						}
-						await skipImageSend(tx, id, "interrupted", now, null);
-						return false;
+						if (!(await checkDispatch(tx, id, now, check))) return false;
+						await write(tx);
+						return true;
 					},
 					{ behavior: "immediate" },
 				),

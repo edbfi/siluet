@@ -632,7 +632,7 @@ Accept only exact URL strings. Copy and validate the request before calling the 
 
 **Standalone Pro submission in tests, 2026-12-22 (council).** Direct tests can now exercise 1080p through Jobs in a disposable stamped copy. Keep the stamp unset in all builds and Queue proofs withheld. Require a signed standalone request and the current readable credential for both the opening balance and submission. Recheck access after reserving the start and check the clock, shutdown and preload at handoff. Release the database before waiting for a reply.
 
-A failed balance read leaves the sample unknown. A local refusal interrupts the job and withdraws any unsent start. Once sent, keep the start and settle the signed receipt even after withdrawal. Never repeat an uncertain submission. Keep status and downloads closed. A rejection closes the wallet interval without a sample. An accepted or uncertain submission can overlap later jobs indefinitely because the charge is unresolved.
+An invalid start time leaves the claim unstarted. Recovery marks it unknown. A failed balance read leaves the sample unknown. A local refusal interrupts the job and withdraws any unsent start. Once sent, keep the start and settle the signed receipt even after withdrawal. Never repeat an uncertain submission. Keep status and downloads closed. A rejection closes the wallet interval without a sample. An accepted or uncertain submission can overlap later jobs indefinitely because the charge is unresolved.
 
 ### Wide video measurements
 
