@@ -8,7 +8,7 @@ import { startProviderFixtures } from "../fixtures/provider-connections";
 import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { claimOwner, signInOwner } from "./owner-session";
-import { composePair } from "./pair-composer";
+import { composePair, key } from "./pair-composer";
 import { test } from "./studio-test";
 import { pollBuild } from "./wide-qualification";
 
@@ -28,6 +28,7 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 	let image: Uint8Array<ArrayBuffer>;
 	let reply: Record<string, unknown> | null = null;
 	let calls: string[] = [];
+	const media = Promise.withResolvers<void>();
 	const provider = startProviderFixtures(async (request, path) => {
 		calls.push(`${request.method} ${path}`);
 		if (path === "/toapis/video-models")
@@ -35,6 +36,7 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 		if (path === "/toapis/video-submit") return Response.json({ ...task, status: "queued" });
 		if (path.startsWith("/toapis/video-status/") && reply)
 			return Response.json({ ...task, ...reply });
+		if (path.startsWith("/media/")) await media.promise;
 		if (path === "/media/video")
 			return new Response(Bun.file(video), { headers: { "Content-Type": "video/mp4" } });
 		if (path === "/media/image")
@@ -55,6 +57,23 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 		} finally {
 			await page.goto("about:blank");
 			await server.stop();
+		}
+	}
+	// Settings warns while a pair needs its key and refuses a change sent without the warning.
+	async function refusesKeyChanges(origin: string, replacement: string) {
+		for (const action of ["Remove key", "Replace key"]) {
+			await page.goto(`${origin}/settings/providers/toapis`);
+			const seen = page.locator('input[name="jobWarning"][value="seen"]');
+			await expect(seen).toHaveCount(2);
+			await expect(page.locator("#job-key-warning")).toContainText("Jobs still need this key.");
+			await seen.evaluateAll((inputs) => {
+				for (const input of inputs) input.remove();
+			});
+			if (action === "Replace key")
+				await page.getByLabel("API key", { exact: true }).fill(replacement);
+			const change = page.waitForResponse((r) => r.request().method() === "POST");
+			await page.getByRole("button", { name: action, exact: true }).click();
+			expect(await (await change).json()).toMatchObject({ type: "failure", status: 409 });
 		}
 	}
 	async function stored() {
@@ -100,21 +119,7 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 			await button.click();
 			const { jobId } = await (await queued).json();
 			await expect.poll(() => calls.at(-1)).toBe("POST /toapis/video-submit");
-			// Settings warns while the pair is active and refuses a change sent without the warning.
-			for (const action of ["Remove key", "Replace key"]) {
-				await page.goto(`${origin}/settings/providers/toapis`);
-				const seen = page.locator('input[name="jobWarning"][value="seen"]');
-				await expect(seen).toHaveCount(2);
-				await expect(page.locator("#job-key-warning")).toContainText("Jobs still need this key.");
-				await seen.evaluateAll((inputs) => {
-					for (const input of inputs) input.remove();
-				});
-				if (action === "Replace key")
-					await page.getByLabel("API key", { exact: true }).fill("replacement-key");
-				const change = page.waitForResponse((r) => r.request().method() === "POST");
-				await page.getByRole("button", { name: action, exact: true }).click();
-				expect(await (await change).json()).toMatchObject({ type: "failure", status: 409 });
-			}
+			await refusesKeyChanges(origin, "replacement-key");
 			expect(calls.at(-1)).toBe("POST /toapis/video-submit");
 			return jobId as string;
 		});
@@ -164,6 +169,11 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 			},
 		};
 		await studio(queued.next_read_at, async (origin) => {
+			// The pair is finished but both files still wait on their downloads. The same key
+			// would get a new revision, so entering it again needs the warning too.
+			await expect.poll(() => calls.length).toBe(3);
+			await refusesKeyChanges(origin, key);
+			media.resolve();
 			await page.goto(`${origin}/jobs/${id}`);
 			await expect(files).toHaveText(labels, { timeout: 20_000 });
 			await page.goto(`${origin}/jobs?filter=saved`);
@@ -192,6 +202,7 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 		expect(calls).toEqual([]);
 		expect(await stored()).toEqual(saved);
 	} finally {
+		media.resolve();
 		await provider.stop();
 		await rm(home, { recursive: true, force: true });
 	}
