@@ -383,11 +383,9 @@ test("a refused recovery snapshot sends nothing and leaves the one read for a la
 	await using f = await openDelivery();
 	await claimOwner(f.db, "owner", digest, now);
 	const h = await setup(f);
-	const { id, controls, jobs, saves } = h;
+	const { id, controls, jobs, saves, checkModels } = h;
 	const tracker = jobs.pairWorker;
 	if (!tracker || !jobs.recoverPair || !jobs.retryPair) throw Error("Missing guarded actions");
-	const checkModels = (at: number) =>
-		f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${at}`));
 	const lapse = {
 		resolve: async () => {
 			await checkModels(1);

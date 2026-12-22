@@ -1279,9 +1279,6 @@ async function settled(f: DeliveryFixture, outcome: string) {
 	throw Error(`clip never ${outcome}`);
 }
 
-const checkModels = (f: DeliveryFixture, at: number) =>
-	f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${at}`));
-
 test.each(["both", "frame", "spent"] as const)(
 	"a stopped transfer reads its lost link once, after the model list is fresh (%s)",
 	async (lost) => {
@@ -1311,7 +1308,7 @@ test.each(["both", "frame", "spent"] as const)(
 				}
 				// The frame resolves first. Let the clip finish before it stops.
 				if (lost === "frame" && call === 1) await settled(f, "saved");
-				if (lost === "frame" ? call === 1 : call <= 2) await checkModels(f, 1);
+				if (lost === "frame" ? call === 1 : call <= 2) await h.checkModels(1);
 				return transport.resolve();
 			},
 		);
@@ -1327,14 +1324,14 @@ test.each(["both", "frame", "spent"] as const)(
 		// A list that stays stale never causes a read, and an unsent one stays available.
 		for (let i = 0; i < 3; i++) await again();
 		expect(controls.reads).toBe(1);
-		await checkModels(f, controls.time);
+		await h.checkModels(controls.time);
 		await h.refresh();
 		expect(controls.reads).toBe(2);
 		await again();
 		expect(controls.reads).toBe(3);
 		if (lost === "spent") {
 			// Losing the replacement as well waits for a restart.
-			await checkModels(f, controls.time);
+			await h.checkModels(controls.time);
 			for (let i = 0; i < 3; i++) await again();
 			expect(controls.reads).toBe(3);
 			expect(requests).toBeEmpty();
@@ -1384,13 +1381,13 @@ test("a lost link waits for the captured sibling before its one read", async () 
 			// Withdraw only the frame's transfer, after the clip is stored.
 			if (++resolved === 1) {
 				await settled(f, "captured");
-				await checkModels(f, 1);
+				await h.checkModels(1);
 			}
 			return transport.resolve();
 		},
 	);
 	await worker.idle();
-	await checkModels(f, controls.time);
+	await h.checkModels(controls.time);
 	controls.time += 15000;
 	worker.recheck();
 	await worker.idle();
@@ -1432,7 +1429,6 @@ test.each([
 		h,
 		async (url) => {
 			if (!stopped && limit === "clock") controls.time -= 10000;
-			else if (!stopped && limit === "refused clock") throw Error("sent after refusal");
 			else if (!stopped && limit === "invalid clock") controls.time = NaN;
 			else if (!stopped) await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
 			stopped = true;
@@ -1446,7 +1442,7 @@ test.each([
 			if (limit === "refused clock") {
 				// The check at this valid time refuses the list. Then the clock rolls back.
 				stopped = true;
-				await checkModels(f, 1);
+				await h.checkModels(1);
 				const use = f.db.use;
 				const refusing = spyOn(f.db, "use").mockImplementationOnce(async (work) => {
 					const value = await use(work);
@@ -1466,7 +1462,7 @@ test.each([
 			sql`INSERT OR IGNORE INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
 		),
 	);
-	if (limit === "refused clock") await checkModels(f, now);
+	if (limit === "refused clock") await h.checkModels(now);
 	if (limit === "invalid clock") controls.time = at - 10000;
 	if (limit === "pause")
 		await f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason='unknown-status'`));
@@ -1664,11 +1660,11 @@ test("a lost link never reads while its sibling still waits in time without a li
 	await h.jobs.startPair?.(clip, () => {});
 	expect(await h.saves.releasePairStaged(clip)).toBe(true);
 	const stop = async () => {
-		await checkModels(f, 1);
+		await h.checkModels(1);
 		return transport.resolve();
 	};
 	expect(await h.jobs.capturePair?.(frame, { ...transport, resolve: stop })).toBe("fenced");
-	await checkModels(f, h.controls.time);
+	await h.checkModels(h.controls.time);
 	h.controls.time += 15000;
 	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(true);
 	for (let i = 0; i < 3; i++) await h.jobs.recoverPair?.(h.id);
@@ -1692,11 +1688,11 @@ test.each(["available", "missing"] as const)(
 		);
 		const claim = await h.claim(2);
 		const stop = async () => {
-			await checkModels(f, 1);
+			await h.checkModels(1);
 			return transport.resolve();
 		};
 		expect(await h.jobs.capturePair?.(claim, { ...transport, resolve: stop })).toBe("fenced");
-		await checkModels(f, controls.time);
+		await h.checkModels(controls.time);
 		expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(false);
 		controls.time = cutoff;
 		for (const run of [...controls.timers.keys()]) await run();

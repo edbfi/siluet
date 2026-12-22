@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
 import { imageStagingLimit } from "../../db/gallery-staging";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { firstPairWork } from "../../db/pair-completion";
@@ -223,11 +222,9 @@ test("removing a file with an unsent recovery read leaves one for a later Downlo
 	await using f = await openDelivery();
 	await using t = await removed(f);
 	const { h, controls, remove, option } = t;
-	const { id, jobs, saves } = h;
+	const { id, jobs, saves, checkModels } = h;
 	const tracker = jobs.pairWorker;
 	if (!tracker) throw Error("Missing pair worker");
-	const checkModels = (at: number) =>
-		f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${at}`));
 	const again = async () => {
 		const signature = (await option())?.signature;
 		if (!signature) throw Error("Expected Download again");

@@ -13,7 +13,7 @@ import {
 	type PairWriter,
 	pendingSlot,
 } from "../../db/pair-staging";
-import { saveBackoff, saveTryLimit } from "../../db/save-retry";
+import { saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { pairCaptures } from "../gallery/pair-capture";
@@ -58,10 +58,11 @@ export function pairHandoffs(
 ) {
 	const enabled = () => !closed() && fixtureEnabled();
 	const pending = new Map<string, Pending>();
-	// One startup snapshot, one recovery read per job. A pending classification
+	// Files without a link, from the startup snapshot or a transfer that lost its
+	// link since. Each job gets one recovery read. A pending classification
 	// or retirement cannot trigger a read until its damage retry commits.
 	const eligible = new Map<string, number>();
-	const startup = new Map<string, Map<1 | 2, Reopened>>();
+	const unlinked = new Map<string, Map<1 | 2, Reopened>>();
 	// A lost link shares that one read. Losing its replacement grants no other.
 	const spent = new Set<string>();
 	// A live completion can race startup. It already had its observation.
@@ -73,17 +74,17 @@ export function pairHandoffs(
 		for (const row of rows) {
 			const id = row.job_id;
 			if (exclude.has(id) || !validPairGeneration(row.generation, row.cause)) continue;
-			const positions = startup.get(id) ?? new Map<1 | 2, Reopened>();
+			const positions = unlinked.get(id) ?? new Map<1 | 2, Reopened>();
 			positions.set(row.position, { ...row });
-			startup.set(id, positions);
+			unlinked.set(id, positions);
 			if (row.revision === null) eligible.set(id, 0);
 		}
 	}
 	function take(id: string, snapshot?: RecoverySnapshot) {
 		// A later intent cannot inherit this read. A newly classified position
 		// must also still own the exact rank committed for its damage retry.
-		const positions = startup.get(id);
-		startup.delete(id);
+		const positions = unlinked.get(id);
+		unlinked.delete(id);
 		const at = eligible.get(id) ?? 0;
 		const accepted =
 			eligible.delete(id) &&
@@ -110,7 +111,7 @@ export function pairHandoffs(
 		for (const id of pending.keys()) discard(id);
 		live = undefined;
 		eligible.clear();
-		startup.clear();
+		unlinked.clear();
 	}
 	// Keep both destinations reserved for the observation while either
 	// primary remains live. Only the next cutoff needs a timer.
@@ -133,7 +134,7 @@ export function pairHandoffs(
 			discard(id);
 			// A reply cannot join a live entry, so wait until the sibling's link is gone.
 			if (entry.lost.size && !spent.has(id)) {
-				startup.set(id, entry.lost);
+				unlinked.set(id, entry.lost);
 				eligible.set(id, entry.latest);
 			}
 			return;
@@ -167,12 +168,12 @@ export function pairHandoffs(
 		);
 		return (queue: PairQueue, time: number, retained: ReadonlyMap<string, number>) => {
 			if (!enabled() || !Number.isSafeInteger(time)) return;
-			// Startup revisions are only removed after the initial snapshot.
-			for (const [id, positions] of startup) {
+			// Revisions from startup are only removed after the initial snapshot.
+			for (const [id, positions] of unlinked) {
 				for (const [position, row] of positions)
 					if (row.revision !== null && retained.get(row.revision) !== row.generation)
 						positions.delete(position);
-				if (!positions.size) startup.delete(id);
+				if (!positions.size) unlinked.delete(id);
 			}
 			const jobs = new Map(queue.map((item) => [item.job.id, item]));
 			for (const { entry, position, source } of existing) {
@@ -281,12 +282,10 @@ export function pairHandoffs(
 					});
 					return;
 				}
-				// A scan earlier than this settlement cannot see its row, and would drop the link.
-				const settled =
-					result?.kind === "deferred" ? result.due - (saveBackoff[snapshot.tries] ?? 0) : 0;
+				// A scan earlier than the settlement cannot see its row, and would drop the link.
 				if (
 					result?.kind === "deferred" &&
-					current(entry, position, Math.max(entry.latest, now(), settled))
+					current(entry, position, Math.max(entry.latest, now(), result.settledAt))
 				) {
 					entry.urls.set(position, {
 						url: cached.url,
@@ -336,7 +335,7 @@ export function pairHandoffs(
 			if (!enabled()) return false;
 			// Recovery reserves and consumes this snapshot in one installation.use.
 			// A Refresh or a crashed reader's token cannot spend it.
-			const row = startup.get(job.id)?.get(position);
+			const row = unlinked.get(job.id)?.get(position);
 			if (row?.revision === revision && row.generation === generation && row.cause === cause)
 				return time >= (eligible.get(job.id) ?? 0);
 			const entry = pending.get(job.id);
@@ -352,7 +351,7 @@ export function pairHandoffs(
 		},
 		bind(id: string, revision: string, slot: PairSlot, floor: number) {
 			const entry = pending.get(id);
-			const row = startup.get(id)?.get(slot.position);
+			const row = unlinked.get(id)?.get(slot.position);
 			if (
 				enabled() &&
 				row?.revision === revision &&
