@@ -13,6 +13,8 @@ import { createDraftBatches } from "../file-edit/draft-batches";
 import { inClaim } from "../file-edit/in-claim.fixture";
 import type { DraftTerms } from "../file-edit/numbered-copies";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
+import { queryHolds } from "../jobs/query-holds";
+import { readSeedanceTrial } from "../jobs/seedance-status";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
 import {
@@ -352,8 +354,7 @@ test("a changed trial row rolls back before the draft is admitted", async () => 
 	expect(f.calls).toBeEmpty();
 });
 
-test("a matching Pro stamp grants only the requested use of the signed claim", async () => {
-	await using f = await openDelivery();
+async function signedTrial(f: DeliveryFixture) {
 	const sign = await f.db.use(reviewSignerIn);
 	const q = await queue(f, { seedanceTrial: () => trial });
 	const live = request();
@@ -371,12 +372,6 @@ test("a matching Pro stamp grants only the requested use of the signed claim", a
 		submission_recorded_at: null,
 		skipped: null,
 	};
-	const rejected = {
-		...job,
-		skipped: null,
-		rejection: "quota" as const,
-		submission_recorded_at: time,
-	};
 	const taskSeal = sign("shared-single-video-task-v1", stored.seal, "saved-task", time);
 	const accepted = {
 		...pending,
@@ -384,6 +379,18 @@ test("a matching Pro stamp grants only the requested use of the signed claim", a
 		task_id: "saved-task",
 		submission_recorded_at: time,
 		contract: JSON.stringify({ ...stored, taskSeal }),
+	};
+	return { sign, id, job, stored, time, pending, accepted };
+}
+
+test("a matching Pro stamp grants only the requested use of the signed claim", async () => {
+	await using f = await openDelivery();
+	const { sign, id, job, stored, time, pending, accepted } = await signedTrial(f);
+	const rejected = {
+		...job,
+		skipped: null,
+		rejection: "quota" as const,
+		submission_recorded_at: time,
 	};
 	const target = {
 		provider: "poyo",
@@ -460,4 +467,43 @@ test("a matching Pro stamp grants only the requested use of the signed claim", a
 	]) {
 		expect(verify(pending, sign, { ...dispatch, ...change })).toBeFalse();
 	}
+});
+
+test("the regular build refuses a signed, due Pro status read before the credential", async () => {
+	await using f = await openDelivery();
+	const { sign, id, time, accepted } = await signedTrial(f);
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET state='waiting',skipped=NULL,poll_deadline=${time + 300000},updated_at=${time},
+ task_id=${accepted.task_id},submission_recorded_at=${time},next_read_at=${time + 5000},
+ contract=${accepted.contract} WHERE id=${id}`),
+	);
+	const due = await imageJobStore(f.db).get(id);
+	if (!due) throw Error("Missing acknowledged job");
+	expect(sharedClaims(trial.stamp)(due, sign)).toBeTrue();
+	const attempts: string[] = [];
+	expect(
+		await readSeedanceTrial(
+			{
+				installation: f.db,
+				fixture: {
+					enabled: () => true,
+					request: () => {
+						attempts.push("request");
+						return null;
+					},
+				},
+				credential: async () => {
+					attempts.push("credential");
+					return { key: "fixture-key", revision: due.revision };
+				},
+				closed: () => false,
+				now: () => time + 5000,
+				random: () => 0,
+				holdQuery: queryHolds(),
+			},
+			due,
+		),
+	).toBeFalse();
+	expect(attempts).toEqual([]);
+	expect(await imageJobStore(f.db).get(id)).toEqual(due);
 });

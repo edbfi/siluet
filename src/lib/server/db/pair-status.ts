@@ -3,7 +3,13 @@ import type { TaskObservation } from "../providers/image-job";
 import { pairCompletion } from "../providers/toapis/video/happywan-pair";
 import type { statusUpdate } from "../services/jobs/observation";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
-import { cycleSpan, type ImageJob, isReadPaused } from "./image-job-store";
+import {
+	automaticDue,
+	automaticStatusClose,
+	cycleSpan,
+	type ImageJob,
+	isReadPaused,
+} from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import type { resultLinkStore } from "./job-result-links";
@@ -23,7 +29,7 @@ import type { PairAgainAuthorization, PairRetryAuthorization } from "./pair-retr
 import { admitPairRetry, pairRetryDecision } from "./pair-retry-admission";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
-import { cycleAt, nextCheckAt, readAllowedAt, readAllowedAtSql } from "./status-cycle";
+import { nextCheckAt, readAllowedAt, readAllowedAtSql } from "./status-cycle";
 
 // The signed task and the original listing must still agree at both writes.
 // No single-video status or Save permission is granted by this fixture.
@@ -73,26 +79,6 @@ function clockAllowsRead(now: number) {
 	return sql`(updated_at IS NULL OR (typeof(updated_at)='integer' AND updated_at BETWEEN 0 AND ${now}))`;
 }
 
-function automaticDue(job: ImageJob, now: number) {
-	const ack = job.submission_recorded_at;
-	const due = job.next_read_at;
-	if (
-		(job.state !== "waiting" && job.state !== "running") ||
-		(job.pause_reason !== null && job.pause_reason !== "temporary") ||
-		job.video_poll_deadline !== null ||
-		ack === null ||
-		!Number.isSafeInteger(ack) ||
-		ack < 0 ||
-		now < ack ||
-		due === null ||
-		!Number.isSafeInteger(due) ||
-		due < 0 ||
-		!Number.isSafeInteger(now)
-	)
-		return null;
-	return due;
-}
-
 export async function automaticPairAt(
 	db: Pick<InstallationTransaction, "get" | "all">,
 	job: ImageJob,
@@ -102,14 +88,6 @@ export async function automaticPairAt(
 	if (due === null) return null;
 	const gate = await manualPairReadAt(db, job, now);
 	return gate === undefined ? null : nextCheckAt(cycleSpan(job), due, now, gate);
-}
-
-function automaticClose(job: ImageJob, now: number) {
-	const due = automaticDue(job, now);
-	if (due === null || due > now) return null;
-	// cycleSpan uses the signed video acknowledgement and rejects an unsafe retention end.
-	const span = cycleAt(cycleSpan(job), now);
-	return span?.open ? span.closesAt : null;
 }
 
 function automaticFields(job: ImageJob, due: number | null) {
@@ -133,7 +111,7 @@ export async function reservePairRead(
 		hold <= 0
 	)
 		return null;
-	const closesAt = purpose === "automatic" ? automaticClose(job, now) : undefined;
+	const closesAt = purpose === "automatic" ? automaticStatusClose(job, now) : undefined;
 	if (closesAt === null) return null;
 	const checkedAt = await readableListing(tx, job, now);
 	if (
