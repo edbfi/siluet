@@ -1,6 +1,7 @@
 import { checkH3Measurement } from "./h3-measurement";
 
 type Suite = {
+	file?: string;
 	suites?: Suite[];
 	specs: {
 		title: string;

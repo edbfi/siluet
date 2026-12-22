@@ -88,16 +88,18 @@ try {
 		.text();
 	console.log(log.trimEnd());
 	checkWideVerifier(log, source, invocation);
-	for (const mode of ["shared-control", "shared-video", "pair-candidate"]) {
+	for (const [mode, name] of [
+		["shared-control", "SILUET_WIDE_CONTROL"],
+		["shared-video", "SILUET_WIDE_CANDIDATE"],
+		["pair-candidate", "SILUET_PAIR_CANDIDATE"],
+	] as const) {
 		// Standalone runs also need the ordinary build normally supplied by qualify.sh.
-		if (mode === "shared-control" && process.env.SILUET_WIDE_CONTROL) continue;
-		const target = join(scratch, mode);
+		if (mode === "shared-control" && process.env[name]) continue;
+		// qualify.sh names the other two so the pair journeys can reuse them.
+		const target = process.env[name] || join(scratch, mode);
+		process.env[name] = target;
 		await mkdir(target);
 		await Bun.$`bun tests/browser/prepare-capture-fixture-build.ts ${target} ${commit} ${mode}`;
-		if (mode === "pair-candidate") process.env.SILUET_PAIR_CANDIDATE = target;
-		else
-			process.env[mode === "shared-control" ? "SILUET_WIDE_CONTROL" : "SILUET_WIDE_CANDIDATE"] =
-				target;
 	}
 	const frames = join(scratch, "frames");
 	await mkdir(frames);
