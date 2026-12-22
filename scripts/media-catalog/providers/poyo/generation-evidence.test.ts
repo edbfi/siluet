@@ -5,6 +5,7 @@ import { happyWanEvidence } from "./happywan";
 import { klingEvidenceFor } from "./kling4";
 
 const catalogV4 = "c7802b7344fb80d3abf1051a8ed880d0ac4dbc25667fa559991e53f367005d80";
+const catalogV5 = "c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f";
 
 // Restore the v3 catalog and eight changed Alibaba sections. Every other component,
 // including the schema and manual pins, must retain its prior evidence.
@@ -29,14 +30,14 @@ function previousMakerEvidence() {
 	return { ...evidence, catalog: catalogV4 };
 }
 
-test("HappyWan restores v4 with its catalog alone and v3 with the earlier maker sections", () => {
+test("HappyWan restores v5 and v4 with their catalogs alone and v3 with the earlier maker sections", () => {
 	expect(sha256(canonicalJson(previousMakerEvidence()))).toBe(
 		"1a0256fa8f2ae7fa5a4a71e6b7676b7f63a54908aaccaa1289e67eb17548d64f",
 	);
 	expect(sha256(canonicalJson({ ...happyWanEvidence, catalog: catalogV4 }))).toBe(
 		"0221e256978949349df79e5dc3cf72406091ad274229ff45f3eb2068f97162a8",
 	);
-	expect(sha256(canonicalJson(happyWanEvidence))).toBe(
+	expect(sha256(canonicalJson({ ...happyWanEvidence, catalog: catalogV5 }))).toBe(
 		"1ccf324a7b1f4ecc5cdcf26bc7a49ebaaaf83880d5debf545e5f8bf831e8a461",
 	);
 });

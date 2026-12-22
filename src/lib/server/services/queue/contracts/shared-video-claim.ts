@@ -10,10 +10,12 @@ import { generationV2 } from "./happywan-generation-v2";
 import { generationV3 } from "./happywan-generation-v3";
 import { generationV4 } from "./happywan-generation-v4";
 import { generationV5 } from "./happywan-generation-v5";
+import { generationV7 } from "./happywan-generation-v7";
 import {
 	matchesSeedanceGeneration,
 	seedanceEnvelope,
 	type seedanceProfile,
+	seedanceRevision,
 	seedanceStamp,
 } from "./seedance-generation-v6";
 import { activeSeedanceStamp, checkBuildStamp, sharedVersion } from "./shared-video-binding";
@@ -187,6 +189,7 @@ const readers = {
 		4: { "single-video": generationV4, set: null, layer: null },
 		5: { "single-video": generationV5, set: null, layer: null },
 		6: { "single-video": seedanceEnvelope, set: null, layer: null },
+		7: { "single-video": generationV7, set: null, layer: null },
 	},
 } as const;
 
@@ -254,6 +257,7 @@ function verifySharedClaim(job: ImageJob, sign: Sign, use: Use, stamp: string | 
 				(job.state === "submitting" && recorded !== null) ||
 				!isDeepStrictEqual(stored, {
 					...single[6]["single-video"],
+					revision: seedanceRevision(stored.revision),
 					candidateStamp: stored.candidateStamp,
 					delivery: profile,
 					inputTags: [],

@@ -11,7 +11,7 @@ import {
 } from "./coverage";
 import { deriveRows, pinned } from "./derive";
 import { checkWanGuidance } from "./providers/poyo/verification";
-import catalogSource from "./sources/poyo-695a325.json";
+import catalogSource from "./sources/poyo-51e1b35.json";
 
 const rows = deriveRows();
 const row = (model: string) => {

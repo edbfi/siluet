@@ -36,8 +36,8 @@ import type {
 } from "../../../../src/lib/shared/media-catalog/schema";
 import { kling21Host, klingO3Guide } from "../../sources/first-frame-pages.json";
 import pageReviews from "../../sources/page-reviews.json";
-import type catalog from "../../sources/poyo-695a325.json";
-import openapi from "../../sources/poyo-openapi-2026-12-19.json";
+import type catalog from "../../sources/poyo-51e1b35.json";
+import openapi from "../../sources/poyo-openapi-2026-12-22.json";
 
 type Entry = (typeof catalog.entries)[number];
 

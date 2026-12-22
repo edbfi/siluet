@@ -147,8 +147,8 @@ export const ideogramMaskEvidence = {
 	operation: "localized-mask-image-edit",
 	route: "POST /api/generate/submit",
 	catalog: {
-		revision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
-		sha256: "c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f",
+		revision: "51e1b3557cb54ff486c8781af96f687e151aa3b3",
+		sha256: "047873bdbf987b9389bf57bdc62b45b9c329c1d4c30fc60cbf10cf2daf545936",
 	},
 	inputs: ideogram["ideogram-v4.6-edit"],
 	spec: "/api-manual/image-series/ideogram-v4-6-edit.json",

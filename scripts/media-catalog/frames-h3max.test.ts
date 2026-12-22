@@ -131,7 +131,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("e14037b780f34c4facfb45ec5029cad4b105d1a3a3eb18493e0ac81bcf3b526d");
+		).toBe("f5ad863036cf7229d61a00f456bd403fb0fc7bb6e4286492edeff96b62530667");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

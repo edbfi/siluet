@@ -36,9 +36,9 @@ const referenceQuotes = {
 // A catalog-only re-pin must reproduce the prior digest with the old catalog hash.
 // Changes to the reviewed evidence require requalification.
 const qualifiedEvidence = {
-	text: "dae0136996e47a1486092d1d1ba363a3024678edb70986f85eaf971e617f0fd5",
-	frames: "5ea8be6d91081f4570741a24a4db6a04b742e163c8a4927086eb8ee7591fb536",
-	references: "e249cf7b8cb99e19a29cc1a9bd8857b6fed7f4ed47aa765954b5b6a86e65f684",
+	text: "bb7b4a460fc1c423c7206cde5d41734b388ab2aaed5f1b623d6cd976434729aa",
+	frames: "276d7965ee603154c9082e8837022b38a654233add525f6c21312fc32f9a0951",
+	references: "bb9b1868ca07b91d61752465afcc2450119f2c487c1c59c51425d969848ba3c6",
 };
 export function klingEvidenceFor(operation: string) {
 	const { model, manual, api, status, guide, frames, references, prompt } = kling4Evidence;

@@ -94,7 +94,7 @@ test("the sealed H3 claim keeps the exact reviewed terms without the prompt or c
 	expect(terms).toMatchObject({
 		operationKey: h3MaxOperation.key,
 		adapter: "poyo-video-v1",
-		revision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
+		revision: "51e1b3557cb54ff486c8781af96f687e151aa3b3",
 		manual: "eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
 		delivery: {
 			revision: "h3-max-original-v1",

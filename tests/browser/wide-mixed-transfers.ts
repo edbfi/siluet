@@ -262,7 +262,7 @@ export async function checkWideClaims(
 				expect(originals).toEqual([]);
 				continue;
 			}
-			expect(job.binding).toMatch(/^original-shared-single-v5:[0-9a-f]{64}$/);
+			expect(job.binding).toMatch(/^original-shared-single-v7:[0-9a-f]{64}$/);
 			expect(contract).toMatchObject({
 				inputTags: [],
 				seal: expect.stringMatching(/^[0-9a-f]{64}$/),

@@ -6,8 +6,8 @@ export const translator = {
 	model: "poyo-ai/image-translator",
 	operation: "image-translation",
 	catalog: {
-		revision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
-		sha256: "c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f",
+		revision: "51e1b3557cb54ff486c8781af96f687e151aa3b3",
+		sha256: "047873bdbf987b9389bf57bdc62b45b9c329c1d4c30fc60cbf10cf2daf545936",
 	},
 	basis: "81b8ddc10139cbd3e4750dc7d5a2ccd3f862b6ab3ab784bb62f350481e61c9ac",
 	input: "ec93b6abe075900a126f64d2300ed92daa84613716d090e4b817cf36f06d9973",

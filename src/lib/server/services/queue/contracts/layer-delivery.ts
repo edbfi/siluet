@@ -15,8 +15,8 @@ import {
 
 // The row binds the schemas, price basis and provider guide, upload and status evidence.
 // Keep this reading independent of future catalog pins for jobs already issued.
-const rowDigest = "032604dacf06329b3b36008dd743246171d8561801841a3abdec943ec1eb00e5";
-const evidence = "7ee7dba69c52100ba98339d55b54286c64c52f17257b9b35fc402ff7e4eedfed";
+const rowDigest = "0e74c3d2f1bd9639a343436ba7bb5e7c06fbad23d3c8a9758b019521086ea7c3";
+const evidence = "a33cd3323d75f4d781daae6d35b77041d14639a136b08c46160ee9a440acf331";
 export const earlierLayerPins = Object.freeze([
 	Object.freeze({
 		revision: earlierRevisions[0],
@@ -27,6 +27,11 @@ export const earlierLayerPins = Object.freeze([
 		revision: earlierRevisions[1],
 		rowDigest: "501d8b827df3a811478bee2eefe546caa6d2f4beabb054cb1815dc3a1ac72ab3",
 		evidence: "6d6b3d3653cb6999d86cba47bbf51b2a2cb3e001871958ee41b4b1afc3bbddae",
+	}),
+	Object.freeze({
+		revision: earlierRevisions[2],
+		rowDigest: "032604dacf06329b3b36008dd743246171d8561801841a3abdec943ec1eb00e5",
+		evidence: "7ee7dba69c52100ba98339d55b54286c64c52f17257b9b35fc402ff7e4eedfed",
 	}),
 ]);
 const settings = {

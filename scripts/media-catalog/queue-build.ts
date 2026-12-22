@@ -150,8 +150,8 @@ import {
 import { guidePages } from "./providers/poyo/row-sources";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-695a325.json";
-import openapi from "./sources/poyo-openapi-2026-12-19.json";
+import catalog from "./sources/poyo-51e1b35.json";
+import openapi from "./sources/poyo-openapi-2026-12-22.json";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

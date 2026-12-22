@@ -22,7 +22,7 @@ import { productionSeedream, qualifiedSeedream } from "./seedream-delivery";
 import { authenticProductionClaim } from "./single-claim";
 import { videoDispatchCheck, videoDispatchProof } from "./video-dispatch";
 
-const current = "695a32515d1b52cfe63fbdee6c81f557e9e06205";
+const current = "51e1b3557cb54ff486c8781af96f687e151aa3b3";
 
 // SHA-256 of exact signed JSON, including field order and notices.
 const history = [
@@ -52,6 +52,20 @@ const history = [
 			pair: "2a7ca8c92135b891e53aa23f9cc18636a7c9110ba0a20af3bc4c1af3c426d35c",
 			triple: "fa025bc146f52333f14b42eb25649b8da1c2690ecb14bf25b59c93d5a8ed9e00",
 			layers: "aba44bf28eadb547542544cbe496ecd9e0ad93e25d6c28456e40fb199be6d573",
+		},
+	},
+	{
+		earlier: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
+		rowDigest: "032604dacf06329b3b36008dd743246171d8561801841a3abdec943ec1eb00e5",
+		evidence: "7ee7dba69c52100ba98339d55b54286c64c52f17257b9b35fc402ff7e4eedfed",
+		fingerprints: {
+			seedream: "0ffa47340becd88a29f3d334e2b2a8ce17bfde144e873f5d87d13d9a9e69e718",
+			seedreamTrial: "ae4a021ba84ee8a54edd7f991a3292a31ca22f10e317c5413f4d1a066cf6b270",
+			h3: "7dbc67aea93268993ae436cf26366d348abe808ed49c9465b933b75709c555ea",
+			h3Trial: "0e9a7a701cc042853a0b12fc14aca2cb4d850bcc2eee9a543a66f91b1c384b75",
+			pair: "46b9e1c4cc1e14d4bb5bd6499278a9e2b9871d7dcc0fafd51b126edaeed659a7",
+			triple: "5b9afa9295f75334e4435b88641f8e2104d6ee41028be580c2ffceed7a13e091",
+			layers: "bd198a93205f0054713dff7c9d94c09395d7d981dad68b13535059aba6cd5533",
 		},
 	},
 ] as const;

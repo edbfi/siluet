@@ -3,10 +3,11 @@ import type { CaptureBudget } from "../../gallery/capture";
 import { freeSpaceFloor } from "../../media-staging/disk-space";
 
 // Only the qualified revision can issue new claims. Earlier revisions are for reads.
-export const qualifiedRevision = "695a32515d1b52cfe63fbdee6c81f557e9e06205";
+export const qualifiedRevision = "51e1b3557cb54ff486c8781af96f687e151aa3b3";
 export const earlierRevisions = Object.freeze([
 	"ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
 	"0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
+	"695a32515d1b52cfe63fbdee6c81f557e9e06205",
 ] as const);
 
 // Match the offline Gallery trial exactly. Changing a measurement budget does not qualify it.

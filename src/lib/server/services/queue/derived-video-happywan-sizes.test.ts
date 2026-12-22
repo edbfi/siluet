@@ -72,7 +72,7 @@ function checkSizes(key: VideoComposerRow["key"]) {
 			if (!live) throw Error(`Missing ${resolution} ${ratio} delivery`);
 			expect(sharedVideoReview(live)).toMatchObject({
 				issuer: "shared-original",
-				version: 5,
+				version: 7,
 				kind: "single-video",
 				operationKey: key,
 				rowDigest: row.contract,

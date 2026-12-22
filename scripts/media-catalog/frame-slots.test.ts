@@ -21,7 +21,7 @@ import {
 import { cellVerdicts, frameCells, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { frameRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-695a325.json";
+import catalogSource from "./sources/poyo-51e1b35.json";
 
 const rows = deriveRows();
 const row = (model: string) => {

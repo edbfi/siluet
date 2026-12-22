@@ -22,7 +22,7 @@ import {
 } from "../../../../src/lib/shared/media-catalog/frame-roles";
 import type { ReviewedRule, Schema } from "../../../../src/lib/shared/media-catalog/schema";
 import { sha256 } from "../../project";
-import catalog from "../../sources/poyo-695a325.json";
+import catalog from "../../sources/poyo-51e1b35.json";
 import { referenceBinds } from "./references";
 import { type CatalogEntry, pinned, type RowSources } from "./row-sources";
 

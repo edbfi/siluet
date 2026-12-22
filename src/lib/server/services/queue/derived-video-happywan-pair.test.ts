@@ -4,6 +4,7 @@ import { generationV2 } from "./contracts/happywan-generation-v2";
 import { generationV3 } from "./contracts/happywan-generation-v3";
 import { generationV4 } from "./contracts/happywan-generation-v4";
 import { generationV5 } from "./contracts/happywan-generation-v5";
+import { generationV7 } from "./contracts/happywan-generation-v7";
 import { sharedVideoReview } from "./contracts/shared-video-review";
 import { resolveHappyWanPair } from "./derived-video/happywan-pair";
 import { parseDerivedVideoRequest } from "./derived-video/request";
@@ -63,7 +64,7 @@ test("only the offline text pair changes the fixed JPEG flag after single-video 
 		}),
 	);
 	expect(base).toMatchObject({
-		version: 5,
+		version: 7,
 		kind: "single-video",
 		operationKey: key,
 		rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
@@ -79,17 +80,18 @@ test("only the offline text pair changes the fixed JPEG flag after single-video 
 test("every single-video reader rejects the opt-in with its own matching evidence", () => {
 	const projection = resolveHappyWanPair(request(), derivedVideoRows);
 	if (!projection) throw Error("Missing HappyWan pair");
-	for (const [index, pins] of [
-		generationV1,
-		generationV2,
-		generationV3,
-		generationV4,
-		generationV5,
-	].entries()) {
+	for (const [version, pins] of [
+		[1, generationV1],
+		[2, generationV2],
+		[3, generationV3],
+		[4, generationV4],
+		[5, generationV5],
+		[7, generationV7],
+	] as const) {
 		const stored = JSON.parse(
 			JSON.stringify({
 				...projection.base,
-				version: index + 1,
+				version,
 				rowDigest: pins.rows.toapis.happywan["text-to-video"],
 				evidence: pins.providerEvidence.toapis,
 				delivery: pins.delivery,

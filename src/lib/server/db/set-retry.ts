@@ -92,7 +92,7 @@ export function sharedRoutingSql(stamp: string | null) {
 				AND instr(image_job.contract,${`${key}:"${stamp}"`})>0
 				AND instr(substr(image_job.contract,instr(image_job.contract,${key})+${key.length}),${key})=0
 			ELSE 0 END`;
-	const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} OR ${sharedProfile(5)}${active} ELSE NOT ${misplaced} END)`;
+	const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} OR ${sharedProfile(5)} OR ${sharedProfile(7)}${active} ELSE NOT ${misplaced} END)`;
 	// In a Pro archive even a damaged or mismatched v6 may represent a charge.
 	const trials =
 		stamp === null ? sql`(${sharedProfile(1)} OR ${sharedProfile(6)})` : sharedProfile(1);
