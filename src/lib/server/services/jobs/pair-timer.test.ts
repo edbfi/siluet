@@ -168,6 +168,77 @@ test("Refresh still runs when an automatic credential check throws before sendin
 	h.tick(c.time + 5000);
 });
 
+test("a reply that settles before its handoff time stops the timer", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	c.time += 5000;
+	const wake = h.tick(c.time);
+	c.credential = async () => {
+		c.time += 1000;
+		c.credential = async () => {};
+	};
+	c.beforeReply = async () => {
+		c.time -= 1;
+	};
+	await wake();
+	expect(c.reads).toBe(1);
+	expect(h.timers.size).toBe(0);
+});
+
+test.each(["earlier clock", "frozen clock", "removed key", "failed check"])(
+	"a wake with %s stops without a request",
+	async (change) => {
+		await using f = await openDelivery();
+		await using h = await pendingPair(f);
+		const { c } = h;
+		const wake = h.tick(now + 5000);
+		if (change === "removed key") {
+			c.time += 5000;
+			await providerStore(f.db).remove("toapis", false, c.time);
+		} else if (change === "failed check") {
+			c.time += 5000;
+			c.credential = async () => {
+				c.credential = async () => {};
+				throw Error("unavailable");
+			};
+		} else if (change === "earlier clock") c.time -= 1;
+		await wake();
+		expect(c.reads).toBe(0);
+		expect(h.timers.size).toBe(0);
+	},
+);
+
+test("Refresh sees the failure of the timer read it joined", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	c.time += 5000;
+	const wake = h.tick(c.time);
+	const sent = Promise.withResolvers<void>(),
+		finish = Promise.withResolvers<void>();
+	c.beforeReply = async () => {
+		sent.resolve();
+		await finish.promise;
+		await f.db.use((db) =>
+			db.run(
+				sql`CREATE TRIGGER refuse_status BEFORE UPDATE ON image_job BEGIN SELECT RAISE(ABORT,'refused'); END`,
+			),
+		);
+	};
+	const reading = wake();
+	await sent.promise;
+	const joined = h.jobs.refresh(h.id, "status").then(
+		() => "settled",
+		() => "failed",
+	);
+	finish.resolve();
+	expect(await joined).toBe("failed");
+	await reading;
+	expect(c.reads).toBe(1);
+	await f.db.use((db) => db.run(sql`DROP TRIGGER refuse_status`));
+});
+
 test("close drains an arming lookup and invalidates the outstanding callback", async () => {
 	await using f = await openDelivery();
 	await using h = await pendingPair(f);

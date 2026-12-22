@@ -1,7 +1,7 @@
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { automaticPairAt } from "../../db/pair-status";
-import type { scheduleReadTimer } from "./polling";
+import { maxTimerMs, type scheduleReadTimer } from "./polling";
 
 type Entry = { cancel?: () => void };
 
@@ -58,7 +58,7 @@ export function pairPolling<T>(
 				return discard();
 			entry.cancel = timer(
 				() => supervise(tick(start, delay).catch(discard)),
-				Math.min(2147483647, delay),
+				Math.min(maxTimerMs, delay),
 			);
 		}
 		async function tick(start: number, delay: number) {
@@ -94,11 +94,15 @@ export function pairPolling<T>(
 					});
 			};
 			const result = () => (sent ? null : ("save-cancelled" as const));
+			// A Refresh that joined a sent read sees its failure. The timer continues.
 			const flight = run()
-				.then(result, result)
+				.then(result, (error) => {
+					if (sent) throw error;
+					return result();
+				})
 				.finally(() => inFlight.delete(key));
 			inFlight.set(key, flight);
-			await flight;
+			await flight.catch(() => {});
 			if (current()) await arm(id, latest, sent ? time : null);
 		}
 		return supervise(schedule().catch(discard));

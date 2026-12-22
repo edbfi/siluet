@@ -4,7 +4,7 @@ import { pollCadence } from "./providers/cadence";
 import { isActive } from "./state";
 
 // setTimeout's longest delay; a later read wakes early, reads nothing and re-arms.
-const maxTimerMs = 2_147_483_647;
+export const maxTimerMs = 2_147_483_647;
 
 export function scheduleReadTimer(read: () => Promise<void>, delay: number) {
 	const timer = setTimeout(() => void read(), Math.min(maxTimerMs, delay)).unref();
