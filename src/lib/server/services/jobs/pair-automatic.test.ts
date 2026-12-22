@@ -75,7 +75,9 @@ test("automatic pair reads require an explicit due time inside the acknowledged 
 	await f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason='authorization'`));
 	await read();
 	expect(c.reads).toBe(0);
-	await f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason='temporary'`));
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET pause_reason='temporary',poll_deadline=NULL`),
+	);
 	await read();
 	expect(await job()).toMatchObject({
 		state: "running",
@@ -160,53 +162,62 @@ test("an automatic reply cannot clear a newer pause or overwrite the next read",
 	});
 });
 
-test("an earlier active Refresh expiry limits later automatic reads and the completed Save", async () => {
-	await using f = await openDelivery();
-	const { controls: c, job, read } = await automatic(f);
-	const end = acknowledged + 30000;
-	let expires = end;
-	c.reply = async (id) =>
-		Response.json({
-			id,
-			model: "happywan",
-			object: "generation.task",
-			status: "in_progress",
-			expires_at: expires / 1000,
-		});
-	await read(undefined, true);
-	c.time += 15000;
-	expires += 60000;
-	await read();
-	expect((await job()).expires_at).toBe(end);
-	c.time = end;
-	await read();
-	expect(c.reads).toBe(2);
-	c.reply = async (id) =>
-		Response.json({
-			id,
-			model: "happywan",
-			object: "generation.task",
-			status: "completed",
-			expires_at: expires / 1000,
-			result: { type: "video", data: [pairFiles] },
-		});
-	await read(undefined, true);
-	expect(await job()).toMatchObject({ state: "completed", expires_at: end });
-	expect(c.armed.flat()).toEqual([]);
-	const { id } = await job();
-	const links = resultLinkStore(
-		f.db,
-		() => c.time,
-		() => true,
-	);
-	expect(
-		await f.db.use((db) =>
-			db.transaction((tx) => links.disclose(tx, id, { position: 1, role: "primary" }), {
-				behavior: "immediate",
-			}),
-		),
-	).toBeNull();
-});
+test.each(["omitted", "later"])(
+	"the active expiry still limits Save and Jobs with %s completion expiry",
+	async (expiry) => {
+		await using f = await openDelivery();
+		const { controls: c, job, read } = await automatic(f);
+		const end = acknowledged + 30000;
+		let expires = end;
+		c.reply = async (id) =>
+			Response.json({
+				id,
+				model: "happywan",
+				object: "generation.task",
+				status: "in_progress",
+				expires_at: expires / 1000,
+			});
+		await read(undefined, true);
+		c.time += 15000;
+		expires += 60000;
+		await read();
+		expect((await job()).expires_at).toBe(end);
+		c.time = expiry === "later" ? end : end - 1;
+		if (expiry === "later") {
+			await read();
+			expect(c.reads).toBe(2);
+		}
+		c.reply = async (id) =>
+			Response.json({
+				id,
+				model: "happywan",
+				object: "generation.task",
+				status: "completed",
+				expires_at: expiry === "later" ? expires / 1000 : undefined,
+				result: { type: "video", data: [pairFiles] },
+			});
+		await read(undefined, true);
+		expect(await job()).toMatchObject({ state: "completed", expires_at: end });
+		expect(c.armed.flat()).toEqual(expiry === "later" ? [] : [2, 1]);
+		const { id } = await job();
+		const links = resultLinkStore(
+			f.db,
+			() => c.time,
+			() => true,
+		);
+		const disclose = () =>
+			f.db.use((db) =>
+				db.transaction((tx) => links.disclose(tx, id, { position: 1, role: "primary" }), {
+					behavior: "immediate",
+				}),
+			);
+		if (expiry === "omitted") {
+			expect(await disclose()).toMatchObject({ deadline: end });
+			c.time = end;
+		}
+		expect(await disclose()).toBeNull();
+	},
+);
 
 test("an automatic completion hands both positions to Save once", async () => {
 	await using f = await openDelivery();

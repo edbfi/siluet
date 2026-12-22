@@ -44,8 +44,9 @@ export async function unchangedPairPrior(installation: Installation, member: Pai
 	}
 }
 
-// Direct automatic tests, fixture Refresh, recovery and signed downloads. Keep the reservation through handoff, but
-// release the database before waiting for a simulated response.
+// Direct automatic tests, fixture Refresh, recovery and signed downloads.
+// Keep the reservation through handoff, but release the database before
+// waiting for a simulated response.
 export async function refreshOfflinePair(
 	installation: Installation,
 	job: ImageJob,

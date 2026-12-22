@@ -107,7 +107,7 @@ test.each(["unchanged", "observation", "token", "clock"])(
 	},
 );
 
-test.each(["expiry", "due", "pause"])(
+test.each(["expiry", "due", "pause", "deadline"])(
 	"a changed %s blocks automatic handoff without stranding the token",
 	async (change) => {
 		await using f = await openDelivery();
@@ -130,11 +130,13 @@ test.each(["expiry", "due", "pause"])(
 				);
 				if (!reserved) throw Error("missing reservation");
 				await tx.run(
-					change === "due"
-						? sql`UPDATE image_job SET next_read_at=${until}`
-						: change === "expiry"
-							? sql`UPDATE image_job SET expires_at=${until}`
-							: sql`UPDATE image_job SET pause_reason='authorization'`,
+					change === "deadline"
+						? sql`UPDATE image_job SET poll_deadline=submission_recorded_at+120000`
+						: change === "due"
+							? sql`UPDATE image_job SET next_read_at=${until}`
+							: change === "expiry"
+								? sql`UPDATE image_job SET expires_at=${until}`
+								: sql`UPDATE image_job SET pause_reason='authorization'`,
 				);
 				expect(await currentPairRead(tx, prior, token, at, reserved)).toBeNull();
 				await cancelPairRead(tx, prior, token, reserved.until);
