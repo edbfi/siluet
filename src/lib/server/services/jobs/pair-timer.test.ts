@@ -204,7 +204,7 @@ test.each(["retry", "Refresh"])(
 	},
 );
 
-test("repeated failures slow to the ordinary interval, rest between spans and end with the cycle", async () => {
+test("repeated failures slow to five seconds, rest between spans and end with the cycle", async () => {
 	await using f = await openDelivery();
 	await using h = await pendingPair(f);
 	const { c } = h;

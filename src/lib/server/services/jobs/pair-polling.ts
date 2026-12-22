@@ -74,7 +74,7 @@ export function pairPolling<T>(
 			let at = due === null ? null : Math.max(start, due);
 			let retry = 0;
 			if (at === null || (at === start && after === null)) {
-				// Wait out one query window, then slow to the ordinary interval. Like ordinary
+				// Wait out one query window, then slow to the base ToAPIs interval. Like ordinary
 				// polling, retries have no count limit but rest and end with the status cycle.
 				retry = Math.min(pollCadence.toapis.initial, last * 2 || queryWindow.span);
 				const cycle = cycles.get(id);
