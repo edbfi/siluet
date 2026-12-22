@@ -335,7 +335,7 @@ export function summarizeJob(
 		workClosed,
 	);
 	const { guidance, ...cycle } = pairGuidance
-		? pairCycle(job, pairGuidance, now, note)
+		? pairCycle(job, pairGuidance, note)
 		: {
 				guidance: closedGuidance(job, pairRefreshAt),
 				...trackingCycle(job, statusClosed && isActive(job) ? "held-contract" : note, now),

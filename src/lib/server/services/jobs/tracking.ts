@@ -1239,7 +1239,7 @@ export function createJobTracking(
 			credentials.jobReadability,
 			now,
 			handoffs?.enabled,
-			pairTimers && { state: pairTimers.state, readable: readablePair },
+			pairTimers && { now, state: pairTimers.state, readable: readablePair },
 		),
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,

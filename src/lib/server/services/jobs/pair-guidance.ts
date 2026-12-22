@@ -5,7 +5,13 @@ import type { JobSummary } from "./summary";
 
 export type PairGuidance =
 	| { kind: "overview" | "hidden" | "key" | "blocked" }
-	| { kind: "ready"; gate: number; checkedAt: number; timer: number | "checking" | null };
+	| {
+			kind: "ready";
+			gate: number;
+			checkedAt: number;
+			at: number;
+			timer: number | "checking" | null;
+	  };
 
 type Guidance = Pick<JobSummary, "tracking" | "checksResumeAt" | "trackingEnd"> & {
 	guidance?: string;
@@ -16,7 +22,6 @@ type Guidance = Pick<JobSummary, "tracking" | "checksResumeAt" | "trackingEnd"> 
 export function pairCycle(
 	job: ImageJob,
 	access: PairGuidance,
-	now: number,
 	note: ImageJob["pause_reason"],
 ): Guidance {
 	const idle = { checksResumeAt: null, trackingEnd: null };
@@ -29,6 +34,7 @@ export function pairCycle(
 	if (paused) return { ...idle, tracking: "paused" };
 	if (access.kind !== "ready")
 		return { ...idle, tracking: "detail", guidance: "Open the job for status check details." };
+	const now = access.at;
 	const span = cycleSpan(job);
 	const end = endOf(span);
 	const none: Guidance = {

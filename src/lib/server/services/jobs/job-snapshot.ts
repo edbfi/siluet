@@ -33,6 +33,7 @@ export type Snapshot = {
 };
 export type Readable = (job: JobCredentialScope) => boolean;
 export type PairPolling = {
+	now: () => number;
 	readable: (job: ImageJob, db: Pick<StudioDatabase, "get">) => Promise<boolean>;
 	state: (id: string, now: number) => "checking" | number | null;
 };
@@ -63,7 +64,15 @@ async function pairDetail(
 	}
 	if (!access || !Number.isSafeInteger(access.gate) || access.gate < 0 || access.gate > 8.64e15)
 		return { kind: "blocked" };
-	return { kind: "ready", ...access, timer: polling.state(job.id, now) };
+	// The key lookup can outlast a deadline. After a clock rollback a wake discards itself.
+	const at = polling.now();
+	const valid = Number.isSafeInteger(at) && at >= now;
+	return {
+		kind: "ready",
+		...access,
+		at: valid ? at : now,
+		timer: valid ? polling.state(job.id, at) : null,
+	};
 }
 
 export async function selectedJobs(

@@ -301,6 +301,37 @@ test("Jobs detail shows only eligible checks while the overview points to detail
 	expect(h.c.reads).toBe(0);
 });
 
+test.each([
+	["rollback", now + 500, "No automatic check is scheduled."],
+	[
+		"stale model list",
+		now + 5001,
+		"Check the ToAPIs model list again to keep automatic checks running.",
+	],
+])("Jobs promises no check after a %s during the key lookup", async (_, later, message) => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	await f.db.use((db) =>
+		db.run(sql`UPDATE provider_inventory SET checked_at=${now + 5001 - 86400000}`),
+	);
+	c.time = now + 1000;
+	await h.restart();
+	const wake = h.tick(now + 5000);
+	c.credential = async () => {
+		c.credential = async () => {};
+		c.time = later;
+	};
+	expect((await h.jobs.detail(h.id))?.job).toMatchObject({
+		tracking: "unscheduled",
+		checksResumeAt: null,
+		canRefresh: true,
+		message,
+	});
+	await wake();
+	expect(c.reads).toBe(0);
+});
+
 test("a missing key takes precedence over a pause only on authenticated pair detail", async () => {
 	await using f = await openDelivery();
 	await using h = await pendingPair(f);
