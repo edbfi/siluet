@@ -108,7 +108,7 @@ async function request(
 export const seedanceRequest: CheckFetch = (url, init) => request(url, init);
 
 // An adapter can treat both local refusal and transport failure as unknown.
-// Only a synchronous call into the bound transport spends a start.
+// Only a synchronous call into the bound transport counts as sent.
 export function withSeedanceRequest<T>(
 	invoke: (read: CheckFetch) => Promise<T>,
 	allowed: () => boolean,

@@ -57,6 +57,22 @@ assert.equal(
 	}),
 	null,
 );
+let approvals = 0;
+for (const when of ["before", "during", "non-boolean"]) {
+	const controller = new AbortController();
+	if (when === "before") controller.abort();
+	const invoke = (read: CheckFetch) =>
+		submit((url, init) => read(url, { ...init, signal: controller.signal }));
+	assert.equal(
+		withSeedanceRequest(invoke, () => {
+			approvals++;
+			if (when === "during") controller.abort();
+			return when === "non-boolean" ? (1 as unknown as boolean) : true;
+		}),
+		null,
+	);
+}
+assert.equal(approvals, 2);
 let vetoes = 0;
 const allow = () => {
 	vetoes++;
@@ -172,12 +188,24 @@ await assert.rejects(media.resolve("example.com"));
 assert.equal(calls, 7);
 assert.equal(await (await download()).text(), "clip");
 assert.equal(calls, 8);
-reply = async () => Response.redirect(video);
+let cancelled = 0;
+for (const status of [302, 200]) {
+	reply = async () => {
+		if (status === 200) shutdown.abort();
+		return new Response(
+			new ReadableStream({
+				cancel() {
+					cancelled++;
+				},
+			}),
+			{ status, headers: { Location: video } },
+		);
+	};
+	await assert.rejects(download());
+}
+assert.equal(cancelled, 2);
 await assert.rejects(download());
-assert.equal(calls, 9);
-shutdown.abort();
-await assert.rejects(download());
-assert.equal(calls, 9);
+assert.equal(calls, 10);
 
 assert.equal(
 	withSeedanceRequest(submit, () => {
@@ -187,4 +215,4 @@ assert.equal(
 	null,
 );
 assert.equal(handoff(submit), null);
-assert.equal(calls, 9);
+assert.equal(calls, 10);

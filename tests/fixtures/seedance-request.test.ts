@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-test("the Pro fixture counts one synchronous handoff and preserves ordinary requests", async () => {
+test("the Pro fixture checks synchronous handoff, ordinary requests and media refusals", async () => {
 	// Binding the preload installs a permanent global property.
 	const child = Bun.spawn([process.execPath, `${import.meta.dir}/seedance-handoff.ts`], {
 		stderr: "pipe",
