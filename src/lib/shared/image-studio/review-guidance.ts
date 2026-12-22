@@ -45,7 +45,6 @@ export const imageReviewGuidance = {
 	localLimit: "Local-file Queue supports one request and zero additional attempts.",
 	zImageLimit: "Z-Image Queue supports one request and zero additional attempts.",
 	zImageSource: "Add one public image URL to review this edit.",
-	check: "The model check is unavailable. Try again.",
 	changed: "The terms changed. Review again before queuing.",
 	disclosure: "Provider disclosure is unavailable. Review again before queuing.",
 	unavailable: "Review is unavailable. Check the provider connection and try again.",

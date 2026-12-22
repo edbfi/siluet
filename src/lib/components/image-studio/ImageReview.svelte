@@ -47,6 +47,7 @@ import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-ca
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
+import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { beforeNavigate, goto } from "$app/navigation";
 import BatchPlan from "../studio/BatchPlan.svelte";
@@ -387,24 +388,12 @@ async function checkAgain() {
 	cancelPrefill();
 	checking = true;
 	checkMessage = null;
-	try {
-		const response = await post("/providers/inventory", { scope: "image" });
-		const answer: { outcome?: string; message?: string } | null = await response
-			.json()
-			.catch(() => null);
-		// A Review closed during the check sends nothing more.
-		if (!mounted) return;
-		if (answer?.outcome === "recorded" || answer?.outcome === "superseded") {
-			checking = false;
-			await inspect();
-			return;
-		}
-		checkMessage = answer?.message ?? notes.check;
-	} catch {
-		checkMessage = notes.check;
-	} finally {
-		checking = false;
-	}
+	const answer = await checkInventory("image");
+	checking = false;
+	// A Review closed during the check sends nothing more.
+	if (!mounted) return;
+	if (answer.refreshed) await inspect();
+	else checkMessage = answer.message;
 }
 const fileWord = $derived(localCopies.cleaned === false ? "file" : "cleaned copy");
 const uploadSlots = $derived(current?.batch?.terms.slots ?? composer.preview?.slots);

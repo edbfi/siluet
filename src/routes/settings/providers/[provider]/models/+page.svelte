@@ -1,5 +1,6 @@
 <script lang="ts">
 import { models, secondaryAction, setting } from "#lib/components/settings/settings-styles.ts";
+import { checkFailed, checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { disconnectedText, listingCaveat } from "#lib/shared/providers/inventory.ts";
 import { refreshAll } from "$app/navigation";
 import type { PageProps } from "./$types";
@@ -16,34 +17,18 @@ const inventorySections = [
 ] as const;
 const statusWords = { listed: "listed", absent: "absent", unknown: "unknown" };
 
-async function checkInventory(scope: InventoryScope) {
+async function check(scope: InventoryScope) {
 	if (checkingInventory[scope]) return;
 	checkingInventory[scope] = true;
+	let answer = await checkInventory(scope);
 	try {
-		const response = await fetch("/providers/inventory", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ scope }),
-		});
-		const answer: { outcome?: string; ok?: boolean; message?: string } | null = await response
-			.json()
-			.catch(() => null);
-		if (answer?.outcome === "recorded" || answer?.outcome === "superseded") await refreshAll();
-		// A recorded check shows its section's refreshed line; any other answer says why.
-		inventoryFeedback[scope] = {
-			ok: answer?.ok === true,
-			message:
-				answer?.outcome === "recorded"
-					? ""
-					: typeof answer?.message === "string"
-						? answer.message
-						: "The model check is unavailable. Try again.",
-		};
+		if (answer.refreshed) await refreshAll();
 	} catch {
-		inventoryFeedback[scope] = { ok: false, message: "The model check is unavailable. Try again." };
-	} finally {
-		delete checkingInventory[scope];
+		answer = checkFailed;
 	}
+	// A recorded check shows its section's refreshed line; any other answer says why.
+	inventoryFeedback[scope] = { ok: answer.ok, message: answer.recorded ? "" : answer.message };
+	delete checkingInventory[scope];
 }
 </script>
 
@@ -75,7 +60,7 @@ async function checkInventory(scope: InventoryScope) {
 							? section.action.replace("Check again", "Checking")
 							: section.action}
 						aria-disabled={!!checkingInventory[section.scope]}
-						onclick={() => checkInventory(section.scope)}
+						onclick={() => check(section.scope)}
 					>
 						{checkingInventory[section.scope] ? "Checking…" : "Check again"}
 					</button>

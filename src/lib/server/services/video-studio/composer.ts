@@ -201,7 +201,6 @@ const queueNotes = {
 		"Retry sends the same Queue request. If it was already accepted, Retry returns the original job.",
 	beforeQueue: "Review the prompt and settings before queuing one request.",
 	unknown: "I accept that the generation price is unknown.",
-	checkFailed: "The model check is unavailable. Try again.",
 	tooShort: "Choose a total longer than the new clip, then review the request.",
 	expired: "Review expired. Review the request again before queuing.",
 	expiredRetry:

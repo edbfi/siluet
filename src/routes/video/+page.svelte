@@ -94,6 +94,7 @@ import {
 	miniMp4ProfileHeader,
 } from "#lib/shared/media-staging/descriptor.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
+import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
@@ -397,28 +398,12 @@ async function checkAgain() {
 	cancelPrefill();
 	const blocked = blockedAccess;
 	checking = true;
-	try {
-		const response = await fetch("/providers/inventory", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ scope: "video" }),
-		});
-		const answer: { outcome?: string; message?: string } | null = await response
-			.json()
-			.catch(() => null);
-		// Leaving the page or changing the blocked draft cancels its follow-up Review.
-		if (!mounted || blocked !== blockedAccess) return;
-		if (answer?.outcome === "recorded" || answer?.outcome === "superseded") {
-			checking = false;
-			await act(false);
-			return;
-		}
-		notice = answer?.message ?? queueNotes.checkFailed;
-	} catch {
-		notice = queueNotes.checkFailed;
-	} finally {
-		checking = false;
-	}
+	const answer = await checkInventory("video");
+	checking = false;
+	// Leaving the page or changing the blocked draft cancels its follow-up Review.
+	if (!mounted || blocked !== blockedAccess) return;
+	if (answer.refreshed) await act(false);
+	else notice = answer.message;
 }
 let acceptTerms = $state(false);
 let acceptUploadCost = $state(false);
