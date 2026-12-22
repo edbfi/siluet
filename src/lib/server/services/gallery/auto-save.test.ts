@@ -17,6 +17,8 @@ import {
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { webpFixtures } from "../../../../../tests/fixtures/webp";
 import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
+import type { ImageJob } from "../../db/image-job-store";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
@@ -1328,6 +1330,20 @@ async function pendingPoyoReference(
 		db.run(sql`UPDATE image_job SET model=${key.model},operation=${key.operation},
 			contract=${contract},binding=${binding},save_seconds=30,save_due=${now},
 			pause_reason=${paused ? "authorization" : null},completion_seen=1 WHERE id=${id}`),
+	);
+	// Every first completion records a link history, even an empty one.
+	await installation.use((db) =>
+		db.transaction(async (tx) => {
+			const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
+			if (!job) throw new Error("Missing Poyo.ai job.");
+			await resultLinkStore(installation, () => now).record(tx, {
+				job,
+				origin: "https://api.poyo.ai",
+				observedAt: now,
+				firstCompletion: true,
+				links: [],
+			});
+		}),
 	);
 	return id;
 }

@@ -122,8 +122,6 @@ export type ResultDelivery =
 			expiresAt?: number;
 			extension?: ReturnType<typeof deliveryIdentity>;
 			guardedInput?: ReturnType<typeof deliveryIdentity>;
-			/** A dropped backup link was a clip or sound this job submitted. */
-			returnedBackup?: true;
 	  })
 	| SetDelivery
 	| PositionedDelivery;
@@ -598,6 +596,8 @@ export function createJobTracking(
 								origin,
 								links: resultLinks.filter((link) => link.state === "available"),
 								gaps: resultLinks.filter((link) => link.state !== "available"),
+								...(observation.kind === "observed" &&
+									observation.returnedBackup && { returnedBackup: true as const }),
 							}
 						: undefined,
 				statusOnly: production && saveExpired(reserved, finished),
@@ -660,8 +660,6 @@ export function createJobTracking(
 											),
 										}
 									: observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
-								...(observation.kind === "observed" &&
-									observation.returnedBackup && { returnedBackup: true as const }),
 								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
 								...(isVideoJob(saved) && expiresAt !== null && { expiresAt }),

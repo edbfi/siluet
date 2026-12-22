@@ -78,6 +78,16 @@ stampedSuite("Seedance Pro automatic Save", () => {
 		expect(s.requests).toEqual(["status", "download"]);
 	});
 
+	test("a trial sends no input, so a damaged link history never stops its Save", async () => {
+		await using f = await openDelivery();
+		const { id, link, current } = await completedTrial(f);
+		await f.db.use((db) => db.run(sql`UPDATE job_result_window SET cutoff=0, history='[ ]'`));
+		await using s = openSave(f);
+		await s.run(id, link);
+		expect(s.requests).toEqual(["download"]);
+		expect(await current()).toMatchObject(saved);
+	});
+
 	test("an intact stored file is never downloaded again", async () => {
 		await using f = await openDelivery();
 		const { id, link, current } = await completedTrial(f);

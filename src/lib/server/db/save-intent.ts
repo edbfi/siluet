@@ -31,6 +31,7 @@ import {
 } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { linksClosed } from "./job-result-links";
 import { pairSettlement } from "./pair-settlement";
 import { type CanSchedule, earlierPair, pairStaging } from "./pair-staging";
 import { availableReviewSignerIn } from "./review-signature";
@@ -655,6 +656,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 							const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE ${current}`);
 							if (
 								!job ||
+								linksClosed(job) ||
 								(await unverifiedVideoInput(tx, job)) ||
 								(isExtensionClaim(job) &&
 									!(await permitsExtension(tx, job, "retry", extensionEnabled(installation))))

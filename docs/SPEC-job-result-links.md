@@ -24,6 +24,31 @@ For ordinary Poyo.ai video generation from frames or references, exclude each su
 
 Check the proof at recording, disclosure, each Save hop and publication, including Retry and recovery. A missing or invalid proof withholds media but preserves status and billing. Reject an echoed result without replacing earlier eligible links. On a redirect to an input, revoke disclosure and exclude the chain across Refresh and restart. Keep eligible links after provider credential removal.
 
+**Save answers to the same exclusions (2026-12-22, proposed, awaiting council).** Before any request, check the primary, its backup and every hop against the job’s stored exclusions, by the operation’s own comparison. This covers the first read, recovery reads, Retry download and Download again on every operation that records them: Poyo.ai frames and references, Wan 2.6, HappyWan originals, Seedance Ext and measured extensions.
+
+- An excluded primary ends that Save at once and leaves Retry download, because the provider may still offer another link. On [Seedance 2.5 Ext images, clips and audio](SPEC-catalog-engine.md#seedance-25-ext-images-clips-and-audio-on-toapis) it ends Save for good. An excluded backup is left out while the primary keeps its tries.
+- Once an extension’s primary has led to its upload host, or an exclusion could only be recorded by closing the job’s links, Save ends for good.
+- If nothing could be recorded, the next try or cleanup stores that closure. A try ends Save either way, without a download.
+- A history that fails its seal may have held an exclusion, so Save ends for good. If the installation key cannot be read, the try fails and can be repeated.
+- A job that sent no input, such as text to video without audio, never needs these records. Damage to them cannot end its Save.
+
+Cleanup at expiry removes the history. In the same transaction it first closes for good the links of each job whose record holds an exclusion, stands in for one or is damaged. An exclusion that is still unstored at expiry is closed by that cleanup too. It keeps no address. If one closure is refused, that job waits for the next cleanup and the others are cleaned. After cleanup, a job without an exclusion can be saved from a renewed link where its operation allows Retry download after expiry. HappyWan originals do not.
+
+Without the installation key, cleanup removes the encrypted links but keeps the history of a job it cannot judge. The first cleanup that can read the key decides. No timer waits for it. If the key never returns, these keyed digests stay with the job.
+
+Jobs always gives a reason.
+
+- The try that saw the redirect says “No usable video result was available. Check provider history or Retry download.” It says “The provider did not return a video result Gallery can save. Check provider history.” if Save ended for good. A later try that meets the stored address says the same. Seedance 2.5 Ext images, clips and audio keeps its [own sentence](SPEC-catalog-engine.md#seedance-25-ext-images-clips-and-audio-on-toapis) for a clip or sound.
+- A later try or cleanup that finds the links closed says “Siluet can no longer check this job’s links against your inputs, so it can’t save this video. Check provider history.” Retry download is then neither offered nor accepted. Refresh still updates status and billing. HappyWan originals and extensions keep their own Retry rules.
+- A reason that ends Save for good outlasts the link’s expiry. While the original key is missing or reads are paused, Jobs explains that in place of a message that offers Retry download.
+
+Limits:
+
+- For Save, a missing history counts as clean, because cleanup has closed every job that needs it. Jobs is stricter: the next status read closes such a job, unless its first write is known to have failed. A single row lost, edited or restored outside Siluet is not covered.
+- If no write succeeds and Siluet stops before the next try or cleanup, the exclusion is lost. A marker before every guarded transfer would prevent that, but would add a write to every such Save and could withhold good results after an ordinary crash.
+
+Images, sets and layers record no exclusions, and preview retry reads only the local file. On ToAPIs, Grok, Kling 4.0, Kling v3 Omni and Gemini Omni refuse an input at every hop but record no exclusion, so neither Jobs nor Save remembers the address.
+
 A missing or invalid proof after dispatch is damage. Explain the hold in Jobs and keep the task ID available. Allow ordinary status refresh. Stop pending Save without repeated reads. Before a download retry can clear Remove or retire a file, check the proof again inside the transaction. Preserve verified local files, playback, export and local preview repair. Never rebuild a proof from a status response.
 
 For [M8a](SPEC-video-extension.md#m8a--measured-seedance-extension), check the sealed upload host and committed handoff on recording and disclosure. A provider key is needed for new reads and writes. Removing it leaves eligible links available until expiry. An echoed primary excludes both roles. A missing primary can leave a distinct alternate. A primary redirect to the upload host closes both roles permanently for this job, even across Refresh and restart. An alternate redirect blocks only its chain. Revoke open disclosures immediately.
@@ -38,7 +63,7 @@ Encrypt before SQL using [provider-store.ts](../src/lib/server/db/provider-store
 
 Apply the earliest applicable link or result deadline across [Jobs](../src/lib/server/services/jobs/result-window.ts) and storage. For [Poyo.ai](SPEC-poyo-first-video.md) allow at most 24 hours from first observation of that URL within three days of recorded submission. For [ToAPIs](SPEC-first-saved-video.md#save-and-play-offline) use the earlier of valid `expires_at` and a local retention cap of 30 days from acknowledgement. Fall back to creation when acknowledgement time is absent. An inaccessible file alone cannot prove expiry.
 
-When the digest or deadline cannot be recorded, commit a conservative cutoff with completion for that job. Use the earliest affected deadline and never move it later. If the history is missing or damaged, bound disclosure from submission or creation. Without reliable evidence that a later link is new, apply that cutoff even on Refresh after restart. Keep at most 32 distinct digest records per position and role. At capacity replace no history until a conservative cutoff covers any displaced records. These are disclosure limits only. Save, Retry and recovery never read the link store. A changed Jobs link cannot extend or reopen a Save attempt or its transient handoff.
+When the digest or deadline cannot be recorded, commit a conservative cutoff with completion for that job. Use the earliest affected deadline and never move it later. If the history is missing or damaged, bound disclosure from submission or creation. Without reliable evidence that a later link is new, apply that cutoff even on Refresh after restart. Keep at most 32 distinct digest records per position and role. At capacity replace no history until a conservative cutoff covers any displaced records. These are disclosure limits only. Save, Retry and recovery read nothing from the link store but [redirect exclusions and the closures that stand in for them](#which-files-count). A changed Jobs link cannot extend or reopen a Save attempt or its transient handoff.
 
 Recheck at commit and disclosure. At cutoff disable Show and Copy and distinguish “Provider link expired” from “Link no longer kept”. Until the result window closes retain each link’s first deadline and a keyed digest scoped to the job. A repeat never extends its clock, even after restart. Replace only on a fresh authorized delivery for that file. A failed read cannot erase a valid link. Delete superseded ciphertext on replacement. Sweep expired records at startup and as deadlines pass, even with no readable installation key. Retry failed cleanup without allowing disclosure. Keep only ordinary job history beyond the window.
 

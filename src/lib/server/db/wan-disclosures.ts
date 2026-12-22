@@ -106,17 +106,17 @@ export function hasFailedWanExclusions(installation: Installation) {
 	return !!failures.get(installation.use)?.size;
 }
 
-// Drop the runtime hold only after expiry or a successful durable cutoff.
+// Drop the runtime hold only after a successful durable cutoff. Expiry alone does not end it,
+// because a renewed link can still be saved.
 export async function sweepWanDisclosures(
 	installation: Installation,
-	at: number,
 	close: (id: string, end: number) => Promise<void>,
 ) {
 	const failed = failures.get(installation.use);
 	if (!failed) return;
 	for (const [id, end] of failed) {
 		try {
-			if (end > at) await close(id, end);
+			await close(id, end);
 			failed.delete(id);
 		} catch {
 			// A refused row must not stop other jobs from getting durable cutoffs.

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import { h264Aac } from "../../../../tests/fixtures/video/mp4-boxes";
 import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import {
 	complete,
@@ -179,3 +180,99 @@ test("Save rebuilds the receipt check even if a cached handoff accepts an echo",
 	expect(f.transfers).toEqual([]);
 	expect((await f.link("primary"))?.url).toBe(primary);
 });
+
+const file = () => new Response(new Uint8Array(h264Aac()));
+/** Every try of the pending Save, then what the owner could still do. */
+async function finishSave(f: Awaited<ReturnType<typeof fixture>>) {
+	for (let i = 0; i < 4; i++) {
+		for (let step = 0; step < 5; step++) f.advance();
+		await f.refresh();
+		await f.start();
+	}
+	const job = await f.job();
+	return [job?.save_hold, job?.save_outcome && JSON.parse(job.save_outcome).reason];
+}
+
+test("an extension whose primary led to its upload saves nothing more", async () => {
+	await using f = await fixture(models[0]);
+	await f.refresh();
+	f.media(() => Response.redirect(echo));
+	await f.start();
+	expect(await finishSave(f)).toEqual(["unsupported", "excluded-link"]);
+	f.media(file);
+	await f.restart();
+	await f.refresh();
+	expect(await f.retry()).toBe(false);
+	expect(f.transfers).toEqual([primary]);
+	expect(await f.bytes()).toBeUndefined();
+});
+
+test("an extension backup that led to its upload stays closed to Retry download", async () => {
+	await using f = await fixture(models[1]);
+	await f.refresh();
+	f.media((url) =>
+		url.href === primary ? new Response(null, { status: 404 }) : Response.redirect(echo),
+	);
+	await f.start();
+	expect(await finishSave(f)).toEqual(["failed", "excluded-link"]);
+	expect(f.transfers.filter((url) => url === fallback)).toHaveLength(1);
+
+	// The provider now offers that address as the result, and it serves a file.
+	await f.restart();
+	f.status({ ...f.task, ...complete, result: { type: "video", data: [{ url: fallback }] } });
+	f.media(file);
+	f.transfers.length = 0;
+	f.advance();
+	expect(await f.retry()).toBe(true);
+	expect(await finishSave(f)).toEqual(["failed", "excluded-link"]);
+	expect(f.transfers).toEqual([]);
+	expect(await f.bytes()).toBeUndefined();
+
+	// A distinct link still saves.
+	f.status({ ...f.task, ...complete, result: { type: "video", data: [{ url: rotated }] } });
+	expect(await f.retry()).toBe(true);
+	await finishSave(f);
+	expect(f.transfers).toEqual([rotated]);
+	expect(await f.bytes()).toBeDefined();
+});
+
+test.each([true, false])(
+	"cleanup keeps an extension closed only if it held an exclusion (%s)",
+	async (excluded) => {
+		await using f = await fixture(models[0]);
+		const until = (ms: number, url: string, alternate?: string) =>
+			f.status({
+				...f.task,
+				...complete,
+				expires_at: Math.floor((sent + ms) / 1000),
+				result: { type: "video", data: [{ url, ...(alternate && { fallback_url: alternate }) }] },
+			});
+		until(600_000, primary, fallback);
+		await f.refresh();
+		f.media((url) =>
+			excluded && url.href === fallback
+				? Response.redirect(echo)
+				: new Response(null, { status: 404 }),
+		);
+		await f.start();
+		expect(await finishSave(f)).toEqual(["failed", excluded ? "excluded-link" : null]);
+		for (let i = 0; i < 40; i++) f.advance();
+		await resultLinkStore(f.installation, () => sent + 900_000).sweep();
+		const windows = await f.installation.use((db) =>
+			db.all(sql`SELECT job_id FROM job_result_window`),
+		);
+		expect(windows).toEqual([]);
+
+		await f.restart();
+		until(36_000_000, excluded ? fallback : rotated);
+		f.media(file);
+		f.transfers.length = 0;
+		await f.refresh();
+		f.advance();
+		expect(await f.retry()).toBe(true);
+		const [hold, reason] = await finishSave(f);
+		expect(f.transfers).toEqual(excluded ? [] : [rotated]);
+		expect([hold, reason]).toEqual(excluded ? ["unsupported", "unverified-link"] : [null, null]);
+		expect(!!(await f.bytes())).toBe(!excluded);
+	},
+);

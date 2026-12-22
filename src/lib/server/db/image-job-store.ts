@@ -74,6 +74,7 @@ export type StatusNote =
 	| "result-unavailable"
 	| "unsupported-video-result"
 	| "returned-input"
+	| "unverified-link"
 	| "unsupported-image-result"
 	| "unsupported-image-set"
 	| "unsupported-layers"
@@ -84,6 +85,10 @@ export type SaveHold = "removed" | "unsupported" | "webm" | "failed";
 export const unsupportedImageOutcome = JSON.stringify({ reason: "unsupported-image-result" });
 /** Save stopped because the returned link led to a clip or sound this job submitted. */
 export const returnedInputOutcome = JSON.stringify({ reason: "returned-input" });
+/** Save stopped because every link left had led to one of the job's inputs. */
+export const excludedLinkOutcome = JSON.stringify({ reason: "excluded-link" });
+/** Save stopped because the record of such links was lost, so none can be trusted. */
+export const unverifiedLinkOutcome = JSON.stringify({ reason: "unverified-link" });
 
 /** A note that stops status reads until Refresh. A temporary or link-less read does not. */
 export function isReadPaused(note: StatusNote | null) {
@@ -343,7 +348,7 @@ type StatusUpdate = {
 	linksOnly?: boolean;
 	retryDownload?: boolean;
 	billingOnly?: boolean;
-	result?: Pick<ResultObservation, "origin" | "links" | "gaps">;
+	result?: Pick<ResultObservation, "origin" | "links" | "gaps" | "returnedBackup">;
 	/** Refresh can still settle an expired production task without arming retrieval. */
 	statusOnly?: boolean;
 	/** Only an approved production URL starts the link clock. Never store the URL. */

@@ -739,6 +739,55 @@ describe("an input returned as the result", () => {
 		expect(new Set(transfers)).toEqual(new Set([resultUrl]));
 	});
 
+	test("each excluded address keeps its own reason", async () => {
+		const toClip = "https://a.example.edu/get?sig=1";
+		const toImage = "https://b.example.edu/get?sig=1";
+		const leads = (link: string) =>
+			link === toClip ? renew(clip(1)) : link === toImage ? image(1) : null;
+		media = (link) => {
+			const target = leads(link);
+			return target ? Response.redirect(target, 302) : new Response(null, { status: 404 });
+		};
+		const id = await queued(both());
+		// Two backups in turn, so the job stays open to Retry download.
+		for (const backup of [toClip, toImage]) {
+			items = [{ url: resultUrl, fallback_url: backup, format: "mp4" }];
+			if (backup === toClip) await refresh(id);
+			else await retry(id);
+			await idle();
+		}
+		const general =
+			"The provider did not return a video result Gallery can save. Check provider history.";
+		media = () => mp4();
+		transfers = [];
+		items = [{ url: toImage, format: "mp4" }];
+		await retry(id);
+		expect(await summary(id)).toMatchObject({ library: "unsupported", message: general });
+		await installation.use((db) =>
+			db.run(sql`UPDATE image_job SET save_hold='failed', save_outcome=NULL WHERE id=${id}`),
+		);
+		items = [{ url: toClip, format: "mp4" }];
+		await retry(id);
+		expect(await summary(id)).toMatchObject({ library: "unsupported", message: echoMessage });
+		expect(transfers).toEqual([]);
+	});
+
+	test("a dropped backup still explains the failure after a restart without it", async () => {
+		paused = true;
+		await restart();
+		items = [{ url: resultUrl, fallback_url: renew(clip(1)), format: "mp4" }];
+		media = () => new Response(null, { status: 404 });
+		const id = await queued(both());
+		await refresh(id);
+		expect((await row(id)).save_hold).toBeNull();
+		items = [{ url: resultUrl, format: "mp4" }];
+		paused = false;
+		now += 120_000;
+		await restart();
+		await idle();
+		expect(await summary(id)).toMatchObject({ library: "failed", message: echoMessage });
+	});
+
 	test.each([
 		["in the same session", false],
 		["after a restart", true],
@@ -825,8 +874,13 @@ describe("an input returned as the result", () => {
 		media = () => mp4();
 		items = [{ url: "https://backup.example.edu/get?sig=2", format: "mp4" }];
 		await refresh(id);
-		expect(await retry(id)).toBe(true);
-		expect(await summary(id)).toMatchObject({ library: "unsupported" });
+		expect(await retry(id)).toBe(false);
+		expect(await summary(id)).toMatchObject({
+			library: "failed",
+			retryable: false,
+			message:
+				"Siluet can no longer check this job’s links against your inputs, so it can’t save this video. Check provider history.",
+		});
 		expect(await saved(id)).toBeUndefined();
 		expect(transfers).toEqual([]);
 	});

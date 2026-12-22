@@ -7,8 +7,10 @@ export type AddressHistory = {
 	entries: Entry[];
 	admitUntil?: number;
 	redirects?: string[];
-	/** One of those redirects led to a clip or sound the job submitted. */
-	returnedInput?: true;
+	/** Those of the redirects that led to a clip or sound the job submitted. */
+	returned?: string[];
+	/** A backup link the job never kept was one of those files itself. */
+	returnedBackup?: true;
 	exhausted?: true;
 	/** Pair windows can initially contain gaps alone, without a dated link. */
 	firstObservedAt?: number;
