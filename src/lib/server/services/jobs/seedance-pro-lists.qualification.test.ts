@@ -10,7 +10,6 @@ import type { DeliveryFixture } from "../gallery/original-delivery.fixture";
 import { tenSeconds, writeClip } from "../gallery/video-limits.fixture";
 import {
 	acceptedTrial,
-	addDraftMember,
 	claimTrial,
 	clip,
 	day,
@@ -47,39 +46,35 @@ async function restart(f: DeliveryFixture, at: number) {
 }
 
 stampedSuite("Seedance Pro Jobs lists and Activity", () => {
-	test.each([false, true])(
-		"a submission counts as its page shows, in a draft=%s",
-		async (draft) => {
-			await using f = await openDelivery();
-			const { id, change } = await claimTrial(f);
-			if (draft) await addDraftMember(f, id);
-			expect(await views(f, id, sentAt)).toEqual({
-				page: "Submitting",
-				offers: [],
-				busy: true,
-				counts: ["1 submitting"],
-				filters: ["active"],
-				activity: ["submitting"],
-				recent: [],
-			});
-			await change(sql`dispatch_started_at=${sentAt}`);
-			await restart(f, sentAt + 1);
-			expect(await views(f, id, sentAt + 2)).toEqual({
-				...quiet,
-				page: "May have been submitted",
-				counts: ["1 uncertain"],
-				recent: ["uncertain"],
-			});
-			// Queue leaves every draft member like this. Nothing sends or reads one.
-			await change(sql`state='rejected',skipped='interrupted'`);
-			expect(await views(f, id, sentAt + 2)).toEqual({
-				...quiet,
-				page: "Not submitted · Not submitted",
-				counts: ["1 unsent"],
-				recent: ["failed"],
-			});
-		},
-	);
+	test("a submission counts as its page shows", async () => {
+		await using f = await openDelivery();
+		const { id, change } = await claimTrial(f);
+		expect(await views(f, id, sentAt)).toEqual({
+			page: "Submitting",
+			offers: [],
+			busy: true,
+			counts: ["1 submitting"],
+			filters: ["active"],
+			activity: ["submitting"],
+			recent: [],
+		});
+		await change(sql`dispatch_started_at=${sentAt}`);
+		await restart(f, sentAt + 1);
+		expect(await views(f, id, sentAt + 2)).toEqual({
+			...quiet,
+			page: "May have been submitted",
+			counts: ["1 uncertain"],
+			recent: ["uncertain"],
+		});
+		// A trial whose send never began ends like this.
+		await change(sql`state='rejected',skipped='interrupted'`);
+		expect(await views(f, id, sentAt + 2)).toEqual({
+			...quiet,
+			page: "Not submitted · Not submitted",
+			counts: ["1 unsent"],
+			recent: ["failed"],
+		});
+	});
 
 	test.each([
 		["not_started", "Waiting"],

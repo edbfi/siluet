@@ -103,13 +103,9 @@ Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, compl
 
 **2026-12-22 (council).** Complete the disposable `seedance-pro-candidate` archive so one 1080p trial can go from the composer to a saved, playable file. Everything stays on the loopback fixture. Production keeps `activeSeedanceStamp` null.
 
-**What is missing.** The builder already isolates storage, sets the stamp, offers 1080p in the composer and binds every provider request to the preload. Jobs already checks a sent trial and shows its state.
+**What is missing.** The archive already sends, checks and saves a trial. Only the hosted measurements below remain.
 
-| Part | Today | Needed |
-| --- | --- | --- |
-| Dispatch proof | `issueSharedClaim` withholds it, so Jobs says **Not submitted** | Issue it only when the claim’s stamp is active |
-| Draft membership | Queue makes every trial a draft member, and the send check refuses members | Claim without a member. Still check the composer’s revision, fingerprint and terms in the claim transaction, after replay. `claimDraftMember` refuses every v6 job |
-| Unsent trials | Only a draft member can show that no send began | Settle a trial with no dispatch start as interrupted, live in `finishDraftSend` and at startup in `recover`, before the general rule. Do nothing without an active stamp |
+**Sending.** `issueSharedClaim` issues the dispatch proof only when the claim’s stamp is active. A trial never joins a draft, and `claimDraftMember` refuses every v6 job. Queue still checks the composer’s revision, fingerprint and terms in the claim transaction, after replay. A trial with no dispatch start was never sent, so settle it as interrupted, live in `finishDraftSend` and at startup in `recover`, before the general rule. Do nothing without an active stamp.
 
 Each Review queues one trial. A second deliberate Review may queue another.
 

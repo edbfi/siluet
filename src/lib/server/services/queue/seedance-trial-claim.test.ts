@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { seedanceProTextEvidence } from "../../../../../scripts/media-catalog/providers/poyo/seedance-pro-text";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
-import { fileAttemptStore } from "../../db/file-attempt";
+import { settleUnsentTrials } from "../../db/draft-send";
 import { originalRecords } from "../../db/gallery-original";
 import { galleryStagingStore } from "../../db/gallery-staging";
 import { imageJobStore } from "../../db/image-job-store";
@@ -136,66 +136,54 @@ test.each([5, 10])(
 				"replay",
 			),
 		).toBeFalse();
+		expect(await f.db.use((tx) => tx.all(sql`SELECT * FROM draft_member`))).toEqual([]);
 		if (duration === 10) {
-			expect(
-				await f.db.use((tx) =>
-					tx.get(sql`SELECT live,handoff_at FROM draft_member WHERE job_id=${id}`),
-				),
-			).toEqual({ live: 0, handoff_at: null });
-			const tracker = () =>
-				createJobTracking(f.db, providerStore(f.db), {
-					now: () => now() + 1,
-					fetch: async () => {
-						f.calls.push("provider");
-						throw Error("Unexpected request");
+			// Even with a valid proof and the trial transport, this build sends nothing.
+			const jobs = createJobTracking(f.db, providerStore(f.db), {
+				now: () => now() + 1,
+				fetch: async () => {
+					f.calls.push("provider");
+					throw Error("Unexpected request");
+				},
+				offlinePro: {
+					enabled: () => true,
+					request: () => {
+						f.calls.push("trial request");
+						return null;
 					},
+				},
+			});
+			const change = (set: SQL) =>
+				f.db.use((tx) => tx.run(sql`UPDATE image_job SET ${set} WHERE id=${id}`));
+			await change(sql`state='submitting',submission_recorded_at=NULL,skipped=NULL`);
+			try {
+				await jobs.dispatchVideo(id, key, target, proof);
+				expect(await imageJobStore(f.db).get(id)).toMatchObject({
+					state: "submitting",
+					dispatch_started_at: null,
+					wallet_open: 0,
 				});
-			const tracking = tracker();
-			// Recreate a crash just before the local draft finalizer runs.
-			await f.db.use((tx) =>
-				tx.run(
-					sql`UPDATE image_job SET state='submitting',submission_recorded_at=NULL,skipped=NULL WHERE id=${id}`,
-				),
-			);
-			await f.db.use((tx) => tx.run(sql`UPDATE draft_member SET live=1 WHERE job_id=${id}`));
-			try {
-				await tracking.dispatchVideo(id, key, target, proof);
+				const started = now() + 1;
+				await f.db.use((db) =>
+					db.transaction(async (tx) => {
+						await tx.run(sql`UPDATE image_job SET dispatch_started_at=${started} WHERE id=${id}`);
+						expect(
+							await videoDispatchCheck(id, key, target, started, undefined, proof)(tx),
+						).toBeFalse();
+						await tx.run(sql`UPDATE image_job SET dispatch_started_at=NULL WHERE id=${id}`);
+					}),
+				);
+				// The rule for unsent trials belongs to their own build.
+				await f.db.use((db) => db.transaction((tx) => settleUnsentTrials(tx, now() + 1)));
+				expect(await imageJobStore(f.db).get(id)).toMatchObject({ state: "submitting" });
+				await jobs.resume();
+				expect(await imageJobStore(f.db).get(id)).toMatchObject({
+					state: "unknown",
+					skipped: null,
+				});
 			} finally {
-				await tracking.close();
+				await jobs.close();
 			}
-			expect(await imageJobStore(f.db).get(id)).toMatchObject({
-				state: "submitting",
-				dispatch_started_at: null,
-				wallet_open: 0,
-			});
-			const started = now() + 1;
-			await f.db.use((db) =>
-				db.transaction(async (tx) => {
-					await tx.run(sql`UPDATE image_job SET dispatch_started_at=${started} WHERE id=${id}`);
-					expect(
-						await videoDispatchCheck(id, key, target, started, undefined, proof)(tx),
-					).toBeFalse();
-					await tx.run(sql`UPDATE image_job SET dispatch_started_at=NULL WHERE id=${id}`);
-				}),
-			);
-			await f.restart();
-			await fileAttemptStore(f.db, "restarted").recover(now() + 1);
-			const resumed = tracker();
-			try {
-				await resumed.resume();
-			} finally {
-				await resumed.close();
-			}
-			expect(
-				await f.db.use((tx) =>
-					tx.get(sql`SELECT live,handoff_at FROM draft_member WHERE job_id=${id}`),
-				),
-			).toEqual({ live: 0, handoff_at: null });
-			expect(await imageJobStore(f.db).get(id)).toMatchObject({
-				state: "rejected",
-				skipped: "interrupted",
-				wallet_open: 0,
-			});
 		}
 		const ordinary = await queue(f, {
 			feeds: async () => {
@@ -297,7 +285,7 @@ test("trial withdrawal or changed evidence cannot leave a claim", async () => {
 	expect(f.calls).toBeEmpty();
 });
 
-test("a changed trial row rolls back before the draft is admitted", async () => {
+test("a changed trial row rolls back, and a composer trial joins no draft", async () => {
 	await using f = await openDelivery();
 	const drafts = {
 		batches: createDraftBatches(10, now),
@@ -329,11 +317,6 @@ test("a changed trial row rolls back before the draft is admitted", async () => 
 	expect(await imageJobStore(f.db).list()).toBeEmpty();
 	await f.db.use((tx) => tx.run(sql`DROP TRIGGER alter_trial`));
 	expect(await q.submit("owner", submit, accepted)).toEqual({ jobId: id });
-	expect(
-		await f.db.use((tx) =>
-			tx.get(sql`SELECT live,handoff_at FROM draft_member WHERE job_id=${id}`),
-		),
-	).toEqual({ live: 0, handoff_at: null });
 	const next = await q.review("owner", live, editor);
 	if (!("token" in next && "batch" in next)) throw Error("Missing second trial Review");
 	const terms = (next.batch as { terms: DraftTerms }).terms;
@@ -343,11 +326,7 @@ test("a changed trial row rolls back before the draft is admitted", async () => 
 	expect(await q.submit("owner", { ...live, token: next.token }, { ...accepted, terms })).toEqual({
 		jobId: second,
 	});
-	expect(
-		await f.db.use((tx) =>
-			tx.get(sql`SELECT position,live,handoff_at FROM draft_member WHERE job_id=${second}`),
-		),
-	).toEqual({ position: 2, live: 0, handoff_at: null });
+	expect(await f.db.use((tx) => tx.all(sql`SELECT * FROM draft_member`))).toEqual([]);
 	const crossed = await queue(f, {
 		seedanceTrial: () => ({ ...trial, stamp: trial.stamp.replace("a", "c") }),
 		drafts,

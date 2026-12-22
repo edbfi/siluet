@@ -111,6 +111,8 @@ export function createQueueDrafts(
 			job: string,
 			draft: RequestDraft | null,
 			insert: (tx: InstallationTransaction) => Promise<T>,
+			/** Check the composer without joining its draft or taking a dispatch place. */
+			standalone = false,
 		) {
 			return db.use(async (connection) => {
 				let plan: Exclude<ReturnType<QueueDrafts["batches"]["prepare"]>, string> | undefined;
@@ -135,7 +137,8 @@ export function createQueueDrafts(
 							if (!editor) {
 								// A tab without a composer can only create an isolated single job.
 								// Its signed job ID fixes the batch and it still takes a dispatch place.
-								if (drafts) await claimDraftMember(tx, drafts.runtime, job, job, [], now);
+								if (drafts && !standalone)
+									await claimDraftMember(tx, drafts.runtime, job, job, [], now);
 								return checked();
 							}
 							if (!drafts || !("terms" in editor)) throw new Changed();
@@ -147,6 +150,10 @@ export function createQueueDrafts(
 							);
 							if (prepared === "changed") throw new Changed();
 							if (prepared === "busy") throw new DraftDispatchFull();
+							if (standalone) {
+								prepared.abort();
+								return checked();
+							}
 							plan = prepared;
 							const position = await claimDraftMember(
 								tx,

@@ -14,6 +14,7 @@ const expected = [
 	"completion",
 	"limits",
 	"lists",
+	"queue",
 	"receipt",
 	"recovery",
 	"save",

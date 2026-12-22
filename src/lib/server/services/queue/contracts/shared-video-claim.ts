@@ -177,7 +177,11 @@ export function issueSharedClaim(
 	const seal = sealSharedJob(sign, job, contract, "shared-single-video-claim-v1");
 	return {
 		contract: JSON.stringify({ ...contract, seal }),
-		proof: profile.version === 6 ? undefined : sharedDispatchProof(sign, job.id, seal, key, target),
+		// Only the build named in a trial's claim may send it.
+		proof:
+			profile.version === 6 && candidateStamp !== activeSeedanceStamp
+				? undefined
+				: sharedDispatchProof(sign, job.id, seal, key, target),
 	};
 }
 

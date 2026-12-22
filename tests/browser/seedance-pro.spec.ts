@@ -1,7 +1,6 @@
 import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { sql } from "drizzle-orm";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
 import { localWebp } from "../fixtures/local-webp";
@@ -9,12 +8,15 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { task } from "../fixtures/poyo-video";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { referenceEditFixtures } from "../fixtures/reference-edit";
-import { h3MaxShape } from "../fixtures/video/real-clips";
+import { writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { expectMarkersRefused, storage } from "./archive-storage";
 import { children } from "./browser-memory";
 import { startStudio } from "./built-studio";
+import { verifiedH3 } from "./h3-library";
+import { fileIdentity } from "./mixed-gallery";
 import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
+import { exportUnchecked, oversized } from "./seedream-library";
 import { test } from "./studio-test";
 import { pairBuild, proBuild } from "./wide-qualification";
 
@@ -268,11 +270,16 @@ test("uploads, ToAPIs Connect and its model list stop when fetch is replaced", a
 });
 
 const prompt = "Grass in the wind";
-async function queueTrial(page: Page, studio: Awaited<ReturnType<typeof startStudio>>) {
-	const origin = studio.origin.origin;
+type Studio = Awaited<ReturnType<typeof startStudio>>;
+
+async function signUp(page: Page, studio: Studio) {
 	const password = crypto.randomUUID();
 	await claimOwner(page, studio, password);
-	await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+	await connectProvider(page, studio.origin.origin, "poyo", providerFixtureKeys.poyo);
+	return password;
+}
+
+async function reviewTrial(page: Page, origin: string) {
 	await page.goto(`${origin}/video`);
 	await page
 		.getByLabel("Video model and provider")
@@ -282,142 +289,213 @@ async function queueTrial(page: Page, studio: Awaited<ReturnType<typeof startStu
 	const review = page.getByRole("region", { name: "Review", exact: true });
 	await expect(review).toContainText("1080p");
 	for (const box of await review.getByRole("checkbox").all()) await box.check();
-	await page.getByRole("button", { name: "Queue 1 request" }).click();
-	await viewQueuedJob(page);
-	await expect(page.locator("[id^=job-]").first()).toContainText("Not submitted");
-	const { pathname } = new URL(page.url());
-	return { password, pathname, id: pathname.split("/").at(-1) ?? "" };
+	return page.getByRole("button", { name: "Queue 1 request" });
 }
 
-const connected = [{ path: "/poyo/balance", method: "GET", key: providerFixtureKeys.poyo }];
+async function openQueued(page: Page) {
+	await viewQueuedJob(page);
+	const { pathname } = new URL(page.url());
+	const id = pathname.split("/").at(-1) ?? "";
+	return { id, pathname, job: page.locator(`#job-${id}`) };
+}
 
-test("Queue still withholds a Pro trial, also after a restart", async ({ page }) => {
-	await withStudio(page, startProviderFixtures(), async ({ provider, start }) => {
-		let studio = await start();
-		try {
-			const { password, pathname } = await queueTrial(page, studio);
-			await page.goto("about:blank");
-			await studio.stop();
-			studio = await start();
-			await signInOwner(page, studio.origin.origin, password);
-			await page.goto(studio.origin.origin + pathname);
-			await expect(page.locator("[id^=job-]").first()).toContainText("Not submitted");
-			expect(provider.requests).toEqual(connected);
-		} finally {
-			await page.goto("about:blank");
-			await studio.stop();
-		}
-	});
-});
-
-/** Queue sends nothing yet, so record this trial's send with the archive's own Jobs code. */
-async function acceptTrial(archive: string, directory: string, id: string) {
-	const load = (path: string) => import(join(archive, "src/lib/server", path));
-	const { createJobTracking }: typeof import("../../src/lib/server/services/jobs/tracking") =
-		await load("services/jobs/tracking.ts");
-	const { providerStore }: typeof import("../../src/lib/server/db/provider-store") =
-		await load("db/provider-store.ts");
-	const { reviewSignerIn }: typeof import("../../src/lib/server/db/review-signature") =
-		await load("db/review-signature.ts");
-	const {
-		sharedDispatchProof,
-	}: typeof import("../../src/lib/server/services/queue/contracts/shared-video-claim") = await load(
-		"services/queue/contracts/shared-video-claim.ts",
-	);
-	const installation = await (await storage(archive)).openInstallation(directory);
-	const key = providerFixtureKeys.poyo;
-	const target = {
-		provider: "poyo" as const,
-		body: {
-			model: "seedance-1.0-pro",
-			input: { prompt, duration: 5, resolution: "1080p", enable_safety_checker: false },
-		},
+/** Poyo.ai with one task. Each check takes the next reply, and the last one repeats. */
+function trialProvider(clip?: string) {
+	const control = {
+		replies: ["running"],
+		balance: async () => {},
 	};
-	const sent: string[] = [];
-	const jobs = createJobTracking(installation, providerStore(installation), {
-		scheduleRead: () => () => {},
-		offlinePro: {
-			enabled: () => true,
-			request: (invoke, allowed) =>
-				allowed()
-					? {
-							reply: invoke(async (url) => {
-								sent.push(new URL(url).pathname);
-								return Response.json({ code: 200, data: { credits_amount: 5, task_id: task } });
-							}),
-						}
-					: null,
-		},
+	const bodies: unknown[] = [];
+	const provider = startProviderFixtures(async (request, path) => {
+		if (path === "/poyo/balance") await control.balance();
+		if (path === "/poyo/submit") {
+			bodies.push(await request.json());
+			return Response.json({ code: 200, data: { task_id: task } });
+		}
+		if (path === `/poyo/status/${task}`) {
+			const [status] = control.replies.length > 1 ? control.replies.splice(0, 1) : control.replies;
+			if (status === "500") return new Response(null, { status: 500 });
+			const file_url = "https://93.184.216.34/result/video?signature=derived-private";
+			const files = status === "finished" && [{ file_type: "video", file_url }];
+			return Response.json({
+				code: 200,
+				data: { task_id: task, status, credits_amount: 43, ...(files && { files }) },
+			});
+		}
+		return path === "/media/video" && clip ? new Response(Bun.file(clip)) : null;
 	});
+	const seen = (path: string) => provider.requests.filter((sent) => sent.path === path).length;
+	return { ...provider, control, bodies, seen, checks: () => seen(`/poyo/status/${task}`) };
+}
+
+const reviewed = {
+	model: "seedance-1.0-pro",
+	input: { prompt, duration: 5, resolution: "1080p", enable_safety_checker: false },
+};
+const poyo = (method: string, path: string) => ({ path, method, key: providerFixtureKeys.poyo });
+/** The whole provider log for one saved trial. */
+const oneTrial = (checks: number) => [
+	poyo("GET", "/poyo/balance"),
+	poyo("GET", "/poyo/balance"),
+	poyo("POST", "/poyo/submit"),
+	...Array.from({ length: checks }, () => poyo("GET", `/poyo/status/${task}`)),
+	{ path: "/media/video", method: "GET", key: null },
+];
+
+/** Remove the key, take the provider away and start again on the same files. */
+async function goOffline(
+	page: Page,
+	provider: ReturnType<typeof trialProvider>,
+	studio: Studio,
+	start: () => Promise<Studio>,
+	password: string,
+) {
+	const origin = studio.origin.origin;
+	const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+		headers: { origin, accept: "text/html" },
+		form: { provider: "poyo" },
+	});
+	expect(removed.ok()).toBe(true);
+	await page.goto("about:blank");
+	await studio.stop();
+	await provider.stop();
+	const next = await start();
+	await signInOwner(page, next.origin.origin, password);
+	ownerRequest(page).reset();
+	return next;
+}
+
+const mib = 1024 * 1024;
+async function withClip(
+	bytes: number,
+	run: (path: string, identity: Awaited<ReturnType<typeof fileIdentity>>) => Promise<void>,
+) {
+	const folder = await createOwnerDirectory("siluet-pro-clip-");
+	const path = join(folder, "clip.mp4");
 	try {
-		const row = await installation.use(async (db) => {
-			await db.run(sql`DELETE FROM draft_member WHERE job_id=${id}`);
-			return db.get<{ contract: string }>(sql`UPDATE image_job SET state='submitting',skipped=NULL,
-				submission_recorded_at=NULL,dispatch_started_at=NULL,wallet_open=0 WHERE id=${id} RETURNING contract`);
-		});
-		const sign = await installation.use(reviewSignerIn);
-		const { seal } = JSON.parse(row?.contract ?? "{}");
-		await jobs.dispatchVideo(id, key, target, sharedDispatchProof(sign, id, seal, key, target));
-		expect(sent).toEqual(["/api/user/balance", "/api/generate/submit"]);
+		const shape = { width: 1920, height: 1088, seconds: 10, fps: 24 } as const;
+		await writeTextFrameClip(path, shape, { interleave: true, bytes });
+		await run(path, await fileIdentity(path));
 	} finally {
-		await jobs.close();
-		await installation.close();
+		await rm(folder, { recursive: true, force: true });
 	}
 }
 
-test("the archive checks a sent trial by itself and saves it", async ({ page }) => {
-	test.setTimeout(60_000);
-	let state = "running";
-	const provider = startProviderFixtures((_request, path) => {
-		if (path === `/poyo/status/${task}`)
-			return Response.json({
-				code: 200,
-				data: {
-					task_id: task,
-					status: state,
-					credits_amount: 43,
-					...(state === "finished" && {
-						files: [
-							{
-								file_type: "video",
-								file_url: "https://93.184.216.34/result/video?signature=derived-private",
-							},
-						],
-					}),
-				},
-			});
-		return path === "/media/video" ? new Response(h3MaxShape()) : null;
+test("a trial goes from the composer to a saved file that plays offline", async ({ page }) => {
+	test.setTimeout(120_000);
+	await withClip(5 * mib, async (clip, source) => {
+		const provider = trialProvider(clip);
+		await withStudio(page, provider, async ({ directory, start }) => {
+			provider.control.replies = ["not_started", "running", "500", "running"];
+			let studio = await start();
+			try {
+				const password = await signUp(page, studio);
+				await (await reviewTrial(page, studio.origin.origin)).click();
+				const { id, pathname, job } = await openQueued(page);
+				await expect(job).toContainText("Waiting");
+				await expect(job).not.toContainText("Refresh");
+				expect(provider.bodies).toEqual([reviewed]);
+				await expect(job).toContainText("Running", { timeout: 20_000 });
+				await expect.poll(provider.checks, { timeout: 40_000 }).toBeGreaterThan(3);
+				await expect(job).not.toContainText("Refresh");
+
+				await page.goto("about:blank");
+				await studio.stop();
+				const before = provider.checks();
+				studio = await start();
+				// Checks go on without anyone opening the studio.
+				await expect.poll(provider.checks, { timeout: 20_000 }).toBeGreaterThan(before);
+				await signInOwner(page, studio.origin.origin, password);
+				await page.goto(studio.origin.origin + pathname);
+				await expect(job).toContainText("Running");
+				provider.control.replies = ["finished"];
+				await expect(page.getByRole("link", { name: "Open saved video" })).toBeVisible({
+					timeout: 30_000,
+				});
+				await expect(job.getByRole("button", { name: "Refresh status" })).toBeVisible();
+				const checks = provider.checks();
+				await page.waitForTimeout(6000);
+				const log = provider.requests.filter(({ path }) => !path.startsWith("/dns/"));
+				expect(log).toEqual(oneTrial(checks));
+
+				studio = await goOffline(page, provider, studio, start, password);
+				const bytes = await readFile(clip);
+				const viewed = await verifiedH3(page, studio.origin.origin, directory, id, {
+					identity: () => source,
+					first: bytes.subarray(0, 32),
+					last: bytes.subarray(-32),
+				});
+				expect(viewed).toBe("frame presented");
+			} finally {
+				await page.goto("about:blank");
+				await studio.stop();
+			}
+		});
 	});
-	await withStudio(page, provider, async ({ archive, directory, start }) => {
-		let studio = await start();
+});
+
+test("a trial too large to preview keeps its original for a warned export", async ({ page }) => {
+	test.setTimeout(120_000);
+	await withClip(65 * mib, async (clip, source) => {
+		const provider = trialProvider(clip);
+		await withStudio(page, provider, async ({ directory, start }) => {
+			provider.control.replies = ["finished"];
+			let studio = await start();
+			try {
+				const password = await signUp(page, studio);
+				await (await reviewTrial(page, studio.origin.origin)).click();
+				const { id, job } = await openQueued(page);
+				await expect(job).toContainText(oversized, { timeout: 40_000 });
+				expect(provider.requests.filter(({ path }) => !path.startsWith("/dns/"))).toEqual(
+					oneTrial(1),
+				);
+				studio = await goOffline(page, provider, studio, start, password);
+				await exportUnchecked(page, studio.origin.origin, directory, id, source);
+			} finally {
+				await page.goto("about:blank");
+				await studio.stop();
+			}
+		});
+	});
+});
+
+test("a trial being sent and one being checked stop when fetch is replaced", async ({ page }) => {
+	test.skip(process.platform !== "linux", "Finding the server process needs /proc");
+	test.setTimeout(60_000);
+	const provider = trialProvider();
+	await withStudio(page, provider, async ({ start }) => {
+		const studio = await start({
+			BUN_OPTIONS: `--preload ./tests/fixtures/replace-fetch.ts ${provider.env.BUN_OPTIONS}`,
+		});
+		const origin = studio.origin.origin;
+		const release = Promise.withResolvers<void>();
 		try {
-			const { id, password, pathname } = await queueTrial(page, studio);
-			await page.goto("about:blank");
-			await studio.stop();
-			await acceptTrial(archive, directory, id);
-			studio = await start();
-			const checks = () => provider.requests.filter(({ path }) => path.startsWith("/poyo/status/"));
-			// Checks start without anyone opening the studio.
-			await expect.poll(() => checks().length, { timeout: 10_000 }).toBeGreaterThan(0);
-			await signInOwner(page, studio.origin.origin, password);
-			await page.goto(studio.origin.origin + pathname);
-			const job = page.locator(`#job-${id}`);
-			await expect(job).toContainText("Running");
-			await expect(job).not.toContainText("Refresh");
-			state = "finished";
-			await expect(page.getByRole("link", { name: "Open saved video" })).toBeVisible({
-				timeout: 15_000,
-			});
-			await expect(job.getByRole("button", { name: "Refresh status" })).toBeVisible();
-			const count = checks().length;
+			await signUp(page, studio);
+			await (await reviewTrial(page, origin)).click();
+			const sent = await openQueued(page);
+			await expect.poll(provider.checks, { timeout: 15_000 }).toBeGreaterThan(0);
+
+			// The second trial has read its opening balance when the transport changes.
+			provider.control.balance = () => release.promise;
+			await (await reviewTrial(page, origin)).click();
+			await expect.poll(() => provider.seen("/poyo/balance")).toBe(3);
+			const servers = studio.launcherPid ? await children(studio.launcherPid) : [];
+			expect(servers).toHaveLength(1);
+			process.kill(servers[0], "SIGUSR2");
+			await expect.poll(() => provider.seen("/replacement/ready"), { timeout: 15_000 }).toBe(1);
+			const before = provider.requests.length;
+			release.resolve();
+			const refused = await openQueued(page);
+			await expect(refused.job).toContainText("Not submitted");
+
+			// The first trial's next checks were due within five seconds.
 			await page.waitForTimeout(6000);
-			expect(checks()).toHaveLength(count);
-			expect(provider.requests.filter(({ path }) => !path.startsWith("/dns/"))).toEqual([
-				...connected,
-				...checks(),
-				{ path: "/media/video", method: "GET", key: null },
-			]);
+			await page.goto(origin + sent.pathname);
+			await expect(sent.job).toContainText("Running");
+			expect(provider.bodies).toEqual([reviewed]);
+			expect(provider.requests.slice(before)).toEqual([]);
 		} finally {
+			release.resolve();
 			await page.goto("about:blank");
 			await studio.stop();
 		}

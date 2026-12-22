@@ -4,6 +4,7 @@ import {
 	pendingTaskChecks,
 	releaseTaskCheck,
 } from "../services/jobs/live-submissions";
+import { activeSeedanceStamp } from "../services/queue/contracts/shared-video-binding";
 import { authenticSeedreamClaim } from "../services/queue/contracts/single-claim";
 import { isProductionSeedream } from "../services/queue/review-signature";
 import { releaseDraftMember } from "./draft-batch";
@@ -12,6 +13,7 @@ import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { type PairDispatch, pairAllowed } from "./pair-dispatch";
 import { reviewSignerIn } from "./review-signature";
+import { originalWorkEnabled, trialRow } from "./set-retry";
 
 /** Single jobs share the submit gate. Only a draft member needs a handoff marker.
  * A balance read may have opened its wallet earlier, before the final key and gate checks. */
@@ -54,6 +56,17 @@ export async function reserveDraftSend(
 	return startDraftHandoff(tx, member.owner, job, now);
 }
 
+/** A Pro trial has no draft member to show whether its send began. Without a dispatch start
+ * nothing was sent. Call this before the general rule marks the job uncertain. */
+export async function settleUnsentTrials(tx: InstallationTransaction, now: number, job?: string) {
+	if (activeSeedanceStamp === null) return;
+	const settled = sql`MAX(created_at,${now})`;
+	await tx.run(sql`UPDATE image_job SET state='rejected',skipped='interrupted',submission_recorded_at=${settled},
+		updated_at=${settled},phase_changed_at=${settled},wallet_open=0
+		WHERE ${job === undefined ? sql`1` : sql`id=${job}`} AND state='submitting' AND dispatch_started_at IS NULL
+		AND file_phase IS NULL AND task_id IS NULL AND ${trialRow} AND ${originalWorkEnabled}`);
+}
+
 /** After the runner returns, throws, or is abandoned on restart, never resend. The gate
  * marker separates a failed wallet read or shutdown from a possible model submission.
  * Keep a durable acknowledgement, rejection, cooldown or uncertain result intact. */
@@ -65,7 +78,10 @@ export async function finishDraftSend(
 ) {
 	const member = await tx.get<{ handoff_at: number | null }>(sql`SELECT handoff_at FROM draft_member
 		WHERE job_id=${job} AND owner=${owner} AND live=1`);
-	if (!member) return false;
+	if (!member) {
+		await settleUnsentTrials(tx, now, job);
+		return false;
+	}
 	const unsent = member.handoff_at === null;
 	await tx.run(sql`UPDATE image_job SET state=${unsent ? "rejected" : "unknown"},
 		skipped=${unsent ? "interrupted" : null}, submission_recorded_at=${now},updated_at=${now},

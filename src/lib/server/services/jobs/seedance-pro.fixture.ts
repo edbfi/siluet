@@ -104,13 +104,7 @@ export const proTarget = (duration = 5, resolution = "1080p") => ({
 	},
 });
 
-/** Queue a signed trial, then undo its interruption. The Queue itself withholds dispatch proofs. */
-export async function claimTrial(f: DeliveryFixture, duration = 5) {
-	const evidence = seedanceProTextEvidence();
-	const stamp = activeSeedanceStamp;
-	if (!stamp || !evidence) throw Error("Missing the trial stamp or evidence");
-	const creds = providerStore(f.db);
-	await creds.save("poyo", key, created, true, 1);
+export function trialRequest(duration = 5) {
 	const operation = "text-to-video";
 	const live = parseDerivedVideoRequest({
 		operationKey: { provider: "poyo", model, route: "POST /api/generate/submit", operation },
@@ -120,18 +114,37 @@ export async function claimTrial(f: DeliveryFixture, duration = 5) {
 		acceptUnknown: false,
 	});
 	if (!live) throw Error("Invalid trial request");
-	const queue = await createDerivedVideoQueue(
-		f.db,
-		createVideoAccess(f.db, creds),
-		async () => {
-			f.calls.push("dispatch");
-		},
-		{
-			now: () => created,
-			feeds: async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
-			seedanceTrial: () => ({ stamp, evidence }),
-		},
-	);
+	return live;
+}
+
+type QueueArguments = Parameters<typeof createDerivedVideoQueue>;
+/** The archive's Queue. `stamp` is the build that offers the trial. */
+export function trialQueue(
+	db: Installation,
+	dispatch: QueueArguments[2],
+	{ stamp = activeSeedanceStamp, ...options }: QueueArguments[3] & { stamp?: string | null } = {},
+) {
+	const evidence = seedanceProTextEvidence();
+	if (!stamp || !evidence) throw Error("Missing the trial stamp or evidence");
+	return createDerivedVideoQueue(db, createVideoAccess(db, providerStore(db)), dispatch, {
+		now: () => created,
+		feeds: async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
+		seedanceTrial: () => ({ stamp, evidence }),
+		...options,
+	});
+}
+
+/** Queue a signed trial whose dispatch call is lost, so a test can make that call itself. */
+export async function claimTrial(f: DeliveryFixture, duration = 5) {
+	const stamp = activeSeedanceStamp;
+	if (!stamp) throw Error("Missing the trial stamp");
+	const creds = providerStore(f.db);
+	await creds.save("poyo", key, created, true, 1);
+	const live = trialRequest(duration);
+	const proofs: (string | undefined)[] = [];
+	const queue = await trialQueue(f.db, async (_id, _key, _target, proof) => {
+		proofs.push(proof);
+	});
 	const review = await queue.review("owner", live);
 	if (!("token" in review)) throw Error("Missing review token");
 	const id = review.token.split(".")[0];
@@ -148,11 +161,10 @@ export async function claimTrial(f: DeliveryFixture, duration = 5) {
 	const sign = await f.db.use(reviewSignerIn);
 	const prove = (target: ReturnType<typeof proTarget>) =>
 		sharedDispatchProof(sign, id, JSON.parse(contract).seal, key, target);
-	await change(
-		sql`state='submitting',submission_recorded_at=NULL,skipped=NULL,dispatch_started_at=NULL,wallet_open=0`,
-	);
 	const target = proTarget(duration);
-	return { id, creds, sign, stamp, target, proof: prove(target), prove, current, change };
+	const proof = prove(target);
+	expect(proofs).toEqual([proof]);
+	return { id, creds, sign, stamp, target, proof, prove, current, change };
 }
 
 export const addDraftMember = (f: DeliveryFixture, id: string) =>

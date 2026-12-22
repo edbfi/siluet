@@ -6,8 +6,10 @@ import {
 	authenticExtensionMember,
 	isExtensionClaim,
 } from "../services/queue/contracts/seedance-extension";
-import { pairBindingPrefix, sharedVersion } from "../services/queue/contracts/shared-video-binding";
-import { validSharedClaim } from "../services/queue/contracts/shared-video-claim";
+import {
+	pairBindingPrefix,
+	sharedSinglePrefix,
+} from "../services/queue/contracts/shared-video-binding";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { isProductionOriginal, isSharedOriginal } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
@@ -195,6 +197,9 @@ export async function claimDraftMember(
 		(row.file_references !== null && !validFilePositions(row, row.file_references, slots.length))
 	)
 		invalid();
+	// A Pro trial is always sent on its own.
+	if (isSharedOriginal(job) && row.binding.startsWith(sharedSinglePrefix(6)))
+		throw new DraftContractChanged();
 	const latest = await tx.get<{ position: number }>(sql`SELECT position FROM draft_member
 		WHERE batch_id=${batch} ORDER BY position DESC LIMIT 1`);
 	const position = (latest?.position ?? 0) + 1;
@@ -241,12 +246,8 @@ export async function claimDraftMember(
 				(SELECT job_id FROM draft_member WHERE batch_id=${batch})`);
 			if (rows.length !== position) throw new DraftContractChanged();
 			const sign = await reviewSignerIn(tx);
-			// An offline Pro draft can group locally authenticated claims from the
-			// same archive. Membership never authorizes a send or a status read.
-			const trial = isSharedOriginal(job) && sharedVersion(row.binding) === 6;
 			const pair = isSharedOriginal(job) && row.binding?.startsWith(pairBindingPrefix);
 			let sharedProfile: unknown;
-			let stamp: string | undefined;
 			for (const member of rows) {
 				if (
 					member.revision !== rows[0].revision ||
@@ -254,22 +255,16 @@ export async function claimDraftMember(
 					isSharedOriginal(member.id) !== isSharedOriginal(job) ||
 					!(pair
 						? validPairClaim(member, sign, "replay")
-						: trial
-							? sharedVersion(member.binding) === 6 && validSharedClaim(member, sign, "replay")
-							: await authenticProductionClaim(member, async () => sign))
+						: await authenticProductionClaim(member, async () => sign))
 				)
 					throw new DraftContractChanged();
 				// The composer fingerprint covers the exact inputs. Compare authenticated delivery
 				// profiles here, leaving the quote and per-job seals to each fresh Review.
 				if (isSharedOriginal(job)) {
 					if (!member.contract) throw new DraftContractChanged();
-					const { delivery: profile, candidateStamp } = JSON.parse(member.contract);
+					const { delivery: profile } = JSON.parse(member.contract);
 					// Earlier pairs can finish and replay, but cannot join a fresh draft.
 					if (pair && profile.version !== 2) throw new DraftContractChanged();
-					if (trial) {
-						stamp ??= candidateStamp;
-						if (stamp !== candidateStamp) throw new DraftContractChanged();
-					}
 					sharedProfile ??= profile;
 					if (!isDeepStrictEqual(sharedProfile, profile)) throw new DraftContractChanged();
 				}

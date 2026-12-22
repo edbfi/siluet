@@ -558,261 +558,271 @@ export async function createDerivedVideoQueue(
 		const ticket = prompts?.enter();
 		if (ticket === null) return closing;
 		const claim = await members
-			.claim(owner, editor, id, draft(resolved, context.saved?.revision ?? 0), async (tx) => {
-				const competing = await tx.get<ImageJob>(existing);
-				if (competing) return replay(competing, tx);
-				const snapshot = await readVideoAccess(
-					tx,
-					live.key,
-					context.saved?.revision ?? null,
-					now(),
-				);
-				const pricing = await feeds(now());
-				const until = await nextProviderStart(tx, provider, "submit", now());
-				const protectedInput = isPoyoInput(row.key);
-				const liveSigner = shared || protectedInput ? await availableReviewSignerIn(tx) : sign;
-				const time = now();
-				const evidence = accessAt(snapshot, time);
-				const revision = videoAccessRevision(evidence);
-				// A re-pin, withdrawal or removal during the asynchronous checks also stales
-				// all settings on these keys. Claimed replay has already returned.
-				if (
-					(resolved.trial ||
-						protectedInput ||
-						sameQueueKey(live.key, c2Key) ||
-						isHappyWanKey(live.key) ||
-						isFlashFrame(live.key) ||
-						isDerivedSeedanceText(live.key) ||
-						isSeedance2Frame(live.key) ||
-						isPoyoHappyWan(live.key) ||
-						isVeoImage(live.key) ||
-						usesEstimateTerms(live.key) ||
-						isMagiKey(live.key) ||
-						usesH3Evidence(live.key) ||
-						isExtReference(live.key) ||
-						isGrokMedia(live.key) ||
-						isWan26Generation(live.key) ||
-						isKlingNegativePrompt(live.key) ||
-						isKlingOmniMedia(live.key) ||
-						isKling4Media(live.key) ||
-						isHailuoFrame(live.key) ||
-						isPoyoHailuo(live.key) ||
-						isHailuoText(live.key) ||
-						row.fields.some((field) => field.kind === "number") ||
-						isLegacyKlingFrame(live.key) ||
-						(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
-						isHappyHorseFrame(live.key) ||
-						isHappyHorseReference(live.key)) &&
-					!stillCurrent(live, "submit", resolved)
-				)
-					return stale;
-				const current = terms(resolved, evidence, pricing);
-				if (
-					!context.saved ||
-					revision !== context.saved.revision ||
-					(wan && !wanId.test(id)) ||
-					shared !== !!current.shared ||
-					current.digest !== reviewed ||
-					current.blockers.length
-				)
-					return stale;
-				// Consent is checked after the digest, so an expired known price is stale, not invalid.
-				if (current.requiresConsent && !live.acceptUnknown) return invalid;
-				if (current.estimateTerms && live.acceptTerms !== true) return invalid;
-				if (until > time) return { error: "cooldown" as const, until };
-				if (
-					!liveSigner ||
-					((shared || protectedInput) &&
-						signature(id, reviewed, owner, live, liveSigner) !==
-							signature(id, reviewed, owner, live))
-				)
-					return invalid;
-				const save = row.save?.seconds ?? null;
-				const referenceLimit = isExtReference(row.key) ? row.references?.max : undefined;
-				const contract =
-					live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
-						? toapisVideoJobContract(
-								{ ...live.key, provider: live.key.provider, route: live.key.route },
-								row.contract,
-								row.basis,
-								// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
-								row.fixed?.output_format === "mp4" ? "mp4" : undefined,
-								{
-									...(wan
-										? { wanInputs: { v: 1, audio: live.draft.referenceAudio !== undefined } }
-										: requiresInputProof(row.key) && {
-												imageInput: frameInputProof(
-													sign,
-													id,
-													row.key,
-													row.key.operation === "image-reference-to-video"
-														? references
-														: resolved.frames,
-													{ rowDigest: row.contract, revision: row.basis, referenceLimit },
-												),
-											}),
-									...(isToapisHappyWanReference(row.key)
-										? {
-												mediaCounts: {
-													v: 1,
-													image: references.length,
-													audio: live.draft.referenceAudio ? 1 : 0,
-												},
-											}
-										: seedanceReferenceKind(row.key) === "image-audio"
-											? {
-													mediaCounts: seedanceImageAudioCounts(
-														references.length,
-														live.draft.referenceAudioUrls?.length,
-													),
-												}
-											: { references: references.length || undefined, referenceLimit }),
-									...(uncorrelated
-										? {
-												uncorrelated: true as const,
-												submitObjects: row.submitObjects ?? ["generation.task"],
-											}
-										: row.submitObjects && { submitObjects: row.submitObjects }),
-									...(row.containerNote !== undefined && { containerChecked: true as const }),
-								},
-							)
-						: resolved.provider === "poyo" && resolved.scope === c2Profile
-							? c2Contract(
-									sign,
-									{ id, revision: context.saved.revision, binding },
-									row.contract,
-									resolved.body,
-								)
-							: videoJobContract(row.key, row.contract, {
-									frames:
-										klingReferences(row.key) && resolved.frames.length
-											? ["start"]
-											: row.frames?.map(({ role }) => role),
-									subjectViews:
-										resolved.provider === "poyo"
-											? resolved.subjects?.map((group) => group.length)
-											: undefined,
-									references: row.references ? references.length : undefined,
-									referenceVideo: live.draft.referenceVideo !== undefined,
-									referenceVideos:
-										resolved.provider === "poyo" ? resolved.clips?.length : undefined,
-									...(isHappyWanReference(row.key) && {
-										referenceAudio: live.draft.referenceAudio !== undefined,
-									}),
-									frameAllowance: current.allowance,
-									frameCell: current.frameCell,
-								});
-				const claimBinding = shared
-					? resolved.pair
-						? pairBinding(binding)
-						: resolved.trial
-							? sharedSinglePrefix(6) + binding
-							: sharedSingleBinding(binding)
-					: wan
-						? wanBinding(
-								sign,
-								id,
-								contract,
-								binding,
-								resolved.frames[0],
-								live.draft.referenceAudio?.trim(),
-							)
-						: protectedInput && resolved.provider === "poyo"
-							? poyoBinding(liveSigner, id, contract, binding, resolved.inputUrls)
-							: binding;
-				const disclosures = statements(current.jobWording);
-				const storedTerms = wan
-					? wanTerms(
-							disclosures,
-							row.key.operation,
-							context.saved.revision,
-							live.draft.referenceAudio !== undefined,
-						)
-					: disclosures;
-				const quote = JSON.stringify(current.quote);
-				const accepted_unknown = Number(live.acceptUnknown);
-				const video_terms = JSON.stringify(storedTerms);
-				let issued: ReturnType<typeof issueSharedClaim> | undefined;
-				if (current.shared) {
-					const agreement = {
-						id,
-						provider,
-						model: row.key.model,
-						operation: row.key.operation,
-						revision: context.saved.revision,
-						binding: claimBinding,
-						quote,
-						accepted_unknown,
-						video_terms,
-						save_seconds: save,
-						business_id: business,
-						created_at: time,
-					};
-					if (current.shared.kind === "video-and-last-frame") {
-						const pair = issuePairClaim(
-							liveSigner,
-							agreement,
-							current.shared,
-							target,
-							context.saved.key,
-						);
-						if (!pair) return invalid;
-						issued = pair;
-					} else {
-						issued = issueSharedClaim(
-							liveSigner,
-							agreement,
-							contract,
-							current.shared,
-							target,
-							context.saved.key,
-							resolved.stamp,
-						);
-						if (!issued) return invalid;
-					}
-				}
-				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
-						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${quote},${accepted_unknown},'submitting',${time},${time + videoClaimWindowMs},${video_terms},${business},${save},${issued?.contract ?? contract})`);
-				if (resolved.trial) {
-					// A draft member must be submitting until finishDraftSend records the interruption.
-					// Without a member, settle in this transaction so a restart never implies a possible send.
-					if (!drafts) await skipImageSend(tx, id, "interrupted", time, null);
-					const stored = await tx.get<ImageJob & { dispatch_started_at: number | null }>(existing);
+			.claim(
+				owner,
+				editor,
+				id,
+				draft(resolved, context.saved?.revision ?? 0),
+				async (tx) => {
+					const competing = await tx.get<ImageJob>(existing);
+					if (competing) return replay(competing, tx);
+					const snapshot = await readVideoAccess(
+						tx,
+						live.key,
+						context.saved?.revision ?? null,
+						now(),
+					);
+					const pricing = await feeds(now());
+					const until = await nextProviderStart(tx, provider, "submit", now());
+					const protectedInput = isPoyoInput(row.key);
+					const liveSigner = shared || protectedInput ? await availableReviewSignerIn(tx) : sign;
+					const time = now();
+					const evidence = accessAt(snapshot, time);
+					const revision = videoAccessRevision(evidence);
+					// A re-pin, withdrawal or removal during the asynchronous checks also stales
+					// all settings on these keys. Claimed replay has already returned.
 					if (
-						!stored ||
-						stored.state !== (drafts ? "submitting" : "rejected") ||
-						stored.skipped !== (drafts ? null : "interrupted") ||
-						stored.submission_recorded_at !== (drafts ? null : time) ||
-						stored.task_id !== null ||
-						stored.dispatch_started_at !== null ||
-						!validSharedClaim(stored, liveSigner, "replay")
+						(resolved.trial ||
+							protectedInput ||
+							sameQueueKey(live.key, c2Key) ||
+							isHappyWanKey(live.key) ||
+							isFlashFrame(live.key) ||
+							isDerivedSeedanceText(live.key) ||
+							isSeedance2Frame(live.key) ||
+							isPoyoHappyWan(live.key) ||
+							isVeoImage(live.key) ||
+							usesEstimateTerms(live.key) ||
+							isMagiKey(live.key) ||
+							usesH3Evidence(live.key) ||
+							isExtReference(live.key) ||
+							isGrokMedia(live.key) ||
+							isWan26Generation(live.key) ||
+							isKlingNegativePrompt(live.key) ||
+							isKlingOmniMedia(live.key) ||
+							isKling4Media(live.key) ||
+							isHailuoFrame(live.key) ||
+							isPoyoHailuo(live.key) ||
+							isHailuoText(live.key) ||
+							row.fields.some((field) => field.kind === "number") ||
+							isLegacyKlingFrame(live.key) ||
+							(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
+							isHappyHorseFrame(live.key) ||
+							isHappyHorseReference(live.key)) &&
+						!stillCurrent(live, "submit", resolved)
 					)
-						throw new DraftContractChanged();
-				}
-				return {
-					// Draft finalization needs the key field. Local trials get no credential
-					// or dispatch proof and skip the send callback below.
-					key: resolved.trial ? "" : context.saved.key,
-					proof: issued?.proof,
-					...((isDerivedSeedanceText(row.key) ||
-						isExtReference(row.key) ||
-						isKlingOmniReference(row.key) ||
-						resolved.trial ||
-						resolved.pair ||
-						klingStandardFrameTier(row.key) ||
-						isKling45(row.key) ||
-						isMuseVideoStart(row.key) ||
-						isSeedance26Text(row.key) ||
-						isPoyoHailuo(row.key)) && {
-						currentEvidence: () =>
-							!reviewManualProblem(row.key, manualPins) && stillCurrent(live, "submit", resolved),
-					}),
-					storage: prompts && (await readPromptStorageIn(tx)),
-					quoteExpiry: reviewPriceExpiry(current.quote),
-					listedAt:
-						evidence.provider === "toapis" ? (evidence.access.checkedAt ?? undefined) : undefined,
-				};
-			})
+						return stale;
+					const current = terms(resolved, evidence, pricing);
+					if (
+						!context.saved ||
+						revision !== context.saved.revision ||
+						(wan && !wanId.test(id)) ||
+						shared !== !!current.shared ||
+						current.digest !== reviewed ||
+						current.blockers.length
+					)
+						return stale;
+					// Consent is checked after the digest, so an expired known price is stale, not invalid.
+					if (current.requiresConsent && !live.acceptUnknown) return invalid;
+					if (current.estimateTerms && live.acceptTerms !== true) return invalid;
+					if (until > time) return { error: "cooldown" as const, until };
+					if (
+						!liveSigner ||
+						((shared || protectedInput) &&
+							signature(id, reviewed, owner, live, liveSigner) !==
+								signature(id, reviewed, owner, live))
+					)
+						return invalid;
+					const save = row.save?.seconds ?? null;
+					const referenceLimit = isExtReference(row.key) ? row.references?.max : undefined;
+					const contract =
+						live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
+							? toapisVideoJobContract(
+									{ ...live.key, provider: live.key.provider, route: live.key.route },
+									row.contract,
+									row.basis,
+									// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
+									row.fixed?.output_format === "mp4" ? "mp4" : undefined,
+									{
+										...(wan
+											? { wanInputs: { v: 1, audio: live.draft.referenceAudio !== undefined } }
+											: requiresInputProof(row.key) && {
+													imageInput: frameInputProof(
+														sign,
+														id,
+														row.key,
+														row.key.operation === "image-reference-to-video"
+															? references
+															: resolved.frames,
+														{ rowDigest: row.contract, revision: row.basis, referenceLimit },
+													),
+												}),
+										...(isToapisHappyWanReference(row.key)
+											? {
+													mediaCounts: {
+														v: 1,
+														image: references.length,
+														audio: live.draft.referenceAudio ? 1 : 0,
+													},
+												}
+											: seedanceReferenceKind(row.key) === "image-audio"
+												? {
+														mediaCounts: seedanceImageAudioCounts(
+															references.length,
+															live.draft.referenceAudioUrls?.length,
+														),
+													}
+												: { references: references.length || undefined, referenceLimit }),
+										...(uncorrelated
+											? {
+													uncorrelated: true as const,
+													submitObjects: row.submitObjects ?? ["generation.task"],
+												}
+											: row.submitObjects && { submitObjects: row.submitObjects }),
+										...(row.containerNote !== undefined && { containerChecked: true as const }),
+									},
+								)
+							: resolved.provider === "poyo" && resolved.scope === c2Profile
+								? c2Contract(
+										sign,
+										{ id, revision: context.saved.revision, binding },
+										row.contract,
+										resolved.body,
+									)
+								: videoJobContract(row.key, row.contract, {
+										frames:
+											klingReferences(row.key) && resolved.frames.length
+												? ["start"]
+												: row.frames?.map(({ role }) => role),
+										subjectViews:
+											resolved.provider === "poyo"
+												? resolved.subjects?.map((group) => group.length)
+												: undefined,
+										references: row.references ? references.length : undefined,
+										referenceVideo: live.draft.referenceVideo !== undefined,
+										referenceVideos:
+											resolved.provider === "poyo" ? resolved.clips?.length : undefined,
+										...(isHappyWanReference(row.key) && {
+											referenceAudio: live.draft.referenceAudio !== undefined,
+										}),
+										frameAllowance: current.allowance,
+										frameCell: current.frameCell,
+									});
+					const claimBinding = shared
+						? resolved.pair
+							? pairBinding(binding)
+							: resolved.trial
+								? sharedSinglePrefix(6) + binding
+								: sharedSingleBinding(binding)
+						: wan
+							? wanBinding(
+									sign,
+									id,
+									contract,
+									binding,
+									resolved.frames[0],
+									live.draft.referenceAudio?.trim(),
+								)
+							: protectedInput && resolved.provider === "poyo"
+								? poyoBinding(liveSigner, id, contract, binding, resolved.inputUrls)
+								: binding;
+					const disclosures = statements(current.jobWording);
+					const storedTerms = wan
+						? wanTerms(
+								disclosures,
+								row.key.operation,
+								context.saved.revision,
+								live.draft.referenceAudio !== undefined,
+							)
+						: disclosures;
+					const quote = JSON.stringify(current.quote);
+					const accepted_unknown = Number(live.acceptUnknown);
+					const video_terms = JSON.stringify(storedTerms);
+					let issued: ReturnType<typeof issueSharedClaim> | undefined;
+					if (current.shared) {
+						const agreement = {
+							id,
+							provider,
+							model: row.key.model,
+							operation: row.key.operation,
+							revision: context.saved.revision,
+							binding: claimBinding,
+							quote,
+							accepted_unknown,
+							video_terms,
+							save_seconds: save,
+							business_id: business,
+							created_at: time,
+						};
+						if (current.shared.kind === "video-and-last-frame") {
+							const pair = issuePairClaim(
+								liveSigner,
+								agreement,
+								current.shared,
+								target,
+								context.saved.key,
+							);
+							if (!pair) return invalid;
+							issued = pair;
+						} else {
+							issued = issueSharedClaim(
+								liveSigner,
+								agreement,
+								contract,
+								current.shared,
+								target,
+								context.saved.key,
+								resolved.stamp,
+							);
+							if (!issued) return invalid;
+						}
+					}
+					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
+						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${quote},${accepted_unknown},'submitting',${time},${time + videoClaimWindowMs},${video_terms},${business},${save},${issued?.contract ?? contract})`);
+					const unsent = resolved.trial && !issued?.proof;
+					if (resolved.trial) {
+						// Without a proof this trial can never be sent. Settle it in this transaction,
+						// so a restart never implies a possible send.
+						if (unsent) await skipImageSend(tx, id, "interrupted", time, null);
+						const stored = await tx.get<ImageJob & { dispatch_started_at: number | null }>(
+							existing,
+						);
+						if (
+							!stored ||
+							stored.state !== (unsent ? "rejected" : "submitting") ||
+							stored.skipped !== (unsent ? "interrupted" : null) ||
+							stored.submission_recorded_at !== (unsent ? time : null) ||
+							stored.task_id !== null ||
+							stored.dispatch_started_at !== null ||
+							!validSharedClaim(stored, liveSigner, "replay")
+						)
+							throw new DraftContractChanged();
+					}
+					return {
+						// The checks before commit need the key field. An unsent trial gets no
+						// credential and skips the send callback below.
+						key: unsent ? "" : context.saved.key,
+						proof: issued?.proof,
+						...((isDerivedSeedanceText(row.key) ||
+							isExtReference(row.key) ||
+							isKlingOmniReference(row.key) ||
+							resolved.trial ||
+							resolved.pair ||
+							klingStandardFrameTier(row.key) ||
+							isKling45(row.key) ||
+							isMuseVideoStart(row.key) ||
+							isSeedance26Text(row.key) ||
+							isPoyoHailuo(row.key)) && {
+							currentEvidence: () =>
+								!reviewManualProblem(row.key, manualPins) && stillCurrent(live, "submit", resolved),
+						}),
+						storage: prompts && (await readPromptStorageIn(tx)),
+						quoteExpiry: reviewPriceExpiry(current.quote),
+						listedAt:
+							evidence.provider === "toapis" ? (evidence.access.checkedAt ?? undefined) : undefined,
+					};
+				},
+				!!resolved.trial,
+			)
 			// The save is queued before the claim leaves admission, so shutdown drains it.
 			.then((result) => {
 				if ("storage" in result && result.storage)
@@ -838,7 +848,7 @@ export async function createDerivedVideoQueue(
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
 		await members.dispatch(id, async () => {
-			if (resolved.trial) return;
+			if (resolved.trial && !claim.proof) return;
 			if (resolved.pair && !offlinePair?.()) {
 				await installation.use((db) =>
 					db.transaction((tx) => skipImageSend(tx, id, "interrupted", now(), null), {
