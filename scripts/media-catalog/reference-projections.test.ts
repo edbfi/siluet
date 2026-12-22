@@ -152,21 +152,22 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// MAGI-2 and both Kling Turbo text contracts bind requested seconds (1d228333… before).
 	// Seedance 2.5 Flash text offers Auto at both tiers (c0f09ca5… and 1bf7010d… before).
 	// Seedance 2 Fast and Mini text offer it too (8697a1d2… and c946b8c5… before).
+	// Five Seedance 2 frame rows offer it as a choice (8972961a… and 1caaadb5… before).
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"8972961a67ff520f3b76eb1c5c9cc403ddebe331db286641a27bddb0f9a5e5d9",
+		"8fc125e9eb965e9e1072cfd20129ff6a50f7c6405e3835dedb73ce0625aede42",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"1caaadb59aec433172ee821acc2d96122e99b15f149f4d35bb013b5f50c2f7dd",
+		"925c9fe0f04585e301398c59563e12ca21eed6ba90997f0359acefedffcd93a3",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"61cf03b33780e7589a44dd1847ac56ebdad2082f08ae4de71bb3f2fe465f7139",
+		"e2a210c8e8e625692f782a1af15e6948889e67f19e93ada87cd22d9caa230d91",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"f5e309e4c79d90d90f023a77a5be96050e76be72e208e7eb54cda07aa2f345c0",
+		"9eba3cb09d3cf099a2a0ed4d81a18d899d37e81823bc3cdc7017bbd8eebd18a7",
 	);
 	const lifted = [
 		"omni-flash",
@@ -177,10 +178,10 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"a3914f24e1140f4265035e54c5109f51b5efca4dee362129b4c304bafd9f70d0",
+		"bfa09a8e6ff15f553a76b775ad6b1be7ccccbb2d0f8ab7d53f7011de8bdc63d4",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"c3f254ced54b6f8a79179bb788c4bbbcba40efcd9dca93f05a6fa914fc1dc8db",
+		"e24af2f2400967bde5e19e0a98d6b9ac2e7bb852b88f93e6c16303310223583a",
 	);
 });
 

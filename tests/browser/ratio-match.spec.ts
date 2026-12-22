@@ -402,6 +402,76 @@ test("a follow row keeps auto, and a matched ratio re-ranks with the resolution"
 	});
 });
 
+for (const [model, pair] of [
+	["seedance-2", false],
+	["seedance-2-fast", true],
+	["seedance-2-mini", true],
+] as const)
+	test(`${model} frames start at 1:1, match a local start and use Auto only by keyboard choice`, async ({
+		page,
+	}) => {
+		test.setTimeout(150_000);
+		await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+			await openFrames(page, origin, model, pair ? "First and last frame" : "Animate a still");
+			const resolution = page.getByRole("combobox", { name: "Resolution" });
+			await expect(resolution).toHaveValue("720p");
+			await expect(ratio(page, "1:1")).toBeChecked();
+			await expect(page.getByRole("group", { name: "Aspect ratio" })).toContainText("auto");
+			await expect(ratio(page, "auto")).toBeEnabled();
+			// A local start takes the closest ratio, and clearing it returns to the square start.
+			await startFrame(page, 1600, 900);
+			await expect(ratio(page, "16:9")).toBeChecked();
+			await page.getByRole("button", { name: "Remove the starting frame file" }).click();
+			await expect(ratio(page, "1:1")).toBeChecked();
+			await startFrame(page, 1600, 900);
+			await expect(ratio(page, "16:9")).toBeChecked();
+			// Arrow keys move through the group to Auto.
+			await ratio(page, "16:9").focus();
+			for (let step = 0; step < 7 && !(await ratio(page, "auto").isChecked()); step++)
+				await page.keyboard.press("ArrowLeft");
+			await expect(ratio(page, "auto")).toBeChecked();
+			await expect(ratio(page, "auto")).toBeFocused();
+			// Another file and tier keep the choice.
+			await startFrame(page, 900, 1600);
+			await resolution.selectOption("480p");
+			await expect(ratio(page, "auto")).toBeChecked();
+			const prepared = page.getByText("Cleaned copy ready.");
+			if (pair) {
+				await startFrame(page, 1200, 900, "Ending frame");
+				await expect(prepared).toHaveCount(2, { timeout: 20_000 });
+			}
+			await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts");
+			const reviewed = page.waitForRequest(
+				(request) => new URL(request.url()).pathname === "/video/file-review",
+			);
+			await page.getByRole("button", { name: "Review request" }).press("Enter");
+			const { draft } = (await reviewed).postDataJSON() as {
+				draft: { options: Record<string, unknown> };
+			};
+			expect(draft.options).toMatchObject({ aspect_ratio: "auto", resolution: "480p" });
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			for (const text of [
+				"Poyo.ai does not explain Auto. BytePlus and Runway also offer this model.",
+				"BytePlus accepts only frames from 2:5 to 5:2. Runway adds black bars to wider or taller frames.",
+				pair
+					? "Starting frame 900 × 1600 px. Ending frame 1200 × 900 px."
+					: "Starting frame 900 × 1600 px.",
+				"is still charged but not saved.",
+			])
+				await expect(review.getByText(text, { exact: false })).toBeVisible();
+			if (!pair) return;
+			// An ending frame past the limit is refused by name before any upload.
+			await startFrame(page, 2410, 600, "Ending frame");
+			await expect(prepared).toHaveCount(2, { timeout: 20_000 });
+			await page.getByRole("button", { name: "Review request" }).press("Enter");
+			await expect(
+				page.getByText("At 480p Siluet accepts an ending frame between 1:4 and 4:1.", {
+					exact: false,
+				}),
+			).toBeVisible();
+		});
+	});
+
 test("a lost frame Queue's Retry resends its body after the starting frame changes", async ({
 	page,
 }) => {

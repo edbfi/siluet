@@ -37,6 +37,7 @@ import { klingStandardFrameTier } from "../../../shared/video-studio/kling-stand
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
+import { usesSeedance2FrameAuto } from "../../../shared/video-studio/seedance2-auto";
 import { isRecord } from "../../providers/connection-check";
 import {
 	firstFrameFramingFor,
@@ -316,13 +317,23 @@ export function frameTypedSlots(live: DerivedVideoFileRequest, row: Pick<VideoQu
 	});
 }
 
-/** G8c checks a local start. Kling 4.5 also requires a check for a local end beside a link. */
+/**
+ * Kling 4.5 limits both frames. On Seedance 2's Auto the sources disagree about which frame sets
+ * the shape. Every other request checks the starting frame alone.
+ */
+export const checksBothFrames = (
+	{ key }: Pick<VideoQueueRow, "key">,
+	input: Readonly<Record<string, unknown>>,
+) => isKling45(key) || usesSeedance2FrameAuto(key, input);
+
+/** G8c checks a local start. Checking both frames includes a local end beside a link. */
 export function shapeTier(
 	row: Pick<VideoQueueRow, "key" | "following" | "fixed">,
 	input: Readonly<Record<string, unknown>>,
 	live: Pick<StagedVideoRequest, "slots">,
 ) {
-	if (!isKling45(row.key) && (!row.following || live.slots[0]?.kind !== "file")) return null;
+	if (!checksBothFrames(row, input) && (!row.following || live.slots[0]?.kind !== "file"))
+		return null;
 	return klingStandardFrameTier(row.key) ?? frameTier(input, row.fixed) ?? ("invalid" as const);
 }
 
@@ -350,6 +361,7 @@ const offeredTiers = (row: VideoQueueRow) => [
 /** Modes follow distinct handles, including a second copy with the same digest. */
 export function stagedFrameRefusal(
 	row: VideoQueueRow,
+	input: Readonly<Record<string, unknown>>,
 	tier: string,
 	live: Pick<StagedVideoRequest, "handles">,
 	modes: readonly Pick<StageMode, "width" | "height">[],
@@ -358,7 +370,7 @@ export function stagedFrameRefusal(
 	for (const [index, { stage, positions }] of live.handles.entries()) {
 		if (pending?.has(stage.handle)) continue;
 		const position = positions[0];
-		if (position !== 1 && !isKling45(row.key)) continue;
+		if (position !== 1 && !checksBothFrames(row, input)) continue;
 		const refusal = frameShapeAnswer(row, tier, modes[index], position);
 		if (refusal) return refusal;
 	}
@@ -386,8 +398,15 @@ export function frameShapeAnswer(
 	const message =
 		shape && (framing?.kling4 || framing?.klingTurbo)
 			? `At ${tier} Siluet accepts a starting frame between ${shape[1]}:${shape[0]} and ${shape[0]}:${shape[1]}.${framing.kling4 ? " Kling recommends this range." : ""} Crop your ${width} × ${height} frame (${frameRatio(width, height)}) to fit.`
-			: frameShapeRefusal(tier, width, height, offeredTiers(row), shape);
-	return { error: "frame-shape", position: 1, width, height, tier, message } as const;
+			: frameShapeRefusal(
+					tier,
+					width,
+					height,
+					offeredTiers(row),
+					shape,
+					position === 1 ? "starting" : "ending",
+				);
+	return { error: "frame-shape", position, width, height, tier, message } as const;
 }
 
 /** ToAPIs' inclusive aspect ratio limit is independent of the selected output tier. */

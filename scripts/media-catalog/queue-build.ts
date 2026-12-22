@@ -3,6 +3,7 @@ import {
 	klingSchema as klingImageSchema,
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
+import { frameAutoEvidence, withFrameAuto } from "./providers/poyo/frame-auto";
 import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
 import { textAutoEvidence, textAutoGuidesMatch } from "./providers/poyo/text-auto";
 
@@ -771,6 +772,7 @@ export function queueRow(
 			return "video guide needs review";
 		if (!textAutoGuidesMatch(auto.guides, pages)) records = { ...records, bounds: [] };
 	}
+	records = withFrameAuto(row, operation, records, pages);
 	if (row.model === kling45Model) {
 		const problem = kling45RowProblem(row, operation, pages);
 		if (problem) return problem;
@@ -972,6 +974,7 @@ function buildQueueRow(
 			(row.model === kling45Model
 				? kling45Evidence(operation)
 				: (textAutoEvidence(row.model, operation) ??
+					frameAutoEvidence(row.model, operation) ??
 					veo ??
 					videoGuideEvidence(row.model, operation))));
 	const orderedSet = operation === klingSetKey.operation;

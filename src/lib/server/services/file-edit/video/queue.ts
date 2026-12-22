@@ -248,7 +248,7 @@ export function createVideoFileQueue(
 						}
 						const tier = shapeTier(row, body.input, live);
 						if (tier === "invalid") return { refused: invalid };
-						const shape = tier ? stagedFrameRefusal(row, tier, live, modes) : null;
+						const shape = tier ? stagedFrameRefusal(row, body.input, tier, live, modes) : null;
 						return shape ? { refused: shape } : { record };
 					},
 					termsNow(revision, feeds, setting, modes, record) {

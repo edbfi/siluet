@@ -760,6 +760,75 @@ describe("T6: the input-following rows with a ratio", () => {
 	});
 });
 
+describe("Seedance 2 frame Auto", () => {
+	const gallery =
+		"Gallery saves clips up to 1,920 px per edge and 2,073,600 pixels in total. A clip outside those limits, including one from a very wide or tall link, is still charged but not saved. It stays with Poyo.ai.";
+	const settings = { duration: 4, generate_audio: false };
+	test.each([
+		["seedance-2", "first-frame-to-video"],
+		["seedance-2-fast", "first-frame-to-video"],
+		["seedance-2-fast", "first-and-last-frame-to-video"],
+		["seedance-2-mini", "first-frame-to-video"],
+		["seedance-2-mini", "first-and-last-frame-to-video"],
+	] as const)("%s %s reviews both descriptions and sends links once", async (id, mode) => {
+		model = id;
+		operation = mode;
+		runtime = await open();
+		const frames = mode === "first-frame-to-video" ? [startUrl] : [startUrl, endUrl];
+		for (const [resolution, shape] of [
+			["480p", "between 1:4 and 4:1"],
+			["720p", "between 3:8 and 8:3"],
+		]) {
+			const options = { ...settings, resolution, aspect_ratio: "auto" };
+			const reviewed = await review({ options, frames });
+			if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
+			const pair = mode === "first-and-last-frame-to-video";
+			expect(reviewed.wording.framing).toBe(
+				pair
+					? `Poyo.ai does not explain Auto. BytePlus and Runway also offer this model. BytePlus says the model picks one of six aspect ratios from the starting frame and crops the ending frame to fit. Runway says the video keeps the frame’s shape, without saying which frame. At ${resolution}, Siluet accepts local frames ${shape}. BytePlus accepts only frames from 2:5 to 5:2. Runway adds black bars to wider or taller frames. Starting frame is a link Siluet does not open. Ending frame is a link Siluet does not open. ${gallery}`
+					: `Poyo.ai does not explain Auto. BytePlus and Runway also offer this model. BytePlus says the model picks one of six aspect ratios from the starting frame. Runway says the video keeps the frame’s shape. At ${resolution}, Siluet accepts local frames ${shape}. BytePlus accepts only frames from 2:5 to 5:2. Runway adds black bars to wider or taller frames. Starting frame is a link Siluet does not open. ${gallery}`,
+			);
+			const fixed = await review({ options: { ...options, aspect_ratio: "16:9" }, frames });
+			if (!("token" in fixed)) throw new Error(JSON.stringify(fixed));
+			expect(fixed.wording.framing).not.toContain("Auto");
+			const swapped = parseDerivedVideoRequest(
+				{
+					...request(fixed.token, { options, frames }),
+					acceptUnknown: true,
+				},
+				"submit",
+			);
+			if (!swapped) throw new Error("unparsed");
+			expect(await runtime.queue.submit("owner", swapped)).not.toHaveProperty("jobId");
+			const sent = posts.length;
+			const click = parseDerivedVideoRequest(
+				{ ...request(reviewed.token, { options, frames }), acceptUnknown: true },
+				"submit",
+			);
+			if (!click) throw new Error("unparsed");
+			const claim = await runtime.queue.submit("owner", click);
+			expect(claim).toHaveProperty("jobId");
+			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+			expect(posts.slice(sent)).toEqual([
+				{
+					model,
+					input: { prompt, ...options, image_urls: frames, enable_safety_checker: false },
+				},
+			]);
+			now += 60_000;
+		}
+	});
+
+	test("the Standard pair refuses Auto until the owner decides", async () => {
+		model = "seedance-2";
+		operation = "first-and-last-frame-to-video";
+		runtime = await open();
+		const options = { ...settings, resolution: "720p", aspect_ratio: "auto" };
+		expect(await review({ options, frames: [startUrl, endUrl] })).not.toHaveProperty("token");
+		expect(posts).toEqual([]);
+	});
+});
+
 describe("T7: the explicit-ratio rows", () => {
 	test("Flux 3.1 binds a single public start, the maker’s frame and D4", async () => {
 		model = "flux-3.1/image-to-video";

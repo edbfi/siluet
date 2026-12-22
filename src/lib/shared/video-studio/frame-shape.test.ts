@@ -186,3 +186,12 @@ test("every stated shape has an exact bound with the same ratio", () => {
 		expect([tier, frameShapeFits(tier, width + 1, 600)]).toEqual([tier, false]);
 	}
 });
+
+test("a refused ending frame is named as one", () => {
+	const refusal = frameShapeRefusal("720p", 3000, 1000, ["480p", "720p"], undefined, "ending");
+	expect(refusal).toStartWith("At 720p Siluet accepts an ending frame between 3:8 and 8:3.");
+	expect(refusal).toContain("480p (1:4 to 4:1)");
+	expect(frameShapeRefusal("720p", 780, 300, ["720p"], [5, 2], "ending")).toStartWith(
+		"At 720p this model requires an ending frame between 2:5 and 5:2.",
+	);
+});

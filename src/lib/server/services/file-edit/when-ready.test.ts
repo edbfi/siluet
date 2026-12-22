@@ -478,6 +478,63 @@ test("Kling 4.5 defers each pending frame and still checks its prepared partner"
 	expect(api.sent()).toBe(0);
 });
 
+test("Seedance 2 Auto keeps its explanation and waits for each pending frame", async () => {
+	await using api = await open();
+	const link = "https://images.example.com/frame.webp";
+	const review = (operation: string, frames: unknown[], aspect_ratio = "auto") =>
+		api.post(
+			{
+				...body(),
+				operationKey: { ...h3LocalReferenceKey, model: "seedance-2-mini", operation },
+				ratioChosen: true,
+				draft: {
+					model: "seedance-2-mini",
+					operation,
+					prompt: "Meadow",
+					frames,
+					options: { duration: 4, resolution: "720p", generate_audio: false, aspect_ratio },
+				},
+			},
+			"review",
+			"video",
+		);
+	const [start, pair] = ["first-frame-to-video", "first-and-last-frame-to-video"];
+	const slot = pending();
+	const ready = await api.stage(pending(), 3, true);
+	const waiting = (frame: string) => `${frame} frame dimensions pending.`;
+	const linked = (frame: string) => `${frame} frame is a link Siluet does not open.`;
+	const sized = (frame: string) => `${frame} frame 300 × 200 px.`;
+	for (const [operation, frames, lines, unresolved] of [
+		[start, [slot], [waiting("Starting")], ["starting"]],
+		[pair, [slot, link], [waiting("Starting"), linked("Ending")], ["starting"]],
+		[pair, [link, slot], [linked("Starting"), waiting("Ending")], ["ending"]],
+		[pair, [slot, ready], [waiting("Starting"), sized("Ending")], ["starting"]],
+		[pair, [ready, slot], [sized("Starting"), waiting("Ending")], ["ending"]],
+		[pair, [slot, pending()], [waiting("Starting"), waiting("Ending")], ["starting", "ending"]],
+	] as const) {
+		const result = await review(operation, [...frames]);
+		expect(result).toMatchObject({ status: 200, provisional: true });
+		expect(
+			(result.unresolved as string[]).filter((item) => item.endsWith("frame dimensions")),
+		).toEqual(unresolved.map((role) => `${role} frame dimensions`));
+		const { framing } = result.wording as { framing: string };
+		expect(framing).toStartWith("Poyo.ai does not explain Auto.");
+		expect(framing).toContain(`${lines.join(" ")} Gallery saves`);
+		expect(framing).toContain("is still charged but not saved.");
+		expect(framing).not.toContain("0 × 0");
+	}
+	// Without Auto a pending start keeps the shared line, and the ending frame is not checked.
+	const fixed = await review(pair, [slot, link], "16:9");
+	expect(fixed.wording).toMatchObject({
+		framing:
+			"Siluet will check the starting frame dimensions when preparation finishes. Siluet sends the ending frame link without opening it.",
+	});
+	expect((await review(pair, [link, slot], "16:9")).unresolved ?? []).not.toContain(
+		"ending frame dimensions",
+	);
+	expect(api.sent()).toBe(0);
+});
+
 test("pending starting frames defer dimensions and pending WAVs defer audio properties", async () => {
 	await using api = await open();
 	const options = { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: false };

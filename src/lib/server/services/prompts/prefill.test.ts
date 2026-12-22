@@ -544,6 +544,30 @@ test.each(["seedance-2-fast", "seedance-2-mini"])(
 	},
 );
 
+test.each([
+	["seedance-2", "first-frame-to-video"],
+	["seedance-2-fast", "first-frame-to-video"],
+	["seedance-2-fast", "first-and-last-frame-to-video"],
+	["seedance-2-mini", "first-frame-to-video"],
+	["seedance-2-mini", "first-and-last-frame-to-video"],
+] as const)("%s %s restores a saved ratio and never fills in Auto", (model, operation) => {
+	const key = { provider: "poyo", model, route: "POST /api/generate/submit", operation } as const;
+	const settings = { duration: 4, generate_audio: false };
+	const restored = (options: PromptDraft["options"]) =>
+		videoPrefill({ ...savedImage, provider: "poyo", model, operation, options }, prompt);
+	for (const resolution of ["480p", "720p"])
+		for (const aspect_ratio of ["1:1", "16:9", "9:16", "auto"]) {
+			const options = { ...settings, aspect_ratio, resolution };
+			expect(restored(options)).toMatchObject({ derived: key, options });
+		}
+	// A snapshot from before the ratio was saved, one without any setting, and an unknown ratio.
+	for (const options of [{ ...settings, resolution: "480p" }, settings, {}])
+		expect(restored(options).options).toMatchObject({ aspect_ratio: "1:1" });
+	expect(restored({ ...settings, resolution: "720p", aspect_ratio: "adaptive" })).toMatchObject({
+		options: { aspect_ratio: "1:1", resolution: "720p" },
+	});
+});
+
 test("uses a supported Poyo video framing cell and retains other valid fields", () => {
 	const result = videoPrefill(
 		{

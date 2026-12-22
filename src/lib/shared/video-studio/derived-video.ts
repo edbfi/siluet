@@ -82,6 +82,7 @@ import {
 	seedanceReferenceProblem,
 	seedanceVideoReferenceCountError,
 } from "./seedance-references";
+import { isSeedance2FrameAuto } from "./seedance2-auto";
 import { wanGuidance } from "./wan-guidance";
 
 type Value = string | number | boolean;
@@ -972,7 +973,7 @@ function oneVideoChange(
 export function followsVideoInput(row: VideoComposerRow, value: unknown) {
 	if (omittedRatio(row)) return value === undefined;
 	return (
-		value === "auto" ||
+		(value === "auto" && !isSeedance2FrameAuto(row.key)) ||
 		(value === "adaptive" &&
 			row.key.provider === "poyo" &&
 			["wan3.0-image-to-video", "wan3.0-prime-image-to-video"].includes(row.key.model))

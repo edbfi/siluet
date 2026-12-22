@@ -1,3 +1,4 @@
+import { withFrameAuto } from "./providers/poyo/frame-auto";
 import { seedance26 } from "./providers/poyo/seedance26";
 import { textAutoHeld } from "./providers/poyo/text-auto";
 // The key-level holds of a G7 text-to-video key: no documented frame, no Save bound or one Siluet
@@ -110,6 +111,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export function cellVerdicts(row: DerivedRow, operation: string, records?: FrameRecords) {
 	const { fields, cells } = frameCells(row, operation);
 	if (textAutoHeld(row, operation, records?.bounds)) records = { ...records, bounds: [] };
+	records = withFrameAuto(row, operation, records);
 	return {
 		fields,
 		cells: cells.map(({ cell, aliases }) => ({

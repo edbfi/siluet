@@ -13,6 +13,7 @@ import { klingTurboStartTier } from "../../../../../../shared/video-studio/kling
 import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
 import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-studio/poyo-frames";
 import { isPoyoHailuoStart } from "../../../../../../shared/video-studio/poyo-hailuo";
+import { usesSeedance2FrameAuto } from "../../../../../../shared/video-studio/seedance2-auto";
 import { isSeedance26Text } from "../../../../../../shared/video-studio/seedance26";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
@@ -121,6 +122,42 @@ function startingFrame(frame?: CheckedFrame, fullLinks = false) {
 	return frame.endingLink ? `${checked} ${endingFrameLink(fullLinks)}` : checked;
 }
 
+/** What Siluet knows about one frame: its prepared size, that preparation is running, or a link. */
+export type FrameState = Frame | "pending" | "link";
+
+/** One frame's own line, by its 1-based position. */
+export function frameStateLine(position: number, state: FrameState) {
+	const role = position === 1 ? "Starting" : "Ending";
+	if (state === "link") return `${role} frame is a link Siluet does not open.`;
+	return state === "pending"
+		? `${role} frame dimensions pending.`
+		: `${role} frame ${state.width} × ${state.height} px.`;
+}
+
+const isPair = ({ key }: Pick<VideoQueueRow, "key">) =>
+	key.operation === "first-and-last-frame-to-video";
+
+/**
+ * Seedance 2's Auto (decisions, "Seedance 2 frame Auto on Poyo.ai"). BytePlus (225, 271, 540–543)
+ * and Runway (`api.md` and `inputs.md` 415) differ, so this reports both and predicts no size.
+ */
+export function seedance2AutoFraming(
+	row: Pick<VideoQueueRow, "key">,
+	tier: string,
+	states: readonly FrameState[],
+) {
+	const pair = isPair(row);
+	const range = firstFrameShape(undefined, tier)?.label;
+	return [
+		"Poyo.ai does not explain Auto. BytePlus and Runway also offer this model.",
+		`BytePlus says the model picks one of six aspect ratios from the starting frame${pair ? " and crops the ending frame to fit" : ""}.`,
+		`Runway says the video keeps the frame’s shape${pair ? ", without saying which frame" : ""}.`,
+		`At ${tier}, Siluet accepts local frames between ${range}. BytePlus accepts only frames from 2:5 to 5:2. Runway adds black bars to wider or taller frames.`,
+		...states.map((state, index) => frameStateLine(index + 1, state)),
+		`Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} pixels in total. A clip outside those limits, including one from a very wide or tall link, is still charged but not saved. It stays with Poyo.ai.`,
+	].join(" ");
+}
+
 export function framingStatement(
 	row: Pick<VideoQueueRow, "following" | "key">,
 	input?: Readonly<Record<string, unknown>>,
@@ -151,6 +188,8 @@ export function framingStatement(
 			galleryLimits,
 			staysWithPoyo,
 		].join(" ");
+	if (usesSeedance2FrameAuto(row.key, input))
+		return seedance2AutoFraming(row, tier, isPair(row) ? ["link", "link"] : ["link"]);
 	return [
 		c1?.source ? firstFrameBasis(c1) : followingBasis(row, input?.aspect_ratio),
 		c1?.happyHorse

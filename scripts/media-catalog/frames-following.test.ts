@@ -257,7 +257,29 @@ describe("T6: the input-following rows with a ratio", () => {
 		);
 		for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"])
 			expect(verdict(model, ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("offered");
-		expect(verdict("seedance-2-mini", ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("W");
+	});
+
+	test("Seedance 2 offers Auto on five frame keys, and the Standard pair waits for the owner", () => {
+		for (const [model, operation] of [
+			["seedance-2", ff],
+			["seedance-2-fast", ff],
+			["seedance-2-fast", flf],
+			["seedance-2-mini", ff],
+			["seedance-2-mini", flf],
+		] as const)
+			for (const resolution of ["480p", "720p"]) {
+				const cell = { resolution, aspect_ratio: "auto" };
+				expect([model, operation, verdict(model, operation, cell)]).toEqual([
+					model,
+					operation,
+					"offered",
+				]);
+			}
+		expect(verdict("seedance-2", ff, { resolution: "1080p", aspect_ratio: "auto" })).toBe("W");
+		for (const resolution of ["480p", "720p", "1080p"])
+			expect(cellVerdict("seedance-2", { resolution, aspect_ratio: "auto" }, {}, flf).state).toBe(
+				"unknown",
+			);
 	});
 
 	test("Wan 3.0's adaptive follows the first frame in both frame modes, on Alibaba Cloud's words", () => {

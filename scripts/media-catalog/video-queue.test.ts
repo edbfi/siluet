@@ -210,10 +210,86 @@ test("a changed catalog schema holds an operation instead of reopening its exclu
 	}
 });
 
+test.each([
+	["seedance-2", "first-frame-to-video", "seedance-2"],
+	["seedance-2-fast", "first-frame-to-video", "seedance-2"],
+	["seedance-2-fast", "first-and-last-frame-to-video", "seedance-2"],
+	["seedance-2-mini", "first-frame-to-video", "seedance-2-mini"],
+	["seedance-2-mini", "first-and-last-frame-to-video", "seedance-2-mini"],
+] as const)(
+	"%s %s loses only Auto when a guide or the published schema changes",
+	(model, operation, slug) => {
+		const source = row(model);
+		const built = queueRow(source, operation);
+		if (typeof built === "string") throw new Error(built);
+		const cells = (item: typeof built, auto: boolean) =>
+			item.cells?.offered.filter((cell) => (cell.aspect_ratio === "auto") === auto);
+		const start = (item: typeof built) =>
+			Object.fromEntries(item.fields.map(({ wire, preselect }) => [wire, preselect]));
+		expect(cells(built, true)).toHaveLength(2);
+		expect(start(built)).toMatchObject({ aspect_ratio: "1:1", resolution: "720p" });
+		const stale = "0".repeat(64);
+		const sources = [
+			manualUrl(slug),
+			bytePlusGrid,
+			"https://docs.dev.runwayml.com/api.md",
+			"https://docs.dev.runwayml.com/assets/inputs.md",
+		];
+		const pages = pinned.pages ?? {};
+		for (const url of sources) {
+			const { [url]: found, ...rest } = pages;
+			const changed = [
+				queueRow(source, operation, { pages: guidePages.filter((guide) => guide.url !== url) }),
+				queueRow(source, operation, {
+					pages: guidePages.map((guide) =>
+						guide.url === url ? { ...guide, sha256: stale } : guide,
+					),
+				}),
+				queueRow(derive(model, { pages: rest }), operation),
+				queueRow(
+					derive(model, { pages: { ...rest, [url]: { ...found, sha256: stale } } }),
+					operation,
+				),
+			];
+			for (const result of changed) {
+				if (typeof result === "string") throw new Error(`${url}: ${result}`);
+				expect([url, cells(result, true)]).toEqual([url, []]);
+				expect(cells(result, false)).toEqual(cells(built, false));
+				expect(start(result)).toEqual(start(built));
+				expect(result.contract).not.toBe(built.contract);
+			}
+		}
+		// A changed published schema removes Auto alone. A changed catalog schema holds the operation,
+		// because its frame roles and reviewed limits bind it too.
+		const { input } = pinned.models[model];
+		const models = { ...pinned.models };
+		delete models[model];
+		const retitled = { ...pinned.schemas[input], title: "changed" };
+		for (const changes of [{ models }, { schemas: { ...pinned.schemas, [input]: retitled } }]) {
+			const result = queueRow(derive(model, changes), operation);
+			if (typeof result === "string") throw new Error(result);
+			expect(cells(result, true)).toEqual([]);
+			expect(cells(result, false)).toEqual(cells(built, false));
+			expect(start(result)).toEqual(start(built));
+		}
+		const entry = catalogSource.entries.find(({ model_id }) => model_id === model);
+		if (!entry) throw new Error(model);
+		const moved = deriveRow(
+			ledger.providers.poyo.rows.find(({ ids }) => ids.includes(model)) as LedgerRow,
+			model,
+			{ ...entry, input_schema: { ...entry.input_schema, title: "changed" } } as never,
+			pinned,
+		);
+		expect(queueRow(moved, operation)).toBe(
+			model === "seedance-2-fast" ? "reviewed limits need a new schema review" : "role not quoted",
+		);
+	},
+);
+
 test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {
-	const media = ["first-frame-to-video", "first-and-last-frame-to-video", "reference-to-video"];
+	const media = ["reference-to-video"];
 	for (const [model, operations] of [
-		["seedance-2", ["text-to-video"]],
+		["seedance-2", ["text-to-video", "first-and-last-frame-to-video", "reference-to-video"]],
 		["seedance-2.5", ["text-to-video"]],
 		["kling-4.5-preview", ["text-to-video"]],
 		["seedance-2-fast", media],

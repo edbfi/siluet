@@ -1,4 +1,5 @@
 import type { DerivedRow } from "../../derived-row";
+import { frameAutoBound } from "./frame-auto";
 import { framesOf } from "./frames";
 import { deriveCombinations, deriveOptions } from "./options";
 import { deriveOutputs } from "./outputs";
@@ -45,6 +46,7 @@ export function deriveRow(
 		...(Object.keys(operationPending).length && { operationPending }),
 		...outputs,
 		...(textAutoBound(schemas) && { textAuto: true }),
+		...(frameAutoBound(schemas) && { frameAuto: true }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),

@@ -1,6 +1,8 @@
+import { isSeedance2FrameAuto } from "../../../../../shared/video-studio/seedance2-auto";
 import { kling30Following, klingO3Following } from "../video/kling30-pair";
 import { pixverseV7 } from "../video/schemas";
 import type { InputFollowing } from "./evidence";
+import { seedance2FrameAuto } from "./seedance2-frames";
 import { alibabaWan3, byteplusPage, poyoDocsPage, ratioPage, wan3Models } from "./sources";
 
 const wan3Adaptive = "the model automatically matches the aspect ratio of the first frame";
@@ -91,7 +93,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 		auto: "Use auto when image_urls is provided; the output then follows the aspect ratio of the first frame.",
 	},
 	// Input-following rows whose ratio no quote or frame-mode example ties to image mode. `auto` is offered
-	// only where it is quoted as following the image.
+	// only where it is quoted as following the image, or on Seedance 2 under its own decision.
 	...(
 		[
 			[
@@ -163,6 +165,9 @@ export const inputFollowing: readonly InputFollowing[] = [
 				...(quote && { quote }),
 			},
 			...(auto && { auto }),
+			...(operations.every((operation) =>
+				isSeedance2FrameAuto({ provider: "poyo", model, operation }),
+			) && seedance2FrameAuto(model)),
 		}),
 	),
 	// Wan 3.0's `adaptive` follows the first frame on Alibaba Cloud's words for each frame mode.

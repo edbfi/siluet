@@ -139,11 +139,13 @@ export function frameShapeRefusal(
 	height: number,
 	offered: readonly string[],
 	providerLimit?: readonly [number, number],
+	role: "starting" | "ending" = "starting",
 ) {
 	const [p, q] = providerLimit ?? exactShapes[tier.toLowerCase()] ?? [0, 0];
+	const named = role === "starting" ? "a starting" : "an ending";
 	const frame = `This frame is ${width} × ${height} (${frameRatio(width, height)}).`;
 	if (providerLimit)
-		return `At ${tier} this model requires a starting frame between ${q}:${p} and ${p}:${q}. ${frame} Crop it to fit that range.`;
+		return `At ${tier} this model requires ${named} frame between ${q}:${p} and ${p}:${q}. ${frame} Crop it to fit that range.`;
 	const fitting = offered.filter(
 		(other) => other.toLowerCase() !== tier.toLowerCase() && frameShapeFits(other, width, height),
 	);
@@ -152,5 +154,5 @@ export function frameShapeRefusal(
 				.map((other) => `${other} (${span(exactShapes[other.toLowerCase()])})`)
 				.join(" or ")}.`
 		: "Crop it to an allowed shape.";
-	return `At ${tier} Siluet accepts a starting frame between ${q}:${p} and ${p}:${q}. ${frame} ${advice}`;
+	return `At ${tier} Siluet accepts ${named} frame between ${q}:${p} and ${p}:${q}. ${frame} ${advice}`;
 }

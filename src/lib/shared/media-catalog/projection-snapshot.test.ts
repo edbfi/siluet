@@ -39,12 +39,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only Standard now offers up to 50 public reference images (6c54fab3…, order 1f0acaec… before).
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	// Seedance 2 Fast and Mini text offer Auto and still start at 1:1 (0d788f02… before).
+	// Five Seedance 2 frame rows offer it too, from the same start (a4aebb32… before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"a4aebb324d58b3e6786ebd1db6bc6ba9111397cdca4510552c444a86301cf1ea",
+		"0a2ace14abd792bdd56a2aa729210ff01d7d765b783b7484fd5d196a10351294",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"73f2a7b055a229547be72ae64c7f77c583c3530e98ecf612072bbdaf10d457f1",
+		"cc481119dc3f5f7421a3c87e10bb56f67d6eeecc0ff1c66002cc122d9d1cb7db",
 	);
 	const added = [
 		"seedance-2.6 text-to-video",
@@ -96,9 +97,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"cf605fa5b5d7b0fae79261ad9d8e39ed13f163add689973e6676428598e2ed94",
+		"ea03ca9584267c72304f95dbec5b6d1bc2084bd3826d52ba05f170f29be53180",
 	);
-	expect(order(kept)).toBe("56b9a55aaa54bf56c02000b311c48606decd280e1de04c45d24b6d69a111f8ad");
+	expect(order(kept)).toBe("87a82d15dc8e11200129ff62704ed8269f5364320ad9bbc1f51e501412c52e4b");
 });
 
 test("the image queue rows keep today's values and property order", () => {
