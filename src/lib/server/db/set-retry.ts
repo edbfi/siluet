@@ -45,6 +45,14 @@ const sharedProfile = (
 		AND json_extract(image_job.contract,'$.delivery.kind') IS 'single-video'
 	ELSE 0 END)`;
 
+// Warning only. A damaged signature still matches, so this must never permit work.
+export const pairClaimShape = sql`(${sharedOriginal} AND CASE WHEN image_job.binding GLOB ${`${pairBindingPrefix}v1:${hex.repeat(64)}`}
+	AND instr(image_job.binding,char(0))=0 AND instr(image_job.contract,char(0))=0
+	AND json_valid(image_job.contract) THEN
+		json_extract(image_job.contract,'$.delivery.issuer') IS 'shared-original'
+		AND json_extract(image_job.contract,'$.delivery.kind') IS 'video-and-last-frame'
+	ELSE 0 END)`;
+
 export const pairStoragePresent = sql`(EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)
  OR EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position>0))`;
 
