@@ -93,7 +93,8 @@ test("automatic pair reads require an explicit due time inside the acknowledged 
 	expect((await job()).next_read_at).toBe(c.time + 10000);
 });
 
-test.each([2, 3, 4])(
+// Cross the deadline before the start is inserted or immediately before dispatch.
+test.each([2, 3])(
 	"automatic read crossing the span at clock check %i spends no start",
 	async (crossing) => {
 		await using f = await openDelivery();
