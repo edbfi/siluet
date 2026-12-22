@@ -62,7 +62,8 @@ async function pairDetail(
 	} catch {
 		return { kind: "blocked" };
 	}
-	if (!access || !Number.isSafeInteger(access.gate) || access.gate < 0 || access.gate > 8.64e15)
+	if (!access) return { kind: "listing" };
+	if (!Number.isSafeInteger(access.gate) || access.gate < 0 || access.gate > 8.64e15)
 		return { kind: "blocked" };
 	// The key lookup can outlast a deadline. After a clock rollback a wake discards itself.
 	const at = polling.now();

@@ -4,7 +4,7 @@ import { endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
 import type { JobSummary } from "./summary";
 
 export type PairGuidance =
-	| { kind: "overview" | "hidden" | "key" | "blocked" }
+	| { kind: "overview" | "hidden" | "key" | "listing" | "blocked" }
 	| {
 			kind: "ready";
 			gate: number;
@@ -26,12 +26,21 @@ export function pairCycle(
 ): Guidance {
 	const idle = { checksResumeAt: null, trackingEnd: null };
 	const unavailable = "Refresh status is unavailable for this task.";
+	const manual = "Use Refresh status to check this task manually.";
 	if (access.kind === "hidden") return { ...idle, tracking: "paused", guidance: unavailable };
 	if (access.kind === "key") return { ...idle, tracking: "paused" };
 	const paused = isReadPaused(note);
-	if (access.kind === "blocked")
-		return { ...idle, tracking: paused ? "paused" : "unscheduled", guidance: unavailable };
-	if (paused) return { ...idle, tracking: "paused" };
+	if (access.kind === "blocked" || access.kind === "listing")
+		return {
+			...idle,
+			tracking: paused ? "paused" : "unscheduled",
+			guidance:
+				access.kind === "listing"
+					? "Check the ToAPIs model list again before refreshing this task."
+					: unavailable,
+		};
+	if (paused)
+		return { ...idle, tracking: "paused", ...(access.kind === "ready" && { guidance: manual }) };
 	if (access.kind !== "ready")
 		return { ...idle, tracking: "detail", guidance: "Open the job for status check details." };
 	const now = access.at;
@@ -40,7 +49,7 @@ export function pairCycle(
 	const none: Guidance = {
 		...idle,
 		tracking: "unscheduled",
-		guidance: "No automatic check is scheduled.",
+		guidance: `No automatic check is scheduled. ${manual}`,
 	};
 	if (
 		!end ||
@@ -52,7 +61,7 @@ export function pairCycle(
 		return none;
 	if (end.endAt <= now) return { ...idle, tracking: "manual", trackingEnd: end.kind };
 	if (access.timer === "checking")
-		return { ...idle, tracking: "automatic", guidance: "Checking status availability." };
+		return { ...idle, tracking: "automatic", guidance: "Checking status now." };
 	const due = automaticDue(job, now);
 	if (access.timer === null || due === null) return none;
 	const next = nextCheckAt(span, due, now, Math.max(access.timer, access.gate));

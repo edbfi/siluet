@@ -297,12 +297,65 @@ test("Jobs detail shows only eligible checks while the overview points to detail
 		canRefresh: true,
 		message: "Check the ToAPIs model list again to keep automatic checks running.",
 	});
+	await f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${now - 86400000}`));
+	expect(await detail()).toMatchObject({
+		tracking: "unscheduled",
+		canRefresh: false,
+		nextReadAt: null,
+		message: "Check the ToAPIs model list again before refreshing this task.",
+	});
 	expect(h.tick(now + 5000)).toBe(wake);
 	expect(h.c.reads).toBe(0);
 });
 
+test("Jobs detail follows a check in progress, a failed key lookup and the end of polling", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const detail = async () => (await h.jobs.detail(h.id))?.job;
+	c.credential = async () => {
+		throw Error("unavailable");
+	};
+	expect(await detail()).toMatchObject({
+		tracking: "unscheduled",
+		canRefresh: false,
+		nextReadAt: null,
+		message: "Refresh status is unavailable for this task.",
+	});
+	c.credential = async () => {};
+	c.time = now + 5000;
+	const sent = Promise.withResolvers<void>();
+	const reply = Promise.withResolvers<void>();
+	c.beforeReply = () => {
+		sent.resolve();
+		return reply.promise;
+	};
+	const reading = h.tick(c.time)();
+	await sent.promise;
+	try {
+		expect(await detail()).toMatchObject({
+			tracking: "automatic",
+			checksResumeAt: null,
+			message: "Checking status now.",
+		});
+	} finally {
+		reply.resolve();
+		await reading;
+	}
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET expires_at=${c.time} WHERE id=${h.id}`));
+	expect(await detail()).toMatchObject({
+		tracking: "manual",
+		checksResumeAt: null,
+		trackingEnd: expect.any(String),
+	});
+});
+
 test.each([
-	["rollback", now + 500, "No automatic check is scheduled."],
+	[
+		"rollback",
+		now + 500,
+		"No automatic check is scheduled. Use Refresh status to check this task manually.",
+	],
 	[
 		"stale model list",
 		now + 5001,
@@ -344,7 +397,7 @@ test("a missing key takes precedence over a pause only on authenticated pair det
 			tracking: "unscheduled",
 			canRefresh: true,
 			nextReadAt: now + 5000,
-			message: "No automatic check is scheduled.",
+			message: "No automatic check is scheduled. Use Refresh status to check this task manually.",
 		});
 	}
 	await pause("authorization");
@@ -352,7 +405,9 @@ test("a missing key takes precedence over a pause only on authenticated pair det
 		tracking: "paused",
 		canRefresh: true,
 		nextReadAt: now + 5000,
-		message: expect.stringContaining("denied access"),
+		message: expect.stringMatching(
+			/denied access.*Use Refresh status to check this task manually\.$/,
+		),
 	});
 	await providerStore(f.db).save("toapis", "replacement", now + 1, false, 1);
 	h.c.time = now + 1;

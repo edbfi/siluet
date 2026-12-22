@@ -97,7 +97,8 @@ export type JobSummary = {
 	submitAfter: number | null;
 	/**
 	 * Automatic in a status-check span; resting between spans or while a provider hold runs past
-	 * one; manual once automatic reads have ended (G13e).
+	 * one; manual once automatic reads have ended (G13e). A HappyWan pair with timed checks uses
+	 * detail in the overview, and unscheduled when no check is armed or can be offered.
 	 */
 	tracking: "automatic" | "resting" | "manual" | "paused" | "done" | "detail" | "unscheduled";
 	/** When a resting job's automatic checks resume. */
