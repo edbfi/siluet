@@ -158,6 +158,36 @@ The [2026-12-18 re-pin](catalog-engine-inventory.md#re-pin-to-0460d4a) moves the
 
 The [19 December re-pin](catalog-engine-inventory.md#re-pin-to-695a325) adds [Seedance 2.6](https://docs.poyo.ai/api-manual/video-series/seedance-2-6.md) and [Seedance 2.6 Flash](https://docs.poyo.ai/api-manual/video-series/seedance-2-6-flash.md). Their closed schemas omit the filtering field. [Standard text at 720p](#seedance-26-text-on-poyoai) qualifies below. Keep all Flash operations and both editions’ media modes Review-only. Both return one MP4 with native audio by default. Standard specifies 24 fps. Flash leaves frame rate unspecified. Neither manual sets a prompt maximum (question 10). G8 needs the full range of starting frame shapes and G8b needs reference framing evidence (question 11). Do not combine frame and reference inputs.
 
+### Seedance 2 starting-frame Auto on Poyo.ai
+
+**2026-12-22 (council).** Written before implementation. Offer `aspect_ratio: "auto"` at 480p and 720p on five input-following keys: the starting frame on `seedance-2`, and the starting frame and pair on `seedance-2-fast` and `seedance-2-mini`. Apply the [council’s rule](decisions.md#seedance-2-frame-auto-on-poyoai). Requests that do not choose Auto keep their exact body.
+
+| Source, read 2026-12-22 | With a starting frame |
+| --- | --- |
+| [BytePlus](https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md) (`ce326d09`, 225, 271, 516–564) | Adaptive lets the model “select one based on the first-frame image” from six listed ratios. The starting frame wins and the ending frame is cropped. Images run from 2:5 to 5:2 |
+| [Runway API](https://docs.dev.runwayml.com/api.md) (`85589ea7`) | “With a first or last frame”, the video “keeps the frame’s shape”. It does not say which frame wins |
+| [Runway inputs](https://docs.dev.runwayml.com/assets/inputs.md) (`515e2629`, 382–389, 415) | Pads Seedance images outside 2:5 to 5:2 with black bars |
+| Poyo.ai manuals for [Standard and Fast](https://docs.poyo.ai/api-manual/video-series/seedance-2.md) (`05af18dc`) and [Mini](https://docs.poyo.ai/api-manual/video-series/seedance-2-mini.md) (`172872bf`) | List `auto` without explaining it. Mini’s image example sends it with two frames |
+
+| Largest frame, wide or tall | BytePlus size | Keeps a 5:2 or 2:5 frame | Keeps the widest or tallest [G8 shape](#video-save-limits) |
+| --- | --- | --- | --- |
+| 480p | 992 px, 428,544 px² | 1200 × 480 or 480 × 1200 | 1920 × 480 or 480 × 1920 |
+| 720p | 1,470 px, 927,408 px² | 1808 × 720 or 720 × 1808 | 1920 × 720 or 720 × 1920 |
+
+All fit Gallery’s 1,920 px and 2,073,600 px². These are limits for admission. Review predicts no size.
+
+**Links.** These keys are among the 29 covered by the [G8 link ruling](#video-save-limits) of 2026-11-30, confirmed by the owner on 2026-12-01. It lets them queue a link Siluet cannot check, with the framing and limits stated at Review.
+
+**Compose.** New drafts keep their 720p 1:1 start. Local starting frames keep the closest listed ratio, and clearing one returns to 1:1. Auto applies only by choice, including on Run again. On Auto, check the shape of both local frames before upload, since the sources disagree about the ending one. Other choices check the starting frame alone, as before.
+
+**Review.** Say that Poyo.ai does not explain Auto and that BytePlus and Runway also offer the model, then give both descriptions. For a pair, add that BytePlus crops the ending frame and that Runway does not say which frame counts. Give the range Siluet accepts for local frames, then say that BytePlus accepts only 2:5 to 5:2 and Runway adds black bars beyond that. State each frame as it is: its checked size, still being prepared, or a link Siluet does not open. Keep the whole text while a file is prepared. Give Gallery’s limits as pixels per edge and in total, and say that a clip outside them, including one from a very wide or tall link, is still charged and not saved.
+
+**Withdrawal.** Bind both input schemas, each model’s own Poyo.ai guide and the maker and host pages. A changed guide removes Auto and leaves the six ratios. So does a changed published schema, once the usual schema review passes. A changed catalog schema holds the whole operation, as before.
+
+**Open question for the owner: the `seedance-2` pair.** It is an [explicit-ratio key](#video-save-limits), so the link ruling never covered it. Auto stays off there. May it queue Auto on links Siluet cannot check, under the same statement? Recommendation: yes, with the same checks. That would clear one more C.
+
+**Proof and count.** One PR, tier 4 for the rule and tier 1 for each key. 1080p Auto stays D on Standard. Expect C −5 and no new blocker, 660 to 655.
+
 ### Seedance 2.6 text on Poyo.ai
 
 **2026-12-21.** Offer only `seedance-2.6` text-to-video at 720p on G7. Use Siluet’s 4,000-byte prompt limit and whole seconds from 4 to 30. Preselect 4 seconds, Auto and audio on. Require D4 acknowledgement and omit the filtering field. Separately require acceptance of the charge risk even with a quote. Estimate requested seconds at 50.6 credits per second at `51e1b35` without video input. Billing uses output duration. Require unknown-cost consent without a matching rate.
@@ -606,7 +636,7 @@ For Poyo.ai H3 Max and MAGI-2 text and reference generation, offer 1080p at 4:3 
 | 1080p | 1088 | 1.76, below 16:9 | none offered | held |
 
 - **1080p is held** (unknown, question 11). Its widest fitting shape is about 1.76:1 under the short-edge reading (1920 / 1088) and 1.44:1 under the area reading (1728 × 1200), both below the 5:2 every offered tier reaches, and 16:9 rounds to 1920 × 1088 = 2,088,960 px, over the 2,073,600 px cap. 1:1 fits both readings, but a tier that refuses ordinary 16:9 photos is not offered. Larger tiers are held the same way until G14.
-- **`auto` and `adaptive` on a frame operation** take this check: offered at in-bound tiers where the source quotes that they follow the input image (`flux-3-max/image-to-video`: "follows the first image for image or keyframe input"; LTX 2.5: "auto (follow the input image) for image-to-video"), otherwise unknown with question 11. Text-mode `auto` notes apply to `text-to-video` only.
+- **`auto` and `adaptive` on a frame operation** take this check: offered at in-bound tiers where the source quotes that they follow the input image (`flux-3-max/image-to-video`: "follows the first image for image or keyframe input"; LTX 2.5: "auto (follow the input image) for image-to-video"), otherwise unknown with question 11. Text-mode `auto` notes apply to `text-to-video` only. Five Seedance 2 keys offer `auto` under [their own rule](#seedance-2-starting-frame-auto-on-poyoai).
 - **Stated frames on an input-following operation** only classify an over-cap cell as envelope, with "(text-mode frame; image mode follows the starting frame)". A stated frame that fits D6 says nothing about image mode, so that cell is unknown with question 11 and never offered.
 - **Explicit-ratio rows.** A frame operation sends its chosen ratio as setting the output only through a reviewed note bound to its source's SHA-256 that quotes per-key evidence: a field description that ties the ratio to the output, or that page's frame-mode example sending non-empty `image_urls` with `aspect_ratio`. Those rows keep their text cells, narrowed per operation. Any other frame row with a ratio is input-following.
 - **Poyo.ai Seedance 2 paired frames.** Keep all 15 explicit choices for `seedance-2` on `first-and-last-frame-to-video`, including 1080p at 1:1, 16:9 and 9:16. The [Poyo.ai example](https://docs.poyo.ai/api-manual/video-series/seedance-2.md) sends both frames and a ratio. [Runway](https://docs.dev.runwayml.com/api.md) uses the ratio only to select a tier with keyframes. Its rule does not establish Poyo.ai’s behavior. The composer and signed Review must say that either the ratio or the starting frame may determine the shape. Keep the Gallery charge warning.
@@ -643,7 +673,7 @@ An exact ID queues only when every fact below is pinned for it. A held ID stays 
 5. **Status route.** The page names `GET /v1/videos/generations/{task_id}` or links the status guide.
 6. **Count.** Documented for the ID, or rule 1. The [four Standard and Fast public frame keys](#seedance-2-standard-and-fast-public-frames-on-toapis) and [two text keys](#seedance-2-standard-and-fast-text-on-toapis) may instead qualify with an unstated count under their separate decisions. The other nine checks still apply.
 7. **Container.** The ID's API Markdown page states MP4 output. Only that page counts, pinned with its descriptor and checked by `catalog:drift`. A model guide's “Output: MP4 video” does not count: its HTML embeds the fetch time (`dateModified`) and live prices, so no SHA-256 pin survives a second fetch. The status guide allows “`mp4` or `mov`” (411), so it settles no ID. Where the page is silent, a recorded paid check for the exact ID may settle it ([Wan 3.0 amendment](#video-save-limits)), for its text key and for the same ID's other keys that meet *The same ID's other operations* below.
-8. **Frames.** Check the delivery profile against D6. For admission only, use the nominal reading of its `Np` tier at its explicit ratio under [docs first](decisions.md#docs-first), or the output dimensions the model page specifies for the exact size input. Hold other cells as C or D, as listed.
+8. **Frames.** Check the delivery profile against D6. For admission only, use the nominal reading of its `Np` tier at its explicit ratio under [docs first](decisions.md#docs-first), or the output dimensions the model page specifies for the exact size input. Hold other cells as C or D, as listed. **Kling 4.0 text Auto, 2026-12-22 (council).** Keep `auto` held on `kling-4.0` and `kling-4.0-flash`. ToAPIs calls it the model’s default and an alias of `adaptive`, and names no Kling endpoint. [Kling’s text page](https://kling.ai/document-api/api/video/4-0/text-to-video.md) defaults to 16:9, but its [Omni endpoint](https://kling.ai/document-api/api/video/4-0/video-omni.md) also makes video from text and follows a ratio named in the prompt. A ToAPIs statement or an owner-approved check would release it.
 9. **Save bound.** The page's maximum duration for the operation, with Gallery's 1 s rounding.
 10. **D4 state.** Declared, closed-absent with the bound acknowledgement, or open-absent with the bound disclosure, under the D4 rules above. Contradiction, refused and unknown hold the ID.
 
