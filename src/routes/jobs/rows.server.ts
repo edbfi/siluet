@@ -88,7 +88,7 @@ export function dispatchView(batch: Extract<Group, { type: "dispatch" }>["dispat
 	};
 }
 
-export function batchSummary({ counts, cost }: GroupTotals) {
+export function batchSummary({ counts, cost }: GroupTotals, showCounts = true) {
 	const { credits, subtotal, maximum, unknownUploads, basis } = cost;
 	const amount =
 		credits === null
@@ -101,7 +101,7 @@ export function batchSummary({ counts, cost }: GroupTotals) {
 					basis === "part-estimate" ? "part estimate" : basis,
 				]);
 	return join([
-		...Object.entries(counts)
+		...Object.entries(showCounts ? counts : {})
 			.filter(([, n]) => n)
 			.map(([phase, n]) => `${n} ${phase}`),
 		amount,
@@ -138,7 +138,8 @@ function inputSummary(job: Job) {
 }
 
 export function groupDescription(group: Group) {
-	if (group.type !== "dispatch" && group.total === 1) return batchSummary(group);
+	if (group.type !== "dispatch" && group.total === 1)
+		return batchSummary(group, group.anchor.tracking !== "detail");
 	const parts = [date(group.started), batchSummary(group)];
 	if (group.type !== "dispatch" && group.total > 1) {
 		const job = group.anchor;

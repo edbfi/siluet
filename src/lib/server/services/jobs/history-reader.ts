@@ -21,13 +21,14 @@ import { resultLinkStore } from "../../db/job-result-links";
 import { extensionEnabled } from "../../db/runtime-installation";
 import { batchHistory } from "./batch-history";
 import { groupTotals } from "./group-totals";
-import { type Readable, selectedJobs } from "./job-snapshot";
+import { type PairPolling, type Readable, selectedJobs } from "./job-snapshot";
 
 export function createHistoryReader(
 	db: Installation,
 	readability: () => Promise<Readable>,
 	now: () => number,
 	offlinePair?: () => boolean,
+	polling?: PairPolling,
 ) {
 	async function read<T>(
 		work: (
@@ -42,7 +43,7 @@ export function createHistoryReader(
 		// full read, including the streaming decimal aggregate.
 		return db.use((c) => work(c, readable, now(), extensionEnabled(db)));
 	}
-	const pairs = offlinePair && { enabled: offlinePair };
+	const pairs = offlinePair && { enabled: offlinePair, polling };
 	const results = resultLinkStore(db, now, offlinePair);
 	return {
 		resultMetadata(ids: readonly string[]) {

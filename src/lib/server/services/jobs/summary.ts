@@ -27,6 +27,7 @@ import { contractSetSave } from "../queue/contract";
 import { hasPairOutcome } from "../queue/contracts/contract-marker";
 import { type FileSlotSummary, jobMedia } from "./media";
 import { jobMessage } from "./message";
+import { type PairGuidance, pairCycle } from "./pair-guidance";
 import { linksExpireAt, resultExpiresAt, saveExpired } from "./result-window";
 import { displayedBilling, storedBilling } from "./settlement";
 import { isActive, jobSummaryState, recoverableSavePause } from "./state";
@@ -98,7 +99,7 @@ export type JobSummary = {
 	 * Automatic in a status-check span; resting between spans or while a provider hold runs past
 	 * one; manual once automatic reads have ended (G13e).
 	 */
-	tracking: "automatic" | "resting" | "manual" | "paused" | "done";
+	tracking: "automatic" | "resting" | "manual" | "paused" | "done" | "detail" | "unscheduled";
 	/** When a resting job's automatic checks resume. */
 	checksResumeAt: number | null;
 	/** What ended a manual job's automatic checks; null for a NULL deadline. */
@@ -267,12 +268,14 @@ export function summarizeJob(
 		extensionClosed = false,
 		inputUnverified = false,
 		pairRefreshAt,
+		pairGuidance,
 	}: {
 		statusClosed?: boolean;
 		extensionClosed?: boolean;
 		inputUnverified?: boolean;
 		// A guarded task without permission to refresh has no date. Other builds omit this field.
 		pairRefreshAt?: number | null;
+		pairGuidance?: PairGuidance;
 	} = {},
 ): JobSummary {
 	const workClosed = statusClosed || extensionClosed;
@@ -310,7 +313,14 @@ export function summarizeJob(
 	if (library === "unsupported" && job.operation === layerOperation) note = "unsupported-layers";
 	else if (unsupportedSet) note = "unsupported-image-set";
 	else if (malformedImage) note = "unsupported-image-result";
-	else if (statusClosed && (note === "held-contract" || note === "credential-changed")) note = null;
+	else if (pairGuidance?.kind === "key") note = "credential-changed";
+	else if (
+		statusClosed &&
+		(note === "held-contract" ||
+			(note === "credential-changed" &&
+				(!pairGuidance || pairGuidance.kind === "hidden" || pairGuidance.kind === "overview")))
+	)
+		note = null;
 	else if (!statusClosed && (job.task_id || lookupPending) && !readable)
 		note = "credential-changed";
 	else if (
@@ -330,16 +340,23 @@ export function summarizeJob(
 		library === "saved" ? layerCount : undefined,
 		workClosed,
 	);
-	if (statusClosed && (job.task_id || lookupPending)) {
-		const guidance =
-			pairRefreshAt === undefined
-				? "Status checks and downloads from the provider are unavailable in this build."
-				: pairRefreshAt === null
-					? "Refresh status is unavailable for this task."
-					: isActive(job) && "Use Refresh status to check this task manually.";
-		if (guidance) message = message ? `${message} ${guidance}` : guidance;
-	}
-	const cycle = trackingCycle(job, statusClosed && isActive(job) ? "held-contract" : note, now);
+	const { guidance, ...cycle } = pairGuidance
+		? pairCycle(job, pairGuidance, now)
+		: {
+				guidance: closedGuidance(job, pairRefreshAt),
+				...trackingCycle(job, statusClosed && isActive(job) ? "held-contract" : note, now),
+			};
+	if (statusClosed && (job.task_id || lookupPending) && guidance)
+		message = message ? `${message} ${guidance}` : guidance;
+
+	let nextReadAt =
+		pairRefreshAt ??
+		(extensionClosed && statusClosed
+			? null
+			: (job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null)));
+	if (pairGuidance && pairGuidance.kind !== "overview")
+		nextReadAt = pairGuidance.kind === "ready" ? pairGuidance.gate : null;
+
 	return {
 		id: job.id,
 		batchId: job.batch_id,
@@ -376,11 +393,7 @@ export function summarizeJob(
 				: null,
 		...(extensionClosed && { extensionClosed: true as const }),
 		...(inputUnverified && { inputUnverified: true as const }),
-		nextReadAt:
-			pairRefreshAt ??
-			(extensionClosed && statusClosed
-				? null
-				: (job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null))),
+		nextReadAt,
 		submitAfter:
 			!extensionClosed &&
 			(job.skipped === "cooldown" || (video && job.throttle)) &&
@@ -402,7 +415,7 @@ export function summarizeJob(
 				? null
 				: walletSummary(job),
 		expiresAt: resultExpiresAt(job),
-		canRefresh: canRefresh || typeof pairRefreshAt === "number",
+		canRefresh: canRefresh || pairGuidance?.kind === "ready" || typeof pairRefreshAt === "number",
 		canLookup: lookupPending && readable && !workClosed,
 		progress: job.video_progress ?? null,
 		video,
@@ -431,4 +444,11 @@ export function summarizeJob(
 			job.save_due === null,
 		linksExpired,
 	};
+}
+
+function closedGuidance(job: ImageJob, pairRefreshAt?: number | null) {
+	if (pairRefreshAt === undefined)
+		return "Status checks and downloads from the provider are unavailable in this build.";
+	if (pairRefreshAt === null) return "Refresh status is unavailable for this task.";
+	if (isActive(job)) return "Use Refresh status to check this task manually.";
 }

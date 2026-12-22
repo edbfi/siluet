@@ -263,3 +263,80 @@ test("close drains an arming lookup and invalidates the outstanding callback", a
 	expect(h.timers.size).toBe(0);
 	expect(c.reads).toBe(0);
 });
+
+test("Jobs detail shows only eligible checks while the overview points to detail", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const detail = async () => (await h.jobs.detail(h.id))?.job;
+	const wake = h.tick(now + 5000);
+	expect(await detail()).toMatchObject({
+		tracking: "automatic",
+		canRefresh: true,
+		nextReadAt: now + 5000,
+		message: "Automatic status checks are on.",
+	});
+	expect((await h.jobs.overview()).items[0]).toMatchObject({
+		anchor: {
+			tracking: "detail",
+			canRefresh: false,
+			message: "Open the job for status check details.",
+		},
+	});
+	const later = now + 900000;
+	await f.db.use((db) => recordQueryHold(db, "toapis", now + 600000));
+	expect(await detail()).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: later,
+		canRefresh: true,
+		nextReadAt: now + 600000,
+	});
+	await f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${later - 86400000}`));
+	expect(await detail()).toMatchObject({
+		tracking: "unscheduled",
+		checksResumeAt: null,
+		canRefresh: true,
+		message: "Check the ToAPIs model list again to keep automatic checks running.",
+	});
+	expect(h.tick(now + 5000)).toBe(wake);
+	expect(h.c.reads).toBe(0);
+});
+
+test("a missing key takes precedence over a pause only on authenticated pair detail", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const detail = async () => (await h.jobs.detail(h.id))?.job;
+	const pause = (reason: string) =>
+		f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason=${reason} WHERE id=${h.id}`));
+	await pause("held-contract");
+	expect(await detail()).toMatchObject({
+		tracking: "unscheduled",
+		canRefresh: true,
+		nextReadAt: now + 5000,
+		message: "No automatic check is scheduled.",
+	});
+	await pause("authorization");
+	expect(await detail()).toMatchObject({
+		tracking: "paused",
+		canRefresh: true,
+		nextReadAt: now + 5000,
+		message: expect.stringContaining("denied access"),
+	});
+	await providerStore(f.db).save("toapis", "replacement", now + 1, false, 1);
+	h.c.time = now + 1;
+	expect(await detail()).toMatchObject({
+		tracking: "paused",
+		canRefresh: false,
+		nextReadAt: null,
+		message: "Status and downloads of unsaved results require the original API key for this job.",
+	});
+	await pause("private-task-id");
+	const hidden = await detail();
+	expect(hidden).toMatchObject({
+		tracking: "paused",
+		canRefresh: false,
+		nextReadAt: null,
+		message: expect.stringContaining("Refresh status is unavailable for this task."),
+	});
+	expect(hidden?.message).not.toContain("original API key");
+	expect(h.c.reads).toBe(0);
+});
