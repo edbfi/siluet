@@ -22,7 +22,6 @@ import LocalCopyProgress from "#lib/components/studio/LocalCopyProgress.svelte";
 import type { LocalCopies } from "#lib/components/studio/local-copy.svelte.ts";
 import {
 	referenceAction,
-	requestControl,
 	requestField,
 	requestFieldset,
 	requestLabel,
@@ -46,6 +45,7 @@ import {
 	seedanceReferenceLabel,
 } from "#lib/shared/video-studio/seedance-references.ts";
 import { css } from "#styled-system/css";
+import LinkField from "./LinkField.svelte";
 import { mp4FileProblem, mp4Summary } from "./mp4.ts";
 
 // Siluet sends the public URLs in list order without opening them. When the provider documents
@@ -292,24 +292,15 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}
 				</p>
 			{:else if !localVideo}
-				<label class={requestField}
-					><span class={requestLabel}
-						>{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}</span
-					>
-					<input
-						id={inputId(index)}
-						type="text"
-						inputmode="url"
-						autocomplete="off"
-						spellcheck="false"
-						class={requestControl}
-						required
-						bind:value={values[index]}
-						oninput={() => (fileErrors[index] = "")}
-						aria-describedby={`${inputId(index)}-help ${id}-count`}
-						aria-invalid={!!error && (kind === "video" || !!values[index])}
-					></label
-				>
+				<LinkField
+					id={inputId(index)}
+					label={`${label}${tokens ? ` · prompt name ${tokens[index]}` : ""}`}
+					bind:value={values[index]}
+					oninput={() => (fileErrors[index] = "")}
+					helpId={`${inputId(index)}-help`}
+					describedBy={`${inputId(index)}-help ${id}-count`}
+					invalid={!!error && (kind === "video" || !!values[index])}
+				/>
 			{/if}
 			<p class={style.note} id={`${inputId(index)}-help`} role={file ? "status" : undefined}>
 				{file
@@ -460,20 +451,13 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			{#each group as _, j (j)}
 				{@const name = i ? viewLabel(i - 1, j) : "Starting frame"}
 				{@const problem = group[j] && klingLinkProblem(group[j], hints.klingError)}
-				<label class={requestField}
-					><span class={requestLabel}>{name}</span>
-					<input
-						id={`view-${i}-${j}`}
-						aria-invalid={!!problem}
-						class={requestControl}
-						inputmode="url"
-						autocomplete="off"
-						spellcheck="false"
-						required
-						bind:value={group[j]}
-						aria-describedby={viewHelpId(i, j)}
-					></label
-				>
+				<LinkField
+					id={`view-${i}-${j}`}
+					label={name}
+					bind:value={group[j]}
+					helpId={viewHelpId(i, j)}
+					invalid={!!problem}
+				/>
 				<p class={helpText} id={viewHelpId(i, j)}>
 					{group[j] ? problem : hints.klingEmpty}
 				</p>

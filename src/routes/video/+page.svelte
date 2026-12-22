@@ -30,6 +30,7 @@ import {
 	localSlotNames,
 } from "#lib/components/video-studio/file-response.ts";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
+import LinkField from "#lib/components/video-studio/LinkField.svelte";
 import Mp4Source from "#lib/components/video-studio/Mp4Source.svelte";
 import { flashEditBlocked, overMiniDuration } from "#lib/components/video-studio/mp4.ts";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
@@ -1169,6 +1170,17 @@ const frame = css({
 		files={localCopies.files}
 	/>
 {/snippet}
+{#snippet consent(text: string | undefined, checked: boolean, set: (checked: boolean) => void)}
+	<label
+		><input
+			type="checkbox"
+			disabled={pending}
+			{checked}
+			onchange={(event) => set(event.currentTarget.checked)}
+		>
+		{text}</label
+	>
+{/snippet}
 <svelte:head><title>Video Studio · Siluet</title></svelte:head>
 <h1>Video Studio</h1>
 {#if prefillNotice || earlierQueue}
@@ -1322,24 +1334,13 @@ const frame = css({
 							>
 						{/if}
 						{#if guidance}
-							<label class={requestField}
-								><span class={requestLabel}>Reference video</span>
-								<input
-									type="text"
-									inputmode="url"
-									autocomplete="off"
-									spellcheck="false"
-									class={requestControl}
-									required
-									bind:value={referenceVideo}
-									aria-describedby="wan-clip"
-									aria-invalid={!!referenceVideo && !!derivedErrors.referenceVideo}
-								>
-							</label>
-							<p class={style.note} id="wan-clip">
-								Queue sends the full video link to Poyo.ai.
-								{(referenceVideo && derivedErrors.referenceVideo) || referenceHints.wanClipLimits}
-							</p>
+							<LinkField
+								label="Reference video"
+								bind:value={referenceVideo}
+								helpId="wan-clip"
+								help={`Queue sends the full video link to Poyo.ai. ${(referenceVideo && derivedErrors.referenceVideo) || referenceHints.wanClipLimits}`}
+								invalid={!!referenceVideo && !!derivedErrors.referenceVideo}
+							/>
 						{:else if derivedRow.references}
 							{@const imageHints =
 								provider === "toapis" && derivedRow.key.operation === "image-reference-to-video"
@@ -1374,31 +1375,21 @@ const frame = css({
 						{#if wan26 ||
 							isHappyWanReference(derivedRow.key) ||
 							isToapisHappyWanReference(derivedRow.key)}
-							<label class={requestField}>
-								<span class={requestLabel}>
-									{wan26
-										? "Reference audio URL (optional)"
-										: `Reference audio 1 · prompt name ${poyo ? "Audio1" : "Audio 1"} (optional)`}
-								</span>
-								<input
-									type="text"
-									inputmode="url"
-									autocomplete="off"
-									spellcheck="false"
-									class={requestControl}
-									bind:value={referenceAudio}
-									aria-describedby="reference-audio"
-									aria-invalid={!!derivedErrors.referenceAudio}
-								>
-							</label>
-							<p class={style.note} id="reference-audio">
-								{derivedErrors.referenceAudio ||
+							<LinkField
+								label={wan26
+									? "Reference audio URL (optional)"
+									: `Reference audio 1 · prompt name ${poyo ? "Audio1" : "Audio 1"} (optional)`}
+								bind:value={referenceAudio}
+								helpId="reference-audio"
+								help={derivedErrors.referenceAudio ||
 									(wan26
 										? frameHints.wanAudio
 										: poyo
 											? referenceHints.happyWanAudio
 											: referenceHints.toapisHappyWanAudio)}
-							</p>
+								invalid={!!derivedErrors.referenceAudio}
+								required={false}
+							/>
 						{/if}
 						<DerivedVideoFields
 							{guidance}
@@ -1704,53 +1695,46 @@ const frame = css({
 					{/each}
 					{#if !reviewed.inspection && !flashBlocked && !composer.waiting && !reviewOnlyWhenReady}
 						{#if reviewed.acknowledgement}
-							<label
-								><input
-									type="checkbox"
-									disabled={pending}
-									checked={acknowledgedToken === reviewed.token}
-									onchange={(event) =>
-										(acknowledgedToken = event.currentTarget.checked
-											? (reviewed?.token ?? null)
-											: null)}
-								>
-								{reviewed.acknowledgement}</label
-							>
+							{@render consent(
+								reviewed.acknowledgement,
+								acknowledgedToken === reviewed.token,
+								(checked) => (acknowledgedToken = checked ? (reviewed?.token ?? null) : null),
+							)}
 						{/if}
 						{#if reviewed.price}
 							<p>{reviewed.price}</p>
 						{/if}
 						{#if reviewed.terms}
-							<label
-								><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
-								{reviewed.terms}</label
-							>
+							{@render consent(
+								reviewed.terms,
+								acceptTransfer,
+								(checked) => (acceptTransfer = checked),
+							)}
 						{/if}
 						{#if reviewed.chargeRisk}
-							<label
-								><input type="checkbox" disabled={pending} bind:checked={acceptChargeRisk}>
-								{reviewed.chargeRisk}
-							</label>
-							{#if reviewed.quote.status === "unknown"}
-								<label
-									><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-									{queueNotes.unknown}</label
-								>
-							{/if}
-						{:else}
-							<label
-								><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-								{usesMp4
-									? reviewed.acceptance
-									: reviewed.quote.status === "known"
-										? queueNotes.estimate
-										: reviewed.quote.status === "maximum"
-											? queueNotes.maximum
-											: (reviewed.acceptance ??
-												(editing
-													? sourceEditCopy.regularAcceptance
-													: unknownVideoPriceAcceptance))}</label
-							>
+							{@render consent(
+								reviewed.chargeRisk,
+								acceptChargeRisk,
+								(checked) => (acceptChargeRisk = checked),
+							)}
+						{/if}
+						{#if !reviewed.chargeRisk || reviewed.quote.status === "unknown"}
+							{@render consent(
+								reviewed.chargeRisk
+									? queueNotes.unknown
+									: usesMp4
+										? reviewed.acceptance
+										: reviewed.quote.status === "known"
+											? queueNotes.estimate
+											: reviewed.quote.status === "maximum"
+												? queueNotes.maximum
+												: (reviewed.acceptance ??
+													(editing
+														? sourceEditCopy.regularAcceptance
+														: unknownVideoPriceAcceptance)),
+								acceptTerms,
+								(checked) => (acceptTerms = checked),
+							)}
 						{/if}
 					{/if}
 				</div>
