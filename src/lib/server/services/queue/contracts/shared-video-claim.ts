@@ -16,7 +16,7 @@ import {
 	type seedanceProfile,
 	seedanceStamp,
 } from "./seedance-generation-v6";
-import { offlineSharedVersion, sharedVersion } from "./shared-video-binding";
+import { activeSeedanceStamp, checkBuildStamp, sharedVersion } from "./shared-video-binding";
 import type { sharedVideoReview } from "./shared-video-review";
 import type { Signer } from "./single-claim";
 
@@ -129,6 +129,23 @@ function inputTags(sign: Sign, id: string, target: VideoTarget) {
 	return tags;
 }
 
+function seedanceTarget(
+	target: VideoTarget,
+	model: string,
+	profile: ReturnType<typeof seedanceProfile>,
+) {
+	if (target.provider !== "poyo") return false;
+	const prompt = target.body.input.prompt;
+	return (
+		typeof prompt === "string" &&
+		!!prompt.trim() &&
+		isDeepStrictEqual(target, {
+			provider: "poyo",
+			body: { model, input: { prompt: prompt.trim(), ...profile.settings } },
+		})
+	);
+}
+
 export function issueSharedClaim(
 	sign: Sign,
 	job: SharedAgreement,
@@ -144,16 +161,7 @@ export function issueSharedClaim(
 			!seedanceStamp(candidateStamp) ||
 			!isDeepStrictEqual(base, seedanceEnvelope) ||
 			!matchesSeedanceGeneration(profile, job) ||
-			target.provider !== "poyo" ||
-			typeof target.body.input.prompt !== "string" ||
-			!target.body.input.prompt.trim() ||
-			!isDeepStrictEqual(target, {
-				provider: "poyo",
-				body: {
-					model: job.model,
-					input: { prompt: target.body.input.prompt.trim(), ...profile.settings },
-				},
-			})
+			!seedanceTarget(target, job.model, profile)
 		)
 			return null;
 	} else if (candidateStamp !== undefined) return null;
@@ -182,18 +190,47 @@ const readers = {
 	},
 } as const;
 
+// Only v6 distinguishes task, wallet and receipt permissions.
+type Use =
+	"replay" | "task" | "wallet" | "receipt" | { key: string; target: VideoTarget; proof?: string };
+export function sharedClaims(stamp: string | null) {
+	checkBuildStamp(stamp);
+	return (job: ImageJob, sign: Sign, use: Use = "task") => verifySharedClaim(job, sign, use, stamp);
+}
+
+export const validSharedClaim = sharedClaims(activeSeedanceStamp);
+
+// A recorded local interruption also looks like a rejection. Before enabling
+// wallet reads, the store must bind skipped and rejection to the same snapshot.
+function permitsSeedanceUse(job: ImageJob, use: Use, profile: ReturnType<typeof seedanceProfile>) {
+	if (job.skipped !== null) return false;
+	if (job.task_id !== null) return (use === "task" || use === "wallet") && job.rejection === null;
+	if (use === "wallet") {
+		const at = job.submission_recorded_at;
+		return (
+			job.state === "rejected" &&
+			at !== null &&
+			Number.isSafeInteger(at) &&
+			at >= job.created_at &&
+			job.rejection !== null &&
+			["validation", "filtering", "authorization", "quota", "permission"].includes(job.rejection)
+		);
+	}
+	if (job.rejection !== null || job.state !== "submitting") return false;
+	return (
+		use === "receipt" ||
+		(typeof use === "object" && !!use.key && seedanceTarget(use.target, job.model, profile))
+	);
+}
+
 // Only issued terms are read here. An acknowledged claim never needs current catalog or pricing.
-export function validSharedClaim(
-	job: ImageJob,
-	sign: Sign,
-	dispatch?: "replay" | { key: string; target: VideoTarget; proof?: string },
-) {
+function verifySharedClaim(job: ImageJob, sign: Sign, use: Use, stamp: string | null) {
 	const { id, binding, contract, task_id: task, submission_recorded_at: recorded } = job;
 	const version = sharedVersion(binding);
 	if (
 		!isSharedOriginal(id) ||
 		!version ||
-		(offlineSharedVersion(version) && dispatch !== "replay") ||
+		(version === 1 && use !== "replay") ||
 		!contract ||
 		hasPairOutcome(job.save_outcome) ||
 		!sharedJobShape(job, version === 6 ? 10 : 45)
@@ -212,6 +249,8 @@ export function validSharedClaim(
 		if (version === 6) {
 			if (
 				!seedanceStamp(stored.candidateStamp) ||
+				(use !== "replay" &&
+					(stamp !== stored.candidateStamp || !permitsSeedanceUse(job, use, profile))) ||
 				(job.state === "submitting" && recorded !== null) ||
 				!isDeepStrictEqual(stored, {
 					...single[6]["single-video"],
@@ -270,22 +309,16 @@ export function validSharedClaim(
 			)
 		)
 			return false;
-		if (!dispatch || dispatch === "replay") return true;
+		if (typeof use === "string") return true;
 		return (
 			task === null &&
 			recorded === null &&
 			job.state === "submitting" &&
-			!!dispatch.proof &&
-			dispatch.target.provider === job.provider &&
-			isDeepStrictEqual(stored.inputTags, inputTags(sign, id, dispatch.target)) &&
-			sameContract(
-				stored.targetDigest,
-				sign("shared-single-video-target-v1", id, dispatch.target),
-			) &&
-			sameContract(
-				dispatch.proof,
-				sharedDispatchProof(sign, id, seal, dispatch.key, dispatch.target),
-			)
+			!!use.proof &&
+			use.target.provider === job.provider &&
+			isDeepStrictEqual(stored.inputTags, inputTags(sign, id, use.target)) &&
+			sameContract(stored.targetDigest, sign("shared-single-video-target-v1", id, use.target)) &&
+			sameContract(use.proof, sharedDispatchProof(sign, id, seal, use.key, use.target))
 		);
 	} catch {
 		return false;
