@@ -86,6 +86,7 @@ test.each(["key replaced", "clock reversed", "depleted bucket", "failed retime"]
 		let time = started;
 		const credentials = providerStore(f.db);
 		const failed = reason === "failed retime";
+		// The reversed clock case also proves a successful retime to the delayed handoff.
 		const delay = failed || reason === "clock reversed" ? 900 : 0;
 		if (failed)
 			await f.db.use((db) =>
@@ -142,3 +143,24 @@ test.each(["key replaced", "clock reversed", "depleted bucket", "failed retime"]
 		);
 	},
 );
+
+test("a query hold imposed after reservation prevents handoff and releases the read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	try {
+		await f.db.use((db) =>
+			db.run(sql`CREATE TRIGGER hold_query AFTER UPDATE OF read_token ON image_job
+			WHEN NEW.read_token IS NOT NULL BEGIN
+			UPDATE provider_gate SET query_after=NEW.created_at+90000 WHERE provider='toapis'; END`),
+		);
+		await h.refresh();
+		expect(h.controls.reads).toBe(0);
+		expect(await f.db.use((db) => nextProviderStart(db, "toapis", "query", now))).toBe(now + 90000);
+		expect((await imageJobStore(f.db).get(h.id))?.read_token).toBeNull();
+		expect(
+			await f.db.use((db) => db.all(sql`SELECT started FROM provider_start WHERE kind='query'`)),
+		).toBeEmpty();
+	} finally {
+		await h.jobs.close();
+	}
+});
