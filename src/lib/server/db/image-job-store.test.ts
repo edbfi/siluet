@@ -109,10 +109,12 @@ test("no business_id truthiness test remains outside the job helpers", async () 
 	expect(offenders).toEqual([]);
 	// videoJobSql, jobsNeedCredential, recordSubmission (twice), recordMissingCredential and
 	// identityConflict. The extension filter mirrors the Wan status-only exception.
+	// pairClaimShape matches HappyWan pairs, which never have a correlation ID.
 	expect(sqlSites).toEqual({
 		"src/lib/server/db/extension-trial.ts": 1,
 		"src/lib/server/db/image-job-store.ts": 6,
 		"src/lib/server/db/installation-schema.ts": 2,
+		"src/lib/server/db/set-retry.ts": 1,
 	});
 });
 

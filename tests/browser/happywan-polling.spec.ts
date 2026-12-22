@@ -100,6 +100,22 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 			await button.click();
 			const { jobId } = await (await queued).json();
 			await expect.poll(() => calls.at(-1)).toBe("POST /toapis/video-submit");
+			// Settings warns while the pair is active and refuses a change sent without the warning.
+			for (const action of ["Remove key", "Replace key"]) {
+				await page.goto(`${origin}/settings/providers/toapis`);
+				const seen = page.locator('input[name="jobWarning"][value="seen"]');
+				await expect(seen).toHaveCount(2);
+				await expect(page.locator("#job-key-warning")).toContainText("Jobs still need this key.");
+				await seen.evaluateAll((inputs) => {
+					for (const input of inputs) input.remove();
+				});
+				if (action === "Replace key")
+					await page.getByLabel("API key", { exact: true }).fill("replacement-key");
+				const change = page.waitForResponse((r) => r.request().method() === "POST");
+				await page.getByRole("button", { name: action, exact: true }).click();
+				expect(await (await change).json()).toMatchObject({ type: "failure", status: 409 });
+			}
+			expect(calls.at(-1)).toBe("POST /toapis/video-submit");
 			return jobId as string;
 		});
 		const state = page.locator(`#job-${id} [data-state]`);
@@ -143,6 +159,9 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 		await studio(queued.next_read_at, async (origin) => {
 			await page.goto(`${origin}/jobs/${id}`);
 			await expect(files).toHaveText(labels, { timeout: 20_000 });
+			await page.goto(`${origin}/settings/providers/toapis`);
+			await expect(page.getByRole("button", { name: "Remove key" })).toBeVisible();
+			await expect(page.locator("#job-key-warning")).toHaveCount(0);
 		});
 		expect(calls.toSorted()).toEqual(["GET /media/image", "GET /media/video", status]);
 		const saved = await stored();

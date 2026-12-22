@@ -55,11 +55,12 @@ import {
 	missingPositions,
 	originalSet,
 	originalWorkEnabled,
+	pairClaimShape,
 	pairMarkerPresent,
 	pairOutcomePresent,
 } from "./set-retry";
 import { type CycleSpan, cycleAt, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
-import { legacyToapisSlot } from "./toapis-credential";
+import { legacyToapisSlot, toapisCredentialPrefix } from "./toapis-credential";
 
 export type JobState = "submitting" | "unknown" | "rejected" | TaskState;
 export type StatusNote =
@@ -449,16 +450,24 @@ const jobsUsingCredential = (
 export const legacyToapisJobCount = (now: number, extensionTrial: boolean) =>
 	sql`(SELECT count(*) ${jobsUsingCredential("toapis", now, extensionTrial)})`;
 
+// Only the polling archive changes this.
+const warnForPollingPairs: boolean = false;
+const activePair = sql`EXISTS (SELECT 1 FROM image_job WHERE provider='toapis'
+	AND state IN ('submitting','waiting','running') AND ${pairClaimShape}
+	AND EXISTS (SELECT 1 FROM provider_credential c WHERE c.provider=image_job.provider
+		AND c.revision=image_job.revision AND instr(c.ciphertext,${toapisCredentialPrefix})=1))`;
+
 export const jobsNeedCredential = (
 	provider: ProviderId,
 	now: number,
 	extensionTrial: boolean,
+	pairs = warnForPollingPairs,
 ) => sql`(EXISTS (
 	SELECT 1 FROM image_batch b JOIN provider_credential c ON c.provider=b.provider AND c.revision=b.revision
 	WHERE b.provider=${provider} AND b.closed_reason IS NULL AND c.ciphertext IS NOT NULL
 ) OR EXISTS (
 	SELECT 1 ${jobsUsingCredential(provider, now, extensionTrial)}
-))`;
+)${pairs && provider === "toapis" ? sql` OR ${activePair}` : sql.empty()})`;
 
 export async function skipImageSend(
 	tx: InstallationTransaction,

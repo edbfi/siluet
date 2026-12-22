@@ -201,8 +201,14 @@ if (mode === "h3-ordinary") {
 	);
 	await replaceOnce("src/lib/shared/media-catalog/poyo-video-queue.json", before, after);
 } else if (polling || mode === "pair-candidate") {
-	if (polling) await isolatePolling();
-	else await isolateStorage("pair");
+	if (polling) {
+		await isolatePolling();
+		await replaceOnce(
+			"src/lib/server/db/image-job-store.ts",
+			"const warnForPollingPairs: boolean = false;",
+			"const warnForPollingPairs: boolean = true;",
+		);
+	} else await isolateStorage("pair");
 	const runtime = "src/lib/server/services/owner/runtime.ts";
 	await replaceOnce(
 		"src/routes/video/+page.server.ts",
