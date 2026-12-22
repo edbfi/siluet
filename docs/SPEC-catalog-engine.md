@@ -1556,7 +1556,7 @@ Show the selected per-second rate only from a [fresh paired feed](decisions.md#c
 
 ### Gemini Omni 1.1 and 1.2 Flash clips on Poyo.ai
 
-**(proposed, awaiting council)** Written on 2026-12-22 before implementation. On Poyo.ai `gemini-omni-1.1-flash` and `gemini-omni-1.2-flash`, let **Guide with reference images** also take public video links, with or without images. Keep the `reference-to-video` key on `POST /api/generate/submit`. Requests with images alone keep their draft, body, price, contract and claims. This extends the reference video class that [G8e](#g8e--wan-30-public-video-guidance) qualified for the family. Source editing with `video_url`, frames, local files and 4K stay separate.
+**2026-12-22 (council).** Written before implementation. On Poyo.ai `gemini-omni-1.1-flash` and `gemini-omni-1.2-flash`, let **Guide with reference images** also take public video links, with or without images. Keep the `reference-to-video` key on `POST /api/generate/submit`. Requests with images alone keep their draft, body, price, contract and claims. This extends the reference video class that [G8e](#g8e--wan-30-public-video-guidance) qualified for the family. Source editing with `video_url`, frames, local files and 4K stay separate.
 
 **Evidence.** Read anonymously on 2026-12-22. The schema, OpenAPI and model page digests equal their existing pins. This slice adds the manual pins.
 
