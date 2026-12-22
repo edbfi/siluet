@@ -225,14 +225,13 @@ export function createJobTracking(
 				random,
 				holdQuery,
 				deliver: (file) => handOff(id, file),
+				completed: () => onResultLinksChanged?.(),
 			},
 			job,
 		);
 		if (read === "refused") return;
 		const latest = await store.get(id);
-		if (!latest) return;
-		if (latest.state === "completed") onResultLinksChanged?.();
-		scheduleTrial(latest, read === "sent" ? undefined : read.later);
+		if (latest) scheduleTrial(latest, read === "sent" ? undefined : read.later);
 	}
 	function scheduleTrial(job: ImageJob, earliest?: number) {
 		if (offlinePro && isOpenTrial(job)) trials.schedule(job, earliest);
@@ -866,7 +865,7 @@ export function createJobTracking(
 					: undefined;
 			if (target.provider === "poyo" && isSharedOriginal(id) && isSeedanceTrialTarget(target)) {
 				if (closed) return;
-				await submitSeedanceTrial(
+				const sent = await submitSeedanceTrial(
 					{
 						installation,
 						store,
@@ -882,7 +881,6 @@ export function createJobTracking(
 					started,
 					proof,
 				);
-				const sent = await store.get(id);
 				if (sent) scheduleTrial(sent);
 				return;
 			}

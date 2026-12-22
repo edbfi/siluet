@@ -48,6 +48,8 @@ function openJobs(f: DeliveryFixture, time = sentAt) {
 		now: () => control.time,
 		reply: async (): Promise<Response> => status("running"),
 		credential: async () => {},
+		handoff: () => {},
+		storage: () => {},
 	};
 	type Timer = { at: number; run: () => Promise<void> };
 	const timers: Timer[] = [];
@@ -62,8 +64,12 @@ function openJobs(f: DeliveryFixture, time = sentAt) {
 			: Response.json({ code: 200, data: { task_id: task } });
 	};
 	const creds = providerStore(f.db);
+	const use: typeof f.db.use = async (work) => {
+		control.storage();
+		return f.db.use(work);
+	};
 	const jobs = createJobTracking(
-		f.db,
+		Object.assign(Object.create(f.db), { use }),
 		{
 			...creds,
 			credential: async (...args) => {
@@ -87,7 +93,10 @@ function openJobs(f: DeliveryFixture, time = sentAt) {
 			},
 			offlinePro: {
 				enabled: () => control.enabled && seedancePreloadReady(),
-				request: withSeedanceRequest,
+				request: (send, allowed) => {
+					control.handoff();
+					return withSeedanceRequest(send, allowed);
+				},
 			},
 			onDelivery: (_id, link) => events.push(link && "url" in link ? link.url : link),
 			onResultLinksChanged: () => events.push("links"),
@@ -152,7 +161,7 @@ stampedSuite("Seedance Pro automatic checks", () => {
 		await s.wake();
 		await Bun.sleep(0);
 		expect(await current()).toMatchObject({ state: "completed", completion_seen: 1 });
-		expect(s.events).toEqual([resultUrl, "links"]);
+		expect(s.events).toEqual(["links", resultUrl]);
 		expect(s.armed()).toEqual([]);
 		expect(s.requests).toEqual(Array(steps.length + 1).fill(statusPath));
 		expect(await s.page(id)).toMatchObject({ tracking: "done", canRefresh: true });
@@ -257,6 +266,39 @@ stampedSuite("Seedance Pro automatic checks", () => {
 		expect(s.requests).toEqual([statusPath]);
 	});
 
+	test("a shared limit longer than the window ends the checks and says so", async () => {
+		await using f = await openDelivery();
+		const { id } = await acceptedTrial(f);
+		await using s = openJobs(f);
+		await s.jobs.resume();
+		await f.db.use((db) => recordQueryHold(db, "poyo", ended + 1));
+		await s.wake();
+		expect(s.armed()).toEqual([]);
+		expect(s.requests).toEqual([]);
+		expect(await s.page(id)).toMatchObject({ tracking: "manual", canRefresh: false });
+	});
+
+	test("a storage failure right after completion loses neither the file nor the link notice", async () => {
+		await using f = await openDelivery();
+		const { current } = await acceptedTrial(f);
+		await using s = openJobs(f);
+		s.control.reply = async () => finished();
+		s.control.storage = () => {
+			if (!s.events.length) return;
+			s.control.storage = () => {};
+			throw Error("disk");
+		};
+		await s.jobs.resume();
+		await s.wake();
+		expect(s.events).toEqual(["links", resultUrl]);
+		expect(await current()).toMatchObject({ state: "completed" });
+		expect(s.armed()).toEqual([due + 2000]);
+		await s.wake();
+		expect(s.events).toHaveLength(2);
+		expect(s.armed()).toEqual([]);
+		expect(s.requests).toEqual([statusPath]);
+	});
+
 	type Opened = ReturnType<typeof openJobs>;
 	const hiccups: [string, number, number, (f: DeliveryFixture, s: Opened) => unknown][] = [
 		[
@@ -299,6 +341,30 @@ stampedSuite("Seedance Pro automatic checks", () => {
 			second,
 			(_f, s) => {
 				s.control.credential = async () => void s.control.time++;
+			},
+		],
+		[
+			"the clock jumps into the next span during the key lookup",
+			rest - 1000,
+			second + 2010,
+			(_f, s) => {
+				s.control.credential = async () => void Object.assign(s.control, { time: second + 10 });
+			},
+		],
+		[
+			"the clock jumps ahead just before the request",
+			due,
+			due + 8000,
+			(_f, s) => {
+				s.control.handoff = () => void Object.assign(s.control, { time: due + 6000 });
+			},
+		],
+		[
+			"the key cannot be read once",
+			due,
+			due + 2000,
+			(_f, s) => {
+				s.control.credential = () => Promise.reject(Error("disk"));
 			},
 		],
 		[

@@ -93,6 +93,7 @@ export async function readSeedanceTrial(
 		random,
 		holdQuery,
 		deliver,
+		completed: onCompleted,
 	}: {
 		installation: Installation;
 		fixture: ProFixture;
@@ -105,6 +106,8 @@ export async function readSeedanceTrial(
 		random: () => number;
 		holdQuery: ReturnType<typeof queryHolds>;
 		deliver?: (file: OriginalDelivery) => void;
+		/** Its links are stored, so their expiry may be scheduled. */
+		completed?: () => void;
 	},
 	input: ImageJob,
 ): Promise<TrialRead> {
@@ -130,13 +133,9 @@ export async function readSeedanceTrial(
 		return null;
 	}
 	async function currentKey(tx: InstallationTransaction) {
-		try {
-			const active = await credential(job, tx);
-			if (active?.key && active.origin === undefined && active.revision === job.revision)
-				return active.key;
-		} catch {
-			return;
-		}
+		const active = await credential(job, tx);
+		if (active?.key && active.origin === undefined && active.revision === job.revision)
+			return active.key;
 	}
 	function live() {
 		return !closed() && fixture.enabled();
@@ -162,9 +161,14 @@ export async function readSeedanceTrial(
 					if (!live()) return;
 					// The clock moved back or the span ended while the key was read.
 					if (mark === null) return wait(start, start + pollCadence.poyo.initial);
-					if (mark >= current.closesAt) return wait(mark);
+					if (mark >= current.closesAt) return wait(mark, mark + pollCadence.poyo.initial);
 					const opens = await nextProviderStart(tx, "poyo", "query", mark);
-					if (opens > mark) return wait(mark, opens);
+					if (opens > mark) {
+						wait(mark, opens);
+						// No check fits before the end. Store that, so the page and lists stop saying checking.
+						if (later === undefined) await current.defer(opens);
+						return;
+					}
 					const until = mark + hold;
 					const reservation = await current.reserve(until);
 					if (!reservation) return;
@@ -188,7 +192,7 @@ export async function readSeedanceTrial(
 							const at = clock(mark);
 							if (!live()) return false;
 							if (at === null || at >= current.closesAt || until - at < statusTimeoutMs) {
-								wait(mark, Math.max(at ?? 0, mark + pollCadence.poyo.initial));
+								wait(mark, Math.max(at ?? mark, mark) + pollCadence.poyo.initial);
 								return false;
 							}
 							sent = at;
@@ -285,6 +289,7 @@ export async function readSeedanceTrial(
 				},
 				{ behavior: "immediate" },
 			);
+			if (saved?.state === "completed") onCompleted?.();
 			// Keep the post-commit handoff serialized with removal.
 			if (saved?.save_due != null && first?.primary && deliver) {
 				const at = sample();

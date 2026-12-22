@@ -122,8 +122,9 @@ Each Review queues one trial. A second deliberate Review may queue another.
 | Late, early or backward clock, also during a rest | Send only if the row is due in an open span. Otherwise later, at the latest of its due time, its last update and the end of the rest |
 | 401, 404 or unknown status | Checks stop for good, also after a restart. The page gives the reason |
 | Completion, failure or three days | Checks end |
-| A storage error or clock change during a check | Later, after at least two seconds |
-| No authority, listed below | Refused. The timer stops. The page asks for a missing key |
+| A storage error or clock change during a check, also while reading the key | Later, after at least two seconds |
+| A completed reply that cannot be used | Check again after the ten-second reservation, within the ordinary cycle |
+| No authority, listed below | Refused. The timer stops. The page asks for a missing key. For a broken seal, a draft member or a withdrawn preload it still says checking |
 | Restart | `resume` arms the stored due time |
 | Shutdown | Cancel timers and wait for a sent check. Drop its reply. The next start reads again after the ten-second reservation |
 | Refresh | Not offered or mentioned while a trial is open. A posted Refresh sends nothing. Ordinary Refresh returns after completion |
@@ -176,7 +177,7 @@ No workflow file changes. Start [Qualification](../.github/workflows/qualificati
 
 In `decisions.md`, 5b updates **Pro trial lists** and **Standalone Pro status in tests**, and 5c updates **Pro dispatch and tracking** and **Standalone Pro submission in tests**, whose invalid start time then settles as interrupted instead of unknown. Each also updates the matching sentences in the section above.
 
-**Accepted for this archive.** A seal broken by hand stops the timer while the page still says checking. Trials do not use the draft queue’s place limit. Production admission first needs a manual recovery check for a provider pause.
+**Accepted for this archive.** A seal broken by hand stops the timer while the page still says checking. Trials do not use the draft queue’s place limit. Production admission first needs a manual recovery check for a provider pause, a visible stopped state for every lost authority, and a limit on repeated unusable replies. It must also tell a key file that cannot be read for a moment from a missing key. A clock a day behind also delays the next check until the stored time, and an open trial has no Refresh.
 
 All four slices are free of provider charges. Only the hosted run and any [paid sample](decisions.md#docs-first) need the owner.
 

@@ -167,7 +167,7 @@ stampedSuite("Seedance Pro status", () => {
 			[() => Object.assign(control, { closed: true }), "refused"],
 			[() => control.time--, retry],
 			[() => Object.assign(control, { failClock: true }), retry],
-			[() => (control.time += 5001), { later: due + 5001 }],
+			[() => (control.time += 5001), { later: due + 7001 }],
 		];
 		for (const [veto, want] of vetoes) {
 			control.time = due;
@@ -206,11 +206,11 @@ stampedSuite("Seedance Pro status", () => {
 		expect(await read(job, { fixture: { enabled: () => true, request: () => null } })).toBe(
 			"refused",
 		);
+		// Storage may recover, so the caller tries again. A missing or changed key ends the checks.
+		await expect(
+			read(job, { credential: () => Promise.reject(Error("unreadable")) }),
+		).rejects.toThrow("unreadable");
 		for (const credential of [
-			() => {
-				throw Error("unreadable sync");
-			},
-			() => Promise.reject(Error("unreadable")),
 			async () => ({ key: "", revision }),
 			async () => ({ key, revision: revision + 1 }),
 			async () => ({ key, revision, origin: "https://api.toapis.com" }),
