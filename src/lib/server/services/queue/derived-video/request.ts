@@ -1,17 +1,12 @@
 import { isSeedance2Text } from "#lib/shared/media-catalog/seedance-2-frames.ts";
-import { extReferenceLimit, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
-import { referenceCap } from "../../../../shared/image-studio/references";
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
 import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
-import {
-	happyWanReferenceLimit,
-	isToapisHappyWanReference,
-} from "../../../../shared/media-catalog/happywan-reference";
+import { isToapisHappyWanReference } from "../../../../shared/media-catalog/happywan-reference";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import {
-	happyWanImageLimit,
 	isHappyWanReference,
 	isPoyoHappyWanPair,
 } from "../../../../shared/media-catalog/poyo-happywan";
@@ -21,11 +16,6 @@ import {
 	type VideoQueueOperation,
 } from "../../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
-import { toapisImageLinks } from "../../../../shared/media-catalog/toapis-image-links";
-import {
-	miniVideoReferenceLimits,
-	seedanceMediaWires,
-} from "../../../../shared/media-catalog/toapis-mini";
 import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
 import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
@@ -44,7 +34,12 @@ import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
-import { fixedReferenceLimit } from "../contracts/frame-input";
+import { signsReferences } from "../contracts/frame-input";
+import {
+	issuedKlingLimits,
+	issuedMini,
+	issuedReferenceLimit,
+} from "../contracts/issued-references";
 import { issuedClips } from "../contracts/poyo-input-v2";
 
 /** Operations whose known estimate and Gallery Save limitations share a signed acceptance. */
@@ -129,21 +124,16 @@ export function parseDerivedVideoRequest(
 	const draft = value.draft;
 	// Only a frame operation accepts frames. Kling references use a separate optional start.
 	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
-	// The exact ToAPIs operation selects its reference kind and slot limit.
+	// A claimed click replays at its issued ceilings. The row checks new claims against today's.
+	// The exact ToAPIs operation selects its reference kind.
 	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
-	const imageLimit = !plain(key)
-		? undefined
-		: isExtReference(key)
-			? extReferenceLimit(key.model)
-			: fixedReferenceLimit(key);
 	const imageLinks =
 		plain(key) &&
 		key.operation === "image-reference-to-video" &&
-		(imageLimit !== undefined || isMuseKey(key) || isHappyHorseReference(key));
+		(isExtReference(key) || signsReferences(key) || isMuseKey(key) || isHappyHorseReference(key));
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
-	// A claimed click replays at its issued ceiling. New claims are checked against the current one.
 	const clips =
 		plain(key) && plain(draft) && Object.hasOwn(draft, "referenceVideos")
 			? issuedClips(key)
@@ -163,7 +153,7 @@ export function parseDerivedVideoRequest(
 		if (
 			!Array.isArray(links) ||
 			links.length < 2 ||
-			links.length > seedanceMediaWires.audio.documentedMax ||
+			links.length > issuedMini.audio ||
 			!Array.from(links).every((link) => typeof link === "string" && link.length <= maxLinkLength)
 		)
 			return null;
@@ -191,17 +181,6 @@ export function parseDerivedVideoRequest(
 			: referenced
 				? referenceDraftKeys
 				: draftKeys;
-	const maxReferences =
-		imageLimit ??
-		(happyLinks
-			? happyWanReferenceLimit
-			: standard
-				? happyWanImageLimit
-				: referenceKind === "video"
-					? miniVideoReferenceLimits.max
-					: referenceKind === "image" || miniAudio || imageLinks
-						? toapisImageLinks.max
-						: referenceCap);
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -244,8 +223,8 @@ export function parseDerivedVideoRequest(
 		(referenced &&
 			(!Array.isArray(draft.references) ||
 				draft.references.length < (clips ? 0 : 1) ||
-				draft.references.length > maxReferences ||
-				(klingReferences(key) && !klingImages(draft, draft.references)) ||
+				draft.references.length > issuedReferenceLimit(key) ||
+				(klingReferences(key) && !klingImages(draft, draft.references, issuedKlingLimits)) ||
 				!Array.from(draft.references).every(
 					(link) => typeof link === "string" && link.length <= maxLinkLength,
 				))) ||

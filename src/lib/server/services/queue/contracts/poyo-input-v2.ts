@@ -5,6 +5,7 @@ import {
 } from "../../../../shared/video-studio/kling-references";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import type { ImageJob } from "../../../db/image-job-store";
+import { issuedKlingLimits } from "./issued-references";
 
 type Key = Pick<ImageJob, "provider" | "model" | "operation"> & { route: string };
 type Limits = { start?: number; pair?: number; references?: number; scalarStart?: true };
@@ -142,7 +143,7 @@ export function matchesInputCount(key: Key, stored: Record<string, unknown>, cou
 			(!start || JSON.stringify(frames) === '["start"]') &&
 			Array.isArray(views) &&
 			(subjectViews === undefined || views.length > 0) &&
-			withinKlingLimits(references, start, views) &&
+			withinKlingLimits(references, start, views, issuedKlingLimits) &&
 			count === references + start + views.reduce((sum, n) => sum + n, 0)
 		);
 	}

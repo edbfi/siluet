@@ -25,7 +25,6 @@ import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
 import {
 	elementLabel,
 	elementSources,
-	referenceCap,
 	type SlotSources,
 } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
@@ -40,22 +39,14 @@ import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
-import {
-	happyWanReferenceLimit,
-	isToapisHappyWanReference,
-} from "../../../shared/media-catalog/happywan-reference";
+import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey, isToapisMuseImage } from "../../../shared/media-catalog/muse";
-import {
-	happyWanImageLimit,
-	isHappyWanReference,
-} from "../../../shared/media-catalog/poyo-happywan";
+import { isHappyWanReference } from "../../../shared/media-catalog/poyo-happywan";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
-import { toapisImageLinks } from "../../../shared/media-catalog/toapis-image-links";
-import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
@@ -69,7 +60,6 @@ import {
 	withinKlingLimits,
 } from "../../../shared/video-studio/kling-references";
 import {
-	isSeedanceImageAudioCounts,
 	type SeedanceMediaCounts,
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
@@ -84,11 +74,8 @@ import {
 } from "../../providers/poyo/text-frame-qualification";
 import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
 import { contracts, contractsFor } from "./contracts/adapters";
-import {
-	fixedReferenceLimit,
-	type frameInputProof,
-	requiresInputProof,
-} from "./contracts/frame-input";
+import { type frameInputProof, requiresInputProof, signsReferences } from "./contracts/frame-input";
+import { issuedKlingLimits, issuedMini, issuedReferenceLimit } from "./contracts/issued-references";
 import { issuedClips } from "./contracts/poyo-input-v2";
 
 const { adapter: poyoVideoAdapter, statusRoute } = contracts.poyo.video;
@@ -512,7 +499,7 @@ function happyWanCounts(stored: StoredContract) {
 		typeof rowDigest !== "string" ||
 		!/^[0-9a-f]{64}$/.test(rowDigest) ||
 		(legacy ? referenceAudio !== undefined : typeof referenceAudio !== "boolean") ||
-		!isReferenceCount(references, legacy ? 10 : happyWanImageLimit)
+		!isReferenceCount(references, legacy ? 10 : issuedReferenceLimit(operationKey))
 	)
 		return;
 	return { references, referenceAudio: referenceAudio === true };
@@ -563,10 +550,10 @@ function validKlingMedia(stored: StoredContract, job?: JobOperation & { provider
 		stored.frameCell === undefined &&
 		stored.frameAllowance === undefined &&
 		(!start || (Array.isArray(frames) && frames.length === 1 && frames[0] === "start")) &&
-		isReferenceCount(references, 10) &&
+		isReferenceCount(references, issuedKlingLimits.images) &&
 		Array.isArray(counts) &&
 		(subjectViews === undefined || counts.length > 0) &&
-		withinKlingLimits(references, start, counts)
+		withinKlingLimits(references, start, counts, issuedKlingLimits)
 	);
 }
 
@@ -622,17 +609,11 @@ export function contractReferenceMedia(contract: string | null, job?: VideoJobId
 				return;
 			return { references: stored.references, referenceAudio: false };
 		}
-		const kind = key && seedanceReferenceKind(key);
-		const max =
-			fixedReferenceLimit(key) ??
-			(kind === "video"
-				? miniVideoReferenceLimits.max
-				: kind === "image" || isMuseKey(key) || isHappyHorseReference(key)
-					? toapisImageLinks.max
-					: referenceCap);
 		if (!stored || !validKlingMedia(stored, job)) return;
 		const references = stored?.references;
-		return isReferenceCount(references, max) ? { references, referenceAudio: false } : undefined;
+		return isReferenceCount(references, issuedReferenceLimit(key))
+			? { references, referenceAudio: false }
+			: undefined;
 	} catch {
 		return undefined;
 	}
@@ -896,12 +877,24 @@ function happyWanMediaCounts(stored: StoredContract): HappyWanMediaCounts | unde
 		!("v" in value) ||
 		value.v !== 1 ||
 		!("image" in value) ||
-		!isReferenceCount(value.image, happyWanReferenceLimit) ||
+		!isReferenceCount(value.image, issuedReferenceLimit(stored.operationKey)) ||
 		!("audio" in value) ||
 		(value.audio !== 0 && value.audio !== 1)
 	)
 		return;
 	return { v: 1, image: value.image, audio: value.audio };
+}
+
+function isMiniMediaCounts(value: unknown): value is SeedanceMediaCounts {
+	return (
+		!!value &&
+		typeof value === "object" &&
+		Object.keys(value).length === 2 &&
+		"image" in value &&
+		isReferenceCount(value.image, issuedMini.image) &&
+		"audio" in value &&
+		isReferenceCount(value.audio, issuedMini.audio)
+	);
 }
 
 function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredContract) {
@@ -917,7 +910,7 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 			contract.referenceVideo === undefined &&
 			contract.subjectViews === undefined &&
 			contract.shared === undefined &&
-			isSeedanceImageAudioCounts(mediaCounts)
+			isMiniMediaCounts(mediaCounts)
 		);
 	if (mediaCounts !== undefined) return false;
 	// A damaged count must not interrupt billing reads. distinctFrameOutput checks it before delivery.
@@ -939,14 +932,13 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 			contract.submitObjects.length === 1 &&
 			contract.submitObjects[0] === "generation.task"
 		);
-	if (fixedReferenceLimit(key) !== undefined) return true;
-	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
+	if (signsReferences(key)) return true;
 	if (
-		kind === "image" ||
+		kind ||
 		isHappyHorseReference(key) ||
 		(key.operation === "image-reference-to-video" && isMuseKey(key))
 	)
-		return isReferenceCount(count, toapisImageLinks.max);
+		return isReferenceCount(count, issuedReferenceLimit(key));
 	return count === undefined;
 }
 
@@ -959,9 +951,7 @@ export function contractMediaCounts(contract: string | null): SeedanceMediaCount
 	try {
 		const stored = JSON.parse(contract) as StoredContract | null;
 		const key = stored?.operationKey;
-		return key &&
-			matchesToapisReferences(key, stored) &&
-			isSeedanceImageAudioCounts(stored.mediaCounts)
+		return key && matchesToapisReferences(key, stored) && isMiniMediaCounts(stored.mediaCounts)
 			? stored.mediaCounts
 			: undefined;
 	} catch {

@@ -1,6 +1,6 @@
 import { filePlaceholder, slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
-import { miniTextKey, miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
+import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import {
 	type Mp4StageDescriptor,
@@ -16,6 +16,7 @@ import { isRecord } from "../../providers/connection-check";
 import { usableUploadUrl } from "../../providers/file-upload";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import type { StageMode } from "../media-staging/stages";
+import { issuedMini } from "../queue/contracts/issued-references";
 import {
 	type DerivedVideoRows,
 	parseDerivedVideoRequest,
@@ -42,11 +43,7 @@ export function miniSlots(stages: readonly Mp4StageDescriptor[]) {
 export function parseMiniMp4(value: unknown, action: "review" | "submit") {
 	if (!isRecord(value) || !isRecord(value.draft)) return null;
 	const { references } = value.draft;
-	if (
-		!Array.isArray(references) ||
-		references.length < 1 ||
-		references.length > miniVideoReferenceLimits.max
-	)
+	if (!Array.isArray(references) || references.length < 1 || references.length > issuedMini.video)
 		return null;
 	const stages: Mp4StageDescriptor[] = [];
 	for (const slot of references) {

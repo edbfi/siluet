@@ -1,34 +1,26 @@
 import { isExtReference, issuedExtLimit } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isFrameOperation, operationRoles } from "../../../../shared/media-catalog/frame-roles";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
-import {
-	grokReferenceLimit,
-	isGrokMedia,
-	isGrokReference,
-} from "../../../../shared/media-catalog/toapis-grok-frames";
+import { isGrokMedia, isGrokReference } from "../../../../shared/media-catalog/toapis-grok-frames";
 import {
 	isKlingOmniMedia,
 	isKlingOmniReference,
-	klingOmniReferenceLimit,
 } from "../../../../shared/media-catalog/toapis-kling-omni";
 import {
 	isKling4Media,
 	isKling4Reference,
 	kling4LinkIdentity,
-	kling4ReferenceLimit,
 } from "../../../../shared/media-catalog/toapis-kling4";
 import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
 import type { reviewSigner } from "../review-signature";
+import { issuedReferenceLimit } from "./issued-references";
 
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
 type FrameKey = { provider?: string; model?: string; route?: string; operation?: string | null };
 
-// Jobs and delivery use the same cap. Ext claims carry their issued limit separately.
-export function fixedReferenceLimit(key: FrameKey | undefined) {
-	if (isKlingOmniReference(key)) return klingOmniReferenceLimit;
-	if (isKling4Reference(key)) return kling4ReferenceLimit;
-	if (isGrokReference(key)) return grokReferenceLimit;
-}
+// Every image link is signed in order. Ext claims also carry their issued limit.
+export const signsReferences = (key: FrameKey | undefined) =>
+	isKlingOmniReference(key) || isKling4Reference(key) || isGrokReference(key);
 
 // HTTP inputs can be returned with an HTTPS upgrade. Bind every position in order.
 function orderedInputs(key: FrameKey) {
@@ -77,7 +69,7 @@ function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[], is
 		key.model,
 		key.route,
 		key.operation,
-		fixedReferenceLimit(key) !== undefined
+		signsReferences(key)
 			? tags
 			: orderedInputs(key)
 				? roles.map((role, i) => [role, tags[i]])
@@ -119,7 +111,11 @@ export function distinctFrameOutput(
 			!/^[0-9a-f]{64}$/.test(issued.rowDigest))
 	)
 		return;
-	const limit = ext ? Number(issued?.referenceLimit) : fixedReferenceLimit(key);
+	const limit = ext
+		? Number(issued?.referenceLimit)
+		: signsReferences(key)
+			? issuedReferenceLimit(key)
+			: undefined;
 	const count =
 		limit !== undefined
 			? typeof referenceCount === "number" && referenceCount >= 1 && referenceCount <= limit
