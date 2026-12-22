@@ -226,7 +226,7 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 ### Seedance 2 Fast and 2 Mini text Auto on Poyo.ai
 
-**2026-12-22 (council review, revised text awaiting confirmation).** Apply [vendor frame evidence](#docs-first) to [both text keys](SPEC-catalog-engine.md#video-save-limits). The Flash decision above says not to transfer its rule to other editions. That limit does not apply here, because nothing is carried over from Flash. Each model has its own schemas, manual and model page. Both are in the 2.0 series column of the maker’s table. Poyo.ai does not explain Auto for these models, so reading it as the maker’s adaptive mode is an inference. The limit covers all six listed ratios, however one is picked, and D6 still checks the file.
+**2026-12-22 (council review, revised text awaiting confirmation).** Apply [vendor frame evidence](#docs-first) to [both text keys](SPEC-catalog-engine.md#video-save-limits). The Flash decision above says not to transfer its rule to other editions. That limit does not apply here, because nothing is carried over from Flash. Fast and Mini bind their own published schemas, manual and model page, and share the 2.0 series column of the maker’s table. Flash uses the 2.5 column. Poyo.ai does not explain Auto for these models, so reading it as the maker’s adaptive mode is an inference. The limit covers all six listed ratios, however one is picked, and D6 still checks the file.
 
 Offer Auto as a choice and keep the 720p 1:1 start. Changing what a new draft starts on without a documented aspect ratio default is the owner’s call.
 

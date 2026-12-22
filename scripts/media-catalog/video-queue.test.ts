@@ -4,7 +4,10 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
-import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
+import {
+	reviewedFieldExclusions,
+	reviewedOverrides,
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	compactVideoCells,
@@ -150,6 +153,8 @@ test.each([
 		queueRow(source, text, {
 			records: { bounds: own.map((bound) => ({ ...bound, sources: [] })) },
 		}),
+		// Fast's limit to 480p and 720p binds this schema too, so there the whole key holds.
+		...(model === "seedance-2-fast" ? [] : [queueRow({ ...source, catalog: "stale" }, text)]),
 	]) {
 		if (typeof result === "string") throw new Error(result);
 		expect(result.cells?.offered).toEqual(fixed);
@@ -180,12 +185,26 @@ test("a changed catalog schema holds an operation instead of reopening its exclu
 			"reviewed limits need a new schema review",
 		]);
 	// Every reviewed limit on a row that queues fails closed the same way.
-	for (const { model, operation } of reviewedOverrides) {
+	let protectedOperations = 0;
+	for (const { model, operation } of [...reviewedOverrides, ...reviewedFieldExclusions]) {
 		const source = row(model);
 		if (typeof queueRow(source, operation as "text-to-video") === "string") continue;
 		const changed = queueRow({ ...source, catalog: "stale" }, operation as "text-to-video");
 		expect([model, operation, typeof changed]).toEqual([model, operation, "string"]);
+		protectedOperations++;
 	}
+	expect(protectedOperations).toBeGreaterThan(0);
+	// This exclusion was also reviewed against the published schema.
+	expect(queueRow({ ...row("kling-4.0-image"), rest: "stale" }, "text-to-image")).toBe(
+		"reviewed limits need a new schema review",
+	);
+	// A model that left the catalog says so instead of asking for a schema review.
+	const missing = {
+		...row("nano-banana-2"),
+		catalog: null,
+		pending: ["not in the pinned catalog"],
+	};
+	expect(queueRow(missing, "text-to-image")).toBe("not in the pinned catalog");
 });
 
 test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {
