@@ -1,3 +1,4 @@
+import { grouped } from "../text";
 /**
  * Siluet's video prompt envelope in UTF-8 bytes: a release choice for the first saved video
  * composer, not a provider limit (catalog engine spec, "Where schema and page are silent").
@@ -37,8 +38,8 @@ export function promptProblem(limit: PromptLimit, prompt: string) {
 	const text = prompt.trim();
 	const bytes = new TextEncoder().encode(text).length;
 	if (limit.maxCodePoints !== undefined && [...text].length > limit.maxCodePoints)
-		return `Shorten the prompt to ${limit.maxCodePoints.toLocaleString("en-US")} characters.`;
+		return `Shorten the prompt to ${grouped(limit.maxCodePoints)} characters.`;
 	if (bytes > limit.maxBytes)
-		return `Shorten the prompt to ${limit.maxBytes.toLocaleString("en-US")} UTF-8 bytes.`;
+		return `Shorten the prompt to ${grouped(limit.maxBytes)} UTF-8 bytes.`;
 	return null;
 }

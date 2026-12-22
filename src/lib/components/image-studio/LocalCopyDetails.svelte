@@ -2,6 +2,7 @@
 import { privateSource } from "#lib/components/media/private-media.ts";
 import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import type { StagedMediaDescriptor } from "#lib/shared/media-staging/descriptor.ts";
+import { grouped } from "#lib/shared/text.ts";
 import type { LocalCopy } from "../studio/local-copy.svelte.ts";
 import * as styles from "./local-copy-styles.ts";
 
@@ -34,7 +35,7 @@ const caption = $derived.by(() => {
 				: mime === "image/png"
 					? "PNG"
 					: "JPEG";
-	return `${format} · ${rounded} (${size.toLocaleString("en-US")} bytes)`;
+	return `${format} · ${rounded} (${grouped(size)} bytes)`;
 });
 </script>
 

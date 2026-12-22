@@ -29,11 +29,11 @@ const groups = [
 		test: /\/src\/lib\/(components\/(media\/(private-media\.ts|PrivateExport\.svelte)|gallery\/VideoTile\.svelte)|shared\/gallery\/(file-name|image-set|limits|positioned-layers)\.ts)$/,
 	},
 	{ name: "gallery", test: /\/src\/routes\/gallery\// },
-	// Settings shares model access and prompt deletion with the composers. Keep those
-	// imports separate so neither composer loads a Settings page.
+	// Settings shares model access, prompt deletion and small helpers with the composers.
+	// Keep those imports separate so neither composer loads a Settings page.
 	{
 		name: "settings-shared",
-		test: /\/src\/lib\/shared\/(prompts\/deletion-notice|providers\/(inventory|toapis-origin))\.ts$/,
+		test: /\/src\/lib\/shared\/(text|post-json|prompts\/deletion-notice|providers\/(check-inventory|inventory|toapis-origin))\.ts$/,
 	},
 	// Bundle the provider tabs together and the smaller preference pages together.
 	// Diagnostics uses the same layout and confirmation dialog but keeps its own log and report.

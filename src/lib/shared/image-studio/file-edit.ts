@@ -3,9 +3,9 @@ import type { ImageTransform, MediaDescriptor } from "../media-staging/descripto
 import { providerNames } from "../providers/connections";
 import { utcTime } from "../providers/inventory";
 import { toapisOrigin } from "../providers/toapis-origin";
+import { capitalised } from "../text";
 import { editDisclosure } from "./edit-disclosure";
 import {
-	capitalised,
 	type FrameSources,
 	labelInSentence,
 	labelList,

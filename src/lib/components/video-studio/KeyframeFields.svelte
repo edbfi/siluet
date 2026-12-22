@@ -1,10 +1,6 @@
 <script module lang="ts">
-import {
-	requestControl,
-	requestField,
-	requestLabel,
-} from "#lib/components/studio/request-styles.ts";
 import * as style from "#lib/components/studio/review-styles.ts";
+import LinkField from "./LinkField.svelte";
 
 export { frameLink };
 </script>
@@ -36,23 +32,13 @@ let {
 	hints: Readonly<Record<string, string>>,
 	errors: Partial<Record<string, string>>,
 )}
-	<label class={requestField}
-		><span class={requestLabel}>{labels[role]}</span>
-		<input
-			type="text"
-			inputmode="url"
-			autocomplete="off"
-			spellcheck="false"
-			class={requestControl}
-			required
-			bind:value={values[role]}
-			aria-describedby={`${role}-help`}
-			aria-invalid={!!errors[role] && !!values[role]}
-		></label
-	>
-	<p class={style.note} id={`${role}-help`}>
-		{(values[role] && errors[role]) || hints[role]}
-	</p>
+	<LinkField
+		label={labels[role]}
+		bind:value={values[role]}
+		helpId={`${role}-help`}
+		help={(values[role] && errors[role]) || hints[role]}
+		invalid={!!errors[role] && !!values[role]}
+	/>
 {/snippet}
 
 {#each roles as role (role)}

@@ -5,6 +5,7 @@ import {
 	maxLocalGifBytes,
 	maxLocalImageBytes,
 } from "../media-staging/limits";
+import { capitalised } from "../text";
 import { hasCompleteGifStream } from "./gif";
 import { isPublicIpv6 } from "./ipv6";
 import type { SeedreamProvider } from "./seedream-options";
@@ -227,9 +228,6 @@ export function labelList(
 	];
 	return parts.join(" and ");
 }
-
-/** The text with its first character uppercased, for a label at the start of a sentence. */
-export const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Whether a slot's name takes "the" inside a sentence. */
 export const takesArticle = (label: string) =>

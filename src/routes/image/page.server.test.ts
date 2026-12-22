@@ -267,7 +267,18 @@ test("Image Review packs its offline disclosures and leaves missing terms unavai
 	}
 	expect(offline.cleaned).toContain("cleans a local copy of each");
 	expect(offline.original).toContain("checks each");
-	expect(() => expandImageComposer({ ...data, review: undefined })).toThrow(
-		"Incomplete Image Review guidance.",
-	);
+	const { fields } = data.review;
+	for (const incomplete of [
+		undefined,
+		{ ...data.review, confirm: undefined },
+		{ ...data.review, fields: undefined },
+		{ ...data.review, fields: { ...fields, operations: undefined } },
+		{ ...data.review, fields: { ...fields, search: undefined } },
+		{ ...data.review, fields: { ...fields, prompt: undefined } },
+		{ ...data.review, fields: { ...fields, prompt: { generate: fields.prompt.generate } } },
+		{ ...data.review, fields: { ...fields, prompt: { edit: fields.prompt.edit } } },
+	])
+		expect(() => expandImageComposer({ ...data, review: incomplete })).toThrow(
+			"Incomplete Image Review guidance.",
+		);
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { useProgress } from "@ark-ui/svelte/progress";
+import { grouped } from "#lib/shared/text.ts";
 import { css } from "#styled-system/css";
 import type { LocalCopy } from "./local-copy.svelte.ts";
 
@@ -25,13 +26,12 @@ const sweep = css({
 	_motionReduce: { animation: "none", marginInline: "auto" },
 });
 
-const count = new Intl.NumberFormat("en-US");
 const progress = $derived(copy.progress);
 const bytes = $derived(progress?.phase === "sending" ? progress.bytes : null);
 const id = $props.id();
 const bar = useProgress(() => ({ id, value: bytes?.loaded ?? null, max: bytes?.total ?? 100 }));
 const figure = $derived(
-	bytes ? `${count.format(bytes.loaded)} of ${count.format(bytes.total)} bytes sent` : undefined,
+	bytes ? `${grouped(bytes.loaded)} of ${grouped(bytes.total)} bytes sent` : undefined,
 );
 </script>
 

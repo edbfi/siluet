@@ -337,6 +337,18 @@ import type { Plugin } from "vite";
  * reduces the client from 720,830 to 716,168 bytes (8,824 free). The packed
  * Image data grows from 10,116 to 11,796 bytes. Draft-dependent wording stays offline.
  *
+ * On d3f5a51a the browser stops shipping Z-Image's wire parser, static composer copy the page
+ * data can carry, repeated link fields, consent rules and helpers, and pricing keys it never
+ * reads. The light palette is defined once, which saves 278 CSS bytes. Files on disk fall from
+ * 721,865 to 716,823 bytes (8,169 free). Opening Image loads 517,340 bytes of JS and CSS,
+ * down from 520,301, and Video 433,486, down from 434,889. Image's composer page data grows
+ * by 1,024 bytes.
+ *
+ * This hook measures the bundle before SvelteKit fills in its entry files and builds the service
+ * worker, so it reads about 2,540 bytes low. `checkClientHeadroom` adds up the files on disk,
+ * decides whether 2 KiB stays free and prints what each composer loads. Judge a trim by both:
+ * a helper that lands in another page's chunk can shrink the total and still load more.
+ *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.

@@ -1,7 +1,7 @@
 import { isExtMixedJob, isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isKling4Model } from "#lib/shared/media-catalog/toapis-kling4.ts";
+import { capitalised } from "#lib/shared/text.ts";
 import {
-	capitalised,
 	type FrameSources,
 	labelList,
 	type SlotSources,

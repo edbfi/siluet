@@ -1,11 +1,12 @@
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { layerCountText, layerOperation } from "../../../shared/gallery/positioned-layers";
-import { capitalised, labelInSentence, slotLabel } from "../../../shared/image-studio/references";
+import { labelInSentence, slotLabel } from "../../../shared/image-studio/references";
 import { isGeminiOmniModel } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { isLegacyKlingFrameJob } from "../../../shared/media-catalog/legacy-kling-frames";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { isViduFrameJob } from "../../../shared/media-catalog/vidu-frames";
+import { capitalised } from "../../../shared/text";
 import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
 import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
 import type { Rejection } from "../../providers/image-job";

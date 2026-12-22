@@ -21,7 +21,6 @@ import {
 } from "#lib/shared/image-studio/file-edit.ts";
 import { isRecraftRaster, normalizeColorOptions } from "#lib/shared/image-studio/recraft-colors.ts";
 import {
-	capitalised,
 	elementSources,
 	isGifReference,
 	isLocalizedKey,
@@ -46,8 +45,11 @@ import type { expandImageComposer } from "#lib/shared/media-catalog/image-queue-
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
+import { postJson } from "#lib/shared/post-json.ts";
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
+import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { beforeNavigate, goto } from "$app/navigation";
 import BatchPlan from "../studio/BatchPlan.svelte";
 import {
@@ -387,24 +389,12 @@ async function checkAgain() {
 	cancelPrefill();
 	checking = true;
 	checkMessage = null;
-	try {
-		const response = await post("/providers/inventory", { scope: "image" });
-		const answer: { outcome?: string; message?: string } | null = await response
-			.json()
-			.catch(() => null);
-		// A Review closed during the check sends nothing more.
-		if (!mounted) return;
-		if (answer?.outcome === "recorded" || answer?.outcome === "superseded") {
-			checking = false;
-			await inspect();
-			return;
-		}
-		checkMessage = answer?.message ?? notes.check;
-	} catch {
-		checkMessage = notes.check;
-	} finally {
-		checking = false;
-	}
+	const answer = await checkInventory("image");
+	checking = false;
+	// A Review closed during the check sends nothing more.
+	if (!mounted) return;
+	if (answer.refreshed) await inspect();
+	else checkMessage = answer.message;
 }
 const fileWord = $derived(localCopies.cleaned === false ? "file" : "cleaned copy");
 const uploadSlots = $derived(current?.batch?.terms.slots ?? composer.preview?.slots);
@@ -429,14 +419,6 @@ $effect(() => {
 	if (authorized && !terms) clearTerms();
 	if (feedback && feedback.request !== request) feedback = null;
 });
-
-function post(path: string, body: object | string) {
-	return fetch(path, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: typeof body === "string" ? body : JSON.stringify(body),
-	});
-}
 
 // A file Review or Queue found copies stale. Listed positions are prepared again, and
 // their copies' own status describes the preparation; with none listed only the terms
@@ -502,7 +484,7 @@ async function inspect() {
 		(!editor || editor.revision === composer.revision) &&
 		(input === request || provisional);
 	try {
-		const response = await post(input.files ? "/image/file-review" : "/image/review", {
+		const response = await postJson(input.files ? "/image/file-review" : "/image/review", {
 			...wire(input),
 			acceptUnknown: false,
 			...(editor && { batch: editor }),
@@ -597,7 +579,7 @@ async function submit(sent: Submission, input: QueueInput | null) {
 	};
 	try {
 		const { files } = sent;
-		const response = await post(files ? "/image/file-queue" : "/image/queue", sent.body);
+		const response = await postJson(files ? "/image/file-queue" : "/image/queue", sent.body);
 		const result = await response.json().catch(() => null);
 		if (response.ok) {
 			const jobId = result?.jobId;
@@ -749,7 +731,7 @@ $effect(() => {
 			<span class={styles.warning} role="alert">{checkMessage}</span>
 		{/if}
 	{:else}
-		Review the request to check this key's access to the model.
+		{notes.checkAccess}
 	{/if}
 {/snippet}
 
@@ -793,7 +775,7 @@ $effect(() => {
 								<p>{note}</p>
 							{/each}
 						{:else if entry?.key.provider === "poyo"}
-							The balance check accepted this key. Access to this model is unconfirmed.
+							{notes.poyoAccess}
 						{/if}
 						{#if connected && selectedProvider === "toapis"}
 							{@render inventoryStatus()}
@@ -846,7 +828,7 @@ $effect(() => {
 							{/each}
 						</ol>
 					{:else if isEdit}
-						Complete the request to review the media.
+						{notes.media}
 					{:else}
 						None
 					{/if}
@@ -912,9 +894,9 @@ $effect(() => {
 						{:else if review?.stated}
 							<p>{review.stated.name}, as the provider documents for this model.</p>
 						{:else if review}
-							<p>The provider's choice. This model has no output format option.</p>
+							<p>{notes.noFormat}</p>
 						{:else}
-							<p>Complete the request to see the expected type.</p>
+							<p>{notes.expectedType}</p>
 						{/if}
 						{#if !positioned}
 							<p class={styles.note}>
@@ -1053,8 +1035,8 @@ $effect(() => {
 							<p><code>Authorization: Bearer [API key hidden]</code></p>
 							<p>
 								Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
-								{stage.size.toLocaleString("en-US")} bytes (limit
-								{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
+								{grouped(stage.size)} bytes (limit
+								{grouped(referenceFileByteLimit(provider, catalogRow?.references))})
 							</p>
 						{/if}
 					{/each}
@@ -1159,8 +1141,7 @@ $effect(() => {
 					Retry
 				</button>
 				<p id={`${headingId}-retry`} class={styles.exposure}>
-					Retry sends the same Queue request. If it was already accepted, Retry returns the original
-					job.
+					{notes.resend}
 				</p>
 			{/if}
 			<p class={styles.exposure} aria-live="polite">{retryMessage ?? ""}</p>
@@ -1184,7 +1165,7 @@ $effect(() => {
 		{:else if unavailable}
 			{unavailable}
 		{:else if current && tabValue !== "review"}
-			Open the Review tab to queue this request.
+			{notes.reviewTab}
 		{:else if current && access.blocked}
 			{access.blockers.length ? access.blockers.join(" ") : notes.access}
 		{:else if current && !composer.waiting && !reviewOnly}
@@ -1192,9 +1173,9 @@ $effect(() => {
 				? notes.uploadCost
 				: canQueue
 					? "Ready to queue."
-					: queueHint(missing)}
+					: queueHint(missing, notes.confirm)}
 		{:else if !composer.waiting && !reviewOnly}
-			Review the completed request to confirm its current terms.
+			{notes.confirmTerms}
 		{/if}
 	</p>
 </section>

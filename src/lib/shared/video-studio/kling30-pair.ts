@@ -5,18 +5,14 @@ import { isPoyoVideoModel } from "./poyo-video";
 
 const model = "kling-3.0/standard";
 const operation = "first-and-last-frame-to-video";
-export const kling30Pair = {
-	provider: "poyo",
-	model,
-	route: "POST /api/generate/submit",
-	operation,
-} as const;
+const route = "POST /api/generate/submit";
+export const kling30Pair = { provider: "poyo", model, route, operation } as const;
 
 const start = "first-frame-to-video";
 const o3 = "kling-o3/standard";
-export const klingO3Pair = { ...kling30Pair, model: o3 } as const;
+export const klingO3Pair = { provider: "poyo", model: o3, route, operation } as const;
 
-export const klingO3Start = { ...klingO3Pair, operation: start } as const;
+export const klingO3Start = { provider: "poyo", model: o3, route, operation: start } as const;
 export const klingO3StartRate = `${o3}:${start}`;
 export const klingO3StartTier = (key: PricedKey) =>
 	isPoyoVideoModel(key, o3) && key.operation === start ? "720p" : null;

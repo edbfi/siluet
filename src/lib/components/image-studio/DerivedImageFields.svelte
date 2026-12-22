@@ -27,6 +27,7 @@ import {
 	maxInputPositions,
 	type SeedreamReference,
 } from "#lib/shared/image-studio/references.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { refusedBy } from "#lib/shared/media-catalog/combination.ts";
 import {
 	canonicalSize,
@@ -49,7 +50,9 @@ import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-ma
 import { seedreamSearchWire } from "#lib/shared/media-catalog/seedream-search.ts";
 import { nanoStandardOperation, nanoThinkingWire } from "#lib/shared/media-catalog/toapis-nano.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { css } from "#styled-system/css";
+import RatioNotice from "../media-catalog/RatioNotice.svelte";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
 import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import {
@@ -79,6 +82,7 @@ let {
 	ratioSource = $bindable("default"),
 	row,
 	guidance,
+	copy,
 	operations,
 	onOperation,
 	onEdit,
@@ -100,6 +104,7 @@ let {
 	ratioSource?: RatioSource;
 	row: ImageQueueRow;
 	guidance: ReviewGuidance;
+	copy: ImageReviewGuidance["fields"];
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
 	operations: readonly ImageQueueOperation[];
 	onOperation: (operation: ImageQueueOperation) => void;
@@ -125,15 +130,6 @@ async function useMatch() {
 	await tick();
 	if (wire) document.getElementById(`${id}-${wire}`)?.focus();
 }
-const operationNames: Record<ImageQueueOperation, string> = {
-	"text-to-image": "Create image",
-	"reference-image-edit": "Edit with references",
-	"localized-mask-image-edit": "Localized mask edit",
-	"image-background-removal": "Remove background",
-	"image-translation": "Translate image",
-	"sequential-image-set": "Create image series",
-	"image-layer-decomposition": "Decompose image",
-};
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
 const visibleFields = $derived(
@@ -151,27 +147,20 @@ const safetyFields = $derived(
 		),
 	),
 );
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const nanoStandard = $derived(nanoStandardOperation(row.key));
-const searchNames: Record<string, string> = {
-	none: "Off",
-	web: "Web search",
-	image: "Image search",
-	web_image: "Web and image search",
-};
 function valueLabel(field: QueueField, value: unknown) {
 	const text = String(value);
 	if (field.wire === "source_language" || field.wire === "target_language")
 		return languageLabel(value);
 	if (field.wire === "output_format") return text.toUpperCase();
 	if (field.wire === geminiOutput.mime) return expectedImageType(text, row.key)?.name;
-	if (field.wire === promptOptimizationWire) return sentence(text);
+	if (field.wire === promptOptimizationWire) return capitalised(text);
 	if (field.wire === seedreamSearchWire) return "Request web search";
 	if (nanoStandard) {
-		if (field.wire === "metadata.grounding") return searchNames[text] ?? text;
+		if (field.wire === "metadata.grounding") return copy.search[text] ?? text;
 		if (field.wire === nanoThinkingWire)
-			return text === "min" ? "Minimal" : text === "auto" ? "Automatic" : sentence(text);
-		if (field.wire === "metadata.media_resolution") return sentence(text.replace("_", " "));
+			return text === "min" ? "Minimal" : text === "auto" ? "Automatic" : capitalised(text);
+		if (field.wire === "metadata.media_resolution") return capitalised(text.replace("_", " "));
 	}
 	return text;
 }
@@ -195,7 +184,7 @@ function enumChoices(field: QueueField) {
 }
 
 const hint = $derived(
-	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
+	`${grouped(row.prompt.min)}–${grouped(derivedPromptLimit(row, sources.length))} characters`,
 );
 const providerName = $derived(providerNames[row.key.provider]);
 const references = $derived(row.references);
@@ -370,7 +359,7 @@ function change(index: number, by?: number) {
 	const [group] = groups.splice(index, 1);
 	if (by) groups.splice(index + by, 0, group);
 	previewIndex = 0;
-	selectionStatus = "Element numbers changed. Check the tags in your prompt.";
+	selectionStatus = copy.elementsMoved;
 }
 </script>
 {#snippet slots(
@@ -426,7 +415,7 @@ function change(index: number, by?: number) {
 			value={row.key.operation}
 			choices={operations.map((value) => ({
 				value,
-				label: operationNames[value],
+				label: copy.operations[value],
 				disabled: fullGuides && value === "localized-mask-image-edit",
 			}))}
 			onchange={onOperation}
@@ -440,15 +429,15 @@ function change(index: number, by?: number) {
 				Clear attachments and switch to localized mask edit
 			</button>
 		{:else if guides && operations.length > 1 && (sources.length || guideSources.length)}
-			<p class={requestHelp}>Changing operation clears attached images and links.</p>
+			<p class={requestHelp}>{copy.clears}</p>
 		{/if}
 	{:else}
 		<div class={requestField}>
 			<span class={requestLabel}>Operation</span>
-			<span>{operationNames[row.key.operation]}</span>
+			<span>{copy.operations[row.key.operation]}</span>
 			{#if row.heldEdit}
 				<p class={requestHelp}>
-					{operationNames["reference-image-edit"]} · Review only. {row.heldEdit}
+					{copy.operations["reference-image-edit"]} · Review only. {row.heldEdit}
 				</p>
 			{/if}
 		</div>
@@ -465,8 +454,7 @@ function change(index: number, by?: number) {
 		</legend>
 		<p class={requestHelp} id={helpId}>
 			{#if localized}
-				{help.sourceIntro} {help.order} {help.limit} Remove guides before the mask and the mask
-				before the source.
+				{help.sourceIntro} {help.order} {help.limit} {copy.maskOrder}
 			{:else}
 				{guided ? help.sourceIntro : help.intro} that Siluet {preparation} before upload.
 			{/if}
@@ -502,7 +490,7 @@ function change(index: number, by?: number) {
 			<fieldset class={requestFieldset}>
 				<legend class={requestLegend}>@Element{index + 1}</legend>
 				<p class={requestHelp} id={`${id}-element-${group.key}-help`}>
-					Add a frontal view and 1–3 other angles of the same subject.
+					{copy.element}
 				</p>
 				{@render slots(
 					group.views,
@@ -569,6 +557,7 @@ function change(index: number, by?: number) {
 {/if}
 {#if row.key.operation !== "image-translation"}
 	<ImagePrompt
+		copy={copy.prompt}
 		bind:prompt={draft.prompt}
 		{onEdit}
 		operation={references && (references.min || sources.length) ? "edit" : "generate"}
@@ -578,7 +567,7 @@ function change(index: number, by?: number) {
 	{#if !row.prompt.documented}
 		<p class={requestHelp}>
 			{providerName} documents no character limit for this model, so Siluet keeps its own
-			{row.prompt.max.toLocaleString("en-US")}-character limit.
+			{grouped(row.prompt.max)}-character limit.
 		</p>
 	{/if}
 {/if}
@@ -587,7 +576,7 @@ function change(index: number, by?: number) {
 		{@const wire = field.wire}
 		{@const fieldId = `${id}-${wire}`}
 		{@const helpId = `${fieldId}-help`}
-		{@const label = sentence(fieldLabel(wire))}
+		{@const label = capitalised(fieldLabel(wire))}
 		{@const current = draft.options[wire]}
 		{@const text = String(current ?? "")}
 		{@const error = errors[wire]}
@@ -734,30 +723,11 @@ function change(index: number, by?: number) {
 			</summary>
 			<div class={css({ display: "grid", gap: "0.75rem" })}>
 				<p class={requestHelp} id={`${id}-safety-help`}>
-					Choose a threshold to set a method. Model default leaves a setting out. ToAPIs does not
-					document the defaults.
+					{copy.safety}
 				</p>
 				{@render optionFields(safetyFields, true)}
 			</div>
 		</details>
 	{/if}
-	<p
-		class={[requestHelp, css({ _empty: { position: "absolute" } })]}
-		role="status"
-		data-option-status
-	>
-		{optionStatus}
-	</p>
-	{#if linkLine}
-		<p class={requestHelp}>{linkLine}</p>
-	{/if}
-	{#if ratio.notice}
-		{@const notice = ratio.notice}
-		<div class={css({ display: "grid", gap: "0.25rem" })}>
-			<p class={requestHelp}>{notice.text}</p>
-			<button class={referenceAction} type="button" onclick={useMatch}>
-				{notice.button}
-			</button>
-		</div>
-	{/if}
+	<RatioNotice status={optionStatus} {linkLine} {ratio} onmatch={useMatch} />
 {/if}

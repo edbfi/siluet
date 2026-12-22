@@ -1,8 +1,10 @@
 // C1. Only this operation bills one starting image on top of the output-second rate.
+const model = "grok-imagine-video-1.5";
+const operation = "first-frame-to-video";
 export const grokStartKey = {
 	provider: "poyo",
-	model: "grok-imagine-video-1.5",
+	model,
 	route: "POST /api/generate/submit",
-	operation: "first-frame-to-video",
+	operation,
 } as const;
-export const grokStartRateKey = `${grokStartKey.model}:${grokStartKey.operation}`;
+export const grokStartRateKey = `${model}:${operation}`;

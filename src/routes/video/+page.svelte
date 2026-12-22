@@ -30,6 +30,7 @@ import {
 	localSlotNames,
 } from "#lib/components/video-studio/file-response.ts";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
+import LinkField from "#lib/components/video-studio/LinkField.svelte";
 import Mp4Source from "#lib/components/video-studio/Mp4Source.svelte";
 import { flashEditBlocked, overMiniDuration } from "#lib/components/video-studio/mp4.ts";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
@@ -50,7 +51,6 @@ import VideoReferenceFields, {
 import VideoReviewFacts from "#lib/components/video-studio/VideoReviewFacts.svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
-import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { observeReviewExpiry, reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
@@ -92,8 +92,11 @@ import {
 	flashMp4ProfileHeader,
 	miniMp4ProfileHeader,
 } from "#lib/shared/media-staging/descriptor.ts";
+import { postJson } from "#lib/shared/post-json.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
+import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	checkVideoFields,
@@ -116,7 +119,6 @@ import {
 	extensionTotals,
 } from "#lib/shared/video-studio/seedance-extension.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
-import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import { wanGuidance } from "#lib/shared/video-studio/wan-guidance.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -396,28 +398,12 @@ async function checkAgain() {
 	cancelPrefill();
 	const blocked = blockedAccess;
 	checking = true;
-	try {
-		const response = await fetch("/providers/inventory", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ scope: "video" }),
-		});
-		const answer: { outcome?: string; message?: string } | null = await response
-			.json()
-			.catch(() => null);
-		// Leaving the page or changing the blocked draft cancels its follow-up Review.
-		if (!mounted || blocked !== blockedAccess) return;
-		if (answer?.outcome === "recorded" || answer?.outcome === "superseded") {
-			checking = false;
-			await act(false);
-			return;
-		}
-		notice = answer?.message ?? queueNotes.checkFailed;
-	} catch {
-		notice = queueNotes.checkFailed;
-	} finally {
-		checking = false;
-	}
+	const answer = await checkInventory("video");
+	checking = false;
+	// Leaving the page or changing the blocked draft cancels its follow-up Review.
+	if (!mounted || blocked !== blockedAccess) return;
+	if (answer.refreshed) await act(false);
+	else notice = answer.message;
 }
 let acceptTerms = $state(false);
 let acceptUploadCost = $state(false);
@@ -430,6 +416,13 @@ const acceptedReview = $derived(
 	reviewed?.chargeRisk
 		? acceptChargeRisk && (reviewed.quote.status !== "unknown" || acceptTerms)
 		: acceptTerms,
+);
+/** Every box the open Review shows is checked. */
+const consented = $derived(
+	acceptedReview &&
+		(!reviewed?.acknowledgement || acknowledgedToken === reviewed.token) &&
+		(!reviewed?.terms || acceptTransfer) &&
+		(!reviewed?.batch?.terms.requiresUploadConsent || acceptUploadCost),
 );
 const flashBlocked = $derived(!extending && flashEdit && !!reviewed && flashEditBlocked(reviewed));
 let pending = $state(false);
@@ -512,15 +505,19 @@ $effect(() => {
 	frameStatus = `Aspect ratio changed from ${draft.aspect_ratio} to ${offered}, which this model offers with ${draft.resolution}.`;
 	draft.aspect_ratio = offered;
 });
-function clearReview() {
-	acceptUploadCost = false;
-	editor = undefined;
-	reviewed = null;
-	blockedAccess = null;
+/** Consent belongs to one Review, so a fresh or expired one starts unchecked. */
+function withdrawConsent() {
 	acceptTerms = false;
 	acceptTransfer = false;
 	acceptChargeRisk = false;
 	acknowledgedToken = null;
+}
+function clearReview() {
+	withdrawConsent();
+	acceptUploadCost = false;
+	editor = undefined;
+	reviewed = null;
+	blockedAccess = null;
 	notice = "";
 }
 function edit() {
@@ -834,9 +831,7 @@ $effect(() => {
 		if (time < expiresAt) return;
 		composer.cancel(queueNotes.expired);
 		reviewed = null;
-		acceptTerms = false;
-		acceptTransfer = false;
-		acceptChargeRisk = false;
+		withdrawConsent();
 		// An interrupted Queue may already be claimed; its retry is the safe next step.
 		notice = attempt ? queueNotes.expiredRetry : queueNotes.expiredRates;
 	});
@@ -859,6 +854,7 @@ async function act(
 	const revision = composer.revision;
 	const provisional = !queue && preparing;
 	const slots = reviewSlots(localCopies.files);
+	const retried = replay && JSON.parse(replay);
 	const accepted: Accepted = automatic ?? {
 		acceptUploadCost,
 		acceptUnknown: acceptTerms && reviewed?.quote.status === "unknown",
@@ -882,15 +878,7 @@ async function act(
 				composer.waiting
 			)
 				return;
-			if (
-				!automatic &&
-				!reviewOnlyWhenReady &&
-				(!acceptedReview ||
-					(reviewed.acknowledgement && acknowledgedToken !== reviewed.token) ||
-					(reviewed.terms && !acceptTransfer) ||
-					(reviewed.batch.terms.requiresUploadConsent && !acceptUploadCost))
-			)
-				return;
+			if (!automatic && !reviewOnlyWhenReady && !consented) return;
 			if (reviewed.provisional) {
 				composer.wait(reviewed, reviewOnlyWhenReady ? null : accepted, videoRowLabel(currentModel));
 				return;
@@ -983,7 +971,7 @@ async function act(
 							derivedRow.fields.some(({ wire }) => wire === "tools")))
 				: matchesReview(result, editor, slots));
 		if (replay) {
-			const confirmed = await composer.confirmEdits(JSON.parse(replay).batch);
+			const confirmed = await composer.confirmEdits(retried.batch);
 			if (!mounted || generation !== prefillGeneration) return;
 			if (!confirmed) {
 				notice = queueNotes.unconfirmed;
@@ -991,11 +979,7 @@ async function act(
 			}
 		}
 		const { files, route } = videoEndpoint(body, queue);
-		const response = await fetch(route, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body,
-		});
+		const response = await postJson(route, body);
 		if (queue && response.ok) activityPoller().nudge();
 		const answer = await response.json().catch(() => null);
 		if (queue && response.ok && (typeof answer?.jobId !== "string" || !answer.jobId))
@@ -1041,7 +1025,7 @@ async function act(
 			// An old body's slot numbers never describe the current attachments.
 			if (replay && answer?.error === "stale") {
 				attempt = null;
-				if (JSON.parse(replay).token === reviewed?.token) clearReview();
+				if (retried.token === reviewed?.token) clearReview();
 				notice = queueNotes.notQueued;
 				return;
 			}
@@ -1049,7 +1033,7 @@ async function act(
 			if (refusal) {
 				if (refusal.positions) localCopies.renew(refusal.positions);
 				if (body === attempt?.body) attempt = null;
-				if (!replay || JSON.parse(replay).token === reviewed?.token) clearReview();
+				if (!replay || retried.token === reviewed?.token) clearReview();
 				notice = refusal.message;
 				return;
 			}
@@ -1071,7 +1055,7 @@ async function act(
 				}
 				attempt = null;
 				// A newer Review keeps its consent; the refused one does not.
-				if (JSON.parse(replay).token !== reviewed?.token) {
+				if (retried.token !== reviewed?.token) {
 					notice = queueNotes.notQueued;
 					return;
 				}
@@ -1094,10 +1078,7 @@ async function act(
 			if (unclaimed && matches(refusal.review) && revision === composer.revision) {
 				acceptUploadCost = false;
 				reviewed = shownReview(refusal.review, videoFiles);
-				acceptTerms = false;
-				acceptTransfer = false;
-				acceptChargeRisk = false;
-				acknowledgedToken = null;
+				withdrawConsent();
 				notice = changedTerms(refusal.categories);
 				return;
 			}
@@ -1114,15 +1095,12 @@ async function act(
 			if (!matches(result)) throw new Error();
 			const shown = shownReview(result, videoFiles);
 			reviewed = shown;
-			acceptTransfer = false;
+			withdrawConsent();
 			// Review moved each reviewed copy's idle deadline on the server.
 			const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
 			for (const { position, stage } of result.files ?? [])
 				if (typeof stage?.deadline === "number")
 					localCopies.at(position)?.extend(stage.deadline, serverNow);
-			acceptTerms = false;
-			acceptChargeRisk = false;
-			acknowledgedToken = null;
 			notice = "Request reviewed.";
 			return !provisional && !shown.blockers.length;
 		}
@@ -1168,6 +1146,17 @@ const frame = css({
 		disabled={pending}
 		files={localCopies.files}
 	/>
+{/snippet}
+{#snippet consent(text: string | undefined, checked: boolean, set: (checked: boolean) => void)}
+	<label
+		><input
+			type="checkbox"
+			disabled={pending}
+			{checked}
+			onchange={(event) => set(event.currentTarget.checked)}
+		>
+		{text}</label
+	>
 {/snippet}
 <svelte:head><title>Video Studio · Siluet</title></svelte:head>
 <h1>Video Studio</h1>
@@ -1266,7 +1255,7 @@ const frame = css({
 					</div>
 				{/if}
 				<p class={style.note} id="prompt-help">
-					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
+					{promptError || `${size.used} of ${grouped(size.of)} ${size.unit}`}
 					{#if guidance}
 						{referenceHints.wanIntentWarning}
 					{/if}
@@ -1322,24 +1311,13 @@ const frame = css({
 							>
 						{/if}
 						{#if guidance}
-							<label class={requestField}
-								><span class={requestLabel}>Reference video</span>
-								<input
-									type="text"
-									inputmode="url"
-									autocomplete="off"
-									spellcheck="false"
-									class={requestControl}
-									required
-									bind:value={referenceVideo}
-									aria-describedby="wan-clip"
-									aria-invalid={!!referenceVideo && !!derivedErrors.referenceVideo}
-								>
-							</label>
-							<p class={style.note} id="wan-clip">
-								Queue sends the full video link to Poyo.ai.
-								{(referenceVideo && derivedErrors.referenceVideo) || referenceHints.wanClipLimits}
-							</p>
+							<LinkField
+								label="Reference video"
+								bind:value={referenceVideo}
+								helpId="wan-clip"
+								help={`Queue sends the full video link to Poyo.ai. ${(referenceVideo && derivedErrors.referenceVideo) || referenceHints.wanClipLimits}`}
+								invalid={!!referenceVideo && !!derivedErrors.referenceVideo}
+							/>
 						{:else if derivedRow.references}
 							{@const imageHints =
 								provider === "toapis" && derivedRow.key.operation === "image-reference-to-video"
@@ -1374,31 +1352,21 @@ const frame = css({
 						{#if wan26 ||
 							isHappyWanReference(derivedRow.key) ||
 							isToapisHappyWanReference(derivedRow.key)}
-							<label class={requestField}>
-								<span class={requestLabel}>
-									{wan26
-										? "Reference audio URL (optional)"
-										: `Reference audio 1 · prompt name ${poyo ? "Audio1" : "Audio 1"} (optional)`}
-								</span>
-								<input
-									type="text"
-									inputmode="url"
-									autocomplete="off"
-									spellcheck="false"
-									class={requestControl}
-									bind:value={referenceAudio}
-									aria-describedby="reference-audio"
-									aria-invalid={!!derivedErrors.referenceAudio}
-								>
-							</label>
-							<p class={style.note} id="reference-audio">
-								{derivedErrors.referenceAudio ||
+							<LinkField
+								label={wan26
+									? "Reference audio URL (optional)"
+									: `Reference audio 1 · prompt name ${poyo ? "Audio1" : "Audio 1"} (optional)`}
+								bind:value={referenceAudio}
+								helpId="reference-audio"
+								help={derivedErrors.referenceAudio ||
 									(wan26
 										? frameHints.wanAudio
 										: poyo
 											? referenceHints.happyWanAudio
 											: referenceHints.toapisHappyWanAudio)}
-							</p>
+								invalid={!!derivedErrors.referenceAudio}
+								required={false}
+							/>
 						{/if}
 						<DerivedVideoFields
 							{guidance}
@@ -1704,53 +1672,46 @@ const frame = css({
 					{/each}
 					{#if !reviewed.inspection && !flashBlocked && !composer.waiting && !reviewOnlyWhenReady}
 						{#if reviewed.acknowledgement}
-							<label
-								><input
-									type="checkbox"
-									disabled={pending}
-									checked={acknowledgedToken === reviewed.token}
-									onchange={(event) =>
-										(acknowledgedToken = event.currentTarget.checked
-											? (reviewed?.token ?? null)
-											: null)}
-								>
-								{reviewed.acknowledgement}</label
-							>
+							{@render consent(
+								reviewed.acknowledgement,
+								acknowledgedToken === reviewed.token,
+								(checked) => (acknowledgedToken = checked ? (reviewed?.token ?? null) : null),
+							)}
 						{/if}
 						{#if reviewed.price}
 							<p>{reviewed.price}</p>
 						{/if}
 						{#if reviewed.terms}
-							<label
-								><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
-								{reviewed.terms}</label
-							>
+							{@render consent(
+								reviewed.terms,
+								acceptTransfer,
+								(checked) => (acceptTransfer = checked),
+							)}
 						{/if}
 						{#if reviewed.chargeRisk}
-							<label
-								><input type="checkbox" disabled={pending} bind:checked={acceptChargeRisk}>
-								{reviewed.chargeRisk}
-							</label>
-							{#if reviewed.quote.status === "unknown"}
-								<label
-									><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-									{queueNotes.unknown}</label
-								>
-							{/if}
-						{:else}
-							<label
-								><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-								{usesMp4
-									? reviewed.acceptance
-									: reviewed.quote.status === "known"
-										? queueNotes.estimate
-										: reviewed.quote.status === "maximum"
-											? queueNotes.maximum
-											: (reviewed.acceptance ??
-												(editing
-													? sourceEditCopy.regularAcceptance
-													: unknownVideoPriceAcceptance))}</label
-							>
+							{@render consent(
+								reviewed.chargeRisk,
+								acceptChargeRisk,
+								(checked) => (acceptChargeRisk = checked),
+							)}
+						{/if}
+						{#if !reviewed.chargeRisk || reviewed.quote.status === "unknown"}
+							{@render consent(
+								reviewed.chargeRisk
+									? queueNotes.unknown
+									: usesMp4
+										? reviewed.acceptance
+										: reviewed.quote.status === "known"
+											? queueNotes.estimate
+											: reviewed.quote.status === "maximum"
+												? queueNotes.maximum
+												: (reviewed.acceptance ??
+													(editing
+														? sourceEditCopy.regularAcceptance
+														: sourceEditCopy.unknownPrice)),
+								acceptTerms,
+								(checked) => (acceptTerms = checked),
+							)}
 						{/if}
 					{/if}
 				</div>
@@ -1760,12 +1721,7 @@ const frame = css({
 						class={style.queue}
 						disabled={pending ||
 							!!interrupted ||
-							(!reviewOnlyWhenReady &&
-								(!!reviewed.blockers.length ||
-									!acceptedReview ||
-									(!!reviewed.terms && !acceptTransfer) ||
-									(!!reviewed.batch?.terms.requiresUploadConsent && !acceptUploadCost) ||
-									(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)))}
+							(!reviewOnlyWhenReady && (!!reviewed.blockers.length || !consented))}
 						aria-describedby={[
 							reviewed.access ? "video-access" : null,
 							newUploads ? "video-uploads" : null,

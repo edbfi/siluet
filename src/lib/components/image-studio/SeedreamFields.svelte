@@ -22,6 +22,7 @@ import {
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedProviders, seedreamModel } from "#lib/shared/media-catalog/registry.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { css } from "#styled-system/css";
 import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import {
@@ -80,6 +81,7 @@ const providerRadio = css({
 let {
 	choices,
 	guidance,
+	prompts,
 	eligibleProviders,
 	onEdit,
 	unavailableProviders,
@@ -96,6 +98,7 @@ let {
 }: {
 	choices: SeedreamChoices;
 	guidance: ImageReviewGuidance["seedream"];
+	prompts: ImageReviewGuidance["fields"]["prompt"];
 	eligibleProviders: readonly SeedreamProvider[];
 	onEdit: () => void;
 	unavailableProviders: readonly string[];
@@ -157,10 +160,7 @@ function select(provider: SeedreamProvider | null, operation: SeedreamOperation 
 	ratioSource = previousOptions?.source ?? "default";
 	selectionStatus = "";
 	if (draft.references.length) {
-		selectionStatus =
-			provider && operation === "edit"
-				? "Reference images cleared. Choose them again for this request."
-				: "Reference images cleared.";
+		selectionStatus = provider && operation === "edit" ? guidance.chooseAgain : guidance.cleared;
 	}
 	previewIndex = 0;
 	referenceDraft = createReferenceDraft();
@@ -256,14 +256,15 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 </p>
 
 <ImagePrompt
+	copy={prompts}
 	bind:prompt={draft.prompt}
 	{onEdit}
 	operation={draft.operation}
 	error={errors.prompt}
 	hint={draft.provider === "poyo"
-		? `${poyoPromptLimits.min}–${poyoPromptLimits.max.toLocaleString("en-US")} characters`
+		? `${poyoPromptLimits.min}–${grouped(poyoPromptLimits.max)} characters`
 		: draft.provider === "toapis"
-			? `1–${toapisPromptMax.toLocaleString("en-US")} characters`
+			? `1–${grouped(toapisPromptMax)} characters`
 			: undefined}
 />
 
@@ -301,7 +302,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 				value={draft.options.background}
 				choices={seedreamBackgrounds.map((value) => ({
 					value,
-					label: value[0].toUpperCase() + value.slice(1),
+					label: capitalised(value),
 				}))}
 				onchange={setBackground}
 			/>
@@ -317,7 +318,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			/>
 		</div>
 		{#if draft.options.background === "transparent"}
-			<p class={[requestHelp, css({ marginTop: "0.375rem" })]}>Transparency requires PNG.</p>
+			<p class={[requestHelp, css({ marginTop: "0.375rem" })]}>{guidance.transparency}</p>
 		{/if}
 		{#if draft.provider === "toapis"}
 			{#if choices.standardPromptSupported}

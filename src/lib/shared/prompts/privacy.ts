@@ -1,3 +1,4 @@
+import { grouped } from "../text";
 // The Save prompts row's words (SPEC-stored-prompts "Save prompts in Privacy"), shared by the
 // Privacy page and its server actions.
 
@@ -38,12 +39,10 @@ export const promptCopy = {
 	pending: "Deleting…",
 } as const;
 
-const number = (count: number) => count.toLocaleString("en-US");
-
 /** The row's count: "128 saved prompts", "1 saved prompt" or "No saved prompts". */
 export function savedCount(count: number) {
 	if (count === 0) return "No saved prompts";
-	return count === 1 ? "1 saved prompt" : `${number(count)} saved prompts`;
+	return count === 1 ? "1 saved prompt" : `${grouped(count)} saved prompts`;
 }
 
 /** The dialog's {count} sentence, or null when the count is unknown and is left out. */
@@ -53,7 +52,7 @@ export function dialogCount(count: number | null) {
 		return "No prompts are saved right now. Any prompt saved before you confirm will be deleted.";
 	return count === 1
 		? "1 prompt is saved right now."
-		: `${number(count)} prompts are saved right now.`;
+		: `${grouped(count)} prompts are saved right now.`;
 }
 
 /** The dialog's body, with its {count} sentence where known. */

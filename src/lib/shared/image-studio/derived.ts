@@ -38,11 +38,11 @@ import {
 import { seedreamSearchWire } from "../media-catalog/seedream-search";
 import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import type { StageShape } from "../media-staging/descriptor";
-import { hasKeys } from "../pricing/feed";
+import { hasKeys, isPricingRecord as plain } from "../pricing/feed";
+import { capitalised, grouped } from "../text";
 import { fileByteLimit, isPublicReferenceUrl } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
 import {
-	capitalised,
 	type ElementSources,
 	elementSources,
 	isLocalizedKey,
@@ -103,11 +103,6 @@ export function referenceFileShapeError(
 }
 
 const draftKeys = ["model", "operation", "prompt", "options"];
-
-const plain = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" &&
-	value !== null &&
-	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 const labels: Readonly<Record<string, string>> = {
 	...Object.fromEntries(
@@ -445,9 +440,9 @@ export function checkImageFields(
 	if (row.key.operation === "image-translation" && value.prompt !== "")
 		errors.prompt = "Translation takes no prompt.";
 	else if (optional && length > max)
-		errors.prompt = `Use up to ${max.toLocaleString("en-US")} characters for this model, or leave the prompt empty.`;
+		errors.prompt = `Use up to ${grouped(max)} characters for this model, or leave the prompt empty.`;
 	else if (!optional && (!prompt || length < min || length > max))
-		errors.prompt = `Use ${min.toLocaleString("en-US")}–${max.toLocaleString("en-US")} characters for this model.`;
+		errors.prompt = `Use ${grouped(min)}–${grouped(max)} characters for this model.`;
 	let references: DerivedReference[] | undefined;
 	let guides: DerivedReference[] | undefined;
 	const elements = elementSources(
@@ -891,7 +886,7 @@ export function isThinkingField(wire: string) {
  * "Model default", never "undefined".
  */
 export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
-	const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
+	const label = capitalised(fieldLabel(wire));
 	if (wire === geminiOutput.quality || geminiSafety.some(({ method }) => method === wire))
 		return `${label} cleared.`;
 	if (isThinkingField(wire)) return `${label} cleared. Siluet sends only one thinking setting.`;

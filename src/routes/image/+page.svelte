@@ -32,7 +32,6 @@ import {
 	qwenWebpProfileHeader,
 } from "#lib/shared/image-studio/local-webp.ts";
 import {
-	capitalised,
 	duplicateReferenceSlots,
 	elementLabel,
 	isLocalizedKey,
@@ -52,8 +51,8 @@ import {
 } from "#lib/shared/image-studio/seedream-draft.ts";
 import {
 	buildZImageRequest,
+	checkZImageFields,
 	createZImageDraft,
-	validateZImageDraft,
 } from "#lib/shared/image-studio/z-image.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
 import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
@@ -78,6 +77,7 @@ import {
 } from "#lib/shared/media-catalog/registry.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { hasRunAgain } from "#lib/shared/prompts/run-again.ts";
+import { capitalised } from "#lib/shared/text.ts";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
 
@@ -202,15 +202,9 @@ function editField({ target }: Event) {
 // A Queue-eligible derived row for one operation, by its provider and exact model ID.
 const queueRow = (provider: PickerProvider, model: string, ...operations: ImageQueueOperation[]) =>
 	imageChoiceRowFor(catalog?.rows ?? [], provider, model, ...operations);
-const derivedOperations: readonly ImageQueueOperation[] = [
-	"text-to-image",
-	"reference-image-edit",
-	"localized-mask-image-edit",
-	"image-background-removal",
-	"image-translation",
-	"sequential-image-set",
-	"image-layer-decomposition",
-];
+const derivedOperations = $derived(
+	Object.keys(catalog?.review.fields.operations ?? {}) as ImageQueueOperation[],
+);
 // The picker's value: a released model's ID, or a derived row's `provider:model` token.
 const composerModel = $derived(
 	composer.model === "derived"
@@ -394,9 +388,7 @@ const seedream = $derived(
 		? validateSeedreamDraft(data.seedreamChoices, composer.request, data.eligibleProviders)
 		: null,
 );
-const zImage = $derived(
-	composer.model === "z-image" ? validateZImageDraft(composer.request) : null,
-);
+const zImage = $derived(composer.model === "z-image" ? checkZImageFields(composer.request) : null);
 const active = $derived.by(() => {
 	if (derivedCheck?.ok && derivedRow && composer.model === "derived") {
 		// A file slot keeps its placeholder here; Review shows it as a local image.
@@ -514,6 +506,7 @@ $effect(() => {
 			{#if heldPrefill && composer.model === "seedream-5.5"}
 				<!-- A prompt edit alone must not remember the fallback model as a selection. -->
 				<ImagePrompt
+					copy={reviewCatalog.review.fields.prompt}
 					bind:prompt={composer.request.prompt}
 					operation="generate"
 					onEdit={cancelPrefill}
@@ -531,6 +524,7 @@ $effect(() => {
 						<SeedreamFields
 							choices={data.seedreamChoices}
 							guidance={reviewCatalog.review.seedream}
+							prompts={reviewCatalog.review.fields.prompt}
 							onEdit={editDraft}
 							{keepProvider}
 							eligibleProviders={data.eligibleProviders}
@@ -556,6 +550,7 @@ $effect(() => {
 								bind:ratioSource
 								row={derivedRow}
 								guidance={reviewCatalog.guidanceFor(derivedRow.key)}
+								copy={reviewCatalog.review.fields}
 								operations={derivedOffered}
 								onOperation={chooseOperation}
 								focusOperation={operationFocus}
@@ -568,6 +563,7 @@ $effect(() => {
 						{/key}
 					{:else if composer.model === "z-image"}
 						<ZImageFields
+							copy={reviewCatalog.review.fields}
 							onEdit={editDraft}
 							bind:draft={composer.request}
 							bind:privateName={composer.privateName}

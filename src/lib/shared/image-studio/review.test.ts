@@ -12,6 +12,7 @@ import { guidesCaveat, queueHint, refusalNote, refusedValues } from "./derived-r
 import { buildPoyoDerivedTemplate } from "./poyo-derived";
 import { priceCopy } from "./price-copy";
 import { createImageReview, type ReviewReference } from "./review";
+import { imageReviewGuidance } from "./review-guidance";
 import {
 	estimateReviewPrice,
 	maximumReviewAttempts,
@@ -731,13 +732,13 @@ describe("closed-absent Review wording (G6)", () => {
 		d4: { d4: "closed-absent", closedBy: "both" },
 	};
 	test("the hint under Queue names what is missing: the acknowledgement, the cost, or both", () => {
-		expect(queueHint({ acknowledgement: true, cost: false })).toBe(
+		expect(queueHint({ acknowledgement: true, cost: false }, imageReviewGuidance.confirm)).toBe(
 			"Confirm that filtering is up to Poyo.ai before queuing.",
 		);
-		expect(queueHint({ acknowledgement: false, cost: true })).toBe(
+		expect(queueHint({ acknowledgement: false, cost: true }, imageReviewGuidance.confirm)).toBe(
 			"Confirm the unknown cost before queuing.",
 		);
-		expect(queueHint({ acknowledgement: true, cost: true })).toBe(
+		expect(queueHint({ acknowledgement: true, cost: true }, imageReviewGuidance.confirm)).toBe(
 			"Confirm that filtering is up to Poyo.ai and the unknown cost before queuing.",
 		);
 	});
