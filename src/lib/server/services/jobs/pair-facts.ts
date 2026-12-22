@@ -7,7 +7,7 @@ import { pairBound } from "../../db/job-overview";
 import { pairBatchLimit, settledPairBatch } from "../../db/pair-batch";
 import { listedAt } from "../../db/pair-dispatch";
 import { type PairLookups, pairLookups } from "../../db/pair-status";
-import { resultEnd } from "../../db/set-retry";
+import { pairMemberInTime, resultEnd } from "../../db/set-retry";
 import { statusCycle } from "../../db/status-cycle";
 import { checkPairMember, currentPairFile, preparePairMember } from "../gallery/pair-detail";
 import { validPairClaim } from "../queue/contracts/happywan-pair-claim";
@@ -271,7 +271,7 @@ export async function pairActivity(
 		WHERE m.outcome IN ('pending','captured','damaged') AND image_job.save_hold IS NULL
 		AND (local OR ((m.due IS NOT NULL OR json_type(m.details,'$.retirement') IS NOT NULL)
 				AND ${unpausedSql} AND ${resultEnd}>${now}
-				AND COALESCE(json_extract(m.details,'$.retryUntil')>${now},1)))`);
+				AND ${pairMemberInTime(now)}))`);
 	const facts = await read([
 		// Without a timer or a request in flight, no check is armed.
 		...checks

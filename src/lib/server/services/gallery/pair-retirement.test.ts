@@ -12,6 +12,7 @@ import { reopenedPairs } from "../../db/pair-recovery";
 import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { capture } from "../queue/contracts/original-delivery";
+import { keyNeeded } from "../queue/happywan-pair.fixture";
 import { createAutoSave } from "./auto-save";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
@@ -234,6 +235,8 @@ test("Retry on held damage rearms generation two after both timed retirements", 
 		due: null,
 		bytes: capture.bytes,
 	});
+	// The clip is saved. Only displacing the damaged frame still needs the key.
+	expect(await keyNeeded(f.db, controls.expiry - 1, true)).toBe(1);
 	controls.enabled = true;
 	await h.reopen();
 	const rm = fs.rm;
@@ -252,6 +255,7 @@ test("Retry on held damage rearms generation two after both timed retirements", 
 		await worker.idle();
 		const held = { generation: 2, tries, due: null, hold: "failed", bytes: capture.bytes };
 		expect((await charges(f))[1]).toMatchObject({ ...held, retry: due });
+		expect(await keyNeeded(f.db, controls.time, true)).toBe(1);
 		await h.reopen();
 		expect(controls.reads).toBe(reads);
 		blocked = false;
@@ -268,6 +272,7 @@ test("Retry on held damage rearms generation two after both timed retirements", 
 	await worker.idle();
 	expect(transfers).toBe(3);
 	expect((await charges(f))[1]).toMatchObject({ outcome: "saved", tries: 2, bytes: null });
+	expect(await keyNeeded(f.db, controls.time, true)).toBe(0);
 	await h.jobs.close();
 });
 

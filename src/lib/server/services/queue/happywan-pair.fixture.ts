@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
-import type { ImageJob } from "../../db/image-job-store";
+import { type ImageJob, jobsNeedCredential } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
 import { requestImageJson } from "../../providers/image-job";
@@ -68,6 +68,21 @@ export async function completedPair(db: DeliveryFixture["db"]) {
 	);
 	if (!completed) throw Error("Missing completed pair");
 	return completed;
+}
+
+/** Whether Settings warns before a key change. Only the polling archive counts pairs. */
+export async function keyNeeded(
+	db: DeliveryFixture["db"],
+	at: number,
+	pairs?: boolean,
+	provider: "toapis" | "poyo" = "toapis",
+) {
+	const row = await db.use((tx) =>
+		tx.get<{ needed: number }>(
+			sql`SELECT ${jobsNeedCredential(provider, at, false, pairs)} AS needed`,
+		),
+	);
+	return row?.needed;
 }
 
 export const pairFiles = {

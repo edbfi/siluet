@@ -14,6 +14,7 @@ import {
 import { awaitingPrivacyHold, pendingTaskChecks } from "../services/jobs/live-submissions";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { recoverableSavePause } from "../services/jobs/state";
+import { capture } from "../services/queue/contracts/original-delivery";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { sharedClosed, sharedVersion } from "../services/queue/contracts/shared-video-binding";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
@@ -57,7 +58,9 @@ import {
 	originalWorkEnabled,
 	pairClaimShape,
 	pairMarkerPresent,
+	pairMemberInTime,
 	pairOutcomePresent,
+	resultEnd,
 } from "./set-retry";
 import { type CycleSpan, cycleAt, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
 import { legacyToapisSlot, toapisCredentialPrefix } from "./toapis-credential";
@@ -452,8 +455,20 @@ export const legacyToapisJobCount = (now: number, extensionTrial: boolean) =>
 
 // Only the polling archive changes this.
 const warnForPollingPairs: boolean = false;
-const activePair = sql`EXISTS (SELECT 1 FROM image_job WHERE provider='toapis'
-	AND state IN ('submitting','waiting','running') AND ${pairClaimShape}
+// A waiting file must start before its cutoff. A stopped one can offer Retry until then, also
+// after a rejected replacement. A started transfer can finish after every deadline. Past the
+// result window allow twice its time limit, which also covers the handoff and publication.
+// A replacement awaiting its check can finish after the cutoff.
+// Keep warning through pauses, cooldowns and billing disputes, even if Retry is closed.
+const finishedPair = (now: number) => sql`(state='completed' AND save_hold IS NULL
+	AND EXISTS (SELECT 1 FROM gallery_pair_member m WHERE m.job_id=image_job.id AND (
+		m.claimed_at>${now - 2 * capture.totalMs} OR (${resultEnd}>${now} AND (
+			m.attempt IS NOT NULL OR (m.outcome='damaged' AND m.due IS NULL AND m.hold IS NULL)
+			OR (${pairMemberInTime(now)} AND (
+				(m.due<${resultEnd} AND ${pairMemberInTime(sql`m.due`)})
+				OR (m.hold='failed' AND json_extract(m.details,'$.reason') IS NOT 'expired'))))))))`;
+const pairNeedsKey = (now: number) => sql`EXISTS (SELECT 1 FROM image_job WHERE provider='toapis'
+	AND (state IN ('submitting','waiting','running') OR ${finishedPair(now)}) AND ${pairClaimShape}
 	AND EXISTS (SELECT 1 FROM provider_credential c WHERE c.provider=image_job.provider
 		AND c.revision=image_job.revision AND instr(c.ciphertext,${toapisCredentialPrefix})=1))`;
 
@@ -467,7 +482,7 @@ export const jobsNeedCredential = (
 	WHERE b.provider=${provider} AND b.closed_reason IS NULL AND c.ciphertext IS NOT NULL
 ) OR EXISTS (
 	SELECT 1 ${jobsUsingCredential(provider, now, extensionTrial)}
-)${pairs && provider === "toapis" ? sql` OR ${activePair}` : sql.empty()})`;
+)${pairs && provider === "toapis" ? sql` OR ${pairNeedsKey(now)}` : sql.empty()})`;
 
 export async function skipImageSend(
 	tx: InstallationTransaction,
