@@ -26,6 +26,67 @@ On both hosted Linux jobs require isolated verification within 128 MiB, automati
 
 **Pro trial suite, 2026-12-22 (council).** Until a build enables the trial, run its [direct tests](decisions.md#seedance-10-pro-text-trial) in a stamped disposable copy with `scripts/ci/qualify-seedance-pro.ts`. Linux x64 qualification includes them.
 
+### Automatic Save for Pro trials
+
+**2026-12-22 (proposed, awaiting council).** Replace the [Save hold](decisions.md#seedance-10-pro-text-trial) with ordinary [automatic Save](decisions.md#d9--save-automatically) in the matching stamped archive. Add no worker, table or setting. `activeSeedanceStamp` stays null, so production is unchanged. Until slice 3 every completed trial stays held and paused.
+
+**States after the first completion.** These are the ordinary page and list rules. A waiting or running trial stays paused because nothing checks it yet.
+
+| Stored state | What moves it | Page | Lists |
+| --- | --- | --- | --- |
+| Due, or in backoff | Worker claim, using the cached link or one recovery read | Waiting to download | Active |
+| Claimed | Capture commits. Failure backs off, up to three tries | Saving to Gallery | Active |
+| Captured, unverified | Local check, also after restart | Saving to Gallery | Active and Saved |
+| Verified | Remove, or a lost file | Saved | Saved |
+| Gallery file lost | Retry, from the original if intact, otherwise a new read | File missing from Gallery | Needs attention, also Saved if the original remains |
+| Outside preview limits | Remove | Original saved · Preview unavailable | Saved |
+| Key missing or read paused | Original key, or Retry | Waits for the original API key, or Download paused | Needs attention |
+| Failed: tries spent, link a day old, or no link | Retry, with a new read | Download failed | Needs attention |
+| Unsupported: broken seal or several files | Nothing | Not saved | Needs attention |
+| Result expired | Nothing | Not saved · link expired | Needs attention |
+| Removed | Download again until expiry | Removed from Gallery | All only |
+| Damaged binding or another stamp | Nothing. Keeps its reservation | Download paused | Needs attention |
+
+A crash during a claim counts one try. A clean stop, removed key or changed stamp returns the claim without one.
+
+**Authority.** Existing checks cover every step except those marked new.
+
+| Step | Check |
+| --- | --- |
+| Claim | `claimStaged`: current key, then `currentOriginal` for seal, stamp and task. New: `saveIntentEnabled` admits a v6 row only when `originalWorkEnabled` does |
+| Each hop | `authorize` in `single-capture.ts` before and after DNS: claim, key, attempt, link deadline. Shutdown aborts the transfer |
+| Commit | `originalRecords.publish` repeats it in the transaction |
+| Classification, preview | `checkReview`, `currentDelivery`. New: `videoProfile` selects the Pro limits |
+| Retry, Download again | `retry` and `retryPreview` call `currentOriginal` |
+| Recovery read | `currentRead`, `ownsAttempt`, `currentStatus`. New: a Pro reader in `poyoJobs`, and `jobStatusClosed` closes v6 only before completion |
+| Remove, export | `ordinaryOwner`, `deliverCurrent`. Local, in [any build](#one-delivery-contract) |
+
+**Limits.** Transfer keeps the 512 MiB [capture budget](#one-delivery-contract). `seedanceProPreviewTrial` already enforces codec, displayed and coded frame, 64 MiB, 4 MiB `moov`, samples and 11 seconds. Playback adds no server limit. Level, bitrate and reference frames have no cap: Level 6.2 passes. Every fixture is Level 4.2 Constrained Baseline.
+
+Only the isolated verifier has a hosted reading: 60 MiB on arm64 in [run 51089585150](https://github.com/edbfi/siluet/actions/runs/51089585150). Its x64 job failed earlier. Pro automatic Save, playback and seeking are unmeasured on both [D8](decisions.md#d8--linux-and-macos-only) builds.
+
+**Must stay impossible.**
+
+- *An unstamped or foreign build handles a v6 row.* Run each worker entry against both and expect no request and an unchanged row.
+- *A second transfer of a stored file.* Restart after the capture commits, repeat the handoff, and count one media request.
+- *Save without the original key.* Remove or replace it before the claim, at a redirect and during the body.
+- *A production change.* Compare the rendered null-stamp SQL with the parent commit. `saveIntentEnabled` must remain `singleSaveEnabled`.
+
+Break each guard once in a disposable copy.
+
+**Slices.** One PR each, in order.
+
+| Slice | Production files (lines) | Tests | Open risk |
+| --- | --- | --- | --- |
+| 1. Pro limits for captured files | `auto-save.ts` (10) | Under the hold, classify the four examples, both extremes, one over each limit and a HappyWan-only frame | None reaches a user |
+| 2. Pro reader for completed tasks | `providers/poyo.ts` (15) | `poyo.test.ts`: exact task and model, other models held | Unreachable until slice 3 |
+| 3. Open Save | `tracking.ts`, `extension-trial.ts`, `set-retry.ts` (10) | Replace the hold tests. Cover every state, hop and guard above | **Only this slice lifts the hold** |
+| 4. Recovery evidence | None | Crash at each write, replacement and removal across builds | May find defects |
+
+Slice 1 is useful and safe alone. Never lift the hold before slice 2. In a probe without the reader, a restarted worker claimed and released the job 18 times a second. Slice 3 opens hold, reads and lists together so the page and lists agree.
+
+**Afterwards.** The archive still never sends a trial. Free work, in order: schedule `readSeedanceTrial`, issue a dispatch proof and connect `offlinePro`, then add a browser journey and Pro cases to `wideCases` for both hosted jobs. Only a paid sample needs the owner. Production admission keeps the [gates above](#seedance-10-pro-text).
+
 ## What the creator sees
 
 1. Choose HappyWan, 1080p and **Adaptive**. **Review** says “The provider chooses the frame based on your inputs and prompt.” Show no predicted dimensions or fixed-frame inference on Adaptive. For a fixed choice show the published size and source when available. Explain charge risk, capture and disk limits, preview limits and offline export. Keep existing pricing, D4 and consents. Replace any obsolete warning that an oversized preview leaves the file with the provider. **Queue** sends once.
