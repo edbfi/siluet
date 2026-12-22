@@ -3,8 +3,9 @@ import { diagnosticLog } from "./src/lib/shared/styles/diagnostics-recipes.ts";
 import { settingsRecipes, settingsSlotRecipes } from "./src/lib/shared/styles/settings-recipes.ts";
 
 // Explicit token conditions keep the palette and native controls on the same appearance in production.
+// The base palette is light, so choosing Light only has to keep the system's dark palette out.
 function appearanceColor(light: string, dark: string) {
-	return { value: { base: light, _osDark: dark, _studioLight: light, _studioDark: dark } };
+	return { value: { base: light, _systemDark: dark, _studioDark: dark } };
 }
 
 export default defineConfig({
@@ -16,7 +17,9 @@ export default defineConfig({
 	outdir: "styled-system",
 	conditions: {
 		extend: {
-			studioLight: '&[data-appearance="light"]',
+			systemDark: {
+				"@media (prefers-color-scheme: dark)": { '&:root:not([data-appearance="light"])': "@slot" },
+			},
 			studioDark: '&[data-appearance="dark"]',
 		},
 	},
