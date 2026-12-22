@@ -96,10 +96,10 @@ test.each(holds)(
 		let time = started;
 		const credentials = providerStore(f.db);
 		const success = reason === "delayed success" || reason === "ignored retime";
-		const failed = success || reason === "failed retime" || reason === "failed fallback";
+		const retimeFails = success || reason === "failed retime" || reason === "failed fallback";
 		// The reversed clock case also proves a successful retime to the delayed handoff.
-		const delay = failed || reason === "clock reversed" ? 900 : 0;
-		if (failed)
+		const delay = retimeFails || reason === "clock reversed" ? 900 : 0;
+		if (retimeFails)
 			await f.db.use((db) =>
 				db.run(
 					reason === "ignored retime"
@@ -151,7 +151,7 @@ test.each(holds)(
 		} finally {
 			await jobs.close();
 		}
-		if (failed) await f.db.use((db) => db.run(sql`DROP TRIGGER no_retime`));
+		if (retimeFails) await f.db.use((db) => db.run(sql`DROP TRIGGER no_retime`));
 		if (reason === "failed fallback") await f.db.use((db) => db.run(sql`DROP TRIGGER no_fallback`));
 		await f.reopenInstallation();
 		const sent = started + delay;
@@ -163,7 +163,7 @@ test.each(holds)(
 			});
 		expect(
 			await f.db.use((db) => db.get(sql`SELECT started FROM provider_start WHERE kind='query'`)),
-		).toEqual({ started: failed ? started : sent });
+		).toEqual({ started: retimeFails ? started : sent });
 		expect(await f.db.use((db) => nextProviderStart(db, "toapis", "query", sent))).toBe(
 			sent + (success ? 1000 : 90000),
 		);
