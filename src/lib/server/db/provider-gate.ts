@@ -11,7 +11,7 @@ const submitWindows = {
 	toapis: { span: 1_000, limit: 5 },
 } satisfies Record<ProviderId, { span: number; limit: number }>;
 // Siluet caps status queries at two per second on every provider (G13e).
-const queryWindow = { span: 1_000, limit: 2 };
+export const queryWindow = { span: 1_000, limit: 2 };
 const longestWindow = Math.max(
 	queryWindow.span,
 	...Object.values(submitWindows).map(({ span }) => span),

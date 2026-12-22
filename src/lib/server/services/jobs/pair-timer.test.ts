@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import { imageJobStore } from "../../db/image-job-store";
+import { type ImageJob, imageJobStore } from "../../db/image-job-store";
+import type { Installation } from "../../db/installation";
 import { recordQueryHold } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { pairFixture } from "../queue/happywan-pair.fixture";
+import { pairPolling } from "./pair-polling";
 import { createJobTracking } from "./tracking";
 
 async function pendingPair(f: DeliveryFixture, count = 1) {
@@ -268,11 +270,12 @@ async function failOnce(h: Awaited<ReturnType<typeof pendingPair>>) {
 	const { c } = h;
 	c.time = now + 5000;
 	const wake = h.tick(c.time);
+	// Fail the reader, which reports a refusal, and then the timer's own check.
 	c.credential = async () => {
-		c.credential = async () => {};
 		throw Error("unavailable");
 	};
 	await wake();
+	c.credential = async () => {};
 	expect(c.reads).toBe(0);
 	return h.tick(c.time + 1000);
 }
@@ -331,25 +334,61 @@ test("repeated failures slow to the ordinary interval, rest between spans and en
 	expect((await h.jobs.detail(h.id))?.job?.tracking).not.toBe("automatic");
 });
 
-test.each(
-	["wake", "retry"].flatMap((stage) =>
-		[
-			"earlier clock",
-			"frozen clock",
-			"removed key",
-			"replaced key",
-			"changed claim",
-			"isolated claim",
-			"lost access",
-			"disabled fixture",
-			"shutdown",
-		].map((change) => [stage, change] as const),
-	),
-)("a %s with %s stops without a request", async (stage, change) => {
+test("an early retry callback waits out the remaining delay", async () => {
 	await using f = await openDelivery();
 	await using h = await pendingPair(f);
 	const { c } = h;
-	const wake = stage === "retry" ? await failOnce(h) : h.tick(now + 5000);
+	const early = await failOnce(h);
+	const at = c.time + 1000;
+	c.time += 1;
+	await early();
+	expect(c.reads).toBe(0);
+	const wake = h.tick(at);
+	c.time = at;
+	await wake();
+	expect(c.reads).toBe(1);
+});
+
+test("a sent read whose due time was put back does not send again", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	c.time += 5000;
+	c.beforeReply = async () => {
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET next_read_at=${c.time}`));
+	};
+	await h.tick(c.time)();
+	expect(c.reads).toBe(1);
+	expect(h.timers.size).toBe(0);
+});
+
+test("a completed refusal after a throwing check stops the timer", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const retry = await failOnce(h);
+	c.time += 1000;
+	await providerStore(f.db).remove("toapis", false, c.time);
+	await retry();
+	expect(c.reads).toBe(0);
+	expect(h.timers.size).toBe(0);
+});
+
+test.each([
+	"earlier clock",
+	"frozen clock",
+	"removed key",
+	"replaced key",
+	"changed claim",
+	"isolated claim",
+	"lost access",
+	"disabled fixture",
+	"shutdown",
+])("a wake with %s stops without a request", async (change) => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const wake = h.tick(now + 5000);
 	const set = (value: ReturnType<typeof sql>) =>
 		f.db.use((db) => db.run(sql`UPDATE image_job SET ${value}`));
 	if (change === "earlier clock") c.time -= 1;
@@ -365,6 +404,174 @@ test.each(
 	await wake();
 	expect(c.reads).toBe(0);
 	expect(h.timers.size).toBe(0);
+});
+
+// Drive the timer alone, so the job lookup itself can fail.
+async function lonePair(f: DeliveryFixture, h: Awaited<ReturnType<typeof pendingPair>>) {
+	const job = await h.job();
+	if (!job) throw Error("missing job");
+	const unavailable = async (): Promise<never> => {
+		throw Error("unavailable");
+	};
+	const d = {
+		time: now,
+		reads: 0,
+		job: job as ImageJob,
+		lookup: unavailable as () => Promise<void>,
+	};
+	const timers = new Map<() => Promise<void>, number>();
+	const inFlight = new Map<string, Promise<null>>();
+	const installation = { ...f.db };
+	const polling = pairPolling<null>(
+		installation as Installation,
+		() => d.time,
+		(run, delay) => {
+			timers.set(run, d.time + delay);
+			return () => timers.delete(run);
+		},
+		() => true,
+		(work) => work,
+		inFlight,
+		async () => {
+			await d.lookup();
+			return d.job;
+		},
+		async () => true,
+		async (_job, _since, _clock, _live, sent) => {
+			sent();
+			d.reads++;
+			d.job = { ...d.job, next_read_at: d.time + 5000 };
+		},
+	);
+	return {
+		d,
+		timers,
+		polling,
+		inFlight,
+		unavailable,
+		installation,
+		arm: () => polling.arm(h.id),
+		/** Run the only wake, due after `wait`. */
+		async step(wait: number) {
+			expect([...timers.values()]).toEqual([d.time + wait]);
+			d.time += wait;
+			await [...timers.keys()][0]?.();
+		},
+	};
+}
+
+test("an unreadable job backs off, recovers to one read and starts again at one window", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { d, arm, step, unavailable, inFlight } = await lonePair(f, h);
+	d.time = now + 5000;
+	await arm();
+	for (const wait of [1000, 2000, 4000, 5000]) await step(wait);
+	expect(d.reads).toBe(0);
+	// The wake can load the job, but the lookup after its read fails.
+	let lookups = 0;
+	d.lookup = async () => {
+		if (++lookups === 2) await unavailable();
+	};
+	await step(5000);
+	expect(d.reads).toBe(1);
+	// A sent read ends the run of failures. The next wake finds the stored due time.
+	d.job = { ...d.job, next_read_at: d.time + 9000 };
+	lookups = 0;
+	d.lookup = async () => {
+		if (++lookups === 1) await unavailable();
+	};
+	await step(1000);
+	// So does a definite later wake.
+	d.lookup = unavailable;
+	await step(8000);
+	// And waiting for a busy job.
+	const key = `pair:${h.id}`;
+	inFlight.set(
+		key,
+		Promise.resolve(null).finally(() => inFlight.delete(key)),
+	);
+	await step(1000);
+	await step(1000);
+	await step(2000);
+	expect(d.reads).toBe(1);
+});
+
+test("an unreadable job stops at its last known cutoff", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { d, timers, arm, step, unavailable } = await lonePair(f, h);
+	d.job = { ...d.job, expires_at: now + 17000 };
+	d.lookup = async () => {};
+	await arm();
+	d.lookup = unavailable;
+	for (const wait of [5000, 1000, 2000, 4000]) await step(wait);
+	expect(timers.size).toBe(0);
+	// Starting the timer again does not forget it.
+	d.time = now + 16000;
+	await arm();
+	expect(timers.size).toBe(0);
+	expect(d.reads).toBe(0);
+});
+
+test.each([
+	["shutdown", "retry"],
+	["earlier clock", "retry"],
+	["frozen clock", "retry"],
+	["shutdown", "lookup"],
+	["earlier clock", "lookup"],
+])("%s ends an unreadable job's pending %s", async (change, stage) => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { d, timers, polling, arm, unavailable } = await lonePair(f, h);
+	const stop = () => {
+		if (change === "shutdown") polling.close();
+		else if (change === "earlier clock") d.time -= 1;
+	};
+	if (stage === "lookup") {
+		d.lookup = async () => {
+			stop();
+			await unavailable();
+		};
+		await arm();
+	} else {
+		await arm();
+		const [wake] = timers.keys();
+		expect(timers.size).toBe(1);
+		if (change === "shutdown") d.time += 1000;
+		stop();
+		await wake?.();
+	}
+	expect(timers.size).toBe(0);
+	expect(d.reads).toBe(0);
+});
+
+test.each([
+	[-1, 0],
+	[8.64e15 - 1000, 1],
+	[8.64e15 - 999, 0],
+	[8.64e15, 0],
+	[8.64e15 + 1, 0],
+])("an unreadable job at clock %i arms %i retries", async (time, armed) => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { d, timers, arm } = await lonePair(f, h);
+	d.time = time;
+	await arm();
+	expect([...timers.values()]).toEqual(Array(armed).fill(8.64e15));
+});
+
+test("a throwing check does not retry a job that has already stopped", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { d, timers, arm, installation, unavailable } = await lonePair(f, h);
+	d.lookup = async () => {};
+	installation.use = unavailable;
+	await arm();
+	expect(timers.size).toBe(1);
+	d.job = { ...d.job, pause_reason: "authorization" };
+	await arm();
+	expect(timers.size).toBe(0);
 });
 
 test("Refresh sees the failure of the timer read it joined", async () => {

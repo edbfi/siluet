@@ -585,6 +585,8 @@ The owner directed on 2026-12-01: check for 5 minutes, take a short cooldown, th
 
 **Pair timers in tests, 2026-12-22 (council).** Keep the calibrated builds on manual Refresh. Test [automatic polling](SPEC-happywan-last-frame.md#capture-and-recovery) with the same per-job exclusion as Refresh and Retry. Even an obsolete Retry can briefly hold that slot. Check again when it settles so an unsent request cannot consume the only wake.
 
+**Retry unsent pair checks, 2026-12-22 (proposed, awaiting council).** Overdue pairs restarting together share two status queries per second. A pair refused just before the limit frees is due at once, and stopping there lost its timer until Refresh or restart. [Retry it](SPEC-happywan-last-frame.md#capture-and-recovery) after one query window, when the limit has moved on, and back off to the ordinary interval so a lasting fault costs no more than polling. Set no retry count, because a count would lose the timer again. The polling cycle ends retries, and none sends before a check passes. Retry a check that threw, but stop on a completed refusal.
+
 ## D4 · Optional filtering on media requests
 
 Siluet uses a fixed default for image and video generation and edits so switching models keeps the single creator’s chosen filtering policy. The composer sends `input.enable_safety_checker: false` to Poyo.ai and `disable_nsfw: false` to ToAPIs. On eligible ToAPIs accounts and regions the latter permits fallback. Show known schema conflicts before queuing. Preserve a rejection because dropping a field and resubmitting could change the result and incur a second charge.
