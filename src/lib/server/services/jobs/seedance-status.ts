@@ -138,7 +138,8 @@ export async function readSeedanceTrial(
 	const until = holdQuery("poyo", observation, observed, readInterval(job, random));
 	if (failure) {
 		const deadline = Math.max(queryWindowEnd(pending.sent), until);
-		await installation.use((db) => protect(db, deadline));
+		// Surface the failure that lost the reservation, even if this hold fails too.
+		await installation.use((db) => protect(db, deadline)).catch(() => {});
 		throw failure.error;
 	}
 	if (until > observed) await installation.use((db) => recordQueryHold(db, "poyo", until));
