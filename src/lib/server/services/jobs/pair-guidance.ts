@@ -13,12 +13,17 @@ type Guidance = Pick<JobSummary, "tracking" | "checksResumeAt" | "trackingEnd"> 
 
 // A scheduled wake still has to pass the shared provider gate and inventory check.
 // Only the manual cooldown determines when the Refresh button can be used.
-export function pairCycle(job: ImageJob, access: PairGuidance, now: number): Guidance {
+export function pairCycle(
+	job: ImageJob,
+	access: PairGuidance,
+	now: number,
+	note: ImageJob["pause_reason"],
+): Guidance {
 	const idle = { checksResumeAt: null, trackingEnd: null };
 	const unavailable = "Refresh status is unavailable for this task.";
 	if (access.kind === "hidden") return { ...idle, tracking: "paused", guidance: unavailable };
 	if (access.kind === "key") return { ...idle, tracking: "paused" };
-	const paused = job.pause_reason !== "held-contract" && isReadPaused(job.pause_reason);
+	const paused = isReadPaused(note);
 	if (access.kind === "blocked")
 		return { ...idle, tracking: paused ? "paused" : "unscheduled", guidance: unavailable };
 	if (paused) return { ...idle, tracking: "paused" };
@@ -35,6 +40,7 @@ export function pairCycle(job: ImageJob, access: PairGuidance, now: number): Gui
 		!end ||
 		!Number.isSafeInteger(end.endAt) ||
 		end.endAt < 0 ||
+		end.endAt > 8.64e15 ||
 		(end.endAt === 0 && job.expires_at !== 0)
 	)
 		return none;

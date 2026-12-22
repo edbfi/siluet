@@ -314,13 +314,7 @@ export function summarizeJob(
 	else if (unsupportedSet) note = "unsupported-image-set";
 	else if (malformedImage) note = "unsupported-image-result";
 	else if (pairGuidance?.kind === "key") note = "credential-changed";
-	else if (
-		statusClosed &&
-		(note === "held-contract" ||
-			(note === "credential-changed" &&
-				(!pairGuidance || pairGuidance.kind === "hidden" || pairGuidance.kind === "overview")))
-	)
-		note = null;
+	else if (statusClosed && (note === "held-contract" || note === "credential-changed")) note = null;
 	else if (!statusClosed && (job.task_id || lookupPending) && !readable)
 		note = "credential-changed";
 	else if (
@@ -341,7 +335,7 @@ export function summarizeJob(
 		workClosed,
 	);
 	const { guidance, ...cycle } = pairGuidance
-		? pairCycle(job, pairGuidance, now)
+		? pairCycle(job, pairGuidance, now, note)
 		: {
 				guidance: closedGuidance(job, pairRefreshAt),
 				...trackingCycle(job, statusClosed && isActive(job) ? "held-contract" : note, now),

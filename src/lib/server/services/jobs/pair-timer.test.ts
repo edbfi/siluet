@@ -307,13 +307,15 @@ test("a missing key takes precedence over a pause only on authenticated pair det
 	const detail = async () => (await h.jobs.detail(h.id))?.job;
 	const pause = (reason: string) =>
 		f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason=${reason} WHERE id=${h.id}`));
-	await pause("held-contract");
-	expect(await detail()).toMatchObject({
-		tracking: "unscheduled",
-		canRefresh: true,
-		nextReadAt: now + 5000,
-		message: "No automatic check is scheduled.",
-	});
+	for (const reason of ["held-contract", "credential-changed"]) {
+		await pause(reason);
+		expect(await detail()).toMatchObject({
+			tracking: "unscheduled",
+			canRefresh: true,
+			nextReadAt: now + 5000,
+			message: "No automatic check is scheduled.",
+		});
+	}
 	await pause("authorization");
 	expect(await detail()).toMatchObject({
 		tracking: "paused",
