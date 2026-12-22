@@ -991,3 +991,5 @@ Provider policy pages and README edits are outside the signed request. Changing 
 
 - **Retention.** 30 days, within 16 MiB for `diagnostics.db`, `-wal` and `-shm` combined. "Clear diagnostics" lives only in Settings › Diagnostics; signing out keeps the events. Reopen if Siluet becomes multi-user, if unredacted content is ever stored, or if measured events average over 2 KiB (then raise the cap).
 - **Placement.** Settings › Diagnostics, with no rail entry. Each failed or uncertain upload and job in Jobs links to it, filtered to that job with the report open, and so does a "writes paused" state. Reopen if diagnostics becomes a live monitoring view.
+
+**Pair polling archive, 2026-12-22 (council).** Isolate [automatic polling](SPEC-happywan-last-frame.md#capture-and-recovery) with its own storage and guarded fixture. Neither calibrated build can recover automatic jobs, and the automatic archive cannot poll theirs. This preserves manual timing measurements and keeps production closed.
