@@ -1436,6 +1436,72 @@ Bind [set v2](SPEC-multi-output-image-sets.md#result-save-and-gallery) to n orde
 
 **[D11](#coverage-and-the-tag) for both increments.** On tree `c9f9aa45`, both keys already count as verified. Only after each proof update its ledger evidence and regenerate projections and coverage. Clear the edit’s 17–31 hold first, then contract-cover the series option. Expect C 145 → 144 → 143 and total 628 → 627 → 626. Recount against each prerequisite. With layout v12 and ToAPIs HappyWan on `d18ccbb3`, the [inventory](catalog-engine-inventory.md) records C 146 → 145 and total 629 → 628 after series qualification. Keep the edit as the sole image elements representative. B stays zero. Preserve O1/O3 holds and all unrelated counts. Approval alone clears neither hold.
 
+### Kling O1 and O3 image elements on Poyo.ai
+
+**2026-12-22 (council).** Written before implementation. Extend the class qualified on [Kling Image 4.0](#kling-image-40-elements-on-poyoai) to three keys on `POST /api/generate/submit`. Its upload, claim, privacy and recovery rules apply unless changed here. The 4.0 edit is their offline representative. Requests without elements keep their draft, body, price and claims.
+
+| Key | Elements | Views each | Ordinary images |
+| --- | --- | --- | --- |
+| `kling-o1-image-edit`, `kling-o3-image-edit` · `reference-image-edit` | 1–7 | 1–4 | 1–9, at most 10 with elements |
+| `kling-o3-image` · `text-to-image` | 1–7 | 1–4 | None |
+
+| Source, read 2026-12-22 | Digest | Facts |
+| --- | --- | --- |
+| Poyo.ai [O1](https://docs.poyo.ai/api-manual/image-series/kling-o1.md) and [O3](https://docs.poyo.ai/api-manual/image-series/kling-o3.md) manuals | `e70da87f`, `291dba58` | Frontal view, optional others, no counts or file limits (O1 33, 193–219; O3 34, 87–93, 229–255) |
+| Poyo.ai [O1](https://docs.poyo.ai/api-manual/image-series/kling-o1.json) and [O3](https://docs.poyo.ai/api-manual/image-series/kling-o3.json) OpenAPI | `13294dcd`, `d1d35020` | The same fields |
+| Poyo.ai [O3 model page](https://poyo.ai/models/kling-o3-image/llms.txt) | `73eda60b` | `elements` optional for both models (55–58). The only example adds an ordinary image (95–118) |
+| Kling O1 [images](https://kling.ai/document-api/api/image/o1/image-generation/create-image-generation.md) and [elements](https://kling.ai/document-api/api/image/o1/elements/create-element.md) | `ca9ece8c`, `520769ea` | Images and elements total 10 (106). A front and 1–3 other views (55). File limits (64) |
+| fal.ai schemas, [O3 text](https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o3/text-to-image), [O3 edit](https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o3/image-to-image) and [O1](https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o1) | `47c6ff41`, `b6cea4c7`, `30c36858` | An optional front and 0–3 other views, with the same file limits. Elements without any `image_urls` field on O3 text. “Maximum 10 total (elements + reference images)” on O1 |
+
+The fal.ai digests cover only `elements`, `ElementInput` and `image_urls`, with sorted keys and without examples. Its pages reorder example keys, so they are not pinned.
+
+**Why fal.ai for O3.** Kling’s image generation pages do not name O3, and the [host rule](decisions.md#owner-decisions-2026-12-10) forbids binding O3 to Kling 3.0 Omni by assumption. fal.ai names Kling O3 and takes the same inline fields. The council [extended that rule](decisions.md#kling-o1-and-o3-image-elements-on-poyoai) to element counts and file guidance for these keys alone.
+
+**Limits.** Seven elements, four views and ten in total are Siluet limits, not Poyo.ai promises. They keep every request within 31 positions. fal.ai states the O1 total for the same inline fields. Kling states it for prepared element IDs. No source states a combined total for O3, so it keeps the 4.0 total. fal.ai makes the front optional, but Siluet requires it. Record higher counts as unknown under question 11, which adds no item.
+
+**Files.** The 4.0 limit of 30 MB does not apply. Show 10 MB, at least 300 px per side and a ratio from 0.4 to 2.5 as guidance from Kling for O1 and fal.ai for O3. Never refuse on it. Siluet’s own preparation and upload limits stay.
+
+**Wire.** Add `elements` after `image_urls` and before `n`. Each is `{"frontal_image_url", "reference_image_urls"}`, without the second field when it is empty. O3 text omits `image_urls`. Refuse other fields, repeated links and blank slots.
+
+**Compose and Review.** Reuse the 4.0 editor and `@Element1` tags, and permit a frontal view alone. Review says that Poyo.ai gives no count and that links are unchecked. On O1 it adds that Kling asks for a second view. On O3 text it says that Siluet infers elements work without an ordinary image, that Poyo.ai calls the model “Prompt-only”, and that it could ignore them and still charge. If Poyo.ai rejects that request without a task, hold elements on O3 text.
+
+**Price and Save.** Elements add no documented charge. O1 stays 3.5 credits and O3 3.5, or 7 at 4K. Several images stay unknown. A missing or stale feed makes any total unknown under the [ordinary rules](decisions.md#credit-estimates). Keep each key’s Save terms. Store ordered view counts. No new layout. A changed pin withdraws elements alone.
+
+| Slice, one PR each | [Tier](decisions.md#testing-by-contract-family) and proof | Client bytes | Count |
+| --- | --- | ---: | ---: |
+| 1. O1 and O3 edits | 1, plus 4 for the new shape: mixed upload, replay, regrouped views, the control in a browser | +1,221 on `a76e2855a` | −2 C |
+| 2. O3 text | 4: elements alone, upload from a text operation, replay. A plain draft gains no `references` list | +214 | −1 C |
+
+### Kling 3.0 Standard pair subjects on Poyo.ai
+
+**2026-12-22 (council).** Written before implementation. On `kling-3.0/standard` · `first-and-last-frame-to-video`, add 1–3 subjects to the [paired frames](#poyoai-kling-30-standard-paired-frames). Each has 2–4 image links or one video link. The pair qualifies this shape offline itself. The 4.0 image edit does not represent it.
+
+| Source, read 2026-12-22 | Digest | Facts |
+| --- | --- | --- |
+| Poyo.ai [manual](https://docs.poyo.ai/api-manual/video-series/kling-3-0.md) | `7ae2c743` | Name required, description optional, 2–4 images or one video, `image_urls` required (147–151, 219–258) |
+| Kling [3.0 video](https://kling.ai/document-api/api/video/3-0-omni/image-to-video/create-image-to-video.md) | `805430c9` | Up to 3 elements (133), shown with both frames (210–233) |
+| Kling [3.0 elements](https://kling.ai/document-api/api/video/3-0-omni/elements/create-element.md) | `f746033c` | Description up to 100 characters (51). Video guidance (66–69) |
+
+**Limits.** Three subjects and 100 code points are Siluet limits taken from Kling. Kling counts prepared element IDs, so applying its total to inline links is an inference.
+
+**Wire.** Add `kling_elements` after `image_urls`: `name`, optional `description`, then `element_input_urls` or `element_input_video_urls`. Refuse other fields, mixed media, repeated links and blank slots.
+
+**Names.** Siluet sets `element_1` upwards. A name stays with its subject and is never reused while the draft is open. After a removal, name each prompt tag that no longer has a subject. Never renumber or edit the prompt. Jobs shows the same names, as `@element_2 · 3 views` or `@element_2 · video`. Skip a number that contains or starts another name in use.
+
+**Compose and Review.** Require public links for both frames when subjects are added. Local frames stay as they are without subjects. Show Poyo.ai’s limits: JPG or PNG up to 10 MB, MP4 or MOV up to 50 MB. Show Kling’s video guidance as unconfirmed by Poyo.ai: 3–8 seconds, 1080p, 16:9 or 9:16, realistic people only, and speech may customize a voice. Review says that Queue sends the descriptions and complete links to Poyo.ai. The preview masks both. Keep descriptions out of durable storage and diagnostics. Run again leaves subjects and descriptions out.
+
+**Price.** Image subjects keep 27 or 39 credits per second. A video subject shows that rate with an unknown total and consent, as in [G8e](#g8e--wan-30-public-video-guidance).
+
+**Claims and Save.** Keep the 15-second Save limit. Store each subject’s number beside its count of views, or 1 for a clip. A full request has 14 links, but the input proof in [`poyo-input.ts`](../src/lib/server/services/queue/contracts/poyo-input.ts) reads 13. Without a wider proof, the job would be billed and never saved. Widen it and the issued limit before offering subjects.
+
+Treat a returned address with a submitted clip’s host and path as that input, whatever its query, in result links, Save and every redirect. Share one implementation with the Seedance 2.5 Ext plan, which makes the same comparison. A changed pin on a Kling element source withdraws subjects alone.
+
+**Proof.** Tier 4, with a test for each of these: [`parseDerivedVideoRequest`](../src/lib/server/services/queue/derived-video/request.ts), which refuses subjects today, Review to Queue, claim, the provider adapter, the preview, replay and recovery after restart. Replay and recovery keep the names after a removal. Add one 14-link round trip through Save that refuses every echoed input, one clip returned with another query, and one built journey.
+
+**Holds.** Local subject files, first frames, `kling-3.0/pro`, `kling-3.0/4K` and multi-shot.
+
+**Order.** This slice clears 1 C. Image subjects alone would clear none. The smallest prototype editor added 2,707 client bytes. A separate trim comes first. On the build that combines the trim with every slice landed by then, 2,048 bytes must stay free. After slices 1 and 2 that means freeing at least 2,608.
+
 ### G4 and G5 Poyo.ai FLUX.1 sizes
 
 **Approved for implementation on 2026-12-15.** On `POST /api/generate/submit`, offer `input.size` for `flux-dev` and `flux-schnell` text-to-image. Start on `1:1` and send the selected string exactly, including the default. The other choices are `1:1 HD`, `4:3`, `3:4`, `16:9` and `9:16`. HD names a distinct square preset without a numeric tier or pixel area to rank under G16.
