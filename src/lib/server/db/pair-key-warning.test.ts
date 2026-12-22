@@ -84,7 +84,7 @@ test("a finished pair warns until its files no longer need the original key", as
 		await f.db.use((db) => db.get(sql`SELECT ${legacyToapisJobCount(at, false)} AS count`)),
 	).toEqual({ count: 0 });
 	expect([await needed(end - 1), await needed(end)]).toEqual([1, 0]);
-	// Refresh can clear a pause.
+	// Warn through a pause, even if Retry is closed.
 	await job(sql`pause_reason='authorization'`);
 	expect(await needed()).toBe(1);
 	await job(sql`pause_reason=NULL`);

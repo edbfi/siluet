@@ -458,7 +458,7 @@ const warnForPollingPairs: boolean = false;
 // A waiting file must start before its cutoff. A stopped one can offer Retry until then, also
 // after a rejected replacement. A started transfer can finish after every deadline, within its
 // own time limit. A replacement awaiting its check can finish after the cutoff.
-// Keep warning through a pause, which Refresh can clear.
+// Keep warning through pauses, cooldowns and billing disputes, even if Retry is closed.
 const finishedPair = (now: number) => sql`(state='completed' AND save_hold IS NULL
 	AND EXISTS (SELECT 1 FROM gallery_pair_member m WHERE m.job_id=image_job.id AND (
 		m.claimed_at>${now - capture.totalMs} OR (${resultEnd}>${now} AND (
