@@ -309,7 +309,7 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 
 ## HappyWan generation
 
-**Proposed admission, 2026-12-18.** The [21-choice profile](SPEC-gallery-sizes.md#happywan-first) restores 96 selections across 16 generation keys. Each gains 1080p at 21:9, 4:3 and 3:4 plus Adaptive at 480p, 720p and 1080p. Production requires [D8 qualification](SPEC-gallery-sizes.md#proof-before-admission) on the admission commit.
+**Admitted 2026-12-18 in [#473](https://github.com/edbfi/siluet/pull/473).** The [21-choice profile](SPEC-gallery-sizes.md#happywan-first) restores 96 selections across 16 generation keys. Each gains 1080p at 21:9, 4:3 and 3:4 plus Adaptive at 480p, 720p and 1080p. [D8 qualification](SPEC-gallery-sizes.md#proof-before-admission) passed before the merge.
 
 Ten keys leave C. Six retain composer gaps across both editions.
 
@@ -317,7 +317,7 @@ Ten keys leave C. Six retain composer gaps across both editions.
 - Both [Poyo.ai reference keys](SPEC-catalog-engine.md#poyoai-happywan-public-generation) omit automatic selection, video and some or all audio guidance. Prime also omits images 11–50.
 - Both [ToAPIs reference keys](SPEC-catalog-engine.md#happywan-public-references-on-toapis) omit automatic selection, video, audio alone, multiple audio clips, explicit cross-modal ordering and local inputs.
 
-All 16 retain one D item each for MOV and the additional last-frame JPEG together. Local files, standalone last frame, editing and extension stay held.
+All 16 retain one D item each for MOV and the additional last-frame JPEG together. On the four ToAPIs Prime keys it also covers 4K and HDR. Local files, standalone last frame, editing and extension stay held.
 
 ## Poyo.ai HappyWan frame slots
 
@@ -540,7 +540,7 @@ The public catalog (`f8da211…`) lists both Nano Banana 3 IDs (lines 151–152)
   - status route: linked (20)
   - count: each of the eight [key-specific notes](../src/lib/server/providers/toapis/video/happywan.ts) binds rules 1 and 2 to `7b67eb4` and the status guide’s `36c9dc0`. The page gives no count field or multi-output promise.
   - container: `output_format` defaults to `mp4` (111–113), sent explicitly as on 2.5 Flash, with `mov` held (D)
-  - frames: the [proposed generation profile](#happywan-generation) covers the six fixed ratios in the pixel table (193–199) and Adaptive at each of 480p, 720p and 1080p. Adaptive has no fixed dimensions.
+  - frames: the [generation profile](#happywan-generation) covers the six fixed ratios in the pixel table (193–199) and Adaptive at each of 480p, 720p and 1080p. Adaptive has no fixed dimensions.
   - Save bound of 45 s for explicit lengths and [Smart](SPEC-catalog-engine.md#smart-duration-on-toapis-happywan) (13, 69–76)
   - D4: declared, with the eligibility note
 

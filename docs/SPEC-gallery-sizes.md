@@ -4,7 +4,7 @@
 
 ## HappyWan first
 
-**Proposed admission, 2026-12-18.** Require [both D8 Linux jobs](decisions.md#d8--linux-and-macos-only) on the exact admission commit before merge. The [calibration](#wide-video-memory-budgets) establishes budgets only.
+**Admitted 2026-12-18 in [#473](https://github.com/edbfi/siluet/pull/473).** [Both D8 Linux jobs](decisions.md#d8--linux-and-macos-only) [passed](https://github.com/edbfi/siluet/actions/runs/50312540476) on the admission candidate. The [calibration](#wide-video-memory-budgets) establishes budgets only.
 
 Use the eight [Poyo.ai](SPEC-catalog-engine.md#poyoai-happywan-public-generation) and eight [ToAPIs](SPEC-catalog-engine.md#g11a-and-g11b--toapis-happywan) generation keys for Standard and Prime, including [ToAPIs references](SPEC-catalog-engine.md#happywan-public-references-on-toapis). Keep their existing input roles, 2–45 seconds, one MP4 and no last-frame JPEG. Keep [Smart duration on ToAPIs](SPEC-catalog-engine.md#smart-duration-on-toapis-happywan) on all eight keys. Send `-1` for Smart and store the same 45 s limit. At each of 480p, 720p and 1080p offer all six fixed ratios and Adaptive. Keep the 1080p 16:9 starting choice. Send `resolution` and `aspect_ratio` inside Poyo.ai’s `input`, or top-level `resolution` and `ratio` on ToAPIs. Send `adaptive` literally. Preserve a manual ratio through every tier change. Only the Poyo.ai Wan 3.0 and Prime frame keys use `adaptive` for automatic input matching under [G15](SPEC-catalog-engine.md#output-ratio-from-the-input-g15).
 

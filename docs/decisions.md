@@ -829,7 +829,7 @@ As each path qualifies, this supersedes D5 and D6 refusal solely for preview lim
 
 ### HappyWan generation at provider sizes
 
-**Proposed, 2026-12-18.** For [16 generation keys](SPEC-gallery-sizes.md#happywan-first), replace the earlier size holds with bounded original capture and offline export. A prompt can affect Adaptive framing, so offer it explicitly without assuming a match to the input. Require [both D8 Linux jobs](#d8--linux-and-macos-only) on the exact admission commit using the [calibrated budgets](#wide-video-measurements) before merge.
+**Admitted 2026-12-18 in [#473](https://github.com/edbfi/siluet/pull/473).** For [16 generation keys](SPEC-gallery-sizes.md#happywan-first), replace the earlier size holds with bounded original capture and offline export. A prompt can affect Adaptive framing, so offer it explicitly without assuming a match to the input. [Both D8 Linux jobs](#d8--linux-and-macos-only) [passed](https://github.com/edbfi/siluet/actions/runs/50312540476) on the admission candidate within the [calibrated budgets](#wide-video-measurements).
 
 The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot distinguish them. Bind new claims to [shared-original version 2](SPEC-gallery-sizes.md#one-delivery-contract) and the operation’s full 21-choice contract. Preserve authenticated local Queue replay of v1 and access to existing verified files. No build may grant v1 provider access or resume its work. Ordinary jobs retain their issued terms.
 
@@ -854,6 +854,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 **Pair verification, 2026-12-19 (council).** [Offline verification](SPEC-happywan-last-frame.md#capture-and-recovery) publishes metadata against the authenticated private revision. A second copy or ordinary Gallery row would create another owner of those bytes. Local loss clears publication independently of damage to a delivered file. Neither case grants retrieval authority.
 
 **Pair recovery order, 2026-12-21 (council).** [Offline Save](SPEC-happywan-last-frame.md#capture-and-recovery) consumes one recovery read at dispatch. Discovering a missing sibling file before the reply can invalidate the member snapshot and waste that read. Run ready local work first and serialize the read with local retries on that job alone.
+
+**Pair admission plan, 2026-12-22 (council).** Before [production admission](SPEC-happywan-last-frame.md#production-admission), give new pairs and provider work separate switches. One switch would hide saved files the owner already has, and withdrawing evidence would also stop single videos. Keep saved files available whatever the switches say. Reuse claim v2, because its signed terms contain nothing specific to the offline archives. Measure again with automatic checks. Whether the pair ships in v0.1.0 stays with the owner.
 
 **Pair replacement, 2026-12-21 (council).** Follow the [single-original preservation rule](SPEC-gallery-originals.md) for [offline pairs](SPEC-happywan-last-frame.md#capture-and-recovery). Local classification needs no provider access. Displacing a retained copy is destructive, so require a verified replacement and the current readable credential. Unsupported bytes cannot establish an improvement. If the prior is lost, keeping the only surviving copy displaces nothing. Preserve its classification for warned export.
 
