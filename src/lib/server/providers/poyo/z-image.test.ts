@@ -5,6 +5,7 @@ import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import {
 	buildZImageRequest,
+	checkZImageFields,
 	createZImageDraft,
 	validateZImageDraft,
 	zImageDisclosure,
@@ -94,6 +95,30 @@ test("Z-Image drafts start with a fixed create ratio or omitted edit size, witho
 	expect(validateZImageDraft({ ...create, prompt: prompt.repeat(1000) }).ok).toBe(true);
 	for (const value of ["", " \t ", prompt.repeat(1001)])
 		expect(validateZImageDraft({ ...create, prompt: value }).ok).toBe(false);
+});
+
+test("the composer's Z-Image check agrees with the server's on every draft its fields can hold", () => {
+	const remote = { kind: "url" as const, url: signed, hostname: "studio.example.net" };
+	const drafts = (["generate", "edit"] as const).flatMap((operation) =>
+		["", " \t ", prompt, ` ${prompt} `, prompt.repeat(1000), prompt.repeat(1001)].flatMap((text) =>
+			[undefined, ...ratios].flatMap((size) =>
+				(operation === "edit" ? [[], [remote]] : [[]]).map((references) => ({
+					...createZImageDraft(operation, text),
+					options: size ? { size } : {},
+					references,
+				})),
+			),
+		),
+	);
+	expect(drafts.filter((draft) => checkZImageFields(draft).ok)).toHaveLength(33);
+	for (const draft of drafts) {
+		const shown = checkZImageFields(draft);
+		const server = validateZImageDraft(draft);
+		expect(shown.ok).toBe(server.ok);
+		// The composer shows only the prompt's error. Other refusals just hold Review.
+		if (shown.ok && server.ok) expect(shown.input).toStrictEqual(server.input);
+		if (!shown.ok && !server.ok) expect(shown.errors.prompt).toBe(server.errors.prompt);
+	}
 });
 
 test("Z-Image rejects foreign fields, sizes, wrong source counts, local URLs and files", () => {

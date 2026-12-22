@@ -58,7 +58,30 @@ function fields(value: unknown, allowed: readonly string[]): value is Record<str
 	);
 }
 
-// Both the browser and the POST decoders validate the same model-specific draft.
+/** The trimmed prompt, or null when it is blank or too long. */
+function promptOf(text: string) {
+	const prompt = text.trim();
+	return prompt && Array.from(prompt).length <= zImagePromptCharacters ? prompt : null;
+}
+const promptError = `Use ${zImagePromptHint} for Z-Image.`;
+
+/** The composer already has a typed draft. Check its values without shipping the wire parser. */
+export function checkZImageFields(draft: ZImageDraft): Validation {
+	const { operation, options, references } = draft;
+	const { size } = options;
+	const prompt = promptOf(draft.prompt);
+	if (!prompt) return { ok: false, errors: { prompt: promptError } };
+	const base = { provider: "poyo", model: "z-image", prompt } as const;
+	if (operation === "generate")
+		return size
+			? { ok: true, input: { ...base, operation, size, references: [] } }
+			: { ok: false, errors: { size: "Choose a supported Z-Image aspect ratio." } };
+	const parsed = references[0] && parseReferenceUrl(references[0].url);
+	if (!parsed) return { ok: false, errors: { references: publicReferenceUrlError } };
+	return { ok: true, input: { ...base, operation, ...(size && { size }), references: [parsed] } };
+}
+
+/** The POST decoders check the untrusted envelope before the values the composer checks. */
 export function validateZImageDraft(value: unknown): Validation {
 	if (
 		!fields(value, ["provider", "operation", "prompt", "options", "references"]) ||
@@ -67,24 +90,23 @@ export function validateZImageDraft(value: unknown): Validation {
 		return { ok: false, errors: { draft: "Choose a Z-Image operation." } };
 	if (value.provider !== "poyo")
 		return { ok: false, errors: { provider: "Choose Poyo.ai for Z-Image." } };
-	const prompt = typeof value.prompt === "string" ? value.prompt.trim() : "";
-	if (!prompt || Array.from(prompt).length > zImagePromptCharacters)
-		return { ok: false, errors: { prompt: `Use ${zImagePromptHint} for Z-Image.` } };
-	const options = value.options;
+	const prompt = typeof value.prompt === "string" ? value.prompt : "";
+	if (!promptOf(prompt)) return { ok: false, errors: { prompt: promptError } };
+	const { operation, options, references } = value;
 	if (!fields(options, ["size"]))
 		return { ok: false, errors: { size: "Use only a Z-Image size option." } };
 	const size = zImageSizes.find((ratio) => ratio === options.size);
 	if (!size && Object.hasOwn(options, "size"))
 		return { ok: false, errors: { size: "Choose a supported Z-Image aspect ratio." } };
-	const base = { provider: "poyo", model: "z-image", prompt } as const;
-	if (value.operation === "generate") {
-		if (!size) return { ok: false, errors: { size: "Choose a supported Z-Image aspect ratio." } };
-		if (!Array.isArray(value.references) || value.references.length !== 0)
+	const draft = { provider: value.provider, prompt, options: size ? { size } : {} } as const;
+	if (operation === "generate") {
+		const checked = checkZImageFields({ ...draft, operation, references: [] });
+		if (checked.ok && (!Array.isArray(references) || references.length !== 0))
 			return { ok: false, errors: { references: "Remove references to create an image." } };
-		return { ok: true, input: { ...base, operation: "generate", size, references: [] } };
+		return checked;
 	}
 	const reference: unknown =
-		Array.isArray(value.references) && value.references.length === 1 ? value.references[0] : null;
+		Array.isArray(references) && references.length === 1 ? references[0] : null;
 	if (
 		!fields(reference, ["kind", "url", "hostname"]) ||
 		reference.kind !== "url" ||
@@ -92,12 +114,12 @@ export function validateZImageDraft(value: unknown): Validation {
 		(reference.hostname !== undefined && typeof reference.hostname !== "string")
 	)
 		return { ok: false, errors: { references: "Provide one public image URL." } };
-	const parsed = parseReferenceUrl(reference.url);
-	if (!parsed) return { ok: false, errors: { references: publicReferenceUrlError } };
-	return {
-		ok: true,
-		input: { ...base, operation: "edit", ...(size && { size }), references: [parsed] },
-	};
+	const { url } = reference;
+	return checkZImageFields({
+		...draft,
+		operation,
+		references: [{ kind: "url", url, hostname: "" }],
+	});
 }
 
 export function buildZImageRequest(input: ReviewedInput) {

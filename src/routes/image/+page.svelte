@@ -52,8 +52,8 @@ import {
 } from "#lib/shared/image-studio/seedream-draft.ts";
 import {
 	buildZImageRequest,
+	checkZImageFields,
 	createZImageDraft,
-	validateZImageDraft,
 } from "#lib/shared/image-studio/z-image.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
 import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
@@ -394,9 +394,7 @@ const seedream = $derived(
 		? validateSeedreamDraft(data.seedreamChoices, composer.request, data.eligibleProviders)
 		: null,
 );
-const zImage = $derived(
-	composer.model === "z-image" ? validateZImageDraft(composer.request) : null,
-);
+const zImage = $derived(composer.model === "z-image" ? checkZImageFields(composer.request) : null);
 const active = $derived.by(() => {
 	if (derivedCheck?.ok && derivedRow && composer.model === "derived") {
 		// A file slot keeps its placeholder here; Review shows it as a local image.
