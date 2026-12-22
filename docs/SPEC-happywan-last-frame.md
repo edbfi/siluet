@@ -238,9 +238,9 @@ Follow the Gallery sizes calibration rule in a guarded run on both D8 Linux jobs
 
 [Linux Qualification 50853436708](https://github.com/edbfi/siluet/actions/runs/50853436708) calibrated the [paired workloads](../scripts/gallery/pair-figures.json) offline on `fa72a3302` before the latest Retry changes. On arm64 the [scheduled run](https://github.com/edbfi/siluet/actions/runs/51089585150) on `c5fae4274` passed the same limits. Its x64 job stopped at a browser install, before any test. Both runs compared single-video Save on automatic checks with paired Save on manual Refresh. Apply [separate limits](../scripts/ci/wide-memory.ts) to the paired mixed workload. All measured browsers presented a frame, so a playback refusal has no calibrated limit. Production remains closed pending the separate admission run.
 
-## Production admission (proposed, awaiting council)
+## Production admission
 
-**2026-12-22.** No production behavior changes until council confirms this section and a separate admission PR merges. Production cannot send a pair today. The archives use fixture transports without a credential.
+**2026-12-22 (council).** No production behavior changes until a separate admission PR merges. Production cannot send a pair today. The archives use fixture transports without a credential.
 
 - **Automatic checks.** Production pairs follow [G13e](decisions.md#status-check-cycles-g13e) like other jobs, using the timer, retry, [list](#capture-and-recovery) and key warning rules of the polling archive. With manual checks alone, a finished pair would wait unsaved until the owner presses Refresh. Ship neither archive.
 - **Authenticated requests.** Send, check and download through the ordinary ToAPIs and media transports with the job’s original key. Media requests carry no key. Prove the exact requests with fixtures while production stays closed.
