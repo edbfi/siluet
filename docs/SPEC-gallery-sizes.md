@@ -30,7 +30,7 @@ On both hosted Linux jobs require isolated verification within 128 MiB, automati
 
 **2026-12-22 (council).** Replace the [Save hold](decisions.md#seedance-10-pro-text-trial) with ordinary [automatic Save](decisions.md#d9--save-automatically) for a build whose active stamp matches the trial. `activeSeedanceStamp` stays null in the repository, so production is unchanged. The archive builder must also set it before the archive can save a trial.
 
-**States after completion.** Waiting and running trials stay paused because nothing checks them.
+**States after completion.** Before it, a trial shows the ordinary checking, resting and ended states.
 
 | Stored state | What moves it | Page | Jobs filter | Activity |
 | --- | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ The archive already routes every Jobs read through `seedanceRequest`. It accepts
 **Must stay impossible.** Break each guard once in a disposable copy.
 
 - *Work by another build.* Unstamped and foreign builds request and publish nothing. A foreign build may only do local cleanup: return a claim, free settled disk reservations, clear uncommitted or replaced files, mark lost files as unavailable and finish a removal (council). An unstamped build may also count a crash or refuse the Save locally. The `s15` marker keeps production out of the directory, so excluding v6 there would change its SQL for rows it cannot open.
-- *Reading an open trial.* Polling, restart, Refresh and Retry send nothing while it waits or runs. The ordinary reader accepts completed tasks only. `jobStatusClosed` must keep waiting and running trials closed before a read is reserved, because a refused read still pauses the job and stops its own reader. Only `readSeedanceTrial` may check an open trial, and no build starts it before slice 5 (council).
+- *Reading an open trial.* Ordinary polling, Refresh and Retry send nothing while it waits or runs. The ordinary reader accepts completed tasks only. `jobStatusClosed` must keep waiting and running trials closed before a read is reserved, because a refused read still pauses the job and stops its own reader. Only `readSeedanceTrial` may check an open trial, on [its own timer](#stamped-archive-for-pro-trials) in the stamped archive (council).
 - *Crossed limits.* v6 refuses a HappyWan-only frame or length. Every other version keeps its own limits.
 - *Downloading an intact stored file again.* Restart after the commit and repeat the handoff. A damaged capture may be fetched again within its tries.
 - *Saving under another credential revision.* Change the key before the claim, at a redirect and during the body.
@@ -103,20 +103,17 @@ Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, compl
 
 **2026-12-22 (council).** Complete the disposable `seedance-pro-candidate` archive so one 1080p trial can go from the composer to a saved, playable file. Everything stays on the loopback fixture. Production keeps `activeSeedanceStamp` null.
 
-**What is missing.** The builder already isolates storage, sets the stamp, offers 1080p in the composer and binds every provider request to the preload.
+**What is missing.** The builder already isolates storage, sets the stamp, offers 1080p in the composer and binds every provider request to the preload. Jobs already checks a sent trial and shows its state.
 
 | Part | Today | Needed |
 | --- | --- | --- |
 | Dispatch proof | `issueSharedClaim` withholds it, so Jobs says **Not submitted** | Issue it only when the claim’s stamp is active |
 | Draft membership | Queue makes every trial a draft member, and the send check refuses members | Claim without a member. Still check the composer’s revision, fingerprint and terms in the claim transaction, after replay. `claimDraftMember` refuses every v6 job |
 | Unsent trials | Only a draft member can show that no send began | Settle a trial with no dispatch start as interrupted, live in `finishDraftSend` and at startup in `recover`, before the general rule. Do nothing without an active stamp |
-| `offlinePro` | Not passed to Jobs | Pass the preload check and `withSeedanceRequest` |
-| Status checks | Nothing calls `readSeedanceTrial` | The timer below |
-| Page and lists | An open trial is paused | Show the ordinary checking, resting and ended states |
 
 Each Review queues one trial. A second deliberate Review may queue another.
 
-**Automatic checks.** Give `createPolling` a second instance whose callback is `readSeedanceTrial`. The [pair timer](SPEC-happywan-last-frame.md#capture-and-recovery) solves problems a trial lacks: a shared Refresh slot, model list freshness and private links for two files. The reader reports **sent**, **later** with the next eligible time, or **refused**.
+**Automatic checks.** A second `createPolling` instance calls `readSeedanceTrial`. The [pair timer](SPEC-happywan-last-frame.md#capture-and-recovery) solves problems a trial lacks: a shared Refresh slot, model list freshness and private links for two files. The reader reports **sent**, **later** with the next eligible time, or **refused**.
 
 | Case | Behavior |
 | --- | --- |
@@ -125,12 +122,13 @@ Each Review queues one trial. A second deliberate Review may queue another.
 | Late, early or backward clock, also during a rest | Send only if the row is due in an open span. Otherwise later, at the latest of its due time, its last update and the end of the rest |
 | 401, 404 or unknown status | Checks stop for good, also after a restart. The page gives the reason |
 | Completion, failure or three days | Checks end |
+| A storage error or clock change during a check | Later, after at least two seconds |
 | No authority, listed below | Refused. The timer stops. The page asks for a missing key |
 | Restart | `resume` arms the stored due time |
 | Shutdown | Cancel timers and wait for a sent check. Drop its reply. The next start reads again after the ten-second reservation |
 | Refresh | Not offered or mentioned while a trial is open. A posted Refresh sends nothing. Ordinary Refresh returns after completion |
 
-`jobStatusClosed` keeps guarding ordinary reads. The page stops using it for an intact open trial. `listedWorkEnabled` then equals `originalWorkEnabled` in every build, so remove it. Both changes land in one commit with the timer.
+`jobStatusClosed` keeps guarding ordinary reads. The page ignores it for an open trial that `isOpenTrial` accepts. Lists use `originalWorkEnabled` in every build.
 
 **Stamp.** The builder writes `<commit> <tree> seedance-pro-candidate` into the constant, the preload record, the Queue option, the `wide-source` file and the `s15` marker.
 

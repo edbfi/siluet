@@ -266,12 +266,15 @@ export function summarizeJob(
 	layerCount?: number,
 	{
 		statusClosed = false,
+		refreshClosed = false,
 		extensionClosed = false,
 		inputUnverified = false,
 		pairRefreshAt,
 		pairGuidance,
 	}: {
 		statusClosed?: boolean;
+		/** Only automatic checks may read this task, so never offer or mention Refresh. */
+		refreshClosed?: boolean;
 		extensionClosed?: boolean;
 		inputUnverified?: boolean;
 		// A guarded task without permission to refresh has no date. Other builds omit this field.
@@ -280,7 +283,7 @@ export function summarizeJob(
 	} = {},
 ): JobSummary {
 	const workClosed = statusClosed || extensionClosed;
-	const canRefresh = job.task_id !== null && readable && !statusClosed;
+	const canRefresh = job.task_id !== null && readable && !statusClosed && !refreshClosed;
 	const canDownload = canRefresh && !extensionClosed && !inputUnverified && !job.save_attempt;
 	const media = jobMedia(job, slots);
 	const { video, stoppedBeforeGeneration } = media;
@@ -334,6 +337,7 @@ export function summarizeJob(
 		expired,
 		library === "saved" ? layerCount : undefined,
 		workClosed,
+		refreshClosed,
 	);
 	const { guidance, ...cycle } = pairGuidance
 		? pairCycle(job, pairGuidance, note)
@@ -346,7 +350,7 @@ export function summarizeJob(
 
 	let nextReadAt =
 		pairRefreshAt ??
-		(extensionClosed && statusClosed
+		(refreshClosed || (extensionClosed && statusClosed)
 			? null
 			: (job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null)));
 	if (pairGuidance && pairGuidance.kind !== "overview")

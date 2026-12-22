@@ -18,6 +18,7 @@ import {
 	statusPath,
 	task,
 } from "./seedance-pro.fixture";
+import type { TrialRead } from "./seedance-status";
 
 const reported = JSON.stringify({ status: "reported", credits: "43" });
 
@@ -65,9 +66,9 @@ stampedSuite("Seedance Pro status", () => {
 			return finished();
 		};
 		control.time = due - 1;
-		expect(await read()).toBe(false);
+		expect(await read()).toEqual({ later: due });
 		control.time = due;
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		expect(observations).toMatchObject([{ kind: "observed", state: "completed", resultUrl }]);
 		expect(await starts()).toEqual([{ started: due }]);
 		const held = await current();
@@ -80,10 +81,10 @@ stampedSuite("Seedance Pro status", () => {
 		expect(results).toEqual({ count: 0 });
 		control.enabled = true;
 		control.time = due + 9999;
-		expect(await read(held)).toBe(false);
+		expect(await read(held)).toEqual({ later: due + 10_000 });
 		control.time++;
-		expect(await read(job)).toBe(false);
-		expect(await read(held)).toBe(true);
+		expect(await read(job)).toBe("refused");
+		expect(await read(held)).toBe("sent");
 		expectReserved(await current(), held, control.time);
 		expect((await starts()).at(-1)).toEqual({ started: control.time });
 		expect(f.calls).toEqual([statusPath, statusPath]);
@@ -93,7 +94,7 @@ stampedSuite("Seedance Pro status", () => {
 		await using f = await openDelivery();
 		const { job, current, control, read, starts, next } = await acceptedTrial(f);
 		await f.db.use((db) => recordQueryHold(db, "poyo", due + 100));
-		expect(await read()).toBe(false);
+		expect(await read()).toEqual({ later: due + 100 });
 		expect(await current()).toEqual(job);
 		control.time += 100;
 		await f.db.use((db) =>
@@ -103,10 +104,10 @@ stampedSuite("Seedance Pro status", () => {
 			}),
 		);
 		control.time += 999;
-		expect(await read()).toBe(false);
+		expect(await read()).toEqual({ later: due + 1100 });
 		expect(await current()).toEqual(job);
 		control.time++;
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		expect(await next()).toBe(control.time + 50);
 		expect(await starts()).toEqual([
 			{ started: due + 100 },
@@ -132,7 +133,7 @@ stampedSuite("Seedance Pro status", () => {
 						sql`CREATE TRIGGER stop_retime BEFORE UPDATE OF started ON provider_start BEGIN SELECT RAISE(ABORT,'no'); END`,
 					),
 				);
-			expect(await read()).toBe(true);
+			expect(await read()).toBe("sent");
 			expect(f.calls).toEqual([statusPath]);
 			expect(await current()).toMatchObject({
 				state: "completed",
@@ -154,36 +155,36 @@ stampedSuite("Seedance Pro status", () => {
 		await using f = await openDelivery();
 		const { job, current, control, read, starts } = await acceptedTrial(f);
 		const closes = sentAt + 600_000;
-		const refused = async () => {
-			expect(await read()).toBe(false);
+		const unsent = async (want: TrialRead) => {
+			expect(await read()).toEqual(want);
 			Object.assign(control, { enabled: true, closed: false, failClock: false });
 			expect(await current()).toEqual(job);
 			expect(await starts()).toEqual([]);
 		};
-		for (const veto of [
-			() => Object.assign(control, { enabled: false }),
-			() => Object.assign(control, { closed: true }),
-			() => void control.time--,
-			() => Object.assign(control, { failClock: true }),
-			() => {
-				control.time += 5001;
-			},
-		]) {
+		const retry = { later: due + 2000 };
+		const vetoes: [() => unknown, TrialRead][] = [
+			[() => Object.assign(control, { enabled: false }), "refused"],
+			[() => Object.assign(control, { closed: true }), "refused"],
+			[() => control.time--, retry],
+			[() => Object.assign(control, { failClock: true }), retry],
+			[() => (control.time += 5001), { later: due + 5001 }],
+		];
+		for (const [veto, want] of vetoes) {
 			control.time = due;
-			control.beforeVeto = veto;
-			await refused();
+			control.beforeVeto = () => void veto();
+			await unsent(want);
 		}
 		control.beforeVeto = () => void control.time++;
 		control.time = closes - 1;
-		await refused();
+		await unsent({ later: closes + 300_000 });
 		control.time = closes;
-		await refused();
+		await unsent({ later: closes + 300_000 });
 		expect(f.calls).toEqual([]);
 		control.time = closes + 300_000;
 		control.beforeVeto = () => {
 			control.time += 5000;
 		};
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		expect(f.calls).toEqual([statusPath]);
 	});
 
@@ -192,7 +193,7 @@ stampedSuite("Seedance Pro status", () => {
 		const { job, current, control, read, starts } = await acceptedTrial(f);
 		control.time = sentAt + 599_999;
 		control.credentialDelay = 1;
-		expect(await read()).toBe(false);
+		expect(await read()).toEqual({ later: sentAt + 900_000 });
 		expect(await current()).toEqual(job);
 		expect(await starts()).toEqual([]);
 		expect(f.calls).toEqual([]);
@@ -202,7 +203,9 @@ stampedSuite("Seedance Pro status", () => {
 		await using f = await openDelivery();
 		const { job, current, control, read, starts, creds } = await acceptedTrial(f);
 		const { revision } = job;
-		expect(await read(job, { fixture: { enabled: () => true, request: () => null } })).toBe(false);
+		expect(await read(job, { fixture: { enabled: () => true, request: () => null } })).toBe(
+			"refused",
+		);
 		for (const credential of [
 			() => {
 				throw Error("unreadable sync");
@@ -212,9 +215,9 @@ stampedSuite("Seedance Pro status", () => {
 			async () => ({ key, revision: revision + 1 }),
 			async () => ({ key, revision, origin: "https://api.toapis.com" }),
 		])
-			expect(await read(job, { credential })).toBe(false);
+			expect(await read(job, { credential })).toBe("refused");
 		await creds.remove("poyo", false, control.time);
-		expect(await read(job, { credential: async () => ({ key, revision }) })).toBe(false);
+		expect(await read(job, { credential: async () => ({ key, revision }) })).toBe("refused");
 		expect(await current()).toEqual(job);
 		expect(await starts()).toEqual([]);
 		expect(f.calls).toEqual([]);
@@ -232,7 +235,7 @@ stampedSuite("Seedance Pro status", () => {
 				return null;
 			},
 		};
-		expect(await read({ ...job, next_read_at: due - 1 }, { fixture })).toBe(false);
+		expect(await read({ ...job, next_read_at: due - 1 }, { fixture })).toBe("refused");
 		const { contract } = job;
 		const refusals: [SQL, SQL][] = [
 			[sql`task_id='different'`, sql`task_id=${task}`],
@@ -250,7 +253,7 @@ stampedSuite("Seedance Pro status", () => {
 		];
 		const refused = async () => {
 			const snapshot = await current();
-			expect(await read(snapshot, { fixture })).toBe(false);
+			expect(await read(snapshot, { fixture })).toBe("refused");
 			expect(await current()).toEqual(snapshot);
 		};
 		for (const [set, undo] of refusals) {
@@ -287,7 +290,7 @@ stampedSuite("Seedance Pro status", () => {
 			control.time--;
 			return limited();
 		};
-		expect(await read(before)).toBe(true);
+		expect(await read(before)).toBe("sent");
 		expect(observations).toMatchObject([{ kind: "temporary", limited: true, retryAfter: "90" }]);
 		await f.reopenInstallation();
 		expect(await next(due + 10_000)).toBe(due + 90_000);
@@ -372,7 +375,7 @@ stampedSuite("Seedance Pro status", () => {
 		] as const) {
 			const failed = state === "failed";
 			control.reply = async () => status(incoming);
-			expect(await read(row)).toBe(true);
+			expect(await read(row)).toBe("sent");
 			const fresh = await current();
 			expect(fresh).toMatchObject({
 				state,
@@ -394,7 +397,7 @@ stampedSuite("Seedance Pro status", () => {
 			row = fresh;
 			control.time += 2000;
 		}
-		expect(await read(row)).toBe(false);
+		expect(await read(row)).toBe("refused");
 		expect(f.calls).toEqual([statusPath, statusPath, statusPath]);
 	});
 
@@ -402,7 +405,7 @@ stampedSuite("Seedance Pro status", () => {
 		await using f = await openDelivery();
 		const { current, control, next, read } = await acceptedTrial(f);
 		control.reply = async () => limited();
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		const throttled = await current();
 		expect(await next()).toBe(due + 90_000);
 		expect(throttled).toMatchObject({
@@ -414,7 +417,7 @@ stampedSuite("Seedance Pro status", () => {
 		});
 		control.time += 90_000;
 		control.reply = async () => status("running", "wrong-task");
-		expect(await read(throttled)).toBe(true);
+		expect(await read(throttled)).toBe("sent");
 		expect(await next()).toBeLessThanOrEqual(control.time);
 		const paused = await current();
 		expect(paused).toMatchObject({
@@ -425,7 +428,7 @@ stampedSuite("Seedance Pro status", () => {
 			billing: null,
 		});
 		control.time += 90_000;
-		expect(await read(paused)).toBe(false);
+		expect(await read(paused)).toBe("refused");
 	});
 
 	test.each([
@@ -435,7 +438,7 @@ stampedSuite("Seedance Pro status", () => {
 		await using f = await openDelivery();
 		const { current, control, next, read } = await acceptedTrial(f);
 		control.reply = async () => Response.json({ code }, { status: code });
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		expect(await current()).toMatchObject({
 			state: "waiting",
 			pause_reason: reason,
@@ -449,7 +452,7 @@ stampedSuite("Seedance Pro status", () => {
 		await using f = await openDelivery();
 		const { current, control, read } = await acceptedTrial(f);
 		control.reply = () => Promise.reject(Error("lost"));
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		const paused = await current();
 		expect(paused).toMatchObject({
 			pause_reason: "temporary",
@@ -462,7 +465,7 @@ stampedSuite("Seedance Pro status", () => {
 			control.time += 50;
 			return status("running");
 		};
-		expect(await read(paused)).toBe(true);
+		expect(await read(paused)).toBe("sent");
 		const fresh = await current();
 		expect(fresh).toMatchObject({
 			pause_reason: null,
@@ -471,7 +474,7 @@ stampedSuite("Seedance Pro status", () => {
 			updated_at: closes + 49,
 			next_read_at: closes,
 		});
-		expect(await read(fresh)).toBe(false);
+		expect(await read(fresh)).toEqual({ later: closes + 300_000 });
 	});
 
 	type Late = Awaited<ReturnType<typeof acceptedTrial>> & {
@@ -498,7 +501,7 @@ stampedSuite("Seedance Pro status", () => {
 			async ({ control, read, current }) => {
 				control.time += 10_000;
 				control.reply = async () => status("failed");
-				expect(await read(await current())).toBe(true);
+				expect(await read(await current())).toBe("sent");
 				expect((await current()).state).toBe("failed");
 			},
 		],
@@ -535,7 +538,7 @@ stampedSuite("Seedance Pro status", () => {
 			release.resolve();
 		}
 		const before = await current();
-		expect(await pending).toBe(true);
+		expect(await pending).toBe("sent");
 		expect(await current()).toEqual(
 			outcome === "is ignored"
 				? before
@@ -559,7 +562,7 @@ stampedSuite("Seedance Pro status", () => {
 			key: ++checks === 2 ? "other" : key,
 			revision: job.revision,
 		});
-		expect(await read(job, { credential })).toBe(true);
+		expect(await read(job, { credential })).toBe("sent");
 		expect(checks).toBe(2);
 		expectReserved(await current(), job);
 	});
@@ -594,7 +597,7 @@ stampedSuite("Seedance Pro status", () => {
 					return work(wrapped);
 				}),
 		};
-		expect(await read()).toBe(true);
+		expect(await read()).toBe("sent");
 		expect(written).toBe(true);
 		expectReserved(await current(), job);
 	});
@@ -611,7 +614,7 @@ stampedSuite("Seedance Pro status", () => {
 				return limited();
 			};
 			const now = () => (replied && ++steps === step ? due - 1 : due);
-			expect(await read(job, { now })).toBe(true);
+			expect(await read(job, { now })).toBe("sent");
 			expect(steps).toBeGreaterThanOrEqual(step);
 			expectReserved(await current(), job);
 			expect(await next()).toBe(due + 90_000);

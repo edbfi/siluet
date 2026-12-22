@@ -25,9 +25,9 @@ import type { StudioDatabase as Tx } from "./installation";
 import { localSetWork } from "./set-capture";
 import {
 	expiredSave,
-	listedWorkEnabled,
 	liveLinks,
 	originalSet,
+	originalWorkEnabled,
 	pairMarkerPresent,
 	productionId,
 	resultEnd,
@@ -69,11 +69,11 @@ export async function historyState(
 	extensionTrial = false,
 	pairs?: PairReads,
 ) {
-	const workEnabled = sql`(${listedWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
+	const workEnabled = sql`(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
 	const { credential, access } = await jobCredentialState(tx, readable);
 	// Wan may keep its independent status checks even when delivery is disabled.
 	const paused = sql`(NOT (CASE WHEN image_job.state IN ('waiting','running')
-		THEN ${jobWorkEnabled(extensionTrial, listedWorkEnabled)} ELSE ${workEnabled} END)
+		THEN ${jobWorkEnabled(extensionTrial)} ELSE ${workEnabled} END)
 		OR NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
 	const unheld = sql`(image_job.state='completed' AND image_job.save_hold IS NULL)`;
 	const saving = sql`(${unheld} AND (image_job.save_due IS NOT NULL

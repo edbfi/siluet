@@ -1,4 +1,4 @@
-import type { ImageJob } from "../../db/image-job-store";
+import { cycleSpan, type ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { resultLinkStore } from "../../db/job-result-links";
 import {
@@ -9,6 +9,7 @@ import {
 	retimeQueryStart,
 } from "../../db/provider-gate";
 import { currentSeedanceRead, recordSeedanceStatus } from "../../db/seedance-status";
+import { nextCheckAt } from "../../db/status-cycle";
 import { statusTimeoutMs, type TaskObservation } from "../../providers/image-job";
 import { readPoyoStatus } from "../../providers/poyo/status";
 import { matchesBillingOnly, observedResultLinks } from "../../providers/result-links";
@@ -78,7 +79,10 @@ function firstResult(
 	return { primary, gaps, unsupported: !!observation.unsupportedVideoResult };
 }
 
-// Only direct fixture tests may supply a handoff. No build starts this reader.
+/** `later` sent nothing, but may check again at that time. Nothing else restarts a refused job. */
+export type TrialRead = "sent" | "refused" | { later: number };
+
+// Only a stamped archive with the fixture transport starts this reader.
 export async function readSeedanceTrial(
 	{
 		installation,
@@ -103,7 +107,7 @@ export async function readSeedanceTrial(
 		deliver?: (file: OriginalDelivery) => void;
 	},
 	input: ImageJob,
-) {
+): Promise<TrialRead> {
 	const job = Object.freeze({ ...input });
 	const refused = new Error("Trial read refused");
 	let pending:
@@ -137,6 +141,13 @@ export async function readSeedanceTrial(
 	function live() {
 		return !closed() && fixture.enabled();
 	}
+	let later: number | undefined;
+	// Judge from the time that stopped this check. By now the job may already be due.
+	function wait(from: number, earliest = 0) {
+		const floor = Math.max(earliest, job.updated_at ?? 0);
+		const next = nextCheckAt(cycleSpan(job), job.next_read_at, from, floor);
+		later = next !== null && next > from ? next : undefined;
+	}
 	await installation.use(async (db) => {
 		try {
 			await db.transaction(
@@ -144,17 +155,16 @@ export async function readSeedanceTrial(
 					const start = clock(0);
 					if (start === null || !live()) return;
 					const current = await currentSeedanceRead(tx, job, start);
-					if (!current) return;
+					if (!current) return wait(start);
 					const active = await currentKey(tx);
 					if (!active) return;
 					const mark = clock(start);
-					if (
-						mark === null ||
-						mark >= current.closesAt ||
-						!live() ||
-						(await nextProviderStart(tx, "poyo", "query", mark)) > mark
-					)
-						return;
+					if (!live()) return;
+					// The clock moved back or the span ended while the key was read.
+					if (mark === null) return wait(start, start + pollCadence.poyo.initial);
+					if (mark >= current.closesAt) return wait(mark);
+					const opens = await nextProviderStart(tx, "poyo", "query", mark);
+					if (opens > mark) return wait(mark, opens);
 					const until = mark + hold;
 					const reservation = await current.reserve(until);
 					if (!reservation) return;
@@ -176,8 +186,11 @@ export async function readSeedanceTrial(
 							),
 						() => {
 							const at = clock(mark);
-							if (at === null || at >= current.closesAt || until - at < statusTimeoutMs || !live())
+							if (!live()) return false;
+							if (at === null || at >= current.closesAt || until - at < statusTimeoutMs) {
+								wait(mark, Math.max(at ?? 0, mark + pollCadence.poyo.initial));
 								return false;
+							}
 							sent = at;
 							return true;
 						},
@@ -208,7 +221,7 @@ export async function readSeedanceTrial(
 			await protect(db, queryWindowEnd(pending.sent)).catch(() => {});
 		}
 	});
-	if (!pending) return false;
+	if (!pending) return later === undefined ? "refused" : { later };
 	const observation = await pending.reply;
 	const observed = clock(pending.sent);
 	const holdAt = observed ?? pending.sent;
@@ -221,13 +234,13 @@ export async function readSeedanceTrial(
 		throw failure.error;
 	}
 	if (until > holdAt) await installation.use((db) => recordQueryHold(db, "poyo", until));
-	if (observed === null || !live()) return true;
+	if (observed === null || !live()) return "sent";
 	const read = pending;
 	const completed = observation.kind === "observed" && observation.state === "completed";
 	const candidate = completed
 		? firstResult(job, observation, read.distinctOutput, observed)
 		: undefined;
-	if (completed && !candidate) return true;
+	if (completed && !candidate) return "sent";
 	// Poyo.ai reports no expiry today. If a later reader does, it can shorten this deadline but never extend it.
 	const capped =
 		observation.kind === "observed" &&
@@ -283,5 +296,5 @@ export async function readSeedanceTrial(
 	} catch (error) {
 		if (error !== refused) throw error;
 	}
-	return true;
+	return "sent";
 }

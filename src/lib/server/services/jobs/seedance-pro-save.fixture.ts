@@ -197,6 +197,8 @@ export async function views(f: DeliveryFixture, id: string, at: number) {
 			const batch = await jobs.batch(draft.batch);
 			expect(batch?.counts).toEqual(group.counts);
 		}
+		// A page without the Refresh button must not send anyone looking for it.
+		if (!job.canRefresh) expect(JSON.stringify(shown)).not.toMatch(/refresh/i);
 		return {
 			page: [shown.state, shown.library || jobUpdate(job)].filter(Boolean).join(" · "),
 			// What the page offers. Retry covers both a new download and a local preview.

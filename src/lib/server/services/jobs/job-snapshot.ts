@@ -1,5 +1,10 @@
 import { sql } from "drizzle-orm";
-import { jobActionsClosed, jobStatusClosed, wanStatus } from "../../db/extension-trial";
+import {
+	isOpenTrial,
+	jobActionsClosed,
+	jobStatusClosed,
+	wanStatus,
+} from "../../db/extension-trial";
 import { type FileSlotRow, readFileSlots } from "../../db/file-attempt";
 import { waitingUploadCounts } from "../../db/file-line-position";
 import { ordinaryGallery } from "../../db/gallery-ownership";
@@ -173,8 +178,9 @@ export async function summarizeSnapshot(
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
 		const trialClosed = !extensionTrial && isExtensionClaim(job);
+		const openTrial = isOpenTrial(job);
 		const statusClosed =
-			jobStatusClosed(job, extensionTrial) || (!entry && !independent.has(job.id));
+			(jobStatusClosed(job, extensionTrial) && !openTrial) || (!entry && !independent.has(job.id));
 		const closed = trialClosed || sharedClosed(job);
 		const state = entry?.state ?? null;
 		// Do not reconstruct a disputed set or Save action from the job's
@@ -192,6 +198,7 @@ export async function summarizeSnapshot(
 			entry?.delivered == null ? undefined : entry.delivered - 1,
 			{
 				statusClosed,
+				refreshClosed: openTrial,
 				extensionClosed: jobActionsClosed(job, extensionTrial),
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
 				pairRefreshAt: pair && pairs?.enabled() ? (pairRefreshAt ?? null) : undefined,
