@@ -294,6 +294,17 @@ stampedSuite("Seedance Pro submission", () => {
 		});
 	});
 
+	test("a clock that slips back for one reading still blocks the paid request", async () => {
+		await using f = await openDelivery();
+		const s = await submission(f);
+		let reads = 0;
+		s.control.now = () => (f.calls.length && ++reads === 1 ? sentAt - 1 : sentAt);
+		await withJobs(s.jobs, s.dispatch);
+		expect(f.calls).toEqual([balancePath]);
+		expect(await s.starts()).toEqual([]);
+		expect(await s.current()).toMatchObject(interrupted);
+	});
+
 	test.each([-1, created - 1])(
 		"an invalid start time %d leaves the claim for recovery",
 		async (at) => {

@@ -235,8 +235,9 @@ stampedSuite("Seedance Pro first completion", () => {
 
 	test.each([
 		["an earlier reported expiry", null, due + 7, due + 7],
+		["a reported expiry before the job's own", due + 25, due + 15, due + 15],
 		["a reported expiry past the job's own", due + 15, due + 25, due + 15],
-	])("%s sets the handoff deadline", async (_name, own, incoming, expiresAt) => {
+	])("%s yields the expected handoff deadline", async (_name, own, incoming, expiresAt) => {
 		await using f = await openDelivery();
 		const { current, change, read } = await acceptedTrial(f);
 		await change(sql`expires_at=${own}`);
@@ -268,7 +269,7 @@ stampedSuite("Seedance Pro first completion", () => {
 		{ unsupportedImageResult: true },
 		{ multipleImageResult: true },
 		{ unsupportedImageSet: true },
-	])("a completed reply contradicted by %j settles nothing", async (change) => {
+	])("a completed reply contradicted by %p settles nothing", async (change) => {
 		await using f = await openDelivery();
 		const trial = await acceptedTrial(f);
 		const sent: OriginalDelivery[] = [];

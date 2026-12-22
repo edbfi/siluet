@@ -287,7 +287,7 @@ export function createJobTracking(
 
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
-		// Defense in depth. Trial dispatch closes its own wallet. Never read a trial balance here.
+		// Defense in depth. Rejected and settled trials close their wallets elsewhere. Never read a trial balance here.
 		if (sharedVersion(job.binding) === 6) {
 			await store.finishWallet(job, null, now());
 			return;

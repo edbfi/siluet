@@ -263,6 +263,12 @@ stampedSuite("Seedance Pro status", () => {
 		await refused();
 		expect(requests).toBe(0);
 		await f.db.use((db) => db.run(sql`DELETE FROM draft_member`));
+		await f.db.use((db) =>
+			db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`),
+		);
+		await refused();
+		expect(requests).toBe(0);
+		await f.db.use((db) => db.run(sql`DELETE FROM gallery_staging`));
 		// Restored, the same row does reach the transport.
 		await read(await current(), { fixture });
 		expect(requests).toBe(1);
