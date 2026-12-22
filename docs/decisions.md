@@ -638,6 +638,8 @@ An invalid start time leaves the claim unstarted. Recovery marks it unknown. A f
 
 **Standalone Pro status in tests, 2026-12-22 (council).** Allow a direct fixture check only for an acknowledged standalone trial while its status cycle is open. Reserve the job for ten seconds from the database mark. A sent read consumes a provider start. Discard its result so a later read must observe completion again. Honor provider holds even after withdrawal. If the transaction rolls back after handoff, the start and reservation are lost. Try to hold queries for a full window and apply any longer provider hold before surfacing the error. A crash between handoff and commit or a persistent storage failure can also lose the hold. Keep this path limited to simulated requests in direct tests. No build enables it.
 
+**Pro status updates in tests, 2026-12-22 (council).** In the direct fixture, record state changes, reported credits, delays and pauses only while the signed job, reservation and key remain current. Keep provider limits even after withdrawal. Failure closes the balance interval without another request. Leave a completed response unsettled until its first Save and recovery can be recorded safely. No build enables these updates.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
