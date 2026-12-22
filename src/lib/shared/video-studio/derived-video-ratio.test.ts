@@ -102,7 +102,7 @@ test("the filter is selectableValue: a held cell is skipped and the resolution n
 	expect(
 		videoRatioFor(row, { ...options, resolution: "720p" }, { width: 6000, height: 1500 }),
 	).toBe("21:9");
-	// seedance-2's listed auto is held, so it is never selected.
+	// seedance-2 offers auto only as a choice, so it is never selected.
 	expect(match("seedance-2", ff, 3000, 2000)).toBe("4:3");
 });
 
@@ -144,4 +144,40 @@ test("with match, the ratio re-ranks after another choice, as one change", () =>
 	expect(moved.options.aspect_ratio).toBe("16:9");
 	expect(moved.changes).toEqual([{ wire: "aspect_ratio", from: "4:3", to: "16:9" }]);
 	expect(moved.options.resolution).toBe("1080p");
+});
+
+test("Seedance 2 frames never move to Auto, and a chosen Auto stays", () => {
+	for (const [model, operation] of [
+		["seedance-2", ff],
+		["seedance-2-fast", ff],
+		["seedance-2-fast", flf],
+		["seedance-2-mini", ff],
+		["seedance-2-mini", flf],
+	] as const) {
+		const row = frameRow(model, operation);
+		const { options } = createDerivedVideoDraft(row);
+		expect(options).toMatchObject({ aspect_ratio: "1:1", resolution: "720p" });
+		expect(followsVideoInput(row, "auto")).toBe(false);
+		const shape = { width: 1920, height: 1080 };
+		expect(videoRatioFor(row, options, shape)).toBe("16:9");
+		const chosen = chooseVideoOption(row, options, "aspect_ratio", "auto");
+		expect(chosen.changes).toEqual([]);
+		expect(chooseVideoOption(row, chosen.options, "resolution", "480p").options).toMatchObject({
+			aspect_ratio: "auto",
+			resolution: "480p",
+		});
+		// The same model on ToAPIs keeps its own rule.
+		const key = {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation,
+		} as const;
+		expect(followsVideoInput({ ...row, key }, "auto")).toBe(true);
+	}
+	const pair = frameRow("seedance-2", flf);
+	const { options } = createDerivedVideoDraft(pair);
+	expect(selectableValue(pair, { ...options, resolution: "720p" }, "aspect_ratio", "auto")).toBe(
+		false,
+	);
 });

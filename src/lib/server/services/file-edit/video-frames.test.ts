@@ -917,6 +917,149 @@ describe("claim and dispatch", () => {
 		]);
 	});
 
+	const seedanceAuto = {
+		aspect_ratio: "auto",
+		duration: 4,
+		generate_audio: false,
+		resolution: "720p",
+	};
+	const autoKeys = [
+		["seedance-2", ff],
+		["seedance-2-fast", ff],
+		["seedance-2-fast", flf],
+		["seedance-2-mini", ff],
+		["seedance-2-mini", flf],
+	] as const;
+	test.each(autoKeys)(
+		"%s %s sends Auto once from local frames at both exact shape limits",
+		async (model, operation) => {
+			override = (row) => row;
+			runtime = await open();
+			for (const [resolution, width, height] of [
+				["720p", 1600, 600],
+				["720p", 600, 1600],
+				["480p", 2400, 600],
+				["480p", 600, 2400],
+			] as const) {
+				const options = { ...seedanceAuto, resolution };
+				const frames = [await staged(width, height)];
+				if (operation === flf) frames.push(await staged(height, width, 2));
+				const answer = await review(body(model, frames, options));
+				const { framing } = answer.wording as { framing: string };
+				expect(framing).toStartWith(
+					"Poyo.ai does not explain Auto. BytePlus and Runway also offer this model.",
+				);
+				expect(framing).toContain(
+					operation === flf
+						? `Starting frame ${width} × ${height} px. Ending frame ${height} × ${width} px. Gallery saves`
+						: `Starting frame ${width} × ${height} px. Gallery saves`,
+				);
+				expect(framing).not.toContain("Ending frame dimensions");
+				const before = sent.videos.length;
+				const { answer: claimed } = await queueFrames(model, frames, options);
+				expect(claimed).toHaveProperty("jobId");
+				expect(sent.videos).toHaveLength(before + 1);
+				const { input } = sent.videos[before] as unknown as { input: Record<string, unknown> };
+				expect(input).toEqual({
+					prompt,
+					...options,
+					image_urls: frames.map(() => expect.stringContaining("https://files.poyo.ai/frame-")),
+					enable_safety_checker: false,
+				});
+				now += 60_000;
+			}
+		},
+	);
+
+	test("Auto states each frame of a mixed pair for what it is", async () => {
+		override = (row) => row;
+		runtime = await open();
+		const local = await staged(1600, 900);
+		const framingOf = async (frames: readonly Frame[], aspect_ratio = "auto") => {
+			const answer = await review(
+				body("seedance-2-mini", frames, { ...seedanceAuto, aspect_ratio }, {}, flf),
+			);
+			return (answer.wording as { framing: string }).framing;
+		};
+		for (const [frames, lines] of [
+			[[local, link], "Starting frame 1600 × 900 px. Ending frame is a link Siluet does not open."],
+			[[link, local], "Starting frame is a link Siluet does not open. Ending frame 1600 × 900 px."],
+			[[local, local], "Starting frame 1600 × 900 px. Ending frame 1600 × 900 px."],
+		] as const) {
+			const framing = await framingOf(frames);
+			expect(framing).toContain(`wider or taller frames. ${lines} Gallery saves`);
+			expect(framing).toContain("without saying which frame");
+			expect(framing).toContain("Siluet accepts local frames between 3:8 and 8:3.");
+			// A fixed ratio keeps the shared text.
+			expect(await framingOf(frames, "16:9")).toContain(
+				"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape.",
+			);
+		}
+	});
+
+	test.each(autoKeys)(
+		"%s %s refuses a frame past the limit on Auto at Review and at the claim",
+		async (model, operation) => {
+			override = (row) => row;
+			runtime = await open();
+			const { stages, files } = runtime;
+			const inspect = stages.reviewAll;
+			const good = await staged(900, 900, 3);
+			for (const [resolution, width, height] of [
+				["720p", 1602, 600],
+				["720p", 600, 1602],
+				["480p", 2406, 600],
+				["480p", 600, 2406],
+			] as const) {
+				const options = { ...seedanceAuto, resolution };
+				const bad = await staged(width, height, 4);
+				const cases =
+					operation === ff
+						? [[bad]]
+						: [
+								[bad, good],
+								[good, bad],
+								[bad, link],
+								[link, bad],
+							];
+				for (const frames of cases) {
+					const position = frames.indexOf(bad) + 1;
+					const refusal = {
+						error: "frame-shape" as const,
+						position,
+						width,
+						height,
+						tier: resolution,
+						message: expect.stringContaining(
+							position === 1 ? "accepts a starting frame" : "accepts an ending frame",
+						),
+					};
+					expect(await review(body(model, frames, options))).toEqual(refusal);
+					// An earlier Review saw a valid size. The claim reads the stage again.
+					stages.reviewAll = async (...args) => {
+						const result = await inspect(...args);
+						if ("reviewed" in result)
+							for (const mode of result.reviewed)
+								if (mode.descriptor.handle === bad.handle)
+									Object.assign(mode, { width: 900, height: 900 });
+						return result;
+					};
+					const click = await reviewClick(model, frames, options);
+					stages.reviewAll = inspect;
+					expect(
+						await files.frames.submit(scope, parsed({ ...click, acceptTerms: true }, "submit")),
+					).toEqual(refusal);
+					// A fixed ratio still checks the starting frame alone.
+					if (position === 2)
+						expect(
+							await review(body(model, frames, { ...options, aspect_ratio: "16:9" })),
+						).toHaveProperty("token");
+				}
+			}
+			expect([uploads, posts]).toEqual([0, 0]);
+		},
+	);
+
 	test("Kling 4.5 checks each oriented size at Review and again under the claim", async () => {
 		override = (row) => row;
 		runtime = await open();

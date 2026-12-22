@@ -1,11 +1,11 @@
 import type { StageDescriptor } from "../../../../../shared/image-studio/file-edit";
 import { videoRatioFor } from "../../../../../shared/video-studio/derived-video";
 import { h3LocalReferenceRisk } from "../../../../../shared/video-studio/h3-local-references";
-import { isKling45 } from "../../../../../shared/video-studio/kling45";
 import { isPoyoKling4 } from "../../../../providers/poyo/catalog/video/kling4";
 import type { StageMode } from "../../../media-staging/stages";
 import type { FileScope } from "../../draft-review";
 import {
+	checksBothFrames,
 	frameFileLabels,
 	framePreview,
 	type StagedVideoRequest,
@@ -32,7 +32,7 @@ export function renewFrames(
 		pendingStart && row.frames ? { endingLink: live.slots[1]?.kind === "url" } : undefined;
 	if (pending && pendingFrame) pending.unresolved.push("starting frame dimensions");
 	if (
-		(isPoyoKling4(row.key) || isKling45(row.key)) &&
+		(isPoyoKling4(row.key) || checksBothFrames(row, resolved.body.input)) &&
 		live.slots[1]?.kind === "file" &&
 		pending?.handles.has(live.slots[1].stage.handle)
 	)
@@ -44,7 +44,9 @@ export function renewFrames(
 	)
 		pending.unresolved.push("aspect ratio");
 	const frame = row.frames && !pendingStart ? startSize(live, modes) : undefined;
-	const shape = tier ? stagedFrameRefusal(row, tier, live, modes, pending?.handles) : null;
+	const shape = tier
+		? stagedFrameRefusal(row, resolved.body.input, tier, live, modes, pending?.handles)
+		: null;
 	if (shape) return shape;
 	const reviewed = withStages(
 		live,

@@ -238,6 +238,12 @@ Keep Kling 4.5 Preview Auto held at both tiers. [Kling](https://kling.ai/documen
 
 Keep Seedance 2 and 2.5 text Auto held. Their approved 1080p settings bind the whole row, so adding a choice would withdraw them until each approval is reissued.
 
+### Seedance 2 frame Auto on Poyo.ai
+
+**2026-12-22 (council).** Sources may disagree about Auto if every outcome they describe fits Gallery. Apply this to [five Poyo.ai keys](SPEC-catalog-engine.md#seedance-2-starting-frame-auto-on-poyoai) only: the `seedance-2` starting frame, and the starting frame and pair on `seedance-2-fast` and `seedance-2-mini`, at 480p and 720p. BytePlus picks a listed ratio from the starting frame. Runway keeps a frame’s shape. Poyo.ai explains neither, so Review gives both and predicts nothing. Auto stays an explicit choice because Siluet cannot say what it will do.
+
+The 19 December decision on the `seedance-2` pair stands. Auto stays off there until the owner decides whether links Siluet cannot check may use it.
+
 ### Hailuo 2.3 first frames on Poyo.ai
 
 **2026-12-21.** Apply the [named host rule](#owner-decisions-2026-12-10) to [Hailuo 2.3](SPEC-catalog-engine.md#poyoai-hailuo-23-first-frames) at 768p. Poyo.ai names the starting image and omits the output shape. Leonardo describes the same model at both lengths and ties framing to that image. Neither its examples nor its AUTO setting predicts exact Poyo.ai pixel dimensions. Use the input-following limit and keep 1080p held.

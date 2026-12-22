@@ -219,6 +219,29 @@ export const videoRules: readonly ReviewedRule[] = [
 			}),
 		),
 	),
+	// Frame modes keep the same start (decisions, "Seedance 2 frame Auto on Poyo.ai").
+	...(
+		[
+			["seedance-2", seedance2, [ff]],
+			["seedance-2-fast", seedance2, frames],
+			["seedance-2-mini", seedance2Mini, frames],
+		] as const
+	).flatMap(([model, schemaSha256, operations]) =>
+		sources.map(
+			(source): ReviewedRule => ({
+				id: `${model}-frame-ratio-${source}`,
+				model,
+				operations: [...operations],
+				source,
+				schemaSha256,
+				field: "aspect_ratio",
+				constructs: [],
+				quote: "Optional output video aspect ratio.",
+				preselect: "1:1",
+				check: () => null,
+			}),
+		),
+	),
 	...sources.map(
 		(source): ReviewedRule => ({
 			id: `happy-horse-prompt-${source}`,

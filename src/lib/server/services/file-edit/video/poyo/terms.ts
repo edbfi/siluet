@@ -14,6 +14,7 @@ import { isMuseVideoStart } from "../../../../../shared/video-studio/muse-video"
 import { localFrameLimits } from "../../../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../../../shared/video-studio/save-profile";
+import { usesSeedance2FrameAuto } from "../../../../../shared/video-studio/seedance2-auto";
 import { isPoyoKling4 } from "../../../../providers/poyo/catalog/video/kling4";
 import {
 	type ReviewManualPins,
@@ -27,7 +28,12 @@ import { requiresAcknowledgement } from "../../../queue/acknowledgement";
 import { statements } from "../../../queue/derived-video";
 import type { derivedVideoWording } from "../../../queue/derived-video/review";
 import type { CheckedFrame, DerivedVideoWording } from "../../../queue/derived-video/review/common";
-import { pendingFrameStatement } from "../../../queue/derived-video/review/poyo/frames";
+import {
+	type FrameState,
+	frameStateLine,
+	pendingFrameStatement,
+	seedance2AutoFraming,
+} from "../../../queue/derived-video/review/poyo/frames";
 import { closedAbsentProblem } from "../../../queue/video";
 import { signedSlots } from "../../accepted-binding";
 import { matchesCleaning } from "../../staged-files";
@@ -71,16 +77,21 @@ export function poyoReviewTerms(
 		const wording = videoWording(row, body.input, frame);
 		if (isPoyoKling4(row.key) || isKling45(row.key) || isMuseVideoStart(row.key)) {
 			const sizes = live.handles.flatMap(({ positions, stage }, index) =>
-				positions.map((position) => {
-					const role = position === 1 ? "Starting" : "Ending";
-					const { width, height } = modes[index];
-					return pending?.has(stage.handle)
-						? `${role} frame dimensions pending.`
-						: `${role} frame ${width} × ${height} px.`;
-				}),
+				positions.map((position) =>
+					frameStateLine(position, pending?.has(stage.handle) ? "pending" : modes[index]),
+				),
 			);
 			if (isKling45(row.key) || isMuseVideoStart(row.key)) sizes.push(localFrameLimits);
 			return { ...wording, framing: [wording.framing, ...sizes].join(" ") };
+		}
+		const tier = body.input.resolution;
+		if (usesSeedance2FrameAuto(row.key, body.input) && typeof tier === "string") {
+			const states = live.slots.map((_, slot): FrameState => {
+				const index = live.handles.findIndex(({ positions }) => positions.includes(slot + 1));
+				if (index < 0) return "link";
+				return pending?.has(live.handles[index].stage.handle) ? "pending" : modes[index];
+			});
+			return { ...wording, framing: seedance2AutoFraming(row, tier, states) };
 		}
 		return pendingFrame
 			? {

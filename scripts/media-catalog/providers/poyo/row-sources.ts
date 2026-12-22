@@ -1,4 +1,5 @@
 import { flashGrid } from "../../../../src/lib/server/providers/poyo/catalog/frames/flash-text";
+import { runwayInputs } from "../../../../src/lib/server/providers/poyo/catalog/frames/seedance2-frames";
 import {
 	type OutputNote,
 	outputNotes,
@@ -129,6 +130,7 @@ export type RowSources = {
 const fullPages = [
 	...pageReviews.pages,
 	flashGrid,
+	runwayInputs,
 	hailuoHost,
 	klingTurboManual,
 	klingTurboHost,

@@ -109,6 +109,8 @@ export type DerivedRow = {
 	countHeld?: true;
 	/** Text Auto binds both schemas and every guide behind its limits. */
 	textAuto?: true;
+	/** Seedance 2 frame Auto binds both schemas and every guide that describes it. */
+	frameAuto?: true;
 	model: string;
 	media: string;
 	route: string;
