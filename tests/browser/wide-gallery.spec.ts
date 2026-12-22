@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startProviderFixtures } from "../fixtures/provider-connections";
+import { seedanceProClips } from "../fixtures/video/seedance-pro";
 import { fileIdentity } from "../fixtures/video/text-frame-mp4";
 import { wideClips } from "../fixtures/video/wide-preview";
 import { restrictToStudio } from "./gallery-capture-session";
@@ -16,16 +17,19 @@ import {
 import { test } from "./studio-test";
 import { decoderSupport, wideRun } from "./wide-qualification";
 
-// Use 1 for playback only. Run each padded orientation separately for peak RSS.
-// SILUET_WIDE_PREVIEW=landscape bun run --bun test:browser tests/browser/wide-gallery.spec.ts --workers=1
-// SILUET_WIDE_PREVIEW=portrait bun run --bun test:browser tests/browser/wide-gallery.spec.ts --workers=1
+// Use 1 for HappyWan playback only. Run each padded clip separately for peak RSS, by orientation
+// and length: landscape-46, portrait-46, and landscape-11 and portrait-11 for Seedance Pro.
+// SILUET_WIDE_PREVIEW=landscape-46 bun run --bun test:browser tests/browser/wide-gallery.spec.ts --workers=1
 const mode = process.env.SILUET_WIDE_PREVIEW;
-const isolated = mode === "landscape" || mode === "portrait";
+const { landscape, portrait } = seedanceProClips;
+const nameOf = ({ width, height, seconds }: { width: number; height: number; seconds: number }) =>
+	`${width > height ? "landscape" : "portrait"}-${seconds}`;
+const padded = [...wideClips, landscape, portrait].filter(({ seconds }) => seconds !== 45);
+const [measured] = padded.filter((clip) => nameOf(clip) === mode);
+const isolated = !!measured;
 test.skip(!isolated && mode !== "1", "Offline wide preview qualification only");
-for (const clip of wideClips) {
+for (const clip of measured ? [measured] : wideClips) {
 	const { width, height, seconds, sha256 } = clip;
-	if (isolated && (seconds !== 46 || (width > height ? "landscape" : "portrait") !== mode))
-		continue;
 	test(`Gallery plays ${width} × ${height} for ${seconds}s without a provider key`, async ({
 		browser,
 		browserName,

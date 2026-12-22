@@ -1,18 +1,23 @@
-// Runs the HappyWan pair journeys beside the local MP4 ones on Linux. Neither group records memory
-// or timings, and qualify.sh runs nothing else meanwhile. Never add a measured journey here.
+// Runs the HappyWan pair and Seedance Pro journeys beside the local MP4 ones on Linux. Neither
+// group records memory or timings, and qualify.sh runs nothing else meanwhile. Never add a
+// measured journey here.
 import { ok, strictEqual } from "node:assert";
 import { closeSync, openSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkPairJourneys, pairJourneys } from "./pair-journeys";
+import { checkGuardedJourneys, guardedJourneys } from "./guarded-journeys";
 
 const [commit, ...engines] = Bun.argv.slice(2);
 strictEqual(process.platform, "linux");
 strictEqual(commit, process.env.GITHUB_SHA);
 strictEqual(commit, (await Bun.$`git rev-parse HEAD`.text()).trim());
 ok(engines.length, "Pass the installed browsers for the MP4 journeys.");
-for (const name of ["SILUET_WIDE_CANDIDATE", "SILUET_PAIR_CANDIDATE"])
+for (const name of [
+	"SILUET_WIDE_CANDIDATE",
+	"SILUET_PAIR_CANDIDATE",
+	"SILUET_SEEDANCE_PRO_CANDIDATE",
+])
 	ok(process.env[name], `${name} must name the archive built by qualify-wide.ts.`);
 
 const scratch = await mkdtemp(join(tmpdir(), "journeys-"));
@@ -60,31 +65,31 @@ const playwright = (files: string[], projects: string[], reporter: string, outpu
 	`--output=test-results/${output}`,
 ];
 
-async function pairs() {
+async function guarded() {
 	const polling = join(scratch, "pair-poll-candidate");
-	const report = join(scratch, "pairs.json");
+	const report = join(scratch, "guarded.json");
 	const log = join(scratch, "pairs.log");
 	await mkdir(polling);
 	const builder = "tests/browser/prepare-capture-fixture-build.ts";
 	await run("Pair polling build", [builder, polling, commit, "pair-poll-candidate"], {}, log);
-	const files = Object.keys(pairJourneys);
+	const files = Object.keys(guardedJourneys);
 	await run(
-		"Pair journeys",
-		[...playwright(files, ["chromium"], "list,json", "pair-journeys"), "--retries=0"],
+		"Guarded journeys",
+		[...playwright(files, ["chromium"], "list,json", "guarded-journeys"), "--retries=0"],
 		{
 			SILUET_PAIR_POLL_CANDIDATE: polling,
 			SILUET_WIDE_TREE: (await Bun.$`git rev-parse HEAD^{tree}`.text()).trim(),
 			PLAYWRIGHT_JSON_OUTPUT_NAME: report,
 		},
-		join(scratch, "pair-journeys.log"),
+		join(scratch, "guarded-journeys.log"),
 	);
-	checkPairJourneys(await Bun.file(report).json());
+	checkGuardedJourneys(await Bun.file(report).json());
 }
 
 try {
 	const mp4 = playwright(["seedance-local-mp4.spec.ts"], engines, "list", "mp4-production");
 	// Let both finish, so one failure still shows the other's result.
-	const results = await Promise.allSettled([run("MP4 journeys", mp4, {}), pairs()]);
+	const results = await Promise.allSettled([run("MP4 journeys", mp4, {}), guarded()]);
 	const failures = results.flatMap((result) =>
 		result.status === "rejected" ? [result.reason] : [],
 	);

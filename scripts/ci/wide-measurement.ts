@@ -1,5 +1,6 @@
 import { deepStrictEqual, ok, partialDeepStrictEqual, strictEqual } from "node:assert";
 import { pairJpegPins } from "../../tests/fixtures/video/pair-jpegs";
+import { seedanceProClips } from "../../tests/fixtures/video/seedance-pro";
 import { wideClips } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
 import { checkWidePeak } from "./wide-memory";
@@ -7,21 +8,33 @@ import { checkWideMixed } from "./wide-mixed";
 import { positiveDuration, positiveInteger } from "./wide-numbers";
 import type { wideSource } from "./wide-source";
 
-type Clip = (typeof wideClips)[number];
+// The 11 s Pro extremes join the 45 s and 46 s HappyWan clips.
+const proClips = [seedanceProClips.landscape, seedanceProClips.portrait] as const;
+type Clip = (typeof wideClips)[number] | (typeof seedanceProClips)["landscape" | "portrait"];
 type Row = Record<string, unknown>;
 const orientation = ({ width, height }: Clip) => (width > height ? "landscape" : "portrait");
+// Every extreme carries all limits together. The 45 s clips only show that ordinary shapes play.
+const extreme = ({ seconds }: Clip) => seconds !== 45;
+// Samples in 60 fps video and in 960-sample AAC at 48 kHz.
+const samples = {
+	11: { videoSamples: 660, audioSamples: 567 },
+	45: undefined,
+	46: { videoSamples: 2760, audioSamples: 2317 },
+};
 
 export function wideCases(engine: string) {
 	const extremes = wideClips.filter(({ seconds }) => seconds === 46);
 	return [
-		...wideClips.map(
+		...[...wideClips, ...proClips].map(
 			(clip) =>
 				({
 					file: "wide-gallery.spec.ts",
 					prefix: "GALLERY-WIDE-PLAYBACK",
 					clip,
 					title: `Gallery plays ${clip.width} × ${clip.height} for ${clip.seconds}s without a provider key`,
-					env: { SILUET_WIDE_PREVIEW: clip.seconds === 46 ? orientation(clip) : "1" },
+					env: {
+						SILUET_WIDE_PREVIEW: extreme(clip) ? `${orientation(clip)}-${clip.seconds}` : "1",
+					},
 				}) as const,
 		),
 		...extremes.map(
@@ -44,6 +57,20 @@ export function wideCases(engine: string) {
 							build: "shared-video",
 							mode: orientation(clip),
 							title: `Wide automatic Save ${orientation(clip)}`,
+							env: { SILUET_WIDE_SAVE: "1" },
+						}) as const,
+				)
+			: []),
+		...(engine === "chromium"
+			? proClips.map(
+					(clip) =>
+						({
+							file: "seedance-pro-save.spec.ts",
+							prefix: "GALLERY-WIDE-SAVE",
+							clip,
+							build: "seedance-pro-candidate",
+							mode: orientation(clip),
+							title: `Seedance Pro automatic Save ${orientation(clip)}`,
 							env: { SILUET_WIDE_SAVE: "1" },
 						}) as const,
 				)
@@ -162,7 +189,7 @@ function playback(data: Row, engine: string) {
 function checkPlayback(data: Row, clip: Clip, engine: string) {
 	deepStrictEqual(data.clip, clip);
 	const played = playback(data, engine) === "frame presented";
-	if (clip.seconds === 46)
+	if (extreme(clip))
 		checkWidePeak(
 			`${played ? "playback" : "refusal"}.${orientation(clip)}.browser`,
 			browserPeak(data.browserRSS),
@@ -244,8 +271,7 @@ export function checkWideJourney(
 			...journey.clip,
 			bytes,
 			moovBytes: 4 * 2 ** 20,
-			videoSamples: 2760,
-			audioSamples: 2317,
+			...samples[journey.clip.seconds],
 		});
 	if (
 		journey.prefix === "GALLERY-PAIR-SAVE" ||
@@ -312,6 +338,8 @@ export function checkWideJourney(
 	checkWidePeak(`save.${journey.mode}.server`, data.serverPeakBytes);
 	strictEqual(browserName, "chromium");
 	strictEqual(data.viewing, "frame presented");
-	deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: 1, balance: 3 });
+	// Pro never reads the closing balance.
+	const balance = journey.build === "seedance-pro-candidate" ? 2 : 3;
+	deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: 1, balance });
 	ok(positiveDuration(data.saveElapsedMs));
 }

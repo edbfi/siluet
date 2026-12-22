@@ -8,7 +8,10 @@ import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-install
 import { saveIntentStore } from "../../src/lib/server/db/save-intent";
 import { galleryStorage } from "../../src/lib/server/services/gallery/storage";
 import { verifyImage } from "../../src/lib/server/services/gallery/verify-image";
-import { happyWanPreviewTrial } from "../../src/lib/server/services/video-media/limits";
+import {
+	happyWanPreviewTrial,
+	seedanceProPreviewTrial,
+} from "../../src/lib/server/services/video-media/limits";
 import { verifyVideoFile } from "../../src/lib/server/services/video-media/verify-video";
 import { largeProfile } from "../../src/lib/shared/gallery/limits";
 import type { GalleryFixture } from "../fixtures/gallery-bounds";
@@ -25,6 +28,7 @@ export async function savedMedia(
 	png67?: GalleryFixture,
 	wide?: Parameters<typeof writeWideClip>[1],
 ) {
+	const pro = wide?.seconds === 11;
 	const db = await openRuntimeInstallation(directory);
 	try {
 		await providerStore(db).save("poyo", providerFixtureKeys.poyo, Date.now(), true, 0);
@@ -39,10 +43,16 @@ VALUES (${id},${id},'poyo',1,'{}','completed',${model},${operation},0,120000,0)`
 			expect(await saveIntentStore(db).claim(id, token, Date.now())).toBeTruthy();
 			return { id, token };
 		};
-		const { id, token } = await claim(wide ? "happywan" : "h3-max", "text-to-video");
+		const { id, token } = await claim(
+			pro ? "seedance-1.0-pro" : wide ? "happywan" : "h3-max",
+			"text-to-video",
+		);
 		const path = join(directory, "saved.mp4");
 		const fixture = wide ? await writeWideClip(path, wide) : await smallClip(path);
-		const info = await verifyVideoFile(path, wide ? happyWanPreviewTrial : 15);
+		const info = await verifyVideoFile(
+			path,
+			pro ? seedanceProPreviewTrial : wide ? happyWanPreviewTrial : 15,
+		);
 		expect(
 			await galleryStorage(db).publishVideo(id, path, token, {
 				...info,
