@@ -588,8 +588,10 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			const candidate =
 				!withholdOutput && completed && isRecord(media) && media.type === "video" ? soleItem : null;
 			// Exclude echoes before either Jobs link extraction or Gallery delivery.
+			// Elsewhere only a job that signed its clips or sounds can name one. Its reader stays the same.
+			const signedMedia = !guarded && !!submittedFile;
 			const item =
-				(strictHappyWan || extension) && candidate
+				(strictHappyWan || extension || signedMedia) && candidate
 					? sharedOutput(candidate, distinctOutput)
 					: guarded && candidate
 						? frameOutput(candidate, distinctOutput, extReference)
@@ -641,7 +643,8 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				candidate !== item &&
 				(rejectedOutput || !resultLinkUrl(resultUrl));
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput || rejectedEcho;
-			const returnedInput = guarded && !!candidate && !!submittedFile?.(candidate.url);
+			const returnedInput =
+				(guarded || signedMedia) && !!candidate && !!submittedFile?.(candidate.url);
 			const billing = videoBilling(result.billing);
 			const tokens =
 				(extReference || strictEdit || extension || seedanceFrame || seedanceText) &&
@@ -655,7 +658,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				...(happyExtension && happyWanUsage(result.usage)),
 				...(unsupportedVideoResult && { unsupportedVideoResult: true as const }),
 				...(returnedInput && { returnedInput: true as const }),
-				...(guarded &&
+				...((guarded || signedMedia) &&
 					candidate &&
 					submittedFile?.(candidate.fallback_url) && { returnedBackup: true as const }),
 				state,

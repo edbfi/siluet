@@ -158,6 +158,7 @@ export function extensionDispatch(
 		slots: live.slots,
 		files: live.files,
 		video: "toapis",
+		save: save.seconds,
 		matchesExtension: (draft, body) => {
 			const [slot] = draft.slots;
 			if (slot?.kind !== "file" || draft.credentialRevision !== revision || !valid()) return false;

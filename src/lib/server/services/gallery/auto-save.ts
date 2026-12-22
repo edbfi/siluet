@@ -414,7 +414,7 @@ export function createAutoSave(
 				? extensionDistinctOutput(job, await installation.use(availableReviewSignerIn), "transfer")
 				: guard?.output;
 			const submitted = guard?.submittedFile;
-			const links = output && (await linkGuard.guard(job, output, submitted));
+			const links = output && (await linkGuard.guard(job, output, submitted, delivery.url));
 			if (extension || delivery.guardedInput) {
 				const withheld = links?.refuses(delivery.url);
 				if (withheld) throw withheld;
@@ -1027,8 +1027,10 @@ export function createAutoSave(
 	}
 
 	// Only a job with guarded inputs passes its row, and only its links can lead to one.
-	const failureReason = async (target: string | ImageJob) =>
-		typeof target === "string" ? undefined : linkGuard.failureReason(target);
+	const failureReason = async (target: string | ImageJob, delivery?: ResultDelivery) =>
+		typeof target === "string"
+			? undefined
+			: linkGuard.failureReason(target, delivery && "fallback" in delivery ? delivery : undefined);
 
 	async function deferFailure(
 		target: string | ImageJob,
@@ -1038,7 +1040,7 @@ export function createAutoSave(
 		delivery?: ResultDelivery,
 	) {
 		if (tries + 1 >= saveTryLimit) {
-			const reason = await failureReason(target);
+			const reason = await failureReason(target, delivery);
 			await saves.hold(target, token, "failed", failedAt, saveTryLimit, reason);
 			return false;
 		}

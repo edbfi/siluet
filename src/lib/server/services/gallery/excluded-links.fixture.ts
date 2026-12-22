@@ -38,12 +38,25 @@ export const guardedOperations = {
 	"ToAPIs HappyWan frame": toapis("happywan", "first-frame-to-video"),
 	"Poyo.ai HappyWan frame": poyoKey("happywan", "first-frame-to-video"),
 	"ToAPIs HappyWan text": toapis("happywan", "text-to-video"),
+	"ToAPIs Mini clips": toapis("seedance-2-mini", "video-reference-to-video"),
+	"ToAPIs Mini images and audio": toapis("seedance-2-mini", "multimodal-reference-to-video"),
 } as const;
 export type GuardedOperation = keyof typeof guardedOperations;
 /** These share the records above but send no input, so no result can lead back to one. */
 export const textOperations = ["ToAPIs Wan 2.6 text", "ToAPIs HappyWan text"] as const;
 
+/** These name a returned clip or sound by its file, whatever its signature. */
+export const clipOperations = ["ToAPIs Mini clips", "ToAPIs Mini images and audio"] as const;
+
 export const input = "https://inputs.example.com/a.png?sig=input";
+/** The links each clip operation sends. The last one is a clip, or a file sent as a sound. */
+export const clipInputs = {
+	"ToAPIs Mini clips": [
+		"http://inputs.example.com/first.mp4?sig=1",
+		"https://inputs.example.com/take.mp4?sig=input#t=2",
+	],
+	"ToAPIs Mini images and audio": [input, "https://inputs.example.com/take.mp4?sig=input"],
+} as const;
 const taskId = "tsk_vid_guarded";
 export const mp4 = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 export const gone = () => new Response(null, { status: 404 });
@@ -66,7 +79,9 @@ export async function guardedJob(
 	let installation = await openRuntimeInstallation(directory);
 	const posts: Record<string, unknown>[] = [];
 	const transfers: string[] = [];
-	let links: { url: string; fallback_url?: string } = { url: "https://cdn.example.net/unset.mp4" };
+	let links: { url: string; fallback_url?: string } = {
+		url: "https://cdn.example.net/unset.mp4",
+	};
 	let media: (url: string) => Response | Promise<Response> = gone;
 	let admitted: (() => Promise<unknown>) | undefined;
 	await providerStore(installation).save("poyo", "fixture-key", now, false, 0);
@@ -74,6 +89,7 @@ export async function guardedJob(
 		"seedance-2.5-ext",
 		"wan2.6",
 		"happywan",
+		"seedance-2-mini",
 	]);
 
 	async function open() {
@@ -152,23 +168,30 @@ export async function guardedJob(
 
 	const row = derivedVideoRows.row(key);
 	if (!row) throw new Error("Missing row.");
-	const queue = await createDerivedVideoQueue(
-		installation,
-		createVideoAccess(installation, providerStore(installation)),
-		(...sent) => runtime.jobs.dispatchVideo(...sent),
-		{
-			now: () => now,
-			feeds: async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
-		},
-	);
+	const openQueue = () =>
+		createDerivedVideoQueue(
+			installation,
+			createVideoAccess(installation, providerStore(installation)),
+			(...sent) => runtime.jobs.dispatchVideo(...sent),
+			{
+				now: () => now,
+				feeds: async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
+			},
+		);
+	const queue = await openQueue();
+	const sent = name in clipInputs ? clipInputs[name as keyof typeof clipInputs] : [input];
+	const sound = key.operation === "multimodal-reference-to-video";
 	const value = {
 		operationKey: key,
-		draft: createDerivedVideoDraft(
-			row,
-			"A calm sea",
-			row.frames && [input],
-			row.references && [input],
-		),
+		draft: {
+			...createDerivedVideoDraft(
+				row,
+				"A calm sea",
+				row.frames && [input],
+				row.references && sent.slice(0, sound ? -1 : undefined),
+			),
+			...(sound && { referenceAudio: sent.at(-1) }),
+		},
 		count: 1,
 		retryLimit: 0,
 		acceptUnknown: false,
@@ -200,6 +223,8 @@ export async function guardedJob(
 		get installation() {
 			return installation;
 		},
+		/** Send the accepted Queue click again. */
+		replay: async () => (await openQueue()).submit("owner", click),
 		/** What the provider returns, and what each address then serves. */
 		serve(next: typeof links, respond: typeof media) {
 			links = next;
@@ -290,8 +315,8 @@ export async function guardedJob(
 		async state() {
 			const job = (await runtime.jobs.list()).find((entry) => entry.id === id);
 			if (!job) throw new Error("Missing job.");
-			const { library, message, retryable, billing } = job;
-			return { library, message, retryable, billing };
+			const { library, message, retryable, billing, inputUnverified } = job;
+			return { library, message, retryable, billing, ...(inputUnverified && { inputUnverified }) };
 		},
 		shown: async (role: "primary" | "alternate" = "primary") =>
 			(

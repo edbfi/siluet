@@ -174,6 +174,7 @@ export function miniWavSend(
 		slots: live.slots,
 		files: live.files,
 		video: "toapis",
+		save: row.save?.seconds ?? null,
 		build,
 		accepts: (slot, url) => slot === position && build([...images, url]) !== null,
 	};

@@ -462,6 +462,7 @@ async function waitingFlash() {
 	const claim = prepareClaim(scope, draft, {
 		input: { provider: "toapis" },
 		video: "toapis",
+		save: 15,
 		slots: [slot],
 		files: [{ position: 1, stage }],
 		accepts: () => true,

@@ -13,6 +13,7 @@ import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
 import { mediaFile } from "../services/queue/contracts/media-file";
+import { needsMediaProof } from "../services/queue/contracts/media-input";
 import { protectsPoyoInput, videoInputGuard } from "../services/queue/contracts/poyo-input";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
@@ -101,6 +102,7 @@ export const tracksRedirects = (job: ImageJob) =>
 	isSharedOriginal(job.id) ||
 	protectsPoyoInput(job) ||
 	isExtMediaJob(job) ||
+	needsMediaProof(job) ||
 	isWan26Generation(videoKey(job));
 
 // A text request without audio sends nothing a result could lead back to. Save has authenticated
@@ -154,10 +156,18 @@ function recordsRedirects(stored: string) {
 	}
 }
 
-// Seedance 2.5 Ext's mixed requests exclude a redirector whatever its signature. Every other
-// operation keeps the query.
+/** Jobs that name a returned clip or sound by its file, whatever its signature. */
+export const comparesFiles = (job: ImageJob) => isExtMixedJob(job) || needsMediaProof(job);
+
+// They also exclude a redirector whatever its signature. Every other operation keeps the query.
 const redirectDigest = (keys: Keys, url: string, job?: ImageJob) =>
-	keys.digest(job && isExtMixedJob(job) ? mediaFile(new URL(url)) : wanMediaAddress(new URL(url)));
+	keys.digest(job && comparesFiles(job) ? mediaFile(new URL(url)) : wanMediaAddress(new URL(url)));
+
+/** Remember that this primary's backup was withheld, within the usual bound. */
+function noteBackup(history: AddressHistory, keys: Keys, primary: string, job: ImageJob) {
+	const noted = new Set(history.returnedWith).add(redirectDigest(keys, primary, job));
+	return { returnedWith: [...noted].slice(-32) };
+}
 
 function blocked(history: History, keys: Keys, url: string, job: ImageJob) {
 	return !Array.isArray(history) && history.redirects?.includes(redirectDigest(keys, url, job));
@@ -488,6 +498,7 @@ async function excludeRedirects(
 	urls: readonly string[],
 	closeItem: boolean,
 	returnedInput: boolean,
+	primary: string | undefined,
 ) {
 	// Save can learn of a redirect after the job row changed. The window
 	// authenticates the original task and binding for this denial-only write.
@@ -538,6 +549,7 @@ async function excludeRedirects(
 		...history,
 		redirects: [...redirects],
 		...(returned.size && { returned: [...returned] }),
+		...(returnedInput && primary && noteBackup(history, keys, primary, job)),
 	});
 	await sealWindow(tx, job.id, window, keys);
 }
@@ -550,6 +562,8 @@ export async function blockWanRedirects(
 	urls: readonly string[],
 	role: Slot["role"] = "primary",
 	returnedInput = false,
+	/** The primary whose backup led there. */
+	primary?: string,
 ): Promise<void> {
 	if (!urls.length || !tracksRedirects(job)) return;
 	// A disclosure may already be queued on the installation connection.
@@ -561,6 +575,7 @@ export async function blockWanRedirects(
 			urls,
 			role === "primary" && isExtensionClaim(job),
 			returnedInput,
+			primary,
 		);
 	} catch {
 		finish(limit(job).deadline);
@@ -575,11 +590,12 @@ async function persistWanRedirects(
 	urls: readonly string[],
 	closeItem: boolean,
 	returnedInput: boolean,
+	primary: string | undefined,
 ) {
 	await installation.use(async (db) => {
 		try {
 			await db.transaction(
-				(tx) => excludeRedirects(tx, installation, job, urls, closeItem, returnedInput),
+				(tx) => excludeRedirects(tx, installation, job, urls, closeItem, returnedInput, primary),
 				{ behavior: "immediate" },
 			);
 		} catch {
@@ -608,7 +624,7 @@ export async function redirectExclusions(installation: Installation, job: Result
 		excludes: () => false,
 		returned: () => false,
 		recorded: false,
-		returnedInput: false,
+		returnedBackup: () => false,
 	};
 	if (!checksExclusions(job)) return none;
 	const { window, closed } = await installation.use(async (db) => {
@@ -638,8 +654,9 @@ export async function redirectExclusions(installation: Installation, job: Result
 	return {
 		excludes: (url: string) => !!blocked(history, keys, url, job),
 		returned: (url: string) => !!history.returned?.includes(redirectDigest(keys, url, job)),
-		recorded: !!history.redirects?.length || !!history.returnedBackup,
-		returnedInput: !!history.returned?.length || !!history.returnedBackup,
+		recorded: !!history.redirects?.length,
+		returnedBackup: (primary: string) =>
+			!!history.returnedWith?.includes(redirectDigest(keys, primary, job)),
 	};
 }
 
@@ -798,9 +815,15 @@ export function resultLinkStore(
 					: pair
 						? { entries: [], firstObservedAt: observedAt }
 						: [];
-				const noted: History = observation.returnedBackup
-					? { ...historyFields(priorHistory), returnedBackup: true }
-					: priorHistory;
+				const primary =
+					observation.returnedBackup && observation.links.find((link) => link.role === "primary");
+				const noted: History =
+					primary && safeUrl(primary.url)
+						? {
+								...historyFields(priorHistory),
+								...noteBackup(historyFields(priorHistory), keys, primary.url, job),
+							}
+						: priorHistory;
 				const heads: Heads = signed ? JSON.parse(prior.heads) : {};
 				if (
 					pair &&

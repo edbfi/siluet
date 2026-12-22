@@ -39,6 +39,7 @@ import { createDraftBatches } from "./draft-batches";
 import { parseMiniMp4 } from "./mini-mp4";
 import { projectPending } from "./pending";
 import { createFileQueue, type FileQueue, type FileQueueOptions } from "./queue";
+import { completeFileJob, returnedMessage } from "./video-recovery.fixture";
 
 const key = { ...miniTextKey, operation: "video-reference-to-video" } as const;
 const owner = { owner: "creator", session: "mini-mp4-queue" };
@@ -473,5 +474,27 @@ test.each([{ clean: true }, { clean: false }])(
 		])
 			expect(recorded).not.toContain(secret);
 		expect(endpoints).toEqual([upload, upload, submit]);
+	},
+);
+
+test.each([true, false])(
+	"an uploaded MP4 returned as the result is not saved (returned: %s)",
+	async (returned) => {
+		const scheduled = Promise.withResolvers<ImageJob>();
+		const api = await queue({}, scheduled.resolve);
+		const { accepted, click } = await reviewed(api, scope(1), await stage(m2Clip()));
+		const submitted = request(click, "submit");
+		const queued = await api.submit(accepted, submitted);
+		const job = await scheduled.promise;
+		const url = returned
+			? hosted(1).replace("sig=private-upload", "sig=again")
+			: "https://files.example.org/result.mp4";
+		expect(await completeFileJob(db, job, now(), url)).toEqual(
+			returned
+				? { library: "unsupported", message: returnedMessage, downloads: 0 }
+				: { library: "saved", message: null, downloads: 1 },
+		);
+		// The same accepted click still finds its job.
+		expect(await api.submit(accepted, submitted)).toEqual(queued);
 	},
 );

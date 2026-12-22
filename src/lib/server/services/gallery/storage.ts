@@ -45,6 +45,7 @@ import {
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { closeAfterFailure } from "../media-staging/disk-space";
+import { needsMediaProof } from "../queue/contracts/media-input";
 import { videoInputGuard } from "../queue/contracts/poyo-input";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import type { verifyVideoFile } from "../video-media/verify-video";
@@ -104,11 +105,14 @@ export async function syncDirectory(path: string) {
 /** Re-authenticate the exact delivery in the same transaction that checks its writer. */
 async function guardedOutput(tx: Write, job: ImageJob) {
 	const ext = isExtMediaJob(job);
+	// The seal over signed media also covers the business ID and the Save limit.
+	const signed = needsMediaProof(job);
 	if (
 		!job.task_id ||
-		job.business_id !== (ext ? `siluet-${job.id}` : null) ||
+		(!signed && job.business_id !== (ext ? `siluet-${job.id}` : null)) ||
 		job.video_terms === null ||
-		(job.provider === "toapis" &&
+		(!signed &&
+			job.provider === "toapis" &&
 			job.save_seconds !== (ext && job.model === "seedance-2.5-ext" ? 30 : 15)) ||
 		!job.save_attempt
 	)

@@ -18,8 +18,9 @@ import { claimOwner } from "../../db/owner-session.fixture";
 import type { CheckFetch } from "../../providers/connection-check";
 import { sendFileVideo } from "../../providers/poyo/file-edit";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
+import { sendToapisFileVideo } from "../../providers/toapis/file-edit";
 import { videoJobContract } from "../queue/contract";
-import { poyoBinding } from "../queue/contracts/poyo-input";
+import { poyoBinding, videoInputGuard } from "../queue/contracts/poyo-input";
 import { derivedVideoRows } from "../queue/derived-video";
 import { reviewSigner } from "../queue/review-signature";
 import { createFileReplayer } from "./admission/replay";
@@ -131,10 +132,15 @@ async function claim(
 	const plan = batches.prepare(scope, draft, terms, job, true);
 	if (typeof plan === "string") throw new Error(plan);
 	const batch = terms.batch;
-	const seconds = draft.model === "h3-max" ? 15 : draft.model === "pixverse-v7" ? 60 : null;
+	const seconds =
+		draft.model === "h3-max" || draft.model === miniImageAudioKey.model
+			? 15
+			: draft.model === "pixverse-v7"
+				? 60
+				: null;
 	await write(async (tx) => {
 		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract,video_terms,save_seconds)
-			VALUES (${job},${binding},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},10,'waiting',${owner},${live.slots.length},${live.video === "toapis" ? "business" : null},${draft.contract},${live.video === true ? "[]" : null},${seconds})`);
+			VALUES (${job},${binding},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},10,'waiting',${owner},${live.slots.length},${live.video === "toapis" ? "business" : null},${draft.contract},${live.video === undefined ? null : "[]"},${seconds})`);
 		await claimDraftMember(tx, owner, job, batch, plan.assignments, () => time);
 	});
 	plan.commit();
@@ -592,6 +598,50 @@ test.each(["collision", "late-expiry"] as const)(
 	},
 );
 
+/** Reference images by link with one local WAV, as Queue accepts them. */
+function miniWav(images: readonly string[]) {
+	const { draft } = image();
+	const audio = { ...stage, mime: "audio/wav", size: 32000 } as const;
+	const options = { resolution: "720p", duration: 4, aspect_ratio: "16:9", generate_audio: true };
+	const live = parseMiniWav(
+		{
+			operationKey: miniImageAudioKey,
+			draft: {
+				model: miniImageAudioKey.model,
+				operation: miniImageAudioKey.operation,
+				prompt: draft.prompt,
+				options,
+				references: [...images, { kind: "file", stage: audio }],
+			},
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		},
+		"review",
+	);
+	const resolved = live && resolveMiniWav(live, derivedVideoRows);
+	const file = draft.slots[1];
+	if (!live || !resolved || file.kind !== "file") throw new Error("Missing WAV");
+	return {
+		draft: {
+			...draft,
+			...miniImageAudioKey,
+			options,
+			slots: [
+				...images.map((url) => ({ kind: "url" as const, role: "reference_image", url })),
+				{
+					...file,
+					role: "reference_audio",
+					stage: audio,
+					profile: "wav",
+					uploadContract: "audio",
+				},
+			],
+		},
+		live: miniWavSend(live, resolved.row, "business"),
+	};
+}
+
 test.each(["unchanged", "collision", "role"] as const)(
 	"Mini WAV handoff checks the stored receipt and filled image roles (%s)",
 	async (change) => {
@@ -599,46 +649,8 @@ test.each(["unchanged", "collision", "role"] as const)(
 			link,
 			change === "collision" ? "https://STORAGE.example.org:443/b" : `${link}2`,
 		];
-		const { draft } = image();
-		const audio = { ...stage, mime: "audio/wav", size: 32000 } as const;
-		const options = { resolution: "720p", duration: 4, aspect_ratio: "16:9", generate_audio: true };
-		const live = parseMiniWav(
-			{
-				operationKey: miniImageAudioKey,
-				draft: {
-					model: miniImageAudioKey.model,
-					operation: miniImageAudioKey.operation,
-					prompt: draft.prompt,
-					options,
-					references: [...images, { kind: "file", stage: audio }],
-				},
-				count: 1,
-				retryLimit: 0,
-				acceptUnknown: false,
-			},
-			"review",
-		);
-		const resolved = live && resolveMiniWav(live, derivedVideoRows);
-		const file = draft.slots[1];
-		if (!live || !resolved || file.kind !== "file") throw new Error("Missing WAV");
-		const member = await claim("wav", {
-			draft: {
-				...draft,
-				...miniImageAudioKey,
-				options,
-				slots: [
-					...images.map((url) => ({ kind: "url" as const, role: "reference_image", url })),
-					{
-						...file,
-						role: "reference_audio",
-						stage: audio,
-						profile: "wav",
-						uploadContract: "audio",
-					},
-				],
-			},
-			live: miniWavSend(live, resolved.row, "business"),
-		});
+		const wav = miniWav(images);
+		const member = await claim("wav", wav, accepted);
 		await store(member, ready, 3);
 		if (change === "role") {
 			if (member.live.video !== "toapis") throw new Error("Missing WAV dispatch");
@@ -779,5 +791,92 @@ test.each([
 			expect(await assigned("share")).toMatchObject([{ used: 0 }]);
 			expect(await starts()).toEqual([]);
 		}
+	},
+);
+
+test.each([
+	"sent",
+	"expire",
+	"no signer",
+	"failed write",
+	"changed limit",
+	"changed business",
+	"no terms",
+] as const)(
+	"a Mini handoff signs the filled links only when the request is sent (%s)",
+	async (outcome) => {
+		const wav = miniWav([link]);
+		const member = await claim("wav", wav, accepted);
+		await store(member, { ...ready, expiresAt: 100 }, 2);
+		await claimOwner(db, scope.owner, scope.session, now());
+		const { provider, model, operation } = wav.draft;
+		const key = { provider, model, operation, route: "POST /v1/videos/generations" } as const;
+		const replay = createFileReplayer(db, now)(scope, "wav", accepted, undefined, key);
+		const lookup = async () => {
+			const stored = await replay.lookup();
+			if (!stored) throw new Error("Missing file claim");
+			return replay.replay(stored);
+		};
+		// A stop between the upload and the send leaves the claim as it was accepted.
+		expect(await jobs().get("wav")).toMatchObject({ binding: accepted });
+		expect(await lookup()).toEqual({ jobId: "wav" });
+		if (outcome === "no signer") await write((tx) => tx.run(sql`DELETE FROM image_review_key`));
+		if (outcome === "failed write")
+			await write((tx) =>
+				tx.run(
+					sql`CREATE TRIGGER refused BEFORE UPDATE OF binding ON image_job BEGIN SELECT RAISE(IGNORE); END`,
+				),
+			);
+		const changes = {
+			"changed limit": sql`save_seconds=30`,
+			"changed business": sql`business_id='other'`,
+			"no terms": sql`video_terms=NULL`,
+		};
+		const refused = outcome !== "sent" && outcome !== "expire";
+		if (outcome in changes)
+			await write((tx) =>
+				tx.run(
+					sql`UPDATE image_job SET ${changes[outcome as keyof typeof changes]} WHERE id='wav'`,
+				),
+			);
+		const run = send({
+			toapisVideo: (...args) => {
+				if (outcome === "expire") time = 100;
+				return sendToapisFileVideo(...args);
+			},
+		});
+		if (outcome === "changed business") await run(member);
+		else if (refused) await expect(run(member)).rejects.toThrow();
+		else await run(member);
+		const row = await jobs().get("wav");
+		if (!row) throw new Error("Missing WAV job");
+		expect(row.contract).toBe(wav.draft.contract);
+		if (outcome !== "sent") {
+			expect(row.binding).toBe(accepted);
+			expect(posts).toEqual([]);
+			return;
+		}
+		expect(posts).toHaveLength(1);
+		const guard = videoInputGuard(row, await reviewSigner(db));
+		for (const [url, distinct] of [
+			[hosted, false],
+			[`${hosted}?sig=again`, false],
+			[link, false],
+			["https://storage.example.org/other", true],
+		] as const)
+			expect(guard?.distinctOutput?.(url)).toBe(distinct);
+		expect(guard?.submittedFile?.(hosted)).toBe(true);
+		expect(guard?.submittedFile?.(link)).toBe(false);
+		expect(row.binding).not.toContain("example");
+		for (const change of [
+			{ business_id: "other" },
+			{ save_seconds: 30 },
+			{ contract: "{}" },
+			{ operation: "video-reference-to-video" },
+		] as const)
+			expect(
+				videoInputGuard({ ...row, ...change }, await reviewSigner(db))?.distinctOutput,
+			).toBeUndefined();
+		expect(await lookup()).toEqual({ jobId: "wav" });
 	},
 );

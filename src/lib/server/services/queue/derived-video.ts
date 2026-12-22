@@ -15,6 +15,7 @@ import { DraftContractChanged } from "../../db/draft-batch";
 import type { SeedanceProTextEvidence } from "../../providers/poyo/seedance-pro-text";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
+import { acceptedMediaClick, mediaBinding, signsMedia } from "./contracts/media-input";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
 import { seedanceGenerationV6, seedanceStamp } from "./contracts/seedance-generation-v6";
 import {
@@ -489,7 +490,7 @@ export async function createDerivedVideoQueue(
 					? wanAccepted(row.binding)
 					: isPoyoInput(live.key)
 						? poyoAccepted(row.binding, row, live.key)
-						: row.binding;
+						: acceptedMediaClick(row.binding);
 				if (priorBinding !== binding) return invalid;
 				if (wan && !currentWan) {
 					// Earlier text has no guard. The original frame must match its signed input tag.
@@ -740,7 +741,14 @@ export async function createDerivedVideoQueue(
 							)
 						: protectedInput && resolved.provider === "poyo"
 							? poyoBinding(liveSigner, id, contract, binding, resolved.inputUrls)
-							: binding;
+							: resolved.provider === "toapis" && signsMedia(row.key)
+								? mediaBinding(
+										sign,
+										{ id, ...row.key, business_id: business, contract, save_seconds: save },
+										binding,
+										resolved.body,
+									)
+								: binding;
 				const disclosures = statements(current.jobWording);
 				const storedTerms = wan
 					? wanTerms(

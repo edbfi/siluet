@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { idleMs, lifetimeMs } from "../../../db/access-store";
 import type { ImageJob } from "../../../db/image-job-store";
 import type { Installation } from "../../../db/installation";
+import { acceptedMediaClick } from "../../queue/contracts/media-input";
 import { isPoyoInput, poyoAccepted } from "../../queue/contracts/poyo-input";
 import type { FileScope } from "../draft-review";
 import { type Answer, invalid } from "./answer";
@@ -35,11 +36,11 @@ export function createFileReplayer(db: Installation, now: () => number) {
 						FROM image_job WHERE id=${id} AND file_phase IS NOT NULL`,
 				);
 				if (!row) return;
-				// A staged Poyo click gains its delivery proof only at the model handoff.
+				// A staged click gains its delivery proof only at the model handoff.
 				const accepted =
 					videoKey && isPoyoInput(videoKey)
 						? poyoAccepted(row.binding, row, videoKey)
-						: row.binding;
+						: acceptedMediaClick(row.binding);
 				return { binding: accepted ?? "", active: row.active };
 			}),
 		replay: (previous: { binding: string; active: number }): Answer =>

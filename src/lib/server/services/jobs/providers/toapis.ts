@@ -15,6 +15,7 @@ import { createToapisImage } from "../../../providers/toapis/image";
 import { createToapisVideo } from "../../../providers/toapis/video";
 import { contractReader, contractRecovery, contractSetSave } from "../../queue/contract";
 import { distinctFrameOutput } from "../../queue/contracts/frame-input";
+import { needsMediaProof } from "../../queue/contracts/media-input";
 import { videoInputGuard } from "../../queue/contracts/poyo-input";
 import { wanDelivery, wanStatusOnly, wanStatusProfile } from "../../queue/contracts/wan-input";
 import { isSharedOriginal } from "../../queue/review-signature";
@@ -81,11 +82,12 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 				(reader === "shipped" && model !== seedanceOperation.key.model)
 			)
 				return held;
+			const signedMedia = needsMediaProof(job);
 			const signer =
-				recovery?.frameInput || model === "wan2.6"
+				signedMedia || recovery?.frameInput || model === "wan2.6"
 					? await installation.use(availableReviewSignerIn)
 					: undefined;
-			const guarded = ext ? videoInputGuard(job, signer) : undefined;
+			const guarded = ext || signedMedia ? videoInputGuard(job, signer) : undefined;
 			const guard = guarded ?? wanDelivery(job, signer);
 			const withholdOutput = guard !== undefined && !guard.distinctOutput;
 			// A damaged delivery contract can misstate audio presence in either direction.

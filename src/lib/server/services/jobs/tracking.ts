@@ -53,6 +53,7 @@ import { submitOfflineHappyWanPair } from "../../providers/toapis/video";
 import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
 import { imageDispatchCheck } from "../queue/contracts/image-dispatch";
+import { needsMediaProof } from "../queue/contracts/media-input";
 import {
 	hasOriginalClaim,
 	isProductionOriginal,
@@ -637,8 +638,10 @@ export function createJobTracking(
 		// Recheck the input proof on every protected transfer. Bind the status
 		// reservation without retaining a closure over the old signer.
 		const guardedInput = resultUrl && videoInputGuard(reserved, undefined);
-		// A successful lookup records the first task ID. Preserve the rest of the reservation.
-		const recovered = guardedInput && lookup && isExtMediaJob(reserved);
+		// A successful lookup records the first task ID and moves an uncertain file job on.
+		// Preserve the rest of the reservation.
+		const recovered =
+			guardedInput && lookup && (isExtMediaJob(reserved) || needsMediaProof(reserved));
 		if (recovered && (!observation.taskId || observation.taskId !== saved.task_id)) return null;
 		const expiresAt =
 			deliveryExpiry !== null && (saved.expires_at === null || deliveryExpiry < saved.expires_at)
@@ -657,7 +660,9 @@ export function createJobTracking(
 								...(guardedInput
 									? {
 											guardedInput: deliveryIdentity(
-												recovered ? { ...reserved, task_id: saved.task_id } : reserved,
+												recovered
+													? { ...reserved, task_id: saved.task_id, file_phase: saved.file_phase }
+													: reserved,
 											),
 										}
 									: observation.distinctOutput && { distinctOutput: observation.distinctOutput }),

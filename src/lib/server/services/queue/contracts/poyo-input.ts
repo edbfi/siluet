@@ -4,6 +4,7 @@ import type { ImageJob } from "../../../db/image-job-store";
 import { contractReader, contractRecovery } from "../contract";
 import { reviewIdV4, type reviewSigner } from "../review-signature";
 import { distinctFrameOutput, submittedFile } from "./frame-input";
+import { needsMediaProof, signedMediaGuard } from "./media-input";
 import { isPoyoInputV2, matchesInputCount, poyoInputSeconds } from "./poyo-input-v2";
 import { wanDelivery } from "./wan-input";
 
@@ -11,7 +12,9 @@ export { isPoyoInputV2, poyoInputSeconds, poyoWireMatches } from "./poyo-input-v
 
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
 type Identity = Pick<ImageJob, "provider" | "model" | "operation">;
-type Job = Identity & Pick<ImageJob, "id" | "contract" | "binding" | "save_seconds">;
+type Job = Identity &
+	Pick<ImageJob, "id" | "contract" | "binding" | "save_seconds"> &
+	Partial<Pick<ImageJob, "business_id">>;
 const route = "POST /api/generate/submit";
 const clickPrefix = /^(poyo[12])\.([0-9a-f]{64})(?:\.|$)/;
 const proof =
@@ -41,7 +44,7 @@ export function protectsPoyoInput(job: Identity & Pick<Job, "binding">) {
 }
 
 export function requiresSaveInputProof(job: Identity & Pick<Job, "binding">) {
-	return protectsPoyoInput(job) || isExtMediaJob(job);
+	return protectsPoyoInput(job) || isExtMediaJob(job) || needsMediaProof(job);
 }
 
 // The contract fixes the roles and counts, while the binding can vary by batch member.
@@ -178,6 +181,8 @@ export function videoInputGuard(
 			submittedFile?: (value: unknown) => boolean;
 	  }
 	| undefined {
+	// Only its own operations can seal this binding. On any other job it withholds everything.
+	if (needsMediaProof(job)) return signedMediaGuard(job, sign);
 	if (isExtMediaJob(job)) {
 		const input =
 			sign && contractReader(job.contract, "video", job.provider, job) === "current"

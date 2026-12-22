@@ -179,6 +179,7 @@ export function localMp4Send(live: LocalMp4Request, business: string): FileDispa
 		slots: live.slots,
 		files: live.files,
 		video: "toapis",
+		save: localEditSave.seconds,
 		build,
 		accepts: (position, url) => position === 1 && !!build([url]),
 	};
