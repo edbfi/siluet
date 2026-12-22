@@ -8,7 +8,7 @@ import { checkWideMixed } from "./wide-mixed";
 import { positiveDuration, positiveInteger } from "./wide-numbers";
 import type { wideSource } from "./wide-source";
 
-// The 11 s Pro extremes, then the 45 s and 46 s HappyWan clips.
+// The 11 s Pro extremes join the 45 s and 46 s HappyWan clips.
 const proClips = [seedanceProClips.landscape, seedanceProClips.portrait] as const;
 type Clip = (typeof wideClips)[number] | (typeof seedanceProClips)["landscape" | "portrait"];
 type Row = Record<string, unknown>;

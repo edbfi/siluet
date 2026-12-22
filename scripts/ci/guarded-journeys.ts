@@ -3,7 +3,7 @@ import { checkJourneys } from "./gallery-results";
 // The unmeasured HappyWan pair journeys and those of the Seedance Pro archive. A unit test compares
 // this with Playwright's own list, so adding, renaming or removing a journey fails on its PR until
 // this list changes too.
-export const pairJourneys: Readonly<Record<string, readonly string[]>> = {
+export const guardedJourneys: Readonly<Record<string, readonly string[]>> = {
 	"happywan-pair.spec.ts": [
 		"fresh Reviews of an unchanged HappyWan pair add two jobs with separate consent",
 		"HappyWan accepts one request and saves its clip and last frame on manual Refresh",
@@ -29,11 +29,11 @@ export const pairJourneys: Readonly<Record<string, readonly string[]>> = {
 type Report = { errors?: unknown[]; suites: Parameters<typeof checkJourneys>[0] };
 
 /** Every listed journey must pass once on its first attempt, and no other may run or skip. */
-export function checkPairJourneys({ errors, suites }: Report) {
-	if (errors?.length) throw new Error("The pair journeys reported errors outside a test.");
+export function checkGuardedJourneys({ errors, suites }: Report) {
+	if (errors?.length) throw new Error("The guarded journeys reported errors outside a test.");
 	const files = suites.map(({ file }) => file).sort();
-	if (files.join() !== Object.keys(pairJourneys).sort().join())
-		throw new Error(`Unexpected pair journey files: ${files.join(", ") || "none"}.`);
+	if (files.join() !== Object.keys(guardedJourneys).sort().join())
+		throw new Error(`Unexpected guarded journey files: ${files.join(", ") || "none"}.`);
 	for (const suite of suites)
-		checkJourneys([suite], ["chromium"], [...pairJourneys[suite.file ?? ""]], "");
+		checkJourneys([suite], ["chromium"], [...guardedJourneys[suite.file ?? ""]], "");
 }

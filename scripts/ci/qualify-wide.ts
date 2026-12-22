@@ -40,10 +40,9 @@ async function run(browserName: "chromium" | "firefox" | "webkit") {
 		vips: sharp.versions.vips,
 	};
 	const journeys = wideCases(browserName);
-	strictEqual(
-		new Set(journeys.map(({ title }) => title)).size,
-		browserName === "chromium" ? 26 : 17,
-	);
+	const expected = browserName === "chromium" ? 26 : 17;
+	strictEqual(journeys.length, expected);
+	strictEqual(new Set(journeys.map(({ title }) => title)).size, expected);
 	for (const journey of journeys) {
 		const invocation = crypto.randomUUID();
 		const path = join(scratch, `${invocation}.json`);

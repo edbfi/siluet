@@ -158,7 +158,7 @@ Each Review queues one trial. A second deliberate Review may queue another.
 | Automatic Save | This archive | Chromium, x64 and arm64 | Server 320 / 320 MiB |
 | Playback and seeking | Ordinary, with a seeded file | Chromium on both. Firefox and WebKit on x64 | Browser 2304 / 2208 MiB |
 
-`qualify-journeys.ts` runs the unmeasured journeys after the HappyWan pair ones, beside the local MP4 journeys. A unit test refuses a Pro spec file or journey missing from its list. The two measured rows are part of `wideCases`, with the 11-second [Pro extremes](#seedance-10-pro-text) and [existing ceilings](#wide-video-memory-budgets). Each reading needs its exact clip, 660 video and 567 AAC samples, two balance readings for a Save and fresh processes. That makes 26 measured cases in Chromium and 17 elsewhere.
+`qualify-journeys.ts` runs the unmeasured journeys after the HappyWan pair ones, beside the local MP4 journeys. A unit test refuses a Pro spec file or journey missing from its list. The two measured rows are part of `wideCases`, with the 11-second [Pro extremes](#seedance-10-pro-text) and [existing ceilings](#wide-video-memory-budgets). Each reading needs its exact clip and fresh processes. A Save also needs 660 video and 567 AAC samples and two balance readings. That makes 26 cases in Chromium and 17 elsewhere.
 
 Start [Qualification](../.github/workflows/qualification.yml) by hand on the pushed commit and report its x64 duration.
 
@@ -169,7 +169,7 @@ Start [Qualification](../.github/workflows/qualification.yml) by hand on the pus
 | 5a. Stamp and transport | Archive builder | Marker cases for this, another and an ordinary build. The first row above for a file upload and ToAPIs Connect. Queue still withholds the send |
 | 5b. Checks | `tracking.ts`, `seedance-status.ts`, `job-snapshot.ts`, `rows.server.ts`, `message.ts`, `set-retry.ts` and its two list readers. Builder passes `offlinePro` | Every timer row and every refusal above. Lists agree with the page. Queue still withholds the send |
 | 5c. Send | `shared-video-claim.ts`, `derived-video.ts`, `draft-queue.ts`, `draft-batch.ts`, `draft-send.ts`, `image-job-store.ts` | The other rows above, the first row again with a trial, then both journeys |
-| 5d. Measurements | `wide-measurement.ts`, `qualify-wide.ts`, `pair-journeys.ts` and browser specs | Reject a missing, repeated or oversized reading |
+| 5d. Measurements | `wide-measurement.ts`, `qualify-wide.ts`, `guarded-journeys.ts` and browser specs | Reject a missing, repeated or oversized reading |
 
 In `decisions.md`, 5b updates **Pro trial lists** and **Standalone Pro status in tests**, and 5c updates **Pro dispatch and tracking** and **Standalone Pro submission in tests**, whose invalid start time then settles as interrupted instead of unknown. Each also updates the matching sentences in the section above.
 
