@@ -6,6 +6,7 @@ import {
 	openDelivery,
 } from "../services/gallery/original-delivery.fixture";
 import { refreshOfflinePair } from "../services/jobs/pair-status";
+import { queryHolds } from "../services/jobs/query-holds";
 import { completedPair, pairFiles } from "../services/queue/happywan-pair.fixture";
 import { imageJobStore } from "./image-job-store";
 import { blockWanRedirects, resultLinkStore } from "./job-result-links";
@@ -22,6 +23,7 @@ async function completion(f: DeliveryFixture) {
 		await db.run(sql`UPDATE image_job SET state='waiting', completion_seen=0 WHERE id=${id}`);
 	});
 	let time = now;
+	const holdQuery = queryHolds();
 	const enabled = () => true;
 	const clock = () => time;
 	const job = async () => {
@@ -50,6 +52,7 @@ async function completion(f: DeliveryFixture) {
 				enabled,
 				clock,
 				() => 0,
+				holdQuery,
 				{ since: time, readable: async () => true },
 			);
 		},

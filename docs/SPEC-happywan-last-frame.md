@@ -37,6 +37,10 @@ Apply SPEC-job-result-links to each slot. A partial Refresh cannot erase retaine
 
 ## Capture and recovery
 
+**Offline query limits, 2026-12-21.** Refresh, recovery, Retry and Download again share [ToAPIs query limits](decisions.md#status-check-cycles-g13e) with ordinary reads. Keep polling disabled. Check the limit at reservation and again at handoff after rechecking the listing, credential and any owner action and session. A local gate refusal before handoff spends no start and preserves recovery eligibility. Dispatch consumes the recovery read even on a 429. A reserved owner action stays spent.
+
+Update the consecutive 429 count and record any provider hold before settling the job, even if access was withdrawn. On an invalid or backward reply clock, base the hold on the handoff time and discard the job update. Keep provider limits separate from the task delay. The shared consecutive 429 count resets on restart. The latest hold persists.
+
 Use [layout v15](decisions.md#pair-storage-on-layout-v15). Update marker, constraints, fingerprint, startup, recovery and documentation together. Refuse earlier directories before database open or recovery lock. Preserve them as backups. Use one job with two independently keyed Gallery members. Persist attempt, due time, tries, outcome, hold and revision per position. Keep the existing single-file and set layouts separate.
 
 **Fixture isolation, 2026-12-21.** First isolate storage with pair work disabled. Build the disposable pair archive beside the guarded `shared-video` control. Verify both source stamps against the same commit, tree and respective modes. Keep the loopback and preload guard first on server startup. Keep production unchanged.
