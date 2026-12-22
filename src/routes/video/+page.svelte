@@ -104,7 +104,7 @@ import {
 import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
 import { offerLastFrame } from "#lib/shared/video-studio/happywan-pair.ts";
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
-import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
+import { klingLinkProblem, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
 import { isMuseVideoGeneration } from "#lib/shared/video-studio/muse-video.ts";
 import { isPixverseV7 } from "#lib/shared/video-studio/pixverse.ts";
 import { poyoFrameLabels } from "#lib/shared/video-studio/poyo-frames.ts";
@@ -463,11 +463,12 @@ const derivedErrors = $derived.by(() => {
 	if (!draft.prompt && isPixverseV7(derivedRow.key)) delete errors.prompt;
 	if (extra) {
 		const { klingError } = referenceHints;
-		for (const [index, url] of derivedReferences.entries())
-			if (!klingLink(url)) errors[referenceErrorKey(index + 1)] = klingError;
-		// Empty required slots block Review silently until there is a link to correct.
-		for (const url of groups.flat())
-			if (!klingLink(url)) errors[url ? "kling" : "draft"] = klingError;
+		for (const [index, url] of derivedReferences.entries()) {
+			const problem = klingLinkProblem(url, klingError);
+			if (problem) errors[referenceErrorKey(index + 1)] = problem;
+		}
+		// Each frame and view explains its own link. Any problem, or an empty slot, blocks Review.
+		if (groups.flat().some((url) => klingLinkProblem(url, klingError))) errors.draft = klingError;
 	}
 	return localVideo && overMiniDuration(localCopies.files)
 		? { ...errors, references: queueNotes.clipLimit }
@@ -1612,7 +1613,7 @@ const frame = css({
 					...(guidance
 						? ["wan-clip"]
 						: derivedRow?.references
-							? referenceHelpIds(derivedReferences.length, !!extra)
+							? referenceHelpIds(derivedReferences.length, extra && groups)
 							: []),
 				].join(" ")}
 			>
@@ -1668,6 +1669,7 @@ const frame = css({
 					{guidance}
 					clips={!!clips && !!audioCount}
 					listRates={queueNotes.listRates}
+					priceCopy={queueNotes.price}
 					{seedanceReferences}
 					{newUploads}
 					{flashBlocked}

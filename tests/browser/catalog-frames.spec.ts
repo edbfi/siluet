@@ -1725,13 +1725,27 @@ test("Kling 4.0 saves a starting frame and ordered subjects beside reference ima
 			const link = field(name);
 			await expect(link).not.toHaveAccessibleDescription(/Enter public links/);
 			await expect(button).toBeDisabled();
-			for (const bad of ["not a link", "HTTPS://example.org/view"]) {
+			// An empty starting frame or view says why Review waits, without counting as an error.
+			if (!name.startsWith("Reference image")) {
+				const empty = "Add a public link here to review the request.";
+				await expect(link).toHaveAccessibleDescription(empty);
+				await expect(link).toHaveAttribute("aria-invalid", "false");
+				await expect(button).toHaveAccessibleDescription(new RegExp(empty));
+			}
+			for (const [bad, message] of [
+				["not a link", problem],
+				["HTTPS://example.org/view", problem],
+				["HTTPS://example.org/".padEnd(8193, "a"), problem],
+				["https://example.org/".padEnd(8193, "a"), /Shorten each link to 8,192 characters/],
+			] as const) {
 				await link.fill(bad);
 				await expect(link).toHaveAttribute("aria-invalid", "true");
-				await expect(link).toHaveAccessibleDescription(problem);
-				await expect(button).toHaveAccessibleDescription(problem);
+				await expect(link).toHaveAccessibleDescription(message);
+				await expect(button).toHaveAccessibleDescription(message);
+				// Like every other link field, it does not interrupt typing.
+				await expect(page.getByRole("status").filter({ hasText: message })).toHaveCount(0);
 				if (name.startsWith("@Element"))
-					await expect(field("Starting frame")).not.toHaveAccessibleDescription(problem);
+					await expect(field("Starting frame")).not.toHaveAccessibleDescription(message);
 				await expect(button).toBeDisabled();
 			}
 			await link.fill(value);
@@ -1745,6 +1759,27 @@ test("Kling 4.0 saves a starting frame and ordered subjects beside reference ima
 		await press("Add subject");
 		await expect(field("@Element1 · view 1 (front)")).toBeFocused();
 		await fillLink("@Element1 · view 1 (front)", side);
+		// Each link explains its own problem, whichever was entered last.
+		const long = "Shorten each link to 8,192 characters or fewer.";
+		const first = field("Starting frame");
+		const second = field("@Element1 · view 1 (front)");
+		for (const [link, other] of [
+			[first, second],
+			[second, first],
+		]) {
+			await link.fill("https://example.org/".padEnd(8193, "a"));
+			await other.fill("not a link");
+			await expect(link).toHaveAccessibleDescription(long);
+			await expect(other).toHaveAccessibleDescription(
+				"Enter public links starting with lowercase http:// or https:// and without credentials.",
+			);
+			for (const text of [new RegExp(long), problem])
+				await expect(button).toHaveAccessibleDescription(text);
+			await expect(page.locator("#kling-help")).not.toContainText(/Enter public links|Shorten/);
+		}
+		await first.fill(start);
+		await second.fill(side);
+		for (const link of [first, second]) await expect(link).toHaveAccessibleDescription("");
 		await field("@Element1 · view 2").fill(front);
 		await press("Move up @Element1 · view 2");
 		await expect(field("@Element1 · view 1 (front)")).toBeFocused();

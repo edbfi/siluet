@@ -243,7 +243,7 @@ test("HappyWan reports oversized audio and image links independently before trim
 			validateDerivedVideoDraft(row, { ...draft, references, referenceAudio: oversized(audio) }),
 		).toEqual({
 			ok: false,
-			errors: { referenceAudio: message, ...(images && { references: message }) },
+			errors: { referenceAudio: message, ...(images && { "reference-1": message }) },
 		});
 	}
 });

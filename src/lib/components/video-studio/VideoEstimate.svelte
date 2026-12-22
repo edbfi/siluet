@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as style from "#lib/components/studio/review-styles.ts";
+import type { PriceCopy } from "#lib/shared/image-studio/price-copy.ts";
 import { reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -7,8 +8,14 @@ import { utcTime } from "#lib/shared/providers/inventory.ts";
 let {
 	quote,
 	listRates,
+	copy,
 	showApproximateCredits,
-}: { quote: PriceEstimate; listRates: string; showApproximateCredits: boolean } = $props();
+}: {
+	quote: PriceEstimate;
+	listRates: string;
+	copy: PriceCopy;
+	showApproximateCredits: boolean;
+} = $props();
 const catalog = (revision: string) =>
 	`https://github.com/PoyoAPI/poyo-devtools/blob/${revision}/artifacts/capability-catalog.json`;
 </script>
@@ -33,7 +40,7 @@ const catalog = (revision: string) =>
 	</p>
 {:else if quote.status === "unknown"}
 	{@const output = quote.advertisedSecondRate?.unit === "output-second"}
-	<p>Total unknown. {output ? "" : reviewPriceReason(quote)}</p>
+	<p>Total unknown. {output ? "" : reviewPriceReason(quote, copy)}</p>
 	{#if quote.advertisedSecondRate}
 		{@const rate = quote.advertisedSecondRate}
 		<p>

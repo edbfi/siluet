@@ -1,6 +1,7 @@
 <script lang="ts">
 import * as style from "#lib/components/studio/review-styles.ts";
 import { fileUploadRoutes } from "#lib/shared/image-studio/file-edit.ts";
+import type { PriceCopy } from "#lib/shared/image-studio/price-copy.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import { isHappyWanReference } from "#lib/shared/media-catalog/poyo-happywan.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
@@ -19,6 +20,7 @@ let {
 	guidance,
 	clips,
 	listRates,
+	priceCopy,
 	seedanceReferences,
 	newUploads,
 	flashBlocked,
@@ -30,6 +32,7 @@ let {
 	guidance: boolean;
 	clips: boolean;
 	listRates: string;
+	priceCopy: PriceCopy;
 	seedanceReferences: SeedanceReferenceKind | null;
 	newUploads: number;
 	flashBlocked: boolean;
@@ -86,7 +89,12 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 		{/each}
 	</ul>
 {/if}
-<VideoEstimate {listRates} quote={reviewed.quote} showApproximateCredits={!!seedanceReferences} />
+<VideoEstimate
+	{listRates}
+	copy={priceCopy}
+	quote={reviewed.quote}
+	showApproximateCredits={!!seedanceReferences}
+/>
 <details class={style.detail}>
 	<summary>Outgoing request</summary>
 	{#if newUploads && !flashBlocked}

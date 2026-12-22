@@ -1,3 +1,4 @@
+import { priceCopy } from "./price-copy";
 import { referenceCap, referenceFileHelp } from "./references";
 import { type SeedreamProvider, seedreamEligibilityNote } from "./seedream-options";
 import { zImageDisclosure } from "./z-image";
@@ -19,6 +20,7 @@ function batchTerms(edit: boolean) {
 // The browser selects the applicable messages as the draft and Review change.
 export const imageReviewGuidance = {
 	eligibility: seedreamEligibilityNote,
+	price: priceCopy,
 	attempts: { edit: batchTerms(true), generate: batchTerms(false) },
 	seedream: {
 		files: {

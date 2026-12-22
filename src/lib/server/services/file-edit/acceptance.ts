@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { priceCopy } from "../../../shared/image-studio/price-copy";
 import { reviewPriceReason } from "../../../shared/image-studio/review-price";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
@@ -87,7 +88,7 @@ export function acceptanceTerms(
 		}),
 		price: digest("price", {
 			quote,
-			reason: reviewPriceReason(quote),
+			reason: reviewPriceReason(quote, priceCopy),
 			rate,
 			feed: toapis ? feeds.toapis : feeds.poyo,
 			basis: toapis ? undefined : feeds.poyoBasis,

@@ -49,6 +49,7 @@ import {
 } from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
 import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
+import { priceCopy } from "#lib/shared/image-studio/price-copy.ts";
 import { isFlashFrame } from "#lib/shared/media-catalog/flash-frames.ts";
 import { isGeminiOmniFrame } from "#lib/shared/media-catalog/gemini-omni.ts";
 import { hailuo02Key, hailuo23Key, isHailuoFrame } from "#lib/shared/media-catalog/hailuo.ts";
@@ -166,6 +167,7 @@ function poyoVideoHint(rows: typeof videoQueue.videoComposerRows) {
 	return `Poyo.ai Seedance 2.5 can queue ${modes}.${operations.length > queue.length ? ` Its other modes are Review only: ${reason}.` : ""}`;
 }
 const queueNotes = {
+	price: priceCopy,
 	files: {
 		mp4: "The MP4 to upload exceeds 50 MB. Choose a smaller clip.",
 		wav: "The WAV to upload exceeds 15 MB. Attach a smaller file or turn on metadata removal in Settings.",

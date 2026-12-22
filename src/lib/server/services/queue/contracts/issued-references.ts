@@ -13,9 +13,9 @@ type Key = { provider?: string; model?: string; route?: string; operation?: stri
 /** Seedance 2 Mini's references by medium. Its images can go beside its audio. */
 export const issuedMini = { image: 9, video: 3, audio: 3 } as const;
 
-// A ceiling at or above the most references one video claim was ever issued with. Replay, recovery, Save and Jobs read
-// these. Today's limits live in the catalog rows and apply to new claims only, so never reduce a
-// number here, and raise it before offering more.
+// A ceiling at or above the most references one video claim was ever issued with. Replay,
+// recovery, Save and Jobs read these. Today's limits live in the catalog rows and apply to new
+// claims only, so never reduce a number here, and raise it before offering more.
 export function issuedReferenceLimit(key: Key = {}) {
 	if (isHappyWanReference(key) || isToapisHappyWanReference(key)) return 50;
 	if (isExtReference(key)) return key.model === "seedance-2-ext" ? 9 : 30;

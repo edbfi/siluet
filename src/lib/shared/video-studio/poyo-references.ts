@@ -47,17 +47,22 @@ export const poyoReferenceHint =
 
 /** The longest link a video request takes. The composer and the request parser share it. */
 export const maxLinkLength = 8192;
+export const tooLongError = "Shorten each link to 8,192 characters or fewer.";
 
 /** The error key of one reference slot's value, as the composer shows it beside the field. */
 export const referenceErrorKey = (position: number) => `reference-${position}`;
+
+/** Why one frame or reference is not a public link, or null. */
+export const publicLinkProblem = (label: string, value: string) =>
+	parseReferenceUrl(value)
+		? null
+		: `${label} requires a public HTTP or HTTPS URL without credentials.`;
 
 /** Why one reference value cannot be sent, or null. Nothing is fetched. */
 export function poyoReferenceProblem(position: number, value: string): string | null {
 	const label = poyoReferenceLabel(position);
 	if (!value.trim()) return `Enter a public URL for ${label.toLowerCase()}.`;
-	if (!parseReferenceUrl(value))
-		return `${label} requires a public HTTP or HTTPS URL without credentials.`;
-	return null;
+	return publicLinkProblem(label, value);
 }
 
 /** Review names each reference by its position and host; the complete URL never returns. */

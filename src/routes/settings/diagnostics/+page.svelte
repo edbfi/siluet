@@ -34,12 +34,10 @@ $effect(() => {
 					<span class={badges[data.status.tone]}>{data.status.word}</span>
 				</div>
 				<p class={setting.para}>
-					Siluet records redacted events about uploads and requests on this computer, so a failure
-					can be explained. API keys, prompts, links, file names and paths are left out. Siluet
-					never sends them anywhere.
+					{data.copy.events}
 				</p>
 				<p class={setting.para}>
-					Events are kept for 30 days, within 16 MiB. Signing out keeps them.
+					{data.copy.kept}
 				</p>
 				{#if data.status.note}
 					<p class={setting.alert}>{data.status.note}</p>
@@ -50,9 +48,7 @@ $effect(() => {
 			<div class={setting.text}>
 				<div class={setting.title}><h2 id="clear-title" tabindex="-1">Clear diagnostics</h2></div>
 				<p class={setting.para} id="clear-help">
-					{data.canClear
-						? "Deletes every recorded event now."
-						: "Unavailable while diagnostics are unavailable for this run."}
+					{data.canClear ? data.copy.clear : data.copy.cannotClear}
 				</p>
 				<p class={setting.para} role="status">{status}</p>
 			</div>
@@ -84,12 +80,10 @@ $effect(() => {
 								await refreshAll();
 							} else if (result.type === "failure") {
 								error =
-									typeof result.data?.message === "string"
-										? result.data.message
-										: "Siluet could not clear diagnostics. Try again.";
+									typeof result.data?.message === "string" ? result.data.message : data.copy.failed;
 								await refreshAll();
 							} else {
-								error = "Siluet could not clear diagnostics. Try again.";
+								error = data.copy.failed;
 							}
 						} finally {
 							pending = false;
@@ -110,11 +104,8 @@ $effect(() => {
 					{pending}
 					{error}
 				>
-					<p>Siluet deletes every recorded diagnostic event on this computer.</p>
-					<p>
-						Events that explain a failure you have not reported yet are lost too. This cannot be
-						undone.
-					</p>
+					<p>{data.copy.deletes}</p>
+					<p>{data.copy.lost}</p>
 				</ConfirmDialog>
 			</form>
 		</section>

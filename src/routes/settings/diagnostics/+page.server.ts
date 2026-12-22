@@ -28,12 +28,24 @@ const notices = {
 	"read-failed": "Siluet could not read diagnostic events. Try Show newest.",
 } as const;
 
+const copy = {
+	events:
+		"Siluet records redacted events about uploads and requests on this computer, so a failure can be explained. API keys, prompts, links, file names and paths are left out. Siluet never sends them anywhere.",
+	kept: "Events are kept for 30 days, within 16 MiB. Signing out keeps them.",
+	clear: "Deletes every recorded event now.",
+	cannotClear: "Unavailable while diagnostics are unavailable for this run.",
+	failed: "Siluet could not clear diagnostics. Try again.",
+	deletes: "Siluet deletes every recorded diagnostic event on this computer.",
+	lost: "Events that explain a failure you have not reported yet are lost too. This cannot be undone.",
+};
+
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const { diagnostics } = locals.studio;
 	await diagnostics.ready;
 	const { report, notice, ...log } = await readLog(diagnostics, url.searchParams);
 	const state = diagnostics.state();
 	return {
+		copy,
 		state,
 		canClear: diagnostics.canClear(),
 		status: states[state],

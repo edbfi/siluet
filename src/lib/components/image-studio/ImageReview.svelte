@@ -947,6 +947,7 @@ $effect(() => {
 				{maxAttempts}
 				{uploadCount}
 				current={!!current}
+				copy={notes.price}
 			/>
 		</dl>
 		{#if modelId !== zImageModel.id && (count > 1 || retryLimit > 0)}

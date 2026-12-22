@@ -4,10 +4,14 @@
 const id = "video-references";
 const inputId = (index: number) => `${id}-reference-${index}`;
 
-/** The count line, optional Kling group guidance and each reference's help in order. */
-export const referenceHelpIds = (count: number, kling: boolean) => [
+const viewHelpId = (group: number, view: number) => `view-${group}-${view}-help`;
+
+/** The count line, optional Kling group guidance and each link's help in order. */
+export const referenceHelpIds = (count: number, groups?: string[][]) => [
 	`${id}-count`,
-	...(kling ? ["kling-help"] : []),
+	...(groups
+		? ["kling-help", ...groups.flatMap((group, i) => group.map((_, j) => viewHelpId(i, j)))]
+		: []),
 	...Array.from({ length: count }, (_, index) => `${inputId(index)}-help`),
 ];
 </script>
@@ -29,7 +33,7 @@ import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studi
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { miniImageAudioMax, seedanceMediaWires } from "#lib/shared/media-catalog/toapis-mini.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
-import { klingLink, viewLabel } from "#lib/shared/video-studio/kling-references.ts";
+import { klingLinkProblem, viewLabel } from "#lib/shared/video-studio/kling-references.ts";
 import { clipLabel, type OmniClips } from "#lib/shared/video-studio/omni-clips.ts";
 import {
 	hintDisplay,
@@ -98,6 +102,7 @@ const labelFor = (index: number) =>
 		: index >= tailStart
 			? clipLabel(index - tailStart + 1)
 			: poyoReferenceLabel(index + 1);
+const helpText = [style.note, css({ _empty: { position: "absolute" } })];
 const media = $derived(kind === "video" ? "video" : "image");
 const localVideo = $derived(kind === "video" && !!copies);
 // Mini keeps audio after the ordered images. One local WAV occupies the entire audio group.
@@ -424,7 +429,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	{#if kling}
 		<p class={style.note} role="status" id="kling-help">
 			{total}/10 links · {values.length + groups[0].length + groups.length - 1}/15 assets.
-			{hints.kling} {errors.kling ?? ""}
+			{hints.kling}
 		</p>
 		{#snippet controls(list: unknown[], i: number, name: string, min: number)}
 			<div class={actions}>
@@ -454,21 +459,24 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			{/if}
 			{#each group as _, j (j)}
 				{@const name = i ? viewLabel(i - 1, j) : "Starting frame"}
-				{@const invalid = !!group[j] && !klingLink(group[j])}
+				{@const problem = group[j] && klingLinkProblem(group[j], hints.klingError)}
 				<label class={requestField}
 					><span class={requestLabel}>{name}</span>
 					<input
 						id={`view-${i}-${j}`}
-						aria-invalid={invalid}
+						aria-invalid={!!problem}
 						class={requestControl}
 						inputmode="url"
 						autocomplete="off"
 						spellcheck="false"
 						required
 						bind:value={group[j]}
-						aria-describedby={invalid ? "kling-help" : undefined}
+						aria-describedby={viewHelpId(i, j)}
 					></label
 				>
+				<p class={helpText} id={viewHelpId(i, j)}>
+					{group[j] ? problem : hints.klingEmpty}
+				</p>
 				{@render controls(group, j, name, i ? 2 : 0)}
 			{/each}
 			{#if group.length < (i ? 4 : 1)}
@@ -501,5 +509,5 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	{:else if shown && "once" in shown}
 		<p class={style.note}>{shown.once}</p>
 	{/if}
-	<p class={[style.note, css({ _empty: { position: "absolute" } })]} role="status">{status}</p>
+	<p class={helpText} role="status">{status}</p>
 </fieldset>

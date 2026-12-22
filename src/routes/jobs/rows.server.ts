@@ -8,6 +8,7 @@ import {
 import { sentAttemptLimit } from "#lib/shared/activity/activity.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
+import { priceCopy } from "#lib/shared/image-studio/price-copy.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
 import { jobSuffix } from "#lib/shared/jobs/short-id.ts";
@@ -227,7 +228,7 @@ function billing(job: Job, provider: string) {
 		value:
 			quote.status === "known" || quote.status === "maximum"
 				? `${quotedCredits(quote, provider)} (rates dated ${quote.sourceDate.slice(0, 10)})`
-				: `${delivered ? "Total unknown." : "Unknown."} ${reviewPriceReason(quote) ?? ""}`,
+				: `${delivered ? "Total unknown." : "Unknown."} ${reviewPriceReason(quote, priceCopy) ?? ""}`,
 		notes,
 	});
 	const reported = "Provider-reported task credits";

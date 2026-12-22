@@ -57,7 +57,12 @@ import { type OmniClips, omniClips } from "./omni-clips";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { isPoyoHailuo } from "./poyo-hailuo";
-import { maxLinkLength, poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
+import {
+	maxLinkLength,
+	poyoReferenceProblem,
+	referenceErrorKey,
+	tooLongError,
+} from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
 	documentedPrompt,
@@ -106,8 +111,6 @@ const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
-const tooLong = (link: string) => link.length > maxLinkLength;
-const tooLongError = "Shorten each link to 8,192 characters or fewer.";
 const linkError = (medium: "audio" | "video") =>
 	`Enter a public HTTP or HTTPS ${medium} URL without credentials.`;
 const toapisFrameRole = { start: "first_frame", end: "last_frame" } as const;
@@ -426,8 +429,7 @@ export function checkVideoFields(
 		if (issue) errors.referenceAudio = issue;
 	} else if (value.referenceVideo !== undefined) {
 		referenceVideo = value.referenceVideo.trim();
-		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
-			errors.referenceVideo = linkError("video");
+		if (!parseReferenceUrl(referenceVideo)) errors.referenceVideo = linkError("video");
 		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
 	} else if (row.references && value.references) {
 		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
@@ -437,12 +439,9 @@ export function checkVideoFields(
 			min = 0;
 			max = omni.images;
 			referenceVideos = value.referenceVideos.map((entry) => entry.trim());
-			for (const [index, link] of value.referenceVideos.entries()) {
-				if (tooLong(link) || !parseReferenceUrl(link))
-					errors[referenceErrorKey(references.length + index + 1)] = tooLong(link)
-						? tooLongError
-						: linkError("video");
-			}
+			for (const [index, link] of referenceVideos.entries())
+				if (!parseReferenceUrl(link))
+					errors[referenceErrorKey(references.length + index + 1)] = linkError("video");
 		}
 		if (Object.hasOwn(value, "referenceAudio")) {
 			if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
@@ -455,10 +454,6 @@ export function checkVideoFields(
 				errors.referenceAudio = seedanceAudioReferenceError;
 			else if (references.includes(referenceAudio))
 				errors.referenceAudio = "Use a different link for audio and images.";
-		}
-		if (isHappyWanReference(row.key)) {
-			if (value.references.some(tooLong)) errors.references = tooLongError;
-			if (tooLong(value.referenceAudio ?? "")) errors.referenceAudio = tooLongError;
 		}
 		const audioCount = value.audioCount ?? 1;
 		if (
@@ -508,6 +503,18 @@ export function checkVideoFields(
 			}
 		}
 	}
+	// The parser counts each link as entered. Shortening helps only a link with no other problem.
+	const checkLength = (key: string, link: unknown) => {
+		if (typeof link === "string" && link.length > maxLinkLength) errors[key] ??= tooLongError;
+	};
+	row.frames?.forEach(({ role }, i) => {
+		checkLength(frameErrorKey(role), value.frames?.[i]);
+	});
+	(value.references ?? []).concat(value.referenceVideos ?? []).forEach((link, i) => {
+		checkLength(referenceErrorKey(i + 1), link);
+	});
+	checkLength("referenceVideo", value.referenceVideo);
+	checkLength("referenceAudio", value.referenceAudio);
 	return {
 		errors,
 		chosen,
