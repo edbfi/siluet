@@ -93,11 +93,11 @@ export function createSubmitGate(
 				);
 				// Keep the connection through synchronous handoff, never through the reply.
 				if (reserved.blocked || !offline) return reserved;
-				const handoff = "pro" in offline ? await offline.pro(db) : sendPair(offline.ready);
-				function sendPair(ready: (time: number) => boolean) {
+				const sendPair = (ready: (time: number) => boolean) => {
 					const time = now();
 					return time < deadline && ready(time) ? { time, receipt: post() } : null;
-				}
+				};
+				const handoff = "pro" in offline ? await offline.pro(db) : sendPair(offline.ready);
 				if (handoff) {
 					const { time, receipt } = handoff;
 					// Count from the actual send, even when the reservation took most

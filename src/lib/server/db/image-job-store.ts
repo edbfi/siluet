@@ -555,18 +555,19 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		},
 
 		recordBefore(id: string, balance: string | null, now: number, check?: DispatchCheck) {
-			const write = (db: Pick<StudioDatabase, "run">) =>
-				db.run(sql`UPDATE image_job SET wallet_before=${balance},
+			const write = async (db: Pick<StudioDatabase, "run">) => {
+				await db.run(sql`UPDATE image_job SET wallet_before=${balance},
 				wallet_before_at=${balance === null ? null : now}
 				WHERE id=${id} AND dispatch_started_at IS NOT NULL AND submission_recorded_at IS NULL
 					AND state IN ('submitting','unknown')`);
+				return true;
+			};
 			if (!check) return use(write);
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
 						if (!(await checkDispatch(tx, id, now, check))) return false;
-						await write(tx);
-						return true;
+						return write(tx);
 					},
 					{ behavior: "immediate" },
 				),
