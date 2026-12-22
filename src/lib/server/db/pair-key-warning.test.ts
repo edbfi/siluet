@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { now, openDelivery } from "../services/gallery/original-delivery.fixture";
 import { setup } from "../services/jobs/pair-handoff.fixture";
+import { capture } from "../services/queue/contracts/original-delivery";
 import { completedPair, keyNeeded, pairFixture } from "../services/queue/happywan-pair.fixture";
 import { legacyToapisJobCount } from "./image-job-store";
 import { firstPairWork } from "./pair-completion";
@@ -119,7 +120,21 @@ test("a finished pair warns until its files no longer need the original key", as
 	expect(await warned()).toEqual(untilCutoff);
 	// A started transfer can commit after its cutoff, but only with its key.
 	await set("pending", { due: at, attempt: crypto.randomUUID() });
+	await member(sql`claimed_at=${end - capture.totalMs}`);
 	expect(await warned()).toEqual(untilEnd);
+	// One claimed just before the window ends has its full time limit to finish.
+	await member(sql`claimed_at=${end - 1}`);
+	const limit = end - 1 + capture.totalMs;
+	expect([await needed(end), await needed(limit - 1), await needed(limit)]).toEqual([1, 1, 0]);
+	// A retry due at or after either deadline can never start.
+	await set("pending", { due: cutoff - 1 });
+	expect(await warned()).toEqual(untilCutoff);
+	await set("pending", { due: cutoff });
+	expect(await warned()).toEqual(never);
+	await set("pending", { due: end - 1, retryUntil: undefined });
+	expect(await warned()).toEqual(untilEnd);
+	await set("pending", { due: end, retryUntil: undefined });
+	expect(await warned()).toEqual(never);
 	for (const [outcome, reason] of [
 		["missing", "not-returned"],
 		["failed", "invalid-link"],

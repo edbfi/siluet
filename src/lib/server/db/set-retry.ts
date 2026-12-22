@@ -57,8 +57,8 @@ export const pairClaimShape = sql`(${sharedOriginal} AND image_job.model='happyw
 	ELSE 0 END)`;
 
 /** A pair member `m` without a limit of its own keeps its job's result window. */
-export const pairMemberInTime = (now: number) =>
-	sql`COALESCE(json_extract(m.details,'$.retryUntil')>${now},1)`;
+export const pairMemberInTime = (time: number | SQL) =>
+	sql`COALESCE(json_extract(m.details,'$.retryUntil')>${time},1)`;
 
 export const pairStoragePresent = sql`(EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)
  OR EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position>0))`;
