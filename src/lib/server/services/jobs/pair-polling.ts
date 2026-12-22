@@ -1,9 +1,21 @@
-import type { ImageJob } from "../../db/image-job-store";
+import { automaticDue, cycleSpan, type ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { automaticPairAt } from "../../db/pair-status";
+import { queryWindowEnd } from "../../db/provider-gate";
+import { nextCheckAt } from "../../db/status-cycle";
 import { maxTimerMs, type scheduleReadTimer } from "./polling";
+import { pollCadence } from "./providers/cadence";
 
 type Entry = { cancel?: () => void; start?: number; at?: number };
+
+// Wait out one query window, then slow to the ordinary interval. Like ordinary
+// polling, retries have no count limit but rest and end with the status cycle.
+// If the job itself cannot be loaded, keep the same pace until a lookup succeeds.
+function retryAt(job: ImageJob | undefined, now: number, delay: number) {
+	if (!job) return now + delay;
+	const due = automaticDue(job, now);
+	return due === null ? null : nextCheckAt(cycleSpan(job), due, now, now + delay);
+}
 
 // Direct tests and the polling archive can supply a timer. The paired reader
 // checks admission itself. A stale wake must never start ordinary polling.
@@ -30,7 +42,7 @@ export function pairPolling<T>(
 		entries.delete(id);
 		entry?.cancel?.();
 	}
-	function arm(id: string, floor = now(), after?: number | null): Promise<void> {
+	function arm(id: string, floor = now(), after?: number | null, last = 0): Promise<void> {
 		stop(id);
 		if (!enabled() || !Number.isSafeInteger(floor)) return Promise.resolve();
 		const entry: Entry = {};
@@ -40,28 +52,40 @@ export function pairPolling<T>(
 			if (entries.get(id) === entry) stop(id);
 		};
 		async function schedule() {
-			const job = await get(id);
-			if (!job || !current()) return discard();
-			const checked = now();
-			if (!Number.isSafeInteger(checked) || checked < floor) return discard();
-			const due = await installation.use(async (db) => {
-				const at = await automaticPairAt(db, job, checked);
-				if (at !== null && current() && (await readable(job, db))) return at;
-			});
+			let job: ImageJob | undefined;
+			let checked = floor;
+			let due: number | null = null;
+			try {
+				job = await get(id);
+				if (!job || !current()) return discard();
+				const pair = job;
+				checked = now();
+				if (!Number.isSafeInteger(checked) || checked < floor) return discard();
+				due = await installation.use(async (db) => {
+					const at = await automaticPairAt(db, pair, checked);
+					return at !== null && current() && (await readable(pair, db)) ? at : null;
+				});
+				if (due === null) return discard();
+			} catch {
+				// A check that threw refused nothing. Only a completed check can stop the timer.
+			}
 			const start = now();
-			if (due === undefined || !current() || !Number.isSafeInteger(start) || start < checked)
+			if (!current() || !Number.isSafeInteger(start) || start < checked) return discard();
+			let at = due === null ? null : Math.max(start, due);
+			let retry = 0;
+			if (at === null || (at === start && after === null)) {
+				retry = Math.min(pollCadence.toapis.initial, last * 2 || queryWindowEnd(start) - start);
+				at = retryAt(job, start, retry);
+				if (at === null) return discard();
+			} else if (at === start && after != null && (job?.next_read_at ?? 0) <= after)
+				// A dispatched read must advance the due time before another can follow.
 				return discard();
-			const delay = Math.max(0, due - start);
-			// Outside triggers may wake immediately. A tick needs either a real
-			// delay or a newly advanced due time after a dispatched read.
-			if (!delay && after !== undefined && (after === null || (job.next_read_at ?? 0) <= after))
-				return discard();
-			const wait = Math.min(maxTimerMs, delay);
+			const wait = Math.min(maxTimerMs, at - start);
 			entry.start = start;
 			entry.at = start + wait;
-			entry.cancel = timer(() => supervise(tick(start, delay).catch(discard)), wait);
+			entry.cancel = timer(() => supervise(tick(start, wait, retry).catch(discard)), wait);
 		}
-		async function tick(start: number, delay: number) {
+		async function tick(start: number, delay: number, retry: number) {
 			if (!entry.cancel) return;
 			if (!current()) return discard();
 			const cancel = entry.cancel;
@@ -104,7 +128,7 @@ export function pairPolling<T>(
 				.finally(() => inFlight.delete(key));
 			inFlight.set(key, flight);
 			await flight.catch(() => {});
-			if (current()) await arm(id, latest, sent ? time : null);
+			if (current()) await arm(id, latest, sent ? time : null, sent ? 0 : retry);
 			else discard();
 		}
 		return supervise(schedule().catch(discard));

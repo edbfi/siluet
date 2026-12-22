@@ -7,19 +7,30 @@ import { type DeliveryFixture, now, openDelivery } from "../gallery/original-del
 import { pairFixture } from "../queue/happywan-pair.fixture";
 import { createJobTracking } from "./tracking";
 
-async function pendingPair(f: DeliveryFixture) {
-	const { job, dispatch } = await pairFixture(f.db);
+async function pendingPair(f: DeliveryFixture, count = 1) {
+	const pairs = [await pairFixture(f.db)];
+	while (pairs.length < count) pairs.push(await pairFixture(f.db));
+	const [{ job, dispatch }] = pairs as [(typeof pairs)[number]];
 	const store = providerStore(f.db);
 	await store.save("toapis", dispatch.key, now, false, 0);
 	await f.db.use(async (db) => {
 		await db.run(
 			sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
 		);
-		await db.run(sql`UPDATE image_job SET contract=${job.contract} WHERE id=${job.id}`);
+		for (const { job } of pairs)
+			await db.run(sql`UPDATE image_job SET contract=${job.contract} WHERE id=${job.id}`);
 	});
 	const timers = new Map<() => Promise<void>, number>();
-	const c = { time: now, reads: 0, beforeReply: async () => {}, credential: async () => {} };
-	const task = { object: "generation.task", model: "happywan", id: "pair_ack" };
+	const c = {
+		time: now,
+		reads: 0,
+		sent: [] as { id: string; at: number }[],
+		enabled: true,
+		beforeReply: async () => {},
+		credential: async () => {},
+	};
+	const task = { object: "generation.task", model: "happywan" };
+	let accepted = 0;
 	const track = () =>
 		createJobTracking(
 			f.db,
@@ -37,11 +48,17 @@ async function pendingPair(f: DeliveryFixture) {
 					throw Error("ordinary poll");
 				},
 				offlinePair: {
-					enabled: () => true,
+					enabled: () => c.enabled,
 					respond: () =>
-						Response.json({ ...task, status: "queued", client_business_id: "assigned" }),
+						Response.json({
+							...task,
+							id: `pair_ack_${++accepted}`,
+							status: "queued",
+							client_business_id: "assigned",
+						}),
 					status: async (id) => {
 						c.reads++;
+						c.sent.push({ id, at: c.time });
 						await c.beforeReply();
 						return Response.json({ ...task, id, status: "in_progress" });
 					},
@@ -54,7 +71,8 @@ async function pendingPair(f: DeliveryFixture) {
 		);
 	let jobs = track();
 	try {
-		await jobs.dispatchVideo(job.id, dispatch.key, dispatch.target, dispatch.proof);
+		for (const { job, dispatch } of pairs)
+			await jobs.dispatchVideo(job.id, dispatch.key, dispatch.target, dispatch.proof);
 	} catch (e) {
 		await jobs.close();
 		throw e;
@@ -126,6 +144,66 @@ test("a stale Retry cannot consume the only wake of a waiting pair", async () =>
 	expect(h.c.reads).toBe(1);
 });
 
+test("a pair refused just before the shared limit frees keeps its timer", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	c.time += 5000;
+	await f.db.use((db) => recordQueryHold(db, "toapis", c.time + 1));
+	// The hold ends during the key lookup that follows the refusal.
+	c.credential = async () => {
+		c.credential = async () => {};
+		c.time += 1;
+	};
+	await h.tick(now + 5000)();
+	expect(c.reads).toBe(0);
+	const retry = h.tick(c.time + 1000);
+	c.time += 1000;
+	await retry();
+	expect(c.reads).toBe(1);
+});
+
+test.each(["instant", "slow"])(
+	"overdue pairs with %s lookups share the query limit and keep their timers",
+	async (lookup) => {
+		await using f = await openDelivery();
+		const count = 5;
+		await using h = await pendingPair(f, count);
+		const { c } = h;
+		c.time += 60000;
+		await h.restart();
+		expect([...h.timers.values()]).toEqual(Array(count).fill(c.time));
+		// A slow key lookup lasts until a full query window frees, the worst case for a refused pair.
+		c.credential = async () => {
+			if (lookup === "instant") return;
+			const full = c.sent.filter(({ at }) => at > c.time - 1000);
+			if (full.length >= 2) c.time = (full.at(-2)?.at ?? 0) + 1000;
+		};
+		const handled: string[] = [];
+		while (c.reads < 3 * count) {
+			expect(h.timers.size).toBe(count);
+			c.time = Math.max(c.time, Math.min(...h.timers.values()));
+			const due = new Map(
+				(
+					await f.db.use((db) =>
+						db.all<{ task_id: string; next_read_at: number }>(
+							sql`SELECT task_id,next_read_at FROM image_job`,
+						),
+					)
+				).map((job) => [job.task_id, job.next_read_at]),
+			);
+			const before = c.sent.length;
+			await Promise.all([...h.timers].filter(([, at]) => at <= c.time).map(([wake]) => wake()));
+			handled.push(...c.sent.slice(before).map(({ id }) => `${id} due ${due.get(id)}`));
+		}
+		expect(new Set(handled).size).toBe(handled.length);
+		expect(new Set(c.sent.map(({ id }) => id)).size).toBe(count);
+		for (const [i, { at }] of c.sent.entries())
+			expect(at - (c.sent[i - 2]?.at ?? 0)).toBeGreaterThanOrEqual(1000);
+		expect(h.timers.size).toBe(count);
+	},
+);
+
 test.each(["timer", "Refresh"])(
 	"the %s read and its overlapping caller share one paired request",
 	async (first) => {
@@ -186,28 +264,108 @@ test("a reply that settles before its handoff time stops the timer", async () =>
 	expect(h.timers.size).toBe(0);
 });
 
-test.each(["earlier clock", "frozen clock", "removed key", "failed check"])(
-	"a wake with %s stops without a request",
-	async (change) => {
+async function failOnce(h: Awaited<ReturnType<typeof pendingPair>>) {
+	const { c } = h;
+	c.time = now + 5000;
+	const wake = h.tick(c.time);
+	c.credential = async () => {
+		c.credential = async () => {};
+		throw Error("unavailable");
+	};
+	await wake();
+	expect(c.reads).toBe(0);
+	return h.tick(c.time + 1000);
+}
+
+test.each(["retry", "Refresh"])(
+	"a check that throws once is replaced by the next %s",
+	async (next) => {
 		await using f = await openDelivery();
 		await using h = await pendingPair(f);
 		const { c } = h;
-		const wake = h.tick(now + 5000);
-		if (change === "removed key") {
-			c.time += 5000;
-			await providerStore(f.db).remove("toapis", false, c.time);
-		} else if (change === "failed check") {
-			c.time += 5000;
-			c.credential = async () => {
-				c.credential = async () => {};
-				throw Error("unavailable");
-			};
-		} else if (change === "earlier clock") c.time -= 1;
-		await wake();
-		expect(c.reads).toBe(0);
-		expect(h.timers.size).toBe(0);
+		const retry = await failOnce(h);
+		expect((await h.jobs.detail(h.id))?.job).toMatchObject({
+			tracking: "automatic",
+			canRefresh: true,
+			message: "Automatic status checks are on.",
+		});
+		c.time += 1000;
+		if (next === "Refresh") await h.jobs.refresh(h.id, "status");
+		await retry();
+		expect(c.reads).toBe(1);
+		h.tick(c.time + 5000);
 	},
 );
+
+test("repeated failures slow to the ordinary interval, rest between spans and end with the cycle", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const close = now + 600000;
+	const failed = async () => {
+		throw Error("unavailable");
+	};
+	c.credential = failed;
+	const step = async (at: number) => {
+		const wake = h.tick(at);
+		c.time = at;
+		await wake();
+	};
+	await step(now + 5000);
+	for (const wait of [1000, 2000, 4000, 5000]) await step(c.time + wait);
+	const last = h.tick(c.time + 5000);
+	c.time = close - 1;
+	await last();
+	h.tick(close + 300000);
+	c.credential = async () => {};
+	expect((await h.jobs.detail(h.id))?.job).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: close + 300000,
+	});
+	c.credential = failed;
+	await step(close + 300000);
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET expires_at=${c.time + 9000}`));
+	await step(c.time + 5000);
+	expect(h.timers.size).toBe(0);
+	expect(c.reads).toBe(0);
+	expect((await h.jobs.detail(h.id))?.job?.tracking).not.toBe("automatic");
+});
+
+test.each(
+	["wake", "retry"].flatMap((stage) =>
+		[
+			"earlier clock",
+			"frozen clock",
+			"removed key",
+			"replaced key",
+			"changed claim",
+			"isolated claim",
+			"lost access",
+			"disabled fixture",
+			"shutdown",
+		].map((change) => [stage, change] as const),
+	),
+)("a %s with %s stops without a request", async (stage, change) => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const wake = stage === "retry" ? await failOnce(h) : h.tick(now + 5000);
+	const set = (value: ReturnType<typeof sql>) =>
+		f.db.use((db) => db.run(sql`UPDATE image_job SET ${value}`));
+	if (change === "earlier clock") c.time -= 1;
+	else if (change !== "frozen clock") c.time += 5000;
+	if (change === "removed key") await providerStore(f.db).remove("toapis", false, c.time);
+	else if (change === "replaced key")
+		await providerStore(f.db).save("toapis", "replacement", c.time, false, 1);
+	else if (change === "changed claim") await set(sql`contract=replace(contract,'"','" ')`);
+	else if (change === "isolated claim") await set(sql`save_tries=1`);
+	else if (change === "lost access") await set(sql`pause_reason='authorization'`);
+	else if (change === "disabled fixture") c.enabled = false;
+	else if (change === "shutdown") await h.jobs.close();
+	await wake();
+	expect(c.reads).toBe(0);
+	expect(h.timers.size).toBe(0);
+});
 
 test("Refresh sees the failure of the timer read it joined", async () => {
 	await using f = await openDelivery();
