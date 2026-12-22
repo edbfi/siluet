@@ -1,4 +1,4 @@
-import { chmod, cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
@@ -28,7 +28,11 @@ async function withStudio(
 		archive: string;
 		directory: string;
 		provider: ReturnType<typeof referenceEditFixtures>;
-		start: (env?: Record<string, string>, cwd?: string) => ReturnType<typeof startStudio>;
+		start: (
+			env?: Record<string, string>,
+			cwd?: string,
+			build?: string,
+		) => ReturnType<typeof startStudio>;
 	}) => Promise<void>,
 ) {
 	page.setDefaultTimeout(15_000);
@@ -45,7 +49,7 @@ async function withStudio(
 			directory,
 			provider,
 			// The preload path is relative, so the working directory selects the binding.
-			start: (env = {}, cwd = archive) =>
+			start: (env = {}, cwd = archive, build = archive) =>
 				startStudio(
 					directory,
 					"0",
@@ -59,7 +63,7 @@ async function withStudio(
 						no_proxy: "",
 						...env,
 					},
-					archive,
+					build,
 					cwd,
 				),
 		});
@@ -95,12 +99,18 @@ test("the Pro archive requires its own preload, stamp and marker", async ({ page
 		expect(marker.slice(0, -36)).toBe(`s15 ${stamp}\n`);
 		const own = await storage(archive);
 		const altered = marker.replace(/^s15 ./, marker[4] === "0" ? "s15 1" : "s15 0");
-		await expectMarkersRefused(directory, [
-			[marker, await storage(process.cwd())],
-			[altered, own],
-			[`p15\n${marker.slice(-36)}`, own],
-			[`v15\n${marker.slice(-36)}`, own],
-		]);
+		const ordinary = await storage(process.cwd());
+		const v15 = `v15\n${marker.slice(-36)}`;
+		await expectMarkersRefused(
+			directory,
+			[
+				[marker, ordinary],
+				[altered, own],
+				[`p15\n${marker.slice(-36)}`, own],
+				[v15, own],
+			],
+			[v15, ordinary],
+		);
 		// The pair archive opens only its own directories, so give it a copy in one.
 		const home = await createOwnerDirectory("siluet-pair-");
 		try {
@@ -116,6 +126,55 @@ test("the Pro archive requires its own preload, stamp and marker", async ({ page
 		expect(reopened.id).toBe(marker.slice(-36));
 		await reopened.close();
 		expect(provider.requests).toEqual([]);
+	});
+});
+
+test("the Pro archive never starts with another stamp", async ({ page }) => {
+	await withStudio(page, async ({ archive, directory, start }) => {
+		const stamp = await readFile(join(archive, "wide-source"), "utf8");
+		const other = `${stamp[0] === "0" ? "1" : "0"}${stamp.slice(1)}`;
+		async function changeStamp(path: string) {
+			const source = await readFile(path, "utf8");
+			expect(source.split(stamp)).toHaveLength(2);
+			await writeFile(path, source.replace(stamp, other));
+		}
+		async function refuses(cwd: string, build: string) {
+			await expect(start({}, cwd, build)).rejects.toThrow("Studio stopped before it was ready");
+			expect(await readdir(directory)).toEqual([]);
+		}
+		const home = await createOwnerDirectory("siluet-stamp-");
+		try {
+			// Another preload stamp, chosen by the working directory.
+			const cwd = join(home, "preload");
+			const fixtures = join(cwd, "tests/fixtures");
+			await mkdir(fixtures, { recursive: true });
+			for (const name of ["provider-fetch.ts", "pinned-post.ts"])
+				await cp(join(archive, "tests/fixtures", name), join(fixtures, name));
+			await changeStamp(join(fixtures, "provider-fetch.ts"));
+			await refuses(cwd, archive);
+
+			// Another stamp compiled into the build.
+			const build = join(home, "build");
+			await cp(archive, build, { recursive: true, verbatimSymlinks: true });
+			const server = join(build, "build/server");
+			const compiled = [];
+			for (const name of await readdir(server, { recursive: true }))
+				if (
+					name.endsWith(".js") &&
+					/activeSeedanceStamp ?= ?"/.test(await readFile(join(server, name), "utf8"))
+				)
+					compiled.push(join(server, name));
+			expect(compiled).toHaveLength(1);
+			await changeStamp(compiled[0]);
+			await refuses(archive, build);
+
+			// Both copies start once their stamp is right again.
+			for (const path of [join(fixtures, "provider-fetch.ts"), compiled[0]])
+				await writeFile(path, (await readFile(path, "utf8")).replace(other, stamp));
+			await (await start({}, cwd, build)).stop();
+		} finally {
+			await rm(home, { recursive: true, force: true });
+		}
 	});
 });
 

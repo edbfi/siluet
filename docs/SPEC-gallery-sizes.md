@@ -97,7 +97,7 @@ Also test expiry before a redirect and during the body, shutdown after the last 
 
 Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, completed-task reads, page and lists in one commit and updates the hold and list entries in `decisions.md`. With the hold open and reads closed, a restarted worker claims and releases the job in a loop. Without slice 2, a restarted Save pauses.
 
-**Measurement.** Before slice 3 merges, save both extremes once through the real worker locally. Before admission, use the archive from slice 5 to measure isolated verification, automatic Save, playback and seeking on both hosted builds under the [gates above](#seedance-10-pro-text).
+**Measurement.** Before slice 3 merges, save both extremes once through the real worker locally. Before admission, make the [hosted measurements](#stamped-archive-for-pro-trials) under the [gates above](#seedance-10-pro-text).
 
 ### Stamped archive for Pro trials
 
