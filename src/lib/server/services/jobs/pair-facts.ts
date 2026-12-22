@@ -13,7 +13,7 @@ import { checkPairMember, currentPairFile, preparePairMember } from "../gallery/
 import { validPairClaim } from "../queue/contracts/happywan-pair-claim";
 import { isSharedOriginal } from "../queue/review-signature";
 import { type PairPolling, pairDetail, type Readable } from "./job-snapshot";
-import { type PairGuidance, pairCycle, pairNote } from "./pair-guidance";
+import { closedNoteSql, type PairGuidance, pairCycle, pairNote } from "./pair-guidance";
 import { resultExpiresAt } from "./result-window";
 
 /** How every list counts and filters one authenticated pair. */
@@ -252,7 +252,8 @@ export async function pairActivity(
 		SELECT id,state FROM image_job INDEXED BY image_job_activity WHERE state='submitting' AND ${pairBound}
 		UNION SELECT id,state FROM image_job INDEXED BY image_job_tracking
 			WHERE provider='toapis' AND submission_recorded_at>${now - statusCycle.endMs.toapis}
-			AND state IN ('waiting','running') AND ${pairBound} AND ${unpausedSql} AND ${resultEnd}>${now}`);
+			AND state IN ('waiting','running') AND ${pairBound} AND ${resultEnd}>${now}
+			AND (${unpausedSql} OR ${closedNoteSql})`);
 	// This walks every pair member. With 50,000 settled pairs the whole read took under 10 ms longer.
 	const files = await db.all<{ id: string; revision: number; local: number }>(sql`
 		SELECT m.job_id AS id,image_job.revision,(m.outcome='captured' OR m.attempt IS NOT NULL

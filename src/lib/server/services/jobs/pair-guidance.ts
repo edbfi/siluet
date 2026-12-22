@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { isFresh } from "../../../shared/providers/inventory";
 import { automaticDue, cycleSpan, type ImageJob, isReadPaused } from "../../db/image-job-store";
 import { endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
@@ -18,6 +19,8 @@ export type PairGuidance =
 export function pairNote(note: ImageJob["pause_reason"]) {
 	return note === "held-contract" || note === "credential-changed" ? null : note;
 }
+/** The notes that `pairNote` ignores. */
+export const closedNoteSql = sql`image_job.pause_reason IN ('held-contract','credential-changed')`;
 
 type Guidance = Pick<JobSummary, "tracking" | "checksResumeAt" | "trackingEnd"> & {
 	guidance?: string;

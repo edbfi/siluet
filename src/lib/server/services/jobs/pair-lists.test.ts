@@ -101,6 +101,27 @@ test("lists follow the checks shown on the page of a waiting pair", async () => 
 	expect(c.reads).toBe(0);
 });
 
+test.each(["held-contract", "credential-changed"])(
+	"a Refresh that ignores a closed build's %s note shows in Activity",
+	async (note) => {
+		await using f = await openDelivery();
+		await using h = await pendingPair(f);
+		const { c, id } = h;
+		await write(f, sql`UPDATE image_job SET pause_reason=${note}`);
+		c.time = now + 5000;
+		let during: unknown;
+		c.beforeReply = async () => {
+			during = await lists(f, h.jobs, c.time);
+		};
+		await h.jobs.refresh(id, "status");
+		expect(during).toMatchObject({
+			text: "1 tracking",
+			filters: ["active"],
+			activity: ["tracking"],
+		});
+	},
+);
+
 test("a timer that stops without a write moves its pair out of Active", async () => {
 	await using f = await openDelivery();
 	await using h = await pendingPair(f);
