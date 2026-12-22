@@ -417,6 +417,65 @@ test("Kling 4.5 Preview Run again restores 52,000 characters and 45 seconds and 
 	);
 });
 
+for (const model of ["seedance-2-fast", "seedance-2-mini"])
+	test(`${model} text starts at 1:1, offers Auto and restores either choice`, async ({ page }) => {
+		test.setTimeout(90_000);
+		const sent: unknown[] = [];
+		const prompt = "A paper boat drifts down a gutter";
+		await withVideoStudio(
+			page,
+			async () => {
+				const picker = page.getByLabel("Video model and provider");
+				const resolution = page.getByRole("combobox", { name: "Resolution" });
+				const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+				const review = page.getByRole("region", { name: "Review", exact: true });
+				const ratio = (name: string) => page.getByRole("radio", { name, exact: true });
+				const video = page.url();
+				for (const choice of ["1:1", "auto"]) {
+					// A new draft starts square even after a job that used Auto.
+					await page.goto(video);
+					await picker.selectOption(model);
+					await expect(resolution).toHaveValue("720p");
+					await expect(ratio("1:1")).toBeChecked();
+					await ratio(choice).check();
+					await editor.fill(prompt);
+					await page.getByRole("button", { name: "Review request" }).press("Enter");
+					const note = "Poyo.ai does not say how Auto picks the aspect ratio.";
+					if (choice === "auto") await expect(review).toContainText(note);
+					await review.getByRole("checkbox", { name: /I accept the estimate/ }).check();
+					await expect(review.getByText(note)).toHaveCount(choice === "auto" ? 1 : 0);
+					await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+					await viewQueuedJob(page);
+					await page.getByRole("link", { name: "Run again", exact: true }).first().press("Enter");
+					await expect(editor).toHaveValue(prompt);
+					await expect(resolution).toHaveValue("720p");
+					await expect(ratio(choice)).toBeChecked();
+				}
+				await page.goto(video);
+				await picker.selectOption(model);
+				await expect(ratio("1:1")).toBeChecked();
+				expect(sent).toEqual(
+					["1:1", "auto"].map((aspect_ratio) => ({
+						model,
+						input: {
+							prompt,
+							aspect_ratio,
+							duration: 4,
+							generate_audio: false,
+							resolution: "720p",
+							enable_safety_checker: false,
+						},
+					})),
+				);
+			},
+			async (request, path) => {
+				if (path !== "/poyo/submit") return null;
+				sent.push(await request.json());
+				return Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 });
+			},
+		);
+	});
+
 test("happy-horse's prompt help shows 2,500 characters once the prompt has a Han character", async ({
 	page,
 }) => {

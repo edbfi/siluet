@@ -728,6 +728,13 @@
 			}
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2-mini.md",
+			"sha256": "172872bf5e9f9e2e29cd15564f9dc206eddd30b13f39dd507156c110e440b800",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"watched": "seedance-2-mini — text Auto and its listed ratios"
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
 			"sha256": "33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
 			"accessed": "2026-12-11",

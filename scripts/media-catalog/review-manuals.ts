@@ -9,8 +9,9 @@ const models: Readonly<Record<string, { readonly spec: string }>> = openapi.mode
 const docsOrigin = "https://docs.poyo.ai";
 
 // These manuals keep the original frame, Save or container evidence pins recorded in the inventory.
+// Seedance 2 Mini's backs text Auto alone, so only that contract binds it.
 const heldManuals = new Set(
-	["flux-3", "seedance-2", "wan2.2-text-to-video-fast", "omni-flash"].map(
+	["flux-3", "seedance-2", "seedance-2-mini", "wan2.2-text-to-video-fast", "omni-flash"].map(
 		(slug) => `${docsOrigin}/api-manual/video-series/${slug}.md`,
 	),
 );

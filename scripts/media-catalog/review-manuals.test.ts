@@ -91,13 +91,14 @@ test("the Review projection rejects conflicting pins for the same manual", () =>
 	);
 });
 
-test("the four preserved evidence manuals stay outside the Review pin projection", () => {
+test("the five preserved evidence manuals stay outside the Review pin projection", () => {
 	expect(
 		reviewManuals(
 			[
 				"flux-3/text-to-video",
 				"seedance-2",
 				"seedance-2-fast",
+				"seedance-2-mini",
 				"wan2.2-text-to-video-fast",
 				"omni-flash",
 			],

@@ -1,5 +1,5 @@
-import { flashAutoHeld } from "./providers/poyo/flash-text";
 import { seedance26 } from "./providers/poyo/seedance26";
+import { textAutoHeld } from "./providers/poyo/text-auto";
 // The key-level holds of a G7 text-to-video key: no documented frame, no Save bound or one Siluet
 // cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker
 // read this one resolver, so they cannot disagree on which reason a person reads first. A held
@@ -109,7 +109,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** Each cell of one text-to-video key with its verdict. */
 export function cellVerdicts(row: DerivedRow, operation: string, records?: FrameRecords) {
 	const { fields, cells } = frameCells(row, operation);
-	if (flashAutoHeld(row, operation, records?.bounds)) records = { ...records, bounds: [] };
+	if (textAutoHeld(row, operation, records?.bounds)) records = { ...records, bounds: [] };
 	return {
 		fields,
 		cells: cells.map(({ cell, aliases }) => ({

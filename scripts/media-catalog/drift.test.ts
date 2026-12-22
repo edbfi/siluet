@@ -756,6 +756,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			note: "ratios: seedance-2-fast reference-to-video",
 		},
 		{
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2-mini.md",
+			sha256: "172872bf5e9f9e2e29cd15564f9dc206eddd30b13f39dd507156c110e440b800",
+			note: "watched: seedance-2-mini — text Auto and its listed ratios",
+		},
+		{
 			url: `${image}/gpt-image-2.md`,
 			sha256: "991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45",
 			note: 'one output: gpt-image-2 text-to-image "Each request returns a single image.", gpt-image-2-edit reference-image-edit "Each request returns a single image."; rule constraints: gpt-image-2 size',

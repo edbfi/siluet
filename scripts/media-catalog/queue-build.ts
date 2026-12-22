@@ -1,11 +1,10 @@
-import { flashModel } from "../../src/lib/server/providers/poyo/catalog/frames/flash-text";
 import {
 	klingElementEvidence,
 	klingSchema as klingImageSchema,
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
-import { flashGuidesMatch, flashTextEvidence } from "./providers/poyo/flash-text";
 import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
+import { textAutoEvidence, textAutoGuidesMatch } from "./providers/poyo/text-auto";
 
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
@@ -761,10 +760,11 @@ export function queueRow(
 		(row.route !== route || !standardTextReady(row, pages, records))
 	)
 		return "video guide needs review";
-	if (row.model === flashModel && operation === "text-to-video") {
+	const auto = textAutoEvidence(row.model, operation);
+	if (auto) {
 		if (!row.catalog || (row.rest && !Object.hasOwn(apiSchemas, row.rest)))
 			return "video guide needs review";
-		if (!flashGuidesMatch(pages)) records = { ...records, bounds: [] };
+		if (!textAutoGuidesMatch(auto.guides, pages)) records = { ...records, bounds: [] };
 	}
 	if (row.model === kling45Model) {
 		const problem = kling45RowProblem(row, operation, pages);
@@ -966,9 +966,9 @@ function buildQueueRow(
 				: undefined) ??
 			(row.model === kling45Model
 				? kling45Evidence(operation)
-				: row.model === flashModel && operation === "text-to-video"
-					? flashTextEvidence
-					: (veo ?? videoGuideEvidence(row.model, operation))));
+				: (textAutoEvidence(row.model, operation) ??
+					veo ??
+					videoGuideEvidence(row.model, operation))));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (

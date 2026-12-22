@@ -127,11 +127,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// MAGI-2 and both Kling Turbo text contracts bind requested seconds (4ab221b2… before).
 		// HappyWan Standard and Prime add six choices each (cd6fd230… before).
 		// Seedance 2.5 Flash text offers Auto at both tiers (62d48f42… before).
+		// Seedance 2 Fast and Mini text offer it too (8fd18882… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("8fd188823a8ab776e3ccf7c923f0cd1edc4b08fd364973026b6075eed18dde1c");
+		).toBe("a4a18ee11b4cbb77fcb23fb82dd6c805290f552ffbf3aa3639d44ea85df39057");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

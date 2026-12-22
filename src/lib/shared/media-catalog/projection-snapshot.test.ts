@@ -38,12 +38,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// The tier decision opens fixed ratios on MAGI-2 text and on H3 Max and Wan 3.0 references.
 	// Only Standard now offers up to 50 public reference images (6c54fab3…, order 1f0acaec… before).
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
+	// Seedance 2 Fast and Mini text offer Auto and still start at 1:1 (0d788f02… before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"0d788f02f5126ce079ac9e480be9e231fb6c56ab5e933b6d244a38dbdc9285ff",
+		"a4aebb324d58b3e6786ebd1db6bc6ba9111397cdca4510552c444a86301cf1ea",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"62d199877de3c9d1b7f974beee5bf4fbc007959bb48c8cff1d9a9cd82d17399d",
+		"73f2a7b055a229547be72ae64c7f77c583c3530e98ecf612072bbdaf10d457f1",
 	);
 	const added = [
 		"seedance-2.6 text-to-video",
@@ -95,9 +96,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"a25d68b961088746601763aee71437b3ff54ad88f8777119ea478fe5db17cfcc",
+		"cf605fa5b5d7b0fae79261ad9d8e39ed13f163add689973e6676428598e2ed94",
 	);
-	expect(order(kept)).toBe("674f5738bf687e07d53894425b266b8761e2a1007827ad37f7c8942e4fc8a1a8");
+	expect(order(kept)).toBe("56b9a55aaa54bf56c02000b311c48606decd280e1de04c45d24b6d69a111f8ad");
 });
 
 test("the image queue rows keep today's values and property order", () => {

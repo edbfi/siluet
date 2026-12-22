@@ -22,6 +22,7 @@ import {
 	pixverseV7,
 	r2v,
 	seedance2,
+	seedance2Mini,
 	sources,
 	text,
 	veoImageModels,
@@ -193,6 +194,29 @@ export const videoRules: readonly ReviewedRule[] = [
 			minimum: 4,
 			maximum: 15,
 		}),
+	),
+	// Neither schema states a default and Poyo.ai does not explain Auto. Offer Auto as a
+	// choice and keep the square start these text keys had before it was offered.
+	...(
+		[
+			["seedance-2-fast", seedance2],
+			["seedance-2-mini", seedance2Mini],
+		] as const
+	).flatMap(([model, schemaSha256]) =>
+		sources.map(
+			(source): ReviewedRule => ({
+				id: `${model}-text-ratio-${source}`,
+				model,
+				operations: text,
+				source,
+				schemaSha256,
+				field: "aspect_ratio",
+				constructs: [],
+				quote: "Optional output video aspect ratio.",
+				preselect: "1:1",
+				check: () => null,
+			}),
+		),
 	),
 	...sources.map(
 		(source): ReviewedRule => ({
