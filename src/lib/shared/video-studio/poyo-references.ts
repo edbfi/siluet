@@ -45,6 +45,9 @@ export const poyoReferenceLabel = (position: number) => `Reference image ${posit
 export const poyoReferenceHint =
 	"Public HTTP or HTTPS image URL. Siluet sends it to Poyo.ai exactly as entered and never opens it.";
 
+/** The longest link a video request takes. The composer and the request parser share it. */
+export const maxLinkLength = 8192;
+
 /** The error key of one reference slot's value, as the composer shows it beside the field. */
 export const referenceErrorKey = (position: number) => `reference-${position}`;
 

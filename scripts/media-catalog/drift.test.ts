@@ -688,6 +688,16 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			note: "watched: pixverse-v7 — published input and delivery limits",
 		},
 		{
+			url: "https://docs.poyo.ai/api-manual/video-series/gemini-omni-1.1-flash.md",
+			sha256: "28547c77d183b9d1121586cfbcecea54f9bb056e3a9dbbad6643508519aff78e",
+			note: "watched: gemini-omni-1.1-flash — reference clip limits, output length and link rules",
+		},
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/gemini-omni-1.2-flash.md",
+			sha256: "4c08e0e576a3e32372972c5b9933181e44070e891cc9ddaa3d3d82f902ca7687",
+			note: "watched: gemini-omni-1.2-flash — reference clip limits, output length and link rules",
+		},
+		{
 			url: "https://docs.poyo.ai/api-manual/video-series/kling-4-5-preview.md",
 			sha256: "17a42801d44acb584526605b52dd48cbce9850cab07628479c34647e3a9acab2",
 			note: "watched: kling-4.5-preview — draft upgrade and generation modes",

@@ -5,6 +5,7 @@ import { slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { createDerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { klingReferenceKey } from "../../../../shared/video-studio/kling-references";
+import { omniClipLimits } from "../../../../shared/video-studio/omni-clips";
 import { videoQueueRowFor, videoQueueRows } from "../../../providers/poyo/video-queue";
 import { videoJobContract } from "../contract";
 import { derivedVideoRows, resolveDerivedVideo, resolveQueueVideo } from "../derived-video/rows";
@@ -15,6 +16,7 @@ import {
 	poyoWireMatches,
 	videoInputGuard,
 } from "./poyo-input";
+import { issuedClips } from "./poyo-input-v2";
 
 test("every ordinary Poyo video input row has a delivery proof and the reviewed Save ceiling", () => {
 	for (const { key, frames, references, save } of videoQueueRows) {
@@ -77,6 +79,12 @@ test("the Gemini Omni proof needs the stored image and clip counts to match ever
 			"b".repeat(64),
 			Array.from({ length: links }, (_, i) => `https://media.example.org/${i}`),
 		);
+	// Raise an issued ceiling before offering more.
+	for (const [model, offer] of Object.entries(omniClipLimits)) {
+		const issued = issuedClips({ ...key, model });
+		expect(issued?.clips).toBeGreaterThanOrEqual(offer?.max ?? Infinity);
+		expect(issued?.images).toBeGreaterThanOrEqual(offer?.images ?? Infinity);
+	}
 	expect(bind({ references: 10, referenceVideos: 3 }, 13)).toStartWith("poyo2.");
 	expect(bind({ referenceVideos: 1 }, 1)).toStartWith("poyo2.");
 	for (const [counts, links] of [
@@ -99,6 +107,23 @@ test("the Gemini Omni proof needs the stored image and clip counts to match ever
 	expect(bind({ references: 5, referenceVideos: 1 }, 6, flash11)).toStartWith("poyo2.");
 	expect(() => bind({ references: 6, referenceVideos: 1 }, 7, flash11)).toThrow();
 	expect(() => bind({ references: 1, referenceVideos: 1 }, 2, klingReferenceKey)).toThrow();
+});
+
+test("no other video input accepts a stored clip count", () => {
+	const sign = (...values: unknown[]) =>
+		createHmac("sha256", "test").update(JSON.stringify(values)).digest("hex");
+	const url = "https://media.example.org/start";
+	for (const key of [
+		{ ...klingReferenceKey, model: "gemini-omni-1.2-flash", operation: "first-frame-to-video" },
+		{ ...klingReferenceKey, model: "pixverse-v7", operation: "first-frame-to-video" },
+	] as const) {
+		const contract = videoJobContract(key, "a".repeat(64), { frames: ["start"] });
+		expect(poyoBinding(sign, "job", contract, "b".repeat(64), [url])).toStartWith("poyo");
+		const stray = JSON.stringify({ ...JSON.parse(contract), referenceVideos: 1 });
+		expect(() => poyoBinding(sign, "job", stray, "b".repeat(64), [url])).toThrow(
+			"Missing video input evidence.",
+		);
+	}
 });
 
 test("the Kling proof covers the start, every reference and every grouped subject view", () => {

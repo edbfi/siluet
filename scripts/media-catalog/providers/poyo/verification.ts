@@ -222,6 +222,7 @@ export function checkClipEvidence(rows: readonly DerivedRow[], sources: RowSourc
 			row.rest !== pin.rest ||
 			sources.manifest?.[pin.spec] !== pin.openapi ||
 			sources.pages?.[pin.page]?.sha256 !== pin.output ||
+			("manual" in pin && sources.pages?.[pin.manual]?.sha256 !== pin.guide) ||
 			!row.inputs.includes("reference_video_urls")
 		)
 			throw new Error(`Recheck ${model} video guidance evidence before deriving.`);

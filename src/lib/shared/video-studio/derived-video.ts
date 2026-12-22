@@ -57,7 +57,7 @@ import { type OmniClips, omniClips } from "./omni-clips";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { isPoyoHailuo } from "./poyo-hailuo";
-import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
+import { maxLinkLength, poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
 	documentedPrompt,
@@ -106,7 +106,10 @@ const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
-const videoLinkError = "Enter a public HTTP or HTTPS video URL without credentials.";
+const tooLong = (link: string) => link.length > maxLinkLength;
+const tooLongError = "Shorten each link to 8,192 characters or fewer.";
+const linkError = (medium: "audio" | "video") =>
+	`Enter a public HTTP or HTTPS ${medium} URL without credentials.`;
 const toapisFrameRole = { start: "first_frame", end: "last_frame" } as const;
 
 const plain = (value: unknown): value is Record<string, unknown> =>
@@ -202,7 +205,7 @@ export function validateDerivedVideoDraft(
 			!Number.isInteger(value.audioCount))
 	)
 		return { ok: false, errors: { references: seedanceImageAudioCountError } };
-	const clips = plain(value) && Object.hasOwn(value, "referenceVideos") && !!omniClips(row.key);
+	const clips = plain(value) && Object.hasOwn(value, "referenceVideos") && omniClips(row.key);
 	const separate =
 		row.frames && isPoyoHappyWanPair(row.key) && plain(value) && value.separateClosingLink === true;
 	const mediaKeys = separate
@@ -241,13 +244,16 @@ export function validateDerivedVideoDraft(
 		row.references &&
 		!guidance &&
 		(!strings(value.references) ||
-			(clips && (!strings(value.referenceVideos) || !value.referenceVideos.length)))
+			(clips &&
+				(!strings(value.referenceVideos) ||
+					!value.referenceVideos.length ||
+					value.referenceVideos.length > clips.max)))
 	)
 		return { ok: false, errors: { draft: "Enter this operation's references again." } };
 	if (guidance && typeof value.referenceVideo !== "string")
 		return {
 			ok: false,
-			errors: { referenceVideo: videoLinkError },
+			errors: { referenceVideo: linkError("video") },
 		};
 	const draft = value as DerivedVideoDraft;
 	const extra =
@@ -421,25 +427,27 @@ export function checkVideoFields(
 	} else if (value.referenceVideo !== undefined) {
 		referenceVideo = value.referenceVideo.trim();
 		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
-			errors.referenceVideo = videoLinkError;
+			errors.referenceVideo = linkError("video");
 		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
 	} else if (row.references && value.references) {
 		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
 		references = value.references.map((entry) => entry.trim());
 		let { min, max } = row.references;
-		// The parser and both schemas cap the clips.
 		if (omni && value.referenceVideos) {
 			min = 0;
 			max = omni.images;
 			referenceVideos = value.referenceVideos.map((entry) => entry.trim());
-			for (const [index, link] of referenceVideos.entries())
-				if (!parseReferenceUrl(link))
-					errors[referenceErrorKey(references.length + index + 1)] = videoLinkError;
+			for (const [index, link] of value.referenceVideos.entries()) {
+				if (tooLong(link) || !parseReferenceUrl(link))
+					errors[referenceErrorKey(references.length + index + 1)] = tooLong(link)
+						? tooLongError
+						: linkError("video");
+			}
 		}
 		if (Object.hasOwn(value, "referenceAudio")) {
 			if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
 			if (!referenceAudio || !parseReferenceUrl(referenceAudio))
-				errors.referenceAudio = "Enter a public HTTP or HTTPS audio URL without credentials.";
+				errors.referenceAudio = linkError("audio");
 			else if (
 				isToapisHappyWanReference(row.key) &&
 				seedanceReferenceProblem("image-audio", 2, referenceAudio)
@@ -449,10 +457,8 @@ export function checkVideoFields(
 				errors.referenceAudio = "Use a different link for audio and images.";
 		}
 		if (isHappyWanReference(row.key)) {
-			const tooLong = "Shorten each link to 8,192 characters or fewer.";
-			if (value.references.some((link) => link.length > 8192)) errors.references = tooLong;
-			if (typeof value.referenceAudio === "string" && value.referenceAudio.length > 8192)
-				errors.referenceAudio = tooLong;
+			if (value.references.some(tooLong)) errors.references = tooLongError;
+			if (tooLong(value.referenceAudio ?? "")) errors.referenceAudio = tooLongError;
 		}
 		const audioCount = value.audioCount ?? 1;
 		if (

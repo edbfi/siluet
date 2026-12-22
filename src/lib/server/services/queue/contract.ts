@@ -68,7 +68,6 @@ import {
 	klingReferences,
 	withinKlingLimits,
 } from "../../../shared/video-studio/kling-references";
-import { omniClips } from "../../../shared/video-studio/omni-clips";
 import {
 	isSeedanceImageAudioCounts,
 	type SeedanceMediaCounts,
@@ -90,6 +89,7 @@ import {
 	type frameInputProof,
 	requiresInputProof,
 } from "./contracts/frame-input";
+import { issuedClips } from "./contracts/poyo-input-v2";
 
 const { adapter: poyoVideoAdapter, statusRoute } = contracts.poyo.video;
 const { adapter: toapisVideoAdapter, statusRoute: toapisVideoStatusRoute } = contracts.toapis.video;
@@ -660,9 +660,14 @@ export function contractWanVideo(contract: string | null) {
 export function contractClips(contract: string | null) {
 	if (!contract) return;
 	try {
-		const { operationKey, referenceVideos } = JSON.parse(contract) as StoredContract;
-		const max = operationKey && omniClips(operationKey)?.max;
-		return max && isReferenceCount(referenceVideos, max) ? referenceVideos : undefined;
+		const stored = JSON.parse(contract) as StoredContract;
+		const max = stored.operationKey && issuedClips(stored.operationKey)?.clips;
+		return stored.v === 1 &&
+			stored.adapter === poyoVideoAdapter &&
+			max &&
+			isReferenceCount(stored.referenceVideos, max)
+			? stored.referenceVideos
+			: undefined;
 	} catch {
 		return;
 	}

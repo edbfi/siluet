@@ -10,7 +10,9 @@ import {
 	inputObligations,
 } from "./coverage";
 import { deriveRows, pinned } from "./derive";
+import { committedBaseline } from "./drift";
 import { checkClipEvidence } from "./providers/poyo/verification";
+import { reviewManuals } from "./review-manuals";
 import catalogSource from "./sources/poyo-51e1b35.json";
 
 const rows = deriveRows();
@@ -290,5 +292,20 @@ test("each clip offer binds both input schemas, the role, OpenAPI and output evi
 			Object.entries(pinned.pages ?? {}).filter(([, page]) => !page.outputs?.[model]),
 		);
 		expect(() => checkClipEvidence(rows, { ...pinned, pages })).toThrow(model);
+	}
+});
+
+test("both Gemini Omni manuals are watched, stop derivation and leave other Reviews unbound", () => {
+	for (const [model, sha256] of [
+		["gemini-omni-1.1-flash", "28547c77d183b9d1121586cfbcecea54f9bb056e3a9dbbad6643508519aff78e"],
+		["gemini-omni-1.2-flash", "4c08e0e576a3e32372972c5b9933181e44070e891cc9ddaa3d3d82f902ca7687"],
+	]) {
+		const url = `https://docs.poyo.ai/api-manual/video-series/${model}.md`;
+		expect(committedBaseline().pages.find((page) => page.url === url)).toMatchObject({ sha256 });
+		const page = pinned.pages?.[url];
+		if (!page) throw new Error(`Unwatched manual for ${model}.`);
+		const pages = { ...pinned.pages, [url]: { ...page, sha256: "0".repeat(64) } };
+		expect(() => checkClipEvidence(rows, { ...pinned, pages })).toThrow(model);
+		expect(reviewManuals([model], committedBaseline().pages)).toEqual({});
 	}
 });

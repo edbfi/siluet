@@ -59,6 +59,7 @@ function profile(contract: string, count: number) {
 		stored?.v !== 1 ||
 		!isPoyoInputV1(key) ||
 		stored.referenceVideo !== undefined ||
+		stored.referenceVideos !== undefined ||
 		stored.referenceAudio !== undefined ||
 		stored.subjectViews !== undefined
 	)

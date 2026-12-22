@@ -3,7 +3,6 @@ import {
 	klingReferences,
 	withinKlingLimits,
 } from "../../../../shared/video-studio/kling-references";
-import { omniClips } from "../../../../shared/video-studio/omni-clips";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import type { ImageJob } from "../../../db/image-job-store";
 
@@ -73,10 +72,24 @@ export function poyoInputSeconds(key: Key) {
 
 export const isPoyoInputV2 = (key: Key) => poyoInputSeconds(key) !== undefined;
 
+// The most Gemini Omni images and clips ever issued together. A lower offer applies to new
+// claims only, so never reduce these. Raise them before offering more.
+const issuedOmniClips: Readonly<Record<string, { images: number; clips: number }>> = {
+	"gemini-omni-1.1-flash": { images: 5, clips: 1 },
+	"gemini-omni-1.2-flash": { images: 10, clips: 3 },
+};
+
+export const issuedClips = (key: Readonly<Record<string, unknown>>) =>
+	key.provider === "poyo" &&
+	key.route === "POST /api/generate/submit" &&
+	key.operation === "reference-to-video"
+		? issuedOmniClips[String(key.model)]
+		: undefined;
+
 /** Ten links, or Gemini Omni's images and clips together. */
 function linkLimit(key: Key, clips: boolean) {
-	const omni = clips && omniClips(key);
-	return omni ? omni.images + omni.max : 10;
+	const omni = clips && issuedClips(key);
+	return omni ? omni.images + omni.clips : 10;
 }
 
 export function matchesInputCount(key: Key, stored: Record<string, unknown>, count: number) {
@@ -87,20 +100,20 @@ export function matchesInputCount(key: Key, stored: Record<string, unknown>, cou
 		stored.mediaCounts !== undefined
 	)
 		return false;
-	const { frames, references, referenceVideo, subjectViews } = stored;
+	const { frames, references, referenceVideo, referenceVideos, subjectViews } = stored;
 	if (key.operation !== "reference-to-video") {
 		const expected = key.operation === "first-frame-to-video" ? ["start"] : ["start", "end"];
 		return (
 			count === expected.length &&
 			references === undefined &&
+			referenceVideos === undefined &&
 			referenceVideo === undefined &&
 			subjectViews === undefined &&
 			JSON.stringify(frames) === JSON.stringify(expected)
 		);
 	}
-	const { referenceVideos } = stored;
 	if (referenceVideos !== undefined) {
-		const omni = omniClips(key);
+		const omni = issuedClips(key);
 		const images = references === undefined ? 0 : references;
 		return (
 			!!omni &&
@@ -111,7 +124,7 @@ export function matchesInputCount(key: Key, stored: Record<string, unknown>, cou
 			typeof referenceVideos === "number" &&
 			Number.isInteger(referenceVideos) &&
 			referenceVideos >= 1 &&
-			referenceVideos <= omni.max &&
+			referenceVideos <= omni.clips &&
 			count === images + referenceVideos &&
 			frames === undefined &&
 			subjectViews === undefined &&
@@ -189,7 +202,7 @@ export function poyoWireMatches(
 	} else if (extra.referenceVideos) {
 		const clips = extra.referenceVideos;
 		const images = urls.length - clips.length;
-		if (!omniClips(key) || !clips.length || clips.some((url, i) => urls[images + i] !== url))
+		if (!issuedClips(key) || !clips.length || clips.some((url, i) => urls[images + i] !== url))
 			return false;
 		if (images) expected.reference_image_urls = urls.slice(0, images);
 		expected.reference_video_urls = clips;

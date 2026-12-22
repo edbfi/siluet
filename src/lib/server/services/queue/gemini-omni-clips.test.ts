@@ -10,6 +10,7 @@ import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-box
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { validateDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { omniClipLimits } from "../../../shared/video-studio/omni-clips";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
@@ -18,6 +19,7 @@ import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
+import { contractClips } from "./contract";
 import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
 
 const flash11 = "gemini-omni-1.1-flash";
@@ -263,6 +265,21 @@ describe("Gemini Omni clips send the documented body", () => {
 			).toBeNull();
 	});
 
+	test("a clip link over the parser's length is refused on its own slot", () => {
+		const long = (length: number) => clip(1).padEnd(length, "a");
+		const value = (length: number) =>
+			request(flash12, { referenceVideos: [clip(2), long(length)] });
+		const row = videoQueueRowFor(value(1).operationKey as never);
+		if (!row) throw new Error("No composer row.");
+		expect(validateDerivedVideoDraft(row, value(8192).draft)).toMatchObject({ ok: true });
+		expect(parseDerivedVideoRequest(value(8192))).not.toBeNull();
+		expect(validateDerivedVideoDraft(row, value(8193).draft)).toEqual({
+			ok: false,
+			errors: { "reference-3": expect.stringContaining("8,192 characters") },
+		});
+		expect(parseDerivedVideoRequest(value(8193))).toBeNull();
+	});
+
 	test("images alone still need one image", async () => {
 		for (const model of [flash11, flash12]) {
 			const { referenceVideos: _, ...draft } = request(model, { references: [] }).draft;
@@ -400,16 +417,70 @@ describe("Claims and Save", () => {
 		const clipToken = (await reviewed(value)).token;
 		const imageToken = (await reviewed(images)).token;
 		const pin = omniClipPins[flash11];
-		const { output } = pin;
+		const original = { ...pin };
 		try {
-			pin.output = "0".repeat(64);
-			expect(await live().queue.submit("owner", tap(value, clipToken))).toMatchObject({
-				error: "stale",
-			});
+			for (const field of ["openapi", "output", "guide"] as const) {
+				pin[field] = "0".repeat(64);
+				expect(await live().queue.submit("owner", tap(value, clipToken))).toMatchObject({
+					error: "stale",
+				});
+				pin[field] = original[field];
+			}
+			pin.guide = "0".repeat(64);
 			expect(await live().queue.submit("owner", tap(images, imageToken))).toHaveProperty("jobId");
 		} finally {
-			pin.output = output;
+			Object.assign(pin, original);
 		}
+	});
+
+	test.each(["lowered", "withdrawn"])(
+		"a claimed job replays and saves after its limits are %s, and new claims follow them",
+		async (change) => {
+			const value = request(flash12, {
+				references: list(image, 10),
+				referenceVideos: list(clip, 3),
+			});
+			const unused = tap(value, (await reviewed(value)).token);
+			const { id, click } = await queued(value);
+			const issued = omniClipLimits[flash12];
+			try {
+				if (change === "lowered") omniClipLimits[flash12] = { max: 2, images: 4 };
+				else delete omniClipLimits[flash12];
+				await runtime?.close();
+				await installation.close();
+				installation = await openRuntimeInstallation(directory);
+				runtime = await open();
+				// The same click, read from the wire again.
+				const wire = tap(value, String(click.token));
+				expect(await live().queue.submit("owner", wire)).toEqual({ jobId: id });
+				expect((await summary(id))?.references).toHaveLength(13);
+				expect(await live().queue.submit("owner", unused)).toEqual({ error: "stale" });
+				expect(await review(value)).toHaveProperty("error");
+				if (change === "lowered") {
+					expect(await review(request(flash12, { referenceVideos: list(clip, 3) }))).toHaveProperty(
+						"error",
+					);
+					expect(await review(request(flash12, { referenceVideos: list(clip, 2) }))).toHaveProperty(
+						"token",
+					);
+				}
+				expect(posts).toHaveLength(1);
+				expect(await finish(id)).toMatchObject({ library: "saved" });
+			} finally {
+				omniClipLimits[flash12] = issued;
+			}
+		},
+	);
+
+	test("clip counts come only from a current Poyo.ai video contract", async () => {
+		const { id } = await queued(request(flash12, { referenceVideos: list(clip, 3) }));
+		const stored = await installation.use((db) =>
+			db.get<{ contract: string }>(sql`SELECT contract FROM image_job WHERE id=${id}`),
+		);
+		const contract = JSON.parse(stored?.contract ?? "{}");
+		expect(contractClips(JSON.stringify(contract))).toBe(3);
+		for (const patch of [{ v: 2 }, { adapter: "other" }, { referenceVideos: 4 }])
+			expect(contractClips(JSON.stringify({ ...contract, ...patch }))).toBeUndefined();
 	});
 
 	test("the last clip echoed as a result is withheld and billing stays", async () => {

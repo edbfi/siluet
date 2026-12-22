@@ -9,11 +9,18 @@ const models: Readonly<Record<string, { readonly spec: string }>> = openapi.mode
 const docsOrigin = "https://docs.poyo.ai";
 
 // These manuals keep the original frame, Save or container evidence pins recorded in the inventory.
-// Seedance 2 Mini's backs text Auto alone, so only that contract binds it.
+// Seedance 2 Mini's backs text Auto alone, so only that contract binds it. Gemini Omni's back
+// clips alone, so only Reviews with a clip bind them.
 const heldManuals = new Set(
-	["flux-3", "seedance-2", "seedance-2-mini", "wan2.2-text-to-video-fast", "omni-flash"].map(
-		(slug) => `${docsOrigin}/api-manual/video-series/${slug}.md`,
-	),
+	[
+		"flux-3",
+		"seedance-2",
+		"seedance-2-mini",
+		"wan2.2-text-to-video-fast",
+		"omni-flash",
+		"gemini-omni-1.1-flash",
+		"gemini-omni-1.2-flash",
+	].map((slug) => `${docsOrigin}/api-manual/video-series/${slug}.md`),
 );
 
 /** Bind watched Markdown manuals, or the OpenAPI document itself for Hailuo 2.3. */
