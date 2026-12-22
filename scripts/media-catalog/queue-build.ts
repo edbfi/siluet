@@ -1,11 +1,10 @@
-import { flashModel } from "../../src/lib/server/providers/poyo/catalog/frames/flash-text";
 import {
 	klingElementEvidence,
 	klingSchema as klingImageSchema,
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
-import { flashGuidesMatch, flashTextEvidence } from "./providers/poyo/flash-text";
 import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
+import { textAutoEvidence, textAutoGuidesMatch } from "./providers/poyo/text-auto";
 
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
@@ -25,6 +24,10 @@ import {
 	translator,
 	translatorCatalogSchema,
 } from "../../src/lib/server/providers/poyo/catalog/image/translator";
+import {
+	reviewedFieldExclusions,
+	reviewedOverrides,
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
@@ -761,10 +764,12 @@ export function queueRow(
 		(row.route !== route || !standardTextReady(row, pages, records))
 	)
 		return "video guide needs review";
-	if (row.model === flashModel && operation === "text-to-video") {
+	const auto = textAutoEvidence(row.model, operation);
+	// A pending row keeps its own reason below.
+	if (auto && !row.pending.length) {
 		if (!row.catalog || (row.rest && !Object.hasOwn(apiSchemas, row.rest)))
 			return "video guide needs review";
-		if (!flashGuidesMatch(pages)) records = { ...records, bounds: [] };
+		if (!textAutoGuidesMatch(auto.guides, pages)) records = { ...records, bounds: [] };
 	}
 	if (row.model === kling45Model) {
 		const problem = kling45RowProblem(row, operation, pages);
@@ -966,9 +971,9 @@ function buildQueueRow(
 				: undefined) ??
 			(row.model === kling45Model
 				? kling45Evidence(operation)
-				: row.model === flashModel && operation === "text-to-video"
-					? flashTextEvidence
-					: (veo ?? videoGuideEvidence(row.model, operation))));
+				: (textAutoEvidence(row.model, operation) ??
+					veo ??
+					videoGuideEvidence(row.model, operation))));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (
@@ -1043,6 +1048,17 @@ function buildQueueRow(
 	if (row.pending.length) return row.pending[0];
 	const own = row.operationPending?.[operation];
 	if (own?.length) return own[0];
+	// A limit reviewed against another schema no longer narrows, which would offer what it removed.
+	if (
+		[...reviewedOverrides, ...reviewedFieldExclusions].some(
+			(limit) =>
+				limit.model === row.model &&
+				limit.operation === operation &&
+				(limit.schemaSha256 !== row.catalog ||
+					("paired" in limit && limit.schemaSha256 !== row.rest)),
+		)
+	)
+		return "reviewed limits need a new schema review";
 	if (seedance26(row.model) && row.outputPending?.[operation]) return row.outputPending[operation];
 	// A frame or Save hold comes before the output reason and any class refusal.
 	const hold = firstHold(holds(row, operation, records));

@@ -107,8 +107,8 @@ export type Guides = {
 export type DerivedRow = {
 	/** A ToAPIs video row whose one-output count note is missing or stale (G11a decision 1). */
 	countHeld?: true;
-	/** Seedance 2.5 Flash text binds both schemas and all three framing guides. */
-	flashTextAuto?: true;
+	/** Text Auto binds both schemas and every guide behind its limits. */
+	textAuto?: true;
 	model: string;
 	media: string;
 	route: string;

@@ -25,6 +25,7 @@ import {
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
 import { flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
+import { seedance2AutoModels } from "../../../../../providers/poyo/catalog/frames/seedance2-text";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
 import {
@@ -237,6 +238,10 @@ export function documentedFrame(
 		} else if (basis.kind === "bound" && row.key.model === flashModel && !frames) {
 			details.push(
 				`The model chooses the aspect ratio. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,
+			);
+		} else if (basis.kind === "bound" && seedance2AutoModels.includes(row.key.model) && !frames) {
+			details.push(
+				`Poyo.ai does not say how Auto picks the aspect ratio. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.0 table.`,
 			);
 		} else if (basis.kind === "bound" && basis.host) {
 			details.push(

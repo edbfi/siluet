@@ -35,6 +35,10 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 		/^Kling image edit evidence changed$/,
 		"Siluet needs to review the changed Kling Image 4.0 edit requirements",
 	],
+	[
+		/^reviewed limits need a new schema review$/,
+		"Siluet needs to review this model's limits against Poyo.ai's updated schema",
+	],
 	[/^not in the pinned catalog$/, "Siluet's copy of Poyo.ai's catalog does not list it"],
 	[/^service /, "Poyo.ai runs it as a service Siluet does not call yet"],
 	[/^schema uses /, "Poyo.ai's input schema uses forms Siluet does not read yet"],

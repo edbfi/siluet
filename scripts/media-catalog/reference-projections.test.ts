@@ -151,21 +151,22 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// The Runware re-pin changes only the Seedance 2.5 server contract.
 	// MAGI-2 and both Kling Turbo text contracts bind requested seconds (1d228333… before).
 	// Seedance 2.5 Flash text offers Auto at both tiers (c0f09ca5… and 1bf7010d… before).
+	// Seedance 2 Fast and Mini text offer it too (8697a1d2… and c946b8c5… before).
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"8697a1d241185a8b59711b86cc892a2fcb48dff11c7d06f812656621d3f1089b",
+		"8972961a67ff520f3b76eb1c5c9cc403ddebe331db286641a27bddb0f9a5e5d9",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"c946b8c5a3d9823cac5b5c8190f5c6e38c412e7b1d91e96acbf23213e741fbb4",
+		"1caaadb59aec433172ee821acc2d96122e99b15f149f4d35bb013b5f50c2f7dd",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"ea57a5a914657a7623d9d9976bb152738fc90b2a4174ee9a03006b50fcd8435d",
+		"61cf03b33780e7589a44dd1847ac56ebdad2082f08ae4de71bb3f2fe465f7139",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"01fef942aba09740046a08c8d6ac9b8254d0f6d846ae5347c828a06733b03f51",
+		"f5e309e4c79d90d90f023a77a5be96050e76be72e208e7eb54cda07aa2f345c0",
 	);
 	const lifted = [
 		"omni-flash",
@@ -176,10 +177,10 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"e69171cdf4e2625352729a4b04ef673de969f2e3b0b75eba866d98b86606d8dc",
+		"a3914f24e1140f4265035e54c5109f51b5efca4dee362129b4c304bafd9f70d0",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"7d5db6611c4596e382b764448c1c3ec3e3f55cdf17675b6a7f50ff6667386104",
+		"c3f254ced54b6f8a79179bb788c4bbbcba40efcd9dca93f05a6fa914fc1dc8db",
 	);
 });
 

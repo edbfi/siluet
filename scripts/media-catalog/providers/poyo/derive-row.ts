@@ -1,5 +1,4 @@
 import type { DerivedRow } from "../../derived-row";
-import { flashAutoBound } from "./flash-text";
 import { framesOf } from "./frames";
 import { deriveCombinations, deriveOptions } from "./options";
 import { deriveOutputs } from "./outputs";
@@ -7,6 +6,7 @@ import { deriveReferences } from "./references";
 import { requestProblems } from "./requests";
 import { bindSchemas } from "./row-schema";
 import { type CatalogEntry, type LedgerRow, pinned, type RowSources } from "./row-sources";
+import { textAutoBound } from "./text-auto";
 
 /** One documented Poyo.ai ID's row, from its catalog entry and OpenAPI input. */
 export function deriveRow(
@@ -44,7 +44,7 @@ export function deriveRow(
 		pending,
 		...(Object.keys(operationPending).length && { operationPending }),
 		...outputs,
-		...(flashAutoBound(schemas) && { flashTextAuto: true }),
+		...(textAutoBound(schemas) && { textAuto: true }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),

@@ -622,8 +622,11 @@ test("Kling Image 4.0 edits bind the series' file limits to both schemas and sti
 			"Kling image edit evidence changed",
 		);
 	const [held] = pickerRows([{ ...kling, catalog: "0".repeat(64) }]);
-	expect(held.queue).not.toContain(edit);
-	expect(held.reason).toContain("Kling Image 4.0");
+	// Text holds as well: its limit to a single image was reviewed on the same schema.
+	expect(held.queue).toBeUndefined();
+	expect(held.reason).toBe(
+		"Siluet needs to review this model's limits against Poyo.ai's updated schema",
+	);
 });
 
 test("an unrelated catalog re-pin preserves the Kling edit, its contract and picker entry", () => {

@@ -366,6 +366,84 @@ describe("Review, claim and replay", () => {
 		]);
 	});
 
+	test.each(
+		["seedance-2-fast", "seedance-2-mini"].flatMap((model) => [
+			[model, "480p", "992 px per edge and 428,544 px"],
+			[model, "720p", "1,470 px per edge and 927,408 px"],
+		]),
+	)("%s offers Auto at %s as a choice and says what is inferred", async (model, tier, limits) => {
+		const seen = calls();
+		const row = rowOf(model);
+		let current = row;
+		const { queue } = await connected(seen, { rows: withRow(model, () => current) });
+		const start = reviewed(model);
+		expect(start.draft.options).toEqual({
+			aspect_ratio: "1:1",
+			duration: 4,
+			generate_audio: false,
+			resolution: "720p",
+		});
+		const fixed = await queue.review("owner", start);
+		if (!("token" in fixed)) throw new Error(JSON.stringify(fixed));
+		expect(fixed.wording.framing ?? "").not.toContain("Auto");
+
+		const options = { ...start.draft.options, aspect_ratio: "auto", resolution: tier };
+		const draft = { ...start.draft, options };
+		const review = await queue.review("owner", { ...start, draft });
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		expect(review.wording.framing).toStartWith(
+			`Poyo.ai does not say how Auto picks the aspect ratio. Siluet infers limits of ${limits} from BytePlus’s Seedance 2.0 table.`,
+		);
+		expect(review.wording.framing).toContain("still charged");
+		// These keys have no routing text, so nothing can contradict the framing.
+		expect(review.wording.routing).toBeUndefined();
+		const tap = { ...click(model, review.token), draft };
+		if (!row.cells) throw new Error(`Missing ${model} cells`);
+		current = {
+			...row,
+			cells: {
+				...row.cells,
+				offered: row.cells.offered.filter((cell) => cell.aspect_ratio !== "auto"),
+			},
+		};
+		expect(await queue.submit("owner", tap)).toEqual({ error: "stale" });
+		expect(seen.posts).toBe(0);
+		current = row;
+		const claim = await queue.submit("owner", tap);
+		expect(claim).toHaveProperty("jobId");
+		current = { ...row, contract: "0".repeat(64) };
+		expect(await queue.submit("owner", tap)).toEqual(claim);
+		expect(seen.posts).toBe(1);
+		const input = {
+			prompt,
+			aspect_ratio: "auto",
+			duration: 4,
+			generate_audio: false,
+			resolution: tier,
+			enable_safety_checker: false,
+		};
+		expect(seen.bodies).toEqual([{ model, input }]);
+		const [sent] = seen.bodies as { input: object }[];
+		expect(Object.keys(sent.input)).toEqual(Object.keys(input));
+	});
+
+	test("Kling 4.5 Preview still refuses Auto and its routing says why", async () => {
+		const model = "kling-4.5-preview";
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const start = reviewed(model);
+		const review = await queue.review("owner", start);
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		expect(review.wording.routing).toContain(
+			"Siluet sends the selected ratio because auto has no documented size limit.",
+		);
+		const options = { ...start.draft.options, aspect_ratio: "auto", resolution: "480p" };
+		expect(await queue.review("owner", { ...start, draft: { ...start.draft, options } })).toEqual({
+			error: "invalid",
+		});
+		expect(seen.posts).toBe(0);
+	});
+
 	test.each([
 		["flux-3.1/text-to-video", "720p", "480"],
 		["flux-3.1-fast/text-to-video", "1080p", "800"],

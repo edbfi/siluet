@@ -512,6 +512,38 @@ test("Run again keeps blank, zero and positive HappyHorse seeds distinct", () =>
 	}
 });
 
+test.each(["seedance-2-fast", "seedance-2-mini"])(
+	"Run again keeps each saved %s ratio, and a new draft starts at 720p 1:1",
+	(model) => {
+		const key = {
+			provider: "poyo",
+			model,
+			route: "POST /api/generate/submit",
+			operation: "text-to-video",
+		} as const;
+		const row = videoQueueRowFor(key);
+		if (!row) throw new Error(model);
+		const settings = { duration: 4, generate_audio: false };
+		expect(createDerivedVideoDraft(row).options).toEqual({
+			...settings,
+			aspect_ratio: "1:1",
+			resolution: "720p",
+		});
+		for (const resolution of ["480p", "720p"])
+			for (const aspect_ratio of ["1:1", "9:16", "21:9", "auto"]) {
+				const options = { ...settings, aspect_ratio, resolution };
+				const saved: PromptDraft = {
+					...savedImage,
+					provider: "poyo",
+					model,
+					operation: key.operation,
+					options,
+				};
+				expect(videoPrefill(saved, prompt)).toMatchObject({ derived: key, options, message: "" });
+			}
+	},
+);
+
 test("uses a supported Poyo video framing cell and retains other valid fields", () => {
 	const result = videoPrefill(
 		{

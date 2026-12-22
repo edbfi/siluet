@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
-import { flashTextBounds } from "../../src/lib/server/providers/poyo/catalog/frames/flash-text";
+import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
+import {
+	reviewedFieldExclusions,
+	reviewedOverrides,
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	compactVideoCells,
@@ -100,40 +104,127 @@ test("Seedance 2.6 text requires both schemas, the manual and the 720p grid", ()
 		expect(typeof result).toBe("string");
 });
 
-test("Seedance 2.5 Flash text loses only Auto when its bound is unverified", () => {
-	const model = "seedance-2.5-flash";
+const manualUrl = (slug: string) => `https://docs.poyo.ai/api-manual/video-series/${slug}.md`;
+const bytePlusGrid =
+	"https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md";
+test.each([
+	["seedance-2.5-flash", "seedance-2-5-flash", "auto"],
+	["seedance-2-fast", "seedance-2", "1:1"],
+	["seedance-2-mini", "seedance-2-mini", "1:1"],
+])("%s text loses only Auto when its evidence changes", (model, slug, start) => {
 	const text = "text-to-video";
 	const source = row(model);
+	const starts = (item: ReturnType<typeof queueRow>) => {
+		if (typeof item === "string") throw new Error(item);
+		return Object.fromEntries(item.fields.map(({ wire, preselect }) => [wire, preselect]));
+	};
+	const built = queueRow(source, text);
+	if (typeof built === "string") throw new Error(built);
+	expect(built.cells?.offered).toHaveLength(14);
+	expect(built.cells?.held).toEqual([]);
+	expect(starts(built)).toMatchObject({ aspect_ratio: start, resolution: "720p" });
+	const fixed = built.cells?.offered.filter((cell) => cell.aspect_ratio !== "auto") ?? [];
+
 	const { input } = pinned.models[model];
 	const changed = { ...pinned.schemas[input], title: "changed" };
-	const maker = "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md";
-	const pages = { ...pinned.pages };
-	delete pages[maker];
 	const models = { ...pinned.models };
 	delete models[model];
+	const stale = "0".repeat(64);
+	const pages = pinned.pages ?? {};
+	const pageUrl = modelPageUrl(slug);
+	const own = frameBounds.filter((bound) => bound.model === model);
+	expect(own).toHaveLength(2);
 	for (const result of [
-		queueRow({ ...source, catalog: "stale" }, text),
 		queueRow(derive(model, { models }), text),
 		queueRow(derive(model, { schemas: { ...pinned.schemas, [input]: changed } }), text),
-		queueRow(derive(model, { pages }), text),
-		...[
-			"https://poyo.ai/models/seedance-2-5-flash/llms.txt",
-			"https://docs.poyo.ai/api-manual/video-series/seedance-2-5-flash.md",
-			maker,
-		].map((url) =>
-			queueRow(source, text, { pages: guidePages.filter((page) => page.url !== url) }),
-		),
-		queueRow(source, text, {
-			records: { bounds: flashTextBounds.map((bound) => ({ ...bound, sources: [] })) },
+		// Flash's manual also carries its reference note, whose own guard rejects a changed page.
+		...[...(start === "auto" ? [] : [manualUrl(slug)]), bytePlusGrid].flatMap((url) => {
+			const { [url]: found, ...rest } = pages;
+			return [rest, { ...rest, [url]: { ...found, sha256: stale } }].map((pages) =>
+				queueRow(derive(model, { pages }), text),
+			);
 		}),
+		...[pageUrl, manualUrl(slug), bytePlusGrid].flatMap((url) => [
+			queueRow(source, text, { pages: guidePages.filter((guide) => guide.url !== url) }),
+			queueRow(source, text, {
+				pages: guidePages.map((guide) => (guide.url === url ? { ...guide, sha256: stale } : guide)),
+			}),
+		]),
+		queueRow(source, text, {
+			records: { bounds: own.map((bound) => ({ ...bound, sources: [] })) },
+		}),
+		// Fast's limit to 480p and 720p binds this schema too, so there the whole key holds.
+		...(model === "seedance-2-fast" ? [] : [queueRow({ ...source, catalog: "stale" }, text)]),
 	]) {
 		if (typeof result === "string") throw new Error(result);
-		expect(result.cells?.offered).toHaveLength(12);
+		expect(result.cells?.offered).toEqual(fixed);
 		expect(result.cells?.held.map(({ cell }) => cell)).toEqual([
 			{ aspect_ratio: "auto", resolution: "480p" },
 			{ aspect_ratio: "auto", resolution: "720p" },
 		]);
+		if (start !== "auto") expect(starts(result)).toEqual(starts(built));
 	}
+	// The same model page proves one output, so deriving against a changed page holds the whole key.
+	const { [pageUrl]: found, ...rest } = pages;
+	expect(
+		queueRow(derive(model, { pages: { ...rest, [pageUrl]: { ...found, sha256: stale } } }), text),
+	).toBe("no evidence of one output");
+});
+
+test("a changed catalog schema holds an operation instead of reopening its excluded values", () => {
+	const reopened = (operation: string) => {
+		const model = "seedance-2-fast";
+		const current = queueRow(row(model), operation as "text-to-video");
+		if (typeof current === "string") throw new Error(current);
+		expect(JSON.stringify(current)).not.toContain("1080p");
+		return queueRow({ ...row(model), catalog: "stale" }, operation as "text-to-video");
+	};
+	for (const operation of row("seedance-2-fast").operations)
+		expect([operation, reopened(operation)]).toEqual([
+			operation,
+			"reviewed limits need a new schema review",
+		]);
+	// Every reviewed limit on a row that queues fails closed the same way.
+	let protectedOperations = 0;
+	for (const { model, operation } of [...reviewedOverrides, ...reviewedFieldExclusions]) {
+		const source = row(model);
+		if (typeof queueRow(source, operation as "text-to-video") === "string") continue;
+		const changed = queueRow({ ...source, catalog: "stale" }, operation as "text-to-video");
+		expect([model, operation, typeof changed]).toEqual([model, operation, "string"]);
+		protectedOperations++;
+	}
+	expect(protectedOperations).toBeGreaterThan(0);
+	// This exclusion was also reviewed against the published schema.
+	expect(queueRow({ ...row("kling-4.0-image"), rest: "stale" }, "text-to-image")).toBe(
+		"reviewed limits need a new schema review",
+	);
+	// A model that left the catalog says so instead of asking for another review.
+	for (const [model, operation] of [
+		["nano-banana-2", "text-to-image"],
+		["seedance-2.5-flash", "text-to-video"],
+		["seedance-2-fast", "text-to-video"],
+		["seedance-2-mini", "text-to-video"],
+	] as const) {
+		const missing = { ...row(model), catalog: null, pending: ["not in the pinned catalog"] };
+		expect([model, queueRow(missing, operation)]).toEqual([model, "not in the pinned catalog"]);
+	}
+});
+
+test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {
+	const media = ["first-frame-to-video", "first-and-last-frame-to-video", "reference-to-video"];
+	for (const [model, operations] of [
+		["seedance-2", ["text-to-video"]],
+		["seedance-2.5", ["text-to-video"]],
+		["kling-4.5-preview", ["text-to-video"]],
+		["seedance-2-fast", media],
+		["seedance-2-mini", media],
+	] as const)
+		for (const operation of operations) {
+			const built = queueRow(row(model), operation as "text-to-video");
+			if (typeof built === "string") throw new Error(built);
+			expect(built.cells?.offered.some((cell) => cell.aspect_ratio === "auto")).toBe(false);
+			expect(built.cells?.held.some(({ cell }) => cell.aspect_ratio === "auto")).toBe(true);
+		}
 });
 
 test("HappyWan requires both branches of the reviewed duration and the exact operation evidence", () => {
