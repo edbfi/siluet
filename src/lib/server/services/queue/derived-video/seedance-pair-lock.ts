@@ -29,6 +29,7 @@ type Reader = Pick<InstallationTransaction, "get">;
 type Credentials = ReturnType<typeof providerStore>;
 type Row = ImageJob & { dispatch_started_at: number | null };
 
+// Replay returns the original job without resending only for states this trial can write.
 function matches(job: Row, binding: string, sign: Sign) {
 	if (
 		job.binding !== binding ||
