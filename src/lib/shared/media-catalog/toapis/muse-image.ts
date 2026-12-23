@@ -41,35 +41,35 @@ const resolution = {
 const size = {
 	line: 60,
 	quote:
-		"Output image aspect ratio (also accepts `aspect_ratio`). Defaults to `1:1`. Supported values (10 ratios):",
+		"Output image aspect ratio or exact pixel size (also accepts `aspect_ratio`). Defaults to `1:1`. Supported formats:",
 };
 const references = {
-	line: 77,
+	line: 74,
 	quote:
-		"Array of reference image URL strings for image-to-image generation or editing (also accepts `reference_images`). Up to `10` images; each URL must be publicly accessible. The reference image count does not change the output image count.",
+		"Array of reference image URL strings for image-to-image generation or editing (also accepts `reference_images`). Up to `20` images; each URL must be publicly accessible. The reference image count does not change the output image count.",
 };
 const webhook = {
-	line: 93,
+	line: 90,
 	quote:
 		"Optional webhook callback URL invoked when the task completes (`callback_url` is also accepted). Configure and enable [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) on your API Key first.",
 };
 
-// Lines 11–18 distinguish text from edits. Billing is per generated image (133).
+// Lines 11–18 distinguish text from edits. Billing is per generated image and tier (130).
 export const museImage2Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image-2/generation",
-	accessed: "2026-12-18",
-	markdownSha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
+	accessed: "2026-12-23",
+	markdownSha256: "75629e9bc8161eaafd8dfbe16953fde0decf7a90870886cab22e55b77be0ca3e",
 	models: ["muse-image-2"],
 	status: {
 		names: [],
 		links: [
 			{
-				line: 129,
+				line: 126,
 				quote:
 					"Use the returned `id` to poll [Get Image Task Status](/docs/en/api-reference/tasks/image-status) for progress and the final image URL.",
 			},
 			{
-				line: 231,
+				line: 228,
 				quote:
 					"The `id` in the submission response is the task ID. Use the [Image Task Status API](/docs/en/api-reference/tasks/image-status) to retrieve task status and final images (once completed, the image URL is returned at `result.data[0].url`). See [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) for asynchronous notifications.",
 			},
@@ -79,13 +79,15 @@ export const museImage2Page: AdmittedPage = {
 	oneOutput: {
 		line: 13,
 		quote:
-			"- Supports `1K` and `2K` resolution tiers with `10` aspect ratios, returning `1` image per request",
+			"- Supports `1K` and `2K` resolution tiers, `auto` and `10` aspect ratios, exact pixel sizes (such as `759x645`), and up to `20` reference images, returning `1` image per request",
 	},
 	d4: { state: "open-absent" },
 	count: 1,
 	saveBound: { mode: "tier", statement: "gallery" },
 	edit: {
+		// Siluet has qualified ten, the guide's limit when it was read on 2026-12-18.
 		max: 10,
+		documentedMax: 20,
 		countQuote: references,
 		order: {
 			line: 43,
@@ -114,19 +116,32 @@ export const museImage2Page: AdmittedPage = {
 			values: ["1K", "2K"],
 			default: "1K",
 		},
-		// Lines 58–67.
+		// Lines 58–64. Exact pixels must be positive integers. The guide states no range.
 		{
 			wire: "size",
 			kind: "enum",
 			quote: size,
-			values: ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
+			values: ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
 			default: "1:1",
+			held: {
+				values: ["auto"],
+				slice: "G10a",
+				reason: "the `auto` ratio is not reviewed for use",
+				envelope: false,
+			},
+			custom: {
+				gap: {
+					state: "unknown",
+					reason: "explicit pixel sizes have no documented range",
+					question: 11,
+				},
+			},
 		},
 		{
 			wire: "n",
 			kind: "count",
 			quote: {
-				line: 73,
+				line: 70,
 				quote:
 					"Number of images to generate per request, fixed at `1` (values greater than `1` are rejected).",
 			},
@@ -144,7 +159,7 @@ export const museImage2Page: AdmittedPage = {
 			wire: "client_business_id",
 			reason: "business identifier",
 			quote: {
-				line: 89,
+				line: 86,
 				quote:
 					"Optional business identifier for your task, such as an order or transaction ID. You can query the task by this value through the same status endpoint.",
 			},

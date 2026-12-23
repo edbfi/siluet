@@ -543,6 +543,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 	// Muse Image adds text and edit rows. Gemini Official adds optional sampling to six rows.
 	// Nano Banana 3 Standard adds a format choice to text and ordinary edits.
 	// Seedream 4.0, 4.5 and 5.0 Lite leave Queue and the three 5.0 rows bind the updated guide.
+	// The December 23 Muse Image 2 re-pin rebinds its text and edit rows.
 	// Claimed jobs replay from their stored contracts regardless of the current revision.
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
@@ -556,7 +557,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 		"51e1b3557cb54ff486c8781af96f687e151aa3b3",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"846cd8dfda10cd32049ef9a2790cb9787ce1cb8cab7545cb2b252c4a0580c75f",
+		"207fc97a5d59983bcd8266f04ae4d6952dc1f11ca37445c8e42d438d3ba394d8",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"51e1b3557cb54ff486c8781af96f687e151aa3b3",

@@ -1,8 +1,4 @@
-import {
-	isExtMediaJob,
-	isExtMixed,
-	isExtMixedJob,
-} from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMediaJob, isExtMixed } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { wanMediaAddress } from "../../../../shared/media-catalog/toapis-wan26";
 import type { ImageJob } from "../../../db/image-job-store";
 import { contractReader, contractRecovery } from "../contract";

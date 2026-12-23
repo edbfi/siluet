@@ -24,17 +24,21 @@ test("only single-delivery edits expose their page's local and public limits", (
 	);
 	expect(official?.queue).toBeUndefined();
 	expect(official?.reason).toContain("api.toapis.com");
-	for (const { references } of edits) {
+	for (const { key, references } of edits) {
 		if (!references || references.documentedMax === null)
 			throw new Error("An admitted ToAPIs edit must document its reference cap.");
 		expect(references.min).toBe(1);
-		expect(references.localMax).toBe(references.documentedMax);
+		expect(references.localMax).toBe(references.max);
+		// Only Muse Image 2 documents more than Siluet has qualified.
+		expect(references.documentedMax).toBe(key.model === "muse-image-2" ? 20 : references.max);
 	}
 	const h3 = edits.find(({ key }) => key.model === "minimax-h3-image");
 	expect(h3?.references).toMatchObject({ max: 16, localMax: 16, order: { caveat: true } });
 	const muse = edits.find(({ key }) => key.model === "muse-image-2");
 	expect(muse?.references).toMatchObject({
 		max: 10,
+		localMax: 10,
+		documentedMax: 20,
 		order: { promised: true },
 		hint: { template: "@Image{n}", first: 1 },
 	});

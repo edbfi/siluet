@@ -33,11 +33,13 @@ For Midjourney, distinguish tile selection from HD enlargement and standalone pa
 
 ### ToAPIs Muse Video 2 on 21 December 2026
 
-The [public catalog](https://docs.toapis.com/docs/en/api-reference/models.md) (line 210) and [index](https://docs.toapis.com/llms.txt) (line 138) list `muse-video-2`. The [guide](https://docs.toapis.com/docs/en/api-reference/videos/muse-video-2/generation.md) (lines 43–128, 144–171, 261–263) adds two operations on `POST /v1/videos/generations`. Keep all six pending outside the picker and Queue. The [earlier Muse IDs](decisions.md#toapis-muse-availability) stay separate.
+The [public catalog](https://docs.toapis.com/docs/en/api-reference/models.md) (line 210) and [index](https://docs.toapis.com/llms.txt) (line 138) list `muse-video-2`. The [guide](https://docs.toapis.com/docs/en/api-reference/videos/muse-video-2/generation.md) (`9eb62d6d…`, lines 43–128, 144–171, 261–263 of that copy) adds two operations on `POST /v1/videos/generations`. Keep all six pending outside the picker and Queue. The [earlier Muse IDs](decisions.md#toapis-muse-availability) stay separate.
 
 - **Frames.** Count `first-frame-to-video` and `first-and-last-frame-to-video` separately. Use public HTTP(S) JPEG, PNG or WebP links in `first_frame_image` (alias `first_frame`) and optional `last_frame_image` (aliases `last_frame` and `last_frame_url`). No last frame alone.
 - **References.** The multimodal operation accepts public HTTP(S) PDF links in `document_urls` alone or with images, video or audio. Tag PDFs in order from `@File1`. PDFs add no input-duration fee. Frames or PDFs limit the entire request to ten attachments and exclude 5:4 and 4:5. Keep PDF handling and mixed frame combinations unqualified.
 - **Modes.** Omit `video_mode` for text, frames or references. Editing and [extension](SPEC-video-extension.md#request-and-output-contracts) require `edit` or `extend` and at least one source in `video_urls`. The guide accepts `video_operation` for either mode or `generate` for the default, and `reference_videos` for `video_urls`. It forbids conflicting modes and two nonempty video arrays. Additional media combinations for editing and extension remain unconfirmed.
+
+**Rechecked 2026-12-23** (`bd8b8d3e…`, lines 13, 68–79, 85; index line 140). The guide adds `generate_audio` (alias `audio`, default `true`), an `auto` ratio and the alias `first_frame_url`. Without `aspect_ratio` the model now chooses the ratio. It was 16:9. Every other line is unchanged. All six operations stay pending.
 
 ### ToAPIs Seedance 2.6 on 21 December 2026
 

@@ -927,6 +927,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **ToAPIs Muse Image 2, 2026-12-20 (council).** The guide fixes the output count at one and documents tiers and ratios. Qualify text first and ordered edits separately under [G10](SPEC-catalog-engine.md#g10a-and-g10b--muse-image-2-on-toapis). The earlier Muse ID is absent from the listing. Keep it held and require unambiguous responses for both IDs to prevent a different model's result or charge from being assigned to an existing job.
 
+**ToAPIs Muse Image 2 options, 2026-12-23.** ToAPIs now documents an `auto` ratio, exact pixel sizes and up to 20 references. Siluet has not reviewed them for use and offers none of them. Text and edits each count as an incomplete composer, so the [tag-blocking count](catalog-engine-inventory.md#toapis-muse-re-pin-2026-12-23) rises from 650 to 652. The owner decides whether v0.1.0 needs them. Recommendation: offer `auto` and references 11–20, and decide pixel sizes together with the other custom image sizes.
+
 ### ToAPIs Seedream and Seedance 1.0 availability
 
 **2026-12-19 (council).** The [public catalog](https://docs.toapis.com/docs/en/api-reference/models.md) (`943039cf…`) omits Seedream 4.0, 4.5, 5.0 Lite and Seedance 1.0 Pro Fast. Both 4.x guides redirect with 308 to [5.0](https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0/generation.md) (`b723fa09…`), which no longer names Lite. The [1.0 guide](https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance/generation.md) (`b10ed889…`) names only Quality and still lacks a task status route. Keep all four IDs on hold until their exact contracts and availability are confirmed. A listing on a single key cannot establish an alias or retirement.
