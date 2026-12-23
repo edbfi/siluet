@@ -153,22 +153,22 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// MAGI-2 and both Kling Turbo text contracts bind requested seconds (1d228333… before).
 	// Seedance 2.5 Flash text offers Auto at both tiers (c0f09ca5… and 1bf7010d… before).
 	// Seedance 2 Fast and Mini text offer it too (8697a1d2… and c946b8c5… before).
-	// Five Seedance 2 frame rows offer it as a choice (8972961a… and 1caaadb5… before).
+	// All six Seedance 2 frame rows offer Auto at 480p and 720p. Their defaults stay fixed.
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"5c8d5ff40429afb59a0b928d88cd9012bf38baaabdf42c59738d3b0e7b749d23",
+		"11de9410e8ee006807d58a0b00688378ec0ac7f1fcd029cb7ed95e3ce8656fa8",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"925c9fe0f04585e301398c59563e12ca21eed6ba90997f0359acefedffcd93a3",
+		"32643c6e31b8777fed8aa5f074715f7b5eccbf9019ed740de61ad88d83c05798",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"d8753ed4aef70ffa4de0c0a606bec8e3e509cd5251cbdba8defbd23dd1fc0066",
+		"5014ddd46536bcc5adbe542f6e8b962332350dea17889c0b1c97614287c2caf9",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"9eba3cb09d3cf099a2a0ed4d81a18d899d37e81823bc3cdc7017bbd8eebd18a7",
+		"925e1da8d3a809546a10be078c71ba6ca6282e01a528efd4a2be1430703a0c05",
 	);
 	const lifted = [
 		"omni-flash",
@@ -179,10 +179,10 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"ead061d786014ca658085810eef148c85f88691d2515ad6fd548d25496e4734d",
+		"c73bb60da6c51a86e246dc1405a712f21c4914fbaccc60e8def5d555c4f8d93e",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"e24af2f2400967bde5e19e0a98d6b9ac2e7bb852b88f93e6c16303310223583a",
+		"0150794aa65feda036d4f1bf73eea0c3545b3c55a55904aab9ece3c0c1c833bc",
 	);
 });
 

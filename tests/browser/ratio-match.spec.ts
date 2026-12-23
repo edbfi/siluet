@@ -404,16 +404,23 @@ test("a follow row keeps auto, and a matched ratio re-ranks with the resolution"
 
 for (const [model, pair] of [
 	["seedance-2", false],
+	["seedance-2", true],
 	["seedance-2-fast", true],
 	["seedance-2-mini", true],
 ] as const)
-	test(`${model} frames start at 1:1, match a local start and use Auto only by keyboard choice`, async ({
+	test(`${model} ${pair ? "paired" : "starting"} frames start at 1:1, match a local start and use Auto only by keyboard choice`, async ({
 		page,
 	}) => {
 		test.setTimeout(150_000);
 		await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
 			await openFrames(page, origin, model, pair ? "First and last frame" : "Animate a still");
 			const resolution = page.getByRole("combobox", { name: "Resolution" });
+			if (model === "seedance-2" && pair) {
+				await expect(resolution).toHaveValue("1080p");
+				await expect(ratio(page, "1:1")).toBeChecked();
+				await expect(ratio(page, "auto")).toBeDisabled();
+				await resolution.selectOption("720p");
+			}
 			await expect(resolution).toHaveValue("720p");
 			await expect(ratio(page, "1:1")).toBeChecked();
 			await expect(page.getByRole("group", { name: "Aspect ratio" })).toContainText("auto");
@@ -431,6 +438,15 @@ for (const [model, pair] of [
 				await page.keyboard.press("ArrowLeft");
 			await expect(ratio(page, "auto")).toBeChecked();
 			await expect(ratio(page, "auto")).toBeFocused();
+			if (model === "seedance-2" && pair) {
+				// Moving through an unsupported tier must not silently restore Auto.
+				await resolution.selectOption("1080p");
+				await expect(ratio(page, "auto")).toBeDisabled();
+				await expect(ratio(page, "1:1")).toBeChecked();
+				await resolution.selectOption("720p");
+				await expect(ratio(page, "1:1")).toBeChecked();
+				await ratio(page, "auto").press("Space");
+			}
 			// Another file and tier keep the choice.
 			await startFrame(page, 900, 1600);
 			await resolution.selectOption("480p");

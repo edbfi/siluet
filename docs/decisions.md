@@ -246,7 +246,7 @@ Keep Seedance 2 and 2.5 text Auto held. Their approved 1080p settings bind the w
 
 **2026-12-22 (council).** Sources may disagree about Auto if every outcome they describe fits Gallery. Apply this to [five Poyo.ai keys](SPEC-catalog-engine.md#seedance-2-starting-frame-auto-on-poyoai) only: the `seedance-2` starting frame, and the starting frame and pair on `seedance-2-fast` and `seedance-2-mini`, at 480p and 720p. BytePlus picks a listed ratio from the starting frame. Runway keeps a frame’s shape. Poyo.ai explains neither, so Review gives both and predicts nothing. Auto stays an explicit choice because Siluet cannot say what it will do.
 
-The 19 December decision on the `seedance-2` pair stands. Auto stays off there until the owner decides whether links Siluet cannot check may use it.
+**Standard pair, 2026-12-23 (owner delegation).** Extend [Auto](SPEC-catalog-engine.md#seedance-2-starting-frame-auto-on-poyoai) to the `seedance-2` pair at 480p and 720p, including public links. The 19 December decision still governs fixed ratios. Poyo.ai lists Auto for the same two frame slots as Fast. Both documented interpretations fit Gallery at these tiers within Siluet’s local shape limits. A public link can exceed them. Apply the same signed warning as on Fast and Mini because the creator may pay for a clip Gallery cannot save. At the [bundled 720p rate](../pricing/v1/poyo.json), a 15-second request costs 600 credits. Keep Auto off at 1080p, where the full range does not fit.
 
 ### Hailuo 2.3 first frames on Poyo.ai
 

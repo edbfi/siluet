@@ -478,17 +478,17 @@ test("Kling 4.5 defers each pending frame and still checks its prepared partner"
 	expect(api.sent()).toBe(0);
 });
 
-test("Seedance 2 Auto keeps its explanation and waits for each pending frame", async () => {
+test.each(["seedance-2-mini", "seedance-2"])("%s Auto names pending frames", async (model) => {
 	await using api = await open();
 	const link = "https://images.example.com/frame.webp";
 	const review = (operation: string, frames: unknown[], aspect_ratio = "auto") =>
 		api.post(
 			{
 				...body(),
-				operationKey: { ...h3LocalReferenceKey, model: "seedance-2-mini", operation },
+				operationKey: { ...h3LocalReferenceKey, model, operation },
 				ratioChosen: true,
 				draft: {
-					model: "seedance-2-mini",
+					model,
 					operation,
 					prompt: "Meadow",
 					frames,

@@ -925,6 +925,7 @@ describe("claim and dispatch", () => {
 	};
 	const autoKeys = [
 		["seedance-2", ff],
+		["seedance-2", flf],
 		["seedance-2-fast", ff],
 		["seedance-2-fast", flf],
 		["seedance-2-mini", ff],
@@ -971,14 +972,12 @@ describe("claim and dispatch", () => {
 		},
 	);
 
-	test("Auto states each frame of a mixed pair for what it is", async () => {
+	test.each(["seedance-2-mini", "seedance-2"])("%s Auto names both frames", async (model) => {
 		override = (row) => row;
 		runtime = await open();
 		const local = await staged(1600, 900);
 		const framingOf = async (frames: readonly Frame[], aspect_ratio = "auto") => {
-			const answer = await review(
-				body("seedance-2-mini", frames, { ...seedanceAuto, aspect_ratio }, {}, flf),
-			);
+			const answer = await review(body(model, frames, { ...seedanceAuto, aspect_ratio }, {}, flf));
 			return (answer.wording as { framing: string }).framing;
 		};
 		for (const [frames, lines] of [
@@ -990,9 +989,11 @@ describe("claim and dispatch", () => {
 			expect(framing).toContain(`wider or taller frames. ${lines} Gallery saves`);
 			expect(framing).toContain("without saying which frame");
 			expect(framing).toContain("Siluet accepts local frames between 3:8 and 8:3.");
-			// A fixed ratio keeps the shared text.
+			// A fixed ratio keeps its own framing warning.
 			expect(await framingOf(frames, "16:9")).toContain(
-				"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape.",
+				model === "seedance-2"
+					? "Poyo.ai’s example sends a ratio with both frames. It does not say whether the ratio or the starting frame sets the clip’s shape."
+					: "Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape.",
 			);
 		}
 	});
@@ -1006,10 +1007,10 @@ describe("claim and dispatch", () => {
 			const inspect = stages.reviewAll;
 			const good = await staged(900, 900, 3);
 			for (const [resolution, width, height] of [
-				["720p", 1602, 600],
-				["720p", 600, 1602],
-				["480p", 2406, 600],
-				["480p", 600, 2406],
+				["720p", 1601, 600],
+				["720p", 600, 1601],
+				["480p", 2401, 600],
+				["480p", 600, 2401],
 			] as const) {
 				const options = { ...seedanceAuto, resolution };
 				const bad = await staged(width, height, 4);

@@ -40,7 +40,7 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only Standard now offers up to 50 public reference images (6c54fab3…, order 1f0acaec… before).
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	// Seedance 2 Fast and Mini text offer Auto and still start at 1:1 (0d788f02… before).
-	// Five Seedance 2 frame rows offer it too, from the same start (a4aebb32… before).
+	// All six Seedance 2 frame rows offer Auto at 480p and 720p. Their defaults stay fixed.
 	const { publishedAt } = videoProjection;
 	// Kling 3.0 Standard pairs alone offer named subjects. Without that flag every row is unchanged.
 	const withSubjects = videoQueueRows.filter((row) => row.subjects);
@@ -49,9 +49,9 @@ test("the video composer rows keep today's values and property order", () => {
 	]);
 	const rows = videoQueueRows.map(({ subjects: _subjects, ...row }) => row);
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows })).toBe(
-		"0a2ace14abd792bdd56a2aa729210ff01d7d765b783b7484fd5d196a10351294",
+		"d1bbc9117a64a14d2689010d0bdf2b5aabd83fdfa1820b3b464c5c7211810da7",
 	);
-	expect(order(rows)).toBe("cc481119dc3f5f7421a3c87e10bb56f67d6eeecc0ff1c66002cc122d9d1cb7db");
+	expect(order(rows)).toBe("79c4667f7e5739a67d4c9c7a9543c8a01cf25f5ee101a919b9826acec68cd465");
 	const added = [
 		"seedance-2.6 text-to-video",
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
@@ -102,9 +102,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"ea03ca9584267c72304f95dbec5b6d1bc2084bd3826d52ba05f170f29be53180",
+		"02386d02639970899d5743b776ba2668a6b3f4316a1c9d5e7ba2fd209694f5ca",
 	);
-	expect(order(kept)).toBe("87a82d15dc8e11200129ff62704ed8269f5364320ad9bbc1f51e501412c52e4b");
+	expect(order(kept)).toBe("e0e2e2273dd02ee0874df8cf12cefb93036c36c9c95672ee45a9ea68e0eaedea");
 });
 
 test("the image queue rows keep today's values and property order", () => {

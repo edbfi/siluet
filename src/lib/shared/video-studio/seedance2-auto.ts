@@ -12,10 +12,8 @@ export const isSeedance2FrameAuto = ({
 	readonly operation: string;
 }) =>
 	provider === "poyo" &&
-	(operation === "first-frame-to-video"
-		? ["seedance-2", "seedance-2-fast", "seedance-2-mini"].includes(model)
-		: operation === "first-and-last-frame-to-video" &&
-			["seedance-2-fast", "seedance-2-mini"].includes(model));
+	(operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") &&
+	["seedance-2", "seedance-2-fast", "seedance-2-mini"].includes(model);
 
 /** Whether a request chose that Auto. */
 export const usesSeedance2FrameAuto = (

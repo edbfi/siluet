@@ -546,6 +546,7 @@ test.each(["seedance-2-fast", "seedance-2-mini"])(
 
 test.each([
 	["seedance-2", "first-frame-to-video"],
+	["seedance-2", "first-and-last-frame-to-video"],
 	["seedance-2-fast", "first-frame-to-video"],
 	["seedance-2-fast", "first-and-last-frame-to-video"],
 	["seedance-2-mini", "first-frame-to-video"],
@@ -560,6 +561,13 @@ test.each([
 			const options = { ...settings, aspect_ratio, resolution };
 			expect(restored(options)).toMatchObject({ derived: key, options });
 		}
+	if (model === "seedance-2" && operation === "first-and-last-frame-to-video")
+		expect(
+			restored({ ...settings, resolution: "1080p", aspect_ratio: "auto" }).options,
+		).toMatchObject({
+			aspect_ratio: "1:1",
+			resolution: "1080p",
+		});
 	// A snapshot from before the ratio was saved, one without any setting, and an unknown ratio.
 	for (const options of [{ ...settings, resolution: "480p" }, settings, {}])
 		expect(restored(options).options).toMatchObject({ aspect_ratio: "1:1" });

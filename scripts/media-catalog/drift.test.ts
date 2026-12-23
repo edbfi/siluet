@@ -2132,7 +2132,7 @@ describe("frame source pages", () => {
 			).toHaveLength(1);
 		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
 		expect(runway?.note).toBe(
-			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/pro, kling-o3/standard, seedance-2-mini, seedance-2, seedance-2-fast, seedance-2.5, kling-o3/4K",
+			"frames: seedance-2, runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/pro, kling-o3/standard, seedance-2-mini, seedance-2-fast, seedance-2.5, kling-o3/4K",
 		);
 		// A host's page at its digest: AI/ML API's Hailuo 02 (owner decisions, 2026-12-10).
 		expect(pages.find((page) => page.url.startsWith("https://docs.aimlapi.com/"))?.sha256).toBe(
