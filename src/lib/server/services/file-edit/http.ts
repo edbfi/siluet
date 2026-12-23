@@ -59,7 +59,11 @@ export async function fileAction(
 	const { batch, ...body } = value;
 	const scope: FileScope = owner;
 	if ("batch" in value) {
-		const editor = parseComposer(batch, operation);
+		const editor = parseComposer(
+			batch,
+			operation,
+			media === "image" ? body.operationKey : undefined,
+		);
 		if (!editor?.attachments.length) return json({ error: "invalid" }, { status: 400 });
 		scope.batch = editor;
 		// An incomplete draft invalidates its old Review. Submit checks exact replay first.

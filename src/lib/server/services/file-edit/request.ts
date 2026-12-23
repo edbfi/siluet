@@ -296,9 +296,9 @@ function parseDerivedFile(
 }
 
 /**
- * Parse a file Review or Queue body: one edit with 1–10 ordered references, each a public URL
+ * Parse a file Review or Queue body: one edit with ordered references, each a public URL
  * or a staged file, at least one file, one request and zero retries. Each file slot carries its
- * own seven-key stage. A body whose draft names its model is a derived Poyo.ai edit; any other is a
+ * own seven-key stage. A body whose draft names its model is a derived edit; any other is a
  * Seedream edit. A Seedream body's duplicates answer with their positions before any URL is
  * parsed; a derived body's URL slots must first be canonical public URLs. A derived frame body
  * (G8c) carries its frames instead, and its start and end may repeat one file or URL.

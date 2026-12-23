@@ -124,6 +124,15 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 			expect(hasDisclosure(pending, upload, row, bound)).toBeTrue();
 			expect(hasDisclosure(pending, { ...upload, requiresConsent: false }, row, bound)).toBeFalse();
 		}
+		if (bound.edit)
+			for (const edit of [
+				{ ...bound.edit, order: "Use @Image1 through @Image10" },
+				{ ...bound.edit, limit: "This model takes 1–10 references." },
+			]) {
+				expect(
+					hasDisclosure(input, { ...terms, wording: { ...bound, edit } }, row, bound),
+				).toBeFalse();
+			}
 		for (const stale of [
 			{ wording: preset },
 			{ wording: smaller },

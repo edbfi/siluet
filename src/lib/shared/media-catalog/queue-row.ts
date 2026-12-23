@@ -114,9 +114,8 @@ export const sameQueueKey = (a: QueueKey, b: PricedKey) =>
 	a.operation === b.operation;
 
 /**
- * The ordered references an edit sends in `image_urls`: 1 to its documented maximum (up to 16),
- * at most 10 of them local files; or those a video reference mode sends on its reviewed wire
- * (G8b), 1 to the smaller of its documented maximum and 10, public URLs only.
+ * The ordered images an edit or video sends on its reviewed wire. The local-file allowance
+ * is independent of the total position count.
  * Order is promised only on a reviewed quote, which the deriver checks and the contract digest
  * binds; otherwise Review states the caveat.
  */

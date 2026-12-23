@@ -32,14 +32,15 @@ import {
 	elementSources,
 	isLocalizedKey,
 	maskSources,
-	maxReferenceSlots,
 	parseReferenceUrl,
+	referenceSlotLimit,
 } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { geminiOutputModels } from "../../../shared/media-catalog/gemini-output";
 import { isWanImage } from "../../../shared/media-catalog/image-counts";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import { isMuseImage2Edit } from "../../../shared/media-catalog/muse";
 import type {
 	ContractedImageRow,
 	ImageQueueOperation,
@@ -271,10 +272,11 @@ export function derivedShape(
 		edit &&
 		Array.isArray(draft.references) &&
 		draft.references.length + (Array.isArray(draft.guides) ? draft.guides.length : 0) >
-			maxReferenceSlots
+			referenceSlotLimit(key)
 	)
 		return null;
 	const guided = edit && !orderedSet && Object.hasOwn(draft, "guides");
+	if (guided && isMuseImage2Edit(key)) return null;
 	if (
 		!exactly(draft, guided ? [...keys, "guides"] : keys) ||
 		(edit &&

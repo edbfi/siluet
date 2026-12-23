@@ -4,7 +4,10 @@ import {
 	isQwenWebpKey,
 	withinQwenWebpDimensions,
 } from "../../../../shared/image-studio/local-webp";
-import { localReferenceLimit } from "../../../../shared/image-studio/references";
+import {
+	localReferenceLimit,
+	referenceSlotLimit,
+} from "../../../../shared/image-studio/references";
 import { billedTierOf } from "../../../../shared/media-catalog/billed-tier";
 import type { QueueReferences } from "../../../../shared/media-catalog/queue-row";
 import type { InventoryKey } from "../../../../shared/providers/inventory";
@@ -23,7 +26,7 @@ import type { ResolvedImage } from "./resolution";
 export function uploadRefusal(live: DerivedFileRequest) {
 	const { provider } = live.input;
 	const files = live.files.length;
-	const limit = localReferenceLimit(provider);
+	const limit = localReferenceLimit(provider, referenceSlotLimit(live.key));
 	return files > limit ? ({ error: "uploads", provider, files, limit } as const) : null;
 }
 

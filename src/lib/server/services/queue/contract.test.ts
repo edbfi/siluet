@@ -41,6 +41,39 @@ test("ToAPIs Muse Image 2 requires its own stored response model", () => {
 	expect(contractReader(JSON.stringify(stored), "image", "toapis", job)).toBe("held");
 });
 
+test("Only a matching Muse Image 2 edit can claim or recover twenty ordinary positions", () => {
+	const key = {
+		provider: "toapis",
+		model: "muse-image-2",
+		route: "POST /v1/images/generations",
+		operation: "reference-image-edit",
+	} as const;
+	const contract = imageJobContract(key, "a".repeat(64), undefined, undefined, 1, 20);
+	const stored = JSON.parse(contract);
+	const job = { ...key, contract, file_references: 20 };
+	expect(validFilePositions(job, 20, 20)).toBe(true);
+	expect(validFilePositions(job, 20, 1)).toBe(true);
+	expect(validFilePositions({ ...job, provider: "poyo" }, 20, 1)).toBe(false);
+	expect(validFilePositions({ ...job, model: "minimax-h3-image" }, 20, 1)).toBe(false);
+	expect(validFilePositions(job, 19, 1)).toBe(false);
+	expect(contractReader(contract, "image", "toapis", job)).toBe("current");
+	for (const change of [
+		{ operationKey: { ...key, route: "POST /other" } },
+		{ references: 21 },
+		{ references: 19 },
+		{ references: undefined },
+		{ sources: { references: 19, guides: 1 } },
+	]) {
+		const altered = JSON.stringify({ ...stored, ...change });
+		expect(validFilePositions({ ...job, contract: altered }, 20, 1)).toBe(false);
+		expect(contractReader(altered, "image", "toapis", job)).toBe("held");
+	}
+	const original = JSON.stringify({ ...stored, references: undefined });
+	expect(contractReader(original, "image", "toapis", { ...job, file_references: 10 })).toBe(
+		"current",
+	);
+});
+
 test("contractReader reads image and video contracts separately and holds any other version", () => {
 	const image = imageJobContract(key("text-to-image"), "a".repeat(64), "png");
 	const video = videoJobContract(key("text-to-video"), "b".repeat(64));
@@ -543,7 +576,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 	// Muse Image adds text and edit rows. Gemini Official adds optional sampling to six rows.
 	// Nano Banana 3 Standard adds a format choice to text and ordinary edits.
 	// Seedream 4.0, 4.5 and 5.0 Lite leave Queue and the three 5.0 rows bind the updated guide.
-	// Muse Image 2 offers Auto on its text and edit rows.
+	// Muse Image 2 offers Auto on both rows and 20 references on edits.
 	// Claimed jobs replay from their stored contracts regardless of the current revision.
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
@@ -557,7 +590,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 		"51e1b3557cb54ff486c8781af96f687e151aa3b3",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"d7f0bbf16eff6a4eaeaf6c69e741df4f2cfbee3938155df4347d8b83d23fe8f3",
+		"7045a6f8ab6043ddb14e487fdb776e9ce7a54dac05c595b149ea8a6600a97ffe",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"51e1b3557cb54ff486c8781af96f687e151aa3b3",

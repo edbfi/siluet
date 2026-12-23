@@ -49,7 +49,12 @@ import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywa
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
-import { isMuseKey, isToapisMuseImage } from "../../../shared/media-catalog/muse";
+import {
+	isMuseImage2Edit,
+	isMuseKey,
+	isToapisMuseImage,
+	museImage2Max,
+} from "../../../shared/media-catalog/muse";
 import { isHappyWanReference } from "../../../shared/media-catalog/poyo-happywan";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
@@ -145,6 +150,9 @@ export function imageJobTerms(
 	images = 1,
 	total?: number,
 ) {
+	const museEdit = isMuseImage2Edit(operationKey);
+	if (museEdit && (sources || !isReferenceCount(total, museImage2Max)))
+		throw new Error("Invalid Muse Image 2 reference count.");
 	const localized =
 		operationKey.operation === "localized-mask-image-edit" || (sources && "masks" in sources);
 	const mask = localized && localizedSources(operationKey, sources, total);
@@ -182,6 +190,7 @@ export function imageJobTerms(
 					: "none",
 		},
 		formats: { sent: sentFormat ?? null, expected },
+		...(museEdit && { references: total }),
 		...(mask
 			? { references: total, sources: mask }
 			: elements
@@ -1094,6 +1103,14 @@ function matchesMuseImage(contract: StoredContract, job?: JobOperation) {
 		contract.adapter === adapter &&
 		key?.provider === "toapis" &&
 		key.model === job.model &&
+		contract.sources === undefined &&
+		Object.keys(key).length === 4 &&
+		// Before the 20-position qualification Muse claimed at most ten, without a count.
+		(contract.references === undefined
+			? job.file_references == null || isReferenceCount(job.file_references, 10)
+			: isMuseImage2Edit(key) &&
+				isReferenceCount(contract.references, museImage2Max) &&
+				(job.file_references == null || job.file_references === contract.references)) &&
 		key.route === "POST /v1/images/generations" &&
 		key.operation === job.operation &&
 		(key.operation === "text-to-image" || key.operation === "reference-image-edit") &&
@@ -1142,7 +1159,9 @@ export function contractReader(
 			localized ||
 			parsed.operationKey?.operation === "localized-mask-image-edit" ||
 			(parsed.sources && ("masks" in parsed.sources || "elementViews" in parsed.sources)) ||
-			(media === "image" && parsed.references !== undefined)
+			(media === "image" &&
+				parsed.references !== undefined &&
+				!(toapisImage && isMuseImage2Edit(parsed.operationKey)))
 		) {
 			const roles = contractSources(contract, job?.file_references ?? null);
 			if (

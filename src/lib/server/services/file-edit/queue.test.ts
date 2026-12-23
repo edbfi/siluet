@@ -624,6 +624,67 @@ describe("derived file edits", () => {
 			expect(JSON.stringify({ job, page, report })).not.toContain(secret);
 	}
 
+	test.each([false, true])(
+		"Muse Image 2 checks position 20 and the order of its links (colliding receipt: %s)",
+		async (collision) => {
+			const model = "muse-image-2";
+			const row = toapis(model);
+			const hosted = collision
+				? "https://media.example.com/boat-1.png"
+				: "https://storage.example.org/receipt.png";
+			let diagnostics: Diagnostics | undefined;
+			const h = await harness({}, false, {
+				upload: async () => ({ kind: "ready", url: hosted }),
+				record: (event) => diagnostics?.record(event),
+			});
+			diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+			try {
+				await h.listModels(2, [model]);
+				const links = Array.from(
+					{ length: 19 },
+					(_, i) => `https://media.example.com/boat-${i + 1}.png`,
+				);
+				const stage = await h.staged(20);
+				const refs = [...links, stage];
+				expect(parseFileRequest(body(row, [...refs, remote]))).toBeNull();
+				const review = await h.api.review(h.scope, parse(body(row, refs)));
+				if (!("token" in review)) throw Error(JSON.stringify(review));
+				expect(review.files.map((file) => file.position)).toEqual([20]);
+				const submit = click(row, refs, review);
+				expect(
+					await h.api.submit(h.scope, click(row, [...links.toReversed(), stage], review)),
+				).toEqual({ error: "invalid" });
+				expect(h.uploads).toEqual([]);
+				const claim = await h.api.submit(h.scope, submit);
+				if (!("jobId" in claim)) throw Error(JSON.stringify(claim));
+				const { job, slots } = await h.settled(claim.jobId);
+				expect(job.file_references).toBe(20);
+				expect(slots.map((slot) => slot.position)).toEqual([20]);
+				if (collision) {
+					expect(job).toMatchObject({ file_stop: "unusable", file_stop_slot: 20, task_id: null });
+					expect(h.uploads).toEqual([1]);
+					expect(h.posts).toEqual([]);
+					return;
+				}
+				expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
+					{
+						model,
+						prompt,
+						resolution: "2K",
+						size: "1:1",
+						n: 1,
+						disable_nsfw: false,
+						image_urls: [...links, hosted],
+					},
+				]);
+				await expectPrivateUpload(diagnostics, claim.jobId, model, job, links[18], hosted);
+			} finally {
+				await diagnostics.close();
+				await h.close();
+			}
+		},
+	);
+
 	for (const model of geminiOutputModels)
 		test.each(geminiRecordings(model))(
 			`${model} binds output, sampling, thinking and safety settings %j before uploading mixed references`,

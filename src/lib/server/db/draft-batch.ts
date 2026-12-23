@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
+import { isMuseImage2EditJob } from "../../shared/media-catalog/muse";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
 import { currentPairVersion } from "../services/queue/contracts/happywan-pair-v3";
 import {
@@ -287,6 +288,7 @@ export async function claimDraftMember(
 		if (
 			!Number.isInteger(slot.position) ||
 			slot.position <= last ||
+			(isMuseImage2EditJob(row) && slot.position !== slot.file) ||
 			slot.position > (row.file_references ?? 0)
 		)
 			invalid();

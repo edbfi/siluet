@@ -29,7 +29,7 @@ async function saveMuseImage2(page: Page, operation: "text-to-image" | "referenc
 	test.setTimeout(60_000);
 	const edit = operation === "reference-image-edit";
 	const text = edit ? 'Light @Image1  like @Image2.\nKeep "@image1" on the sign.' : prompt;
-	const guidance = /@Image1 through @Image10 in the order shown\. The tags are case-sensitive\./;
+	const guidance = /@Image1 through @Image20 in the order shown\. The tags are case-sensitive\./;
 	await withEditStudio(
 		page,
 		"toapis",
@@ -48,6 +48,7 @@ async function saveMuseImage2(page: Page, operation: "text-to-image" | "referenc
 			await field.fill(`  ${text}  `);
 			const references = page.getByRole("group", { name: "Reference images" });
 			if (edit) {
+				await expect(references).toContainText("Queue supports 1–20 references in order");
 				await expect(references.getByText(guidance)).toBeVisible();
 				await chooseUrl(page, 1, signedReference);
 				const second = page.getByLabel("Reference image 2", { exact: true });
@@ -258,6 +259,106 @@ test("ToAPIs Muse Image 2 signs Auto and restores it as an explicit choice after
 		undefined,
 		models,
 		{ provider: { taskModel: successor } },
+	);
+});
+
+test("ToAPIs Muse Image 2 can cancel then queue twenty local references in order", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const stage = Promise.withResolvers<void>();
+	const receipt = Promise.withResolvers<void>();
+	const text = 'Light @Image20 like @Image1. Keep "@image20" on the sign.';
+	await withEditStudio(
+		page,
+		"toapis",
+		"rejected",
+		async ({ origin, fixtures, assertPrivate }) => {
+			await page.goto(`${origin}/settings/privacy`);
+			const save = page.getByRole("switch", { name: "Save prompts" });
+			await save.click();
+			await page.getByRole("button", { name: "Turn off and delete" }).click();
+			await expect(save).not.toBeChecked();
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${successor}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(text);
+			const size = page.getByLabel("Size", { exact: true });
+			await size.selectOption("auto");
+			const image = (n: number) => page.getByLabel(`Reference image ${n}`, { exact: true });
+			for (let n = 1; n < 20; n++) {
+				await image(n).setInputFiles(await jpeg(128 + n, 128));
+				await expect(image(n)).toHaveAccessibleDescription(/Cleaned copy ready/);
+			}
+			await page.route("**/image/files/*", async (route) => {
+				if (route.request().method() === "POST") await stage.promise;
+				await route.fallback();
+			});
+			try {
+				await image(20).setInputFiles(await markedFile("png"));
+				await expect(
+					page.getByRole("progressbar", { name: "Sending to Siluet · Reference image 20" }),
+				).toBeVisible();
+				await expect(image(21)).toHaveCount(0);
+				await expect(size).toHaveValue("auto");
+				const review = page.getByRole("region", { name: "Review request" });
+				await review.getByRole("button", { name: "Review request" }).click();
+				await expect(review.getByRole("tab", { name: "Outgoing request" })).toHaveAttribute(
+					"aria-selected",
+					"false",
+				);
+				await expect(review).toContainText("This model takes 1–20 references.");
+				await expect(review).toContainText("Use @Image1 through @Image20");
+				const queue = review.getByRole("button", { name: "Queue when ready" });
+				await expect(queue).toHaveAccessibleDescription(
+					/Up to 21 potentially billable requests: 20 uploads and one edit/,
+				);
+				await review.getByLabel("I accept the unknown cost of this request.").check();
+				await expect(queue).toBeDisabled();
+				await uploadConsent(page).check();
+				await queue.click();
+				const activity = page.getByRole("region", { name: "Activity" });
+				await expect(activity).toContainText("Preparing files · will queue when ready");
+				await activity.getByRole("button", { name: "Cancel" }).click();
+				await expect(review).toContainText("Queue cancelled.");
+				expect(fixtures.uploads).toEqual([]);
+				await queue.click();
+				await expect(review).toContainText("Preparing files · will queue when ready");
+				stage.resolve();
+				await expect(activity).toContainText("Confirming upload · file 20", { timeout: 60_000 });
+				const toggle = activity.getByRole("button", { name: /^Activity/ });
+				if (await toggle.isVisible()) await toggle.click();
+				await expect(activity.getByRole("progressbar")).toBeVisible();
+				expect(fixtures.submissions).toEqual([]);
+			} finally {
+				stage.resolve();
+				receipt.resolve();
+			}
+			await viewQueuedJob(page);
+			await expect.poll(() => fixtures.submissions.length, { timeout: 20_000 }).toBe(1);
+			expect(fixtures.uploads).toHaveLength(20);
+			expect(fixtures.submissions).toEqual([
+				{
+					model: successor,
+					prompt: text,
+					resolution: "2K",
+					size: "auto",
+					n: 1,
+					disable_nsfw: false,
+					image_urls: Array.from({ length: 20 }, (_, i) => fixtures.hostedFor(i + 1)),
+				},
+			]);
+			await assertPrivate();
+		},
+		undefined,
+		models,
+		{
+			privateMarkers: [text],
+			provider: {
+				taskModel: successor,
+				beforeUploadReceipt: (n) => (n === 20 ? receipt.promise : Promise.resolve()),
+			},
+		},
 	);
 });
 

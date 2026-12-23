@@ -1,3 +1,4 @@
+import { museImage2Max } from "../muse";
 import type { AdmittedPage, ToapisPage } from "./descriptor";
 
 // The December 13 page is historical evidence. On December 18 the URL
@@ -85,9 +86,7 @@ export const museImage2Page: AdmittedPage = {
 	count: 1,
 	saveBound: { mode: "tier", statement: "gallery" },
 	edit: {
-		// Siluet has qualified ten, the guide's limit when it was read on 2026-12-18.
-		max: 10,
-		documentedMax: 20,
+		max: museImage2Max,
 		countQuote: references,
 		order: {
 			line: 43,

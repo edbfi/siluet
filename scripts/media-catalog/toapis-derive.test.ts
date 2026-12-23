@@ -443,7 +443,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		);
 		expect(edit?.references).toMatchObject({
 			min: 1,
-			max: 10,
+			max: 20,
 			documentedMax: 20,
 			order: { promised: true, quote: expect.stringContaining("@Image1") },
 		});
@@ -466,9 +466,9 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 					image_urls,
 				},
 			});
-		const links = Array.from({ length: 11 }, (_, i) => `https://example.com/ref-${i}.png`);
+		const links = Array.from({ length: 21 }, (_, i) => `https://example.com/ref-${i}.png`);
 		expect(accepts([slotPlaceholder(1)])).toBeTrue();
-		expect(accepts(links.slice(0, 10))).toBeTrue();
+		for (const n of [1, 10, 11, 16, 17, 18, 19, 20]) expect(accepts(links.slice(0, n))).toBeTrue();
 		for (const invalid of [
 			[],
 			links,

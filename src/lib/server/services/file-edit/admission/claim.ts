@@ -1,7 +1,12 @@
 import { sql } from "drizzle-orm";
 import { isKlingElementKey, isKlingImageEdit } from "../../../../shared/gallery/kling-image-set";
-import { localReferenceLimit, slotLabel } from "../../../../shared/image-studio/references";
+import {
+	localReferenceLimit,
+	referenceSlotLimit,
+	slotLabel,
+} from "../../../../shared/image-studio/references";
 import { reviewPriceExpiry } from "../../../../shared/image-studio/review-price";
+import { isMuseImage2Edit } from "../../../../shared/media-catalog/muse";
 import { seedreamRoutes } from "../../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../../shared/pricing/feeds";
 import { accessQueues, type InventoryScope, isFresh } from "../../../../shared/providers/inventory";
@@ -108,6 +113,13 @@ export function createFileClaim(
 			modes: StageMode[],
 		) => {
 			const time = now();
+			if (
+				isMuseImage2Edit(plan.key) &&
+				(!send ||
+					plan.roles?.length !== send.slots.length ||
+					plan.roles.some((role) => role !== "reference"))
+			)
+				return false;
 			if (send?.elements) {
 				const { slots, elements } = send;
 				const roles = contractSources(plan.contract, slots.length, plan.key.operation);
@@ -285,7 +297,7 @@ export function createFileClaim(
 					id,
 					plan.uploads,
 					plan.send.slots.length,
-					localReferenceLimit(provider),
+					localReferenceLimit(provider, referenceSlotLimit(plan.key)),
 				);
 			storage = prompts && (await readPromptStorageIn(trx));
 			checkAdmission();
