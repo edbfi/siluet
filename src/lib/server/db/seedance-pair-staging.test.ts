@@ -1,11 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { inventoryFreshMs } from "../../shared/providers/inventory";
-import {
-	type DeliveryFixture,
-	now,
-	openDelivery,
-} from "../services/gallery/original-delivery.fixture";
+import { now, openDelivery } from "../services/gallery/original-delivery.fixture";
 import { item, setup } from "../services/jobs/seedance-pair-lookup.fixture";
 import {
 	seedanceTaskContract,
@@ -15,66 +11,11 @@ import { historicalFastPair, models } from "../services/queue/seedance-pair.fixt
 import { imageStagingLimit, stagingWriters } from "./gallery-staging";
 import { imageJobStore } from "./image-job-store";
 import { stagePairIntent } from "./pair-intent.fixture";
-import { claimedPairWork, type PairSlot, type PairWriter } from "./pair-staging";
+import { claimedPairWork, type PairSlot } from "./pair-staging";
 import { stageOrdinary } from "./pair-staging.fixture";
 import { reviewSignerIn } from "./review-signature";
 import { saveIntentStore, seedancePairWriters } from "./save-intent";
-
-const bytes = 512 * 1024 * 1024;
-type Lookup = Awaited<ReturnType<typeof setup>>;
-
-async function writers(f: DeliveryFixture, { job, slots, tracker, controls }: Lookup) {
-	const row = await job();
-	if (!row) throw Error("No completed pair");
-	const pending = await slots();
-	const permits = new Map<number, string>();
-	const enabled = () => controls.enabled;
-	const store = seedancePairWriters(f.db, enabled, tracker.ready);
-	const clock = () => controls.time;
-	const reserve = (slot: PairSlot, onReserve?: () => void, claim = store.claimPairStaged) =>
-		claim(
-			{ job: row, ...slot },
-			{
-				clock,
-				limit: imageStagingLimit,
-				canSchedule: (_, member) => member === 0 || !permits.has(member.position),
-				reserveWriter(token) {
-					permits.set(slot.position, token);
-					onReserve?.();
-					return () => permits.delete(slot.position);
-				},
-			},
-		);
-	async function take(slot: PairSlot) {
-		const writer = await reserve(slot);
-		if (!writer || typeof writer === "string") throw Error("Missing Seedance writer");
-		expect(writer).toMatchObject(slot);
-		return writer;
-	}
-	return {
-		row,
-		pending,
-		permits,
-		reserve,
-		take,
-		controls,
-		slots,
-		check: (writer: PairWriter, sample = clock) => store.revalidate(writer, sample),
-		release: store.releasePairStaged,
-	};
-}
-
-async function completed(f: DeliveryFixture, model = models[0]) {
-	const read = await setup(f, model);
-	const { task, claim, controls, poll, lookup } = read;
-	const direct = model === models[0];
-	if (direct) await claim(() => Response.json({ id: task.id, model, object: task.object }));
-	else await claim();
-	controls.time += 5000;
-	await (direct ? poll : lookup)();
-	await read.record(2, [model]);
-	return writers(f, read);
-}
+import { bytes, completed, writers } from "./seedance-pair-staging.fixture";
 
 test.each(models)(
 	"%s first completion reserves the frame before the clip and returns both ranks unused",
