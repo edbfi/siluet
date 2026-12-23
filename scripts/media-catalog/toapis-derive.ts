@@ -259,7 +259,7 @@ export function toapisRows(): DerivedRow[] {
 						wire: "image_urls",
 						min: 1,
 						max: edit.max,
-						documentedMax: edit.documentedMax ?? edit.max,
+						documentedMax: edit.max,
 						order: edit.order
 							? {
 									promised: true,
@@ -397,7 +397,7 @@ export function toapisContractRow(
 				wire: "image_urls" as const,
 				min: 1,
 				max: edit.max,
-				documentedMax: edit.documentedMax ?? edit.max,
+				documentedMax: edit.max,
 				localMax: edit.max,
 				file: edit.file,
 				order: edit.order ? { promised: true as const } : { caveat: true as const },

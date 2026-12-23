@@ -90,6 +90,29 @@ test("two fresh claims converge on one numbered copy, including repeated positio
 	]);
 });
 
+test("Muse Image 2 cannot share one copy across two reference positions", async () => {
+	const contract = JSON.stringify({
+		v: 1,
+		adapter: "toapis-image-v1",
+		operationKey: {
+			provider: "toapis",
+			model: "muse-image-2",
+			route: "POST /v1/images/generations",
+			operation: "reference-image-edit",
+		},
+		result: { responseModel: "muse-image-2" },
+		references: 4,
+	});
+	const reserve = (slots: DraftSlot[]) =>
+		write(async (tx) => {
+			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,contract)
+				VALUES ('edit','edit','toapis',1,'{}','submitting','muse-image-2','reference-image-edit',10,'waiting','runtime',4,${contract})`);
+			return claimDraftMember(tx, "runtime", "edit", "batch", slots, () => 60);
+		});
+	await expect(reserve(repeated)).rejects.toThrow("Invalid draft claim.");
+	expect(await reserve([first, { ...first, position: 4, file: 4 }])).toBe(1);
+});
+
 test("a stale, incompatible or unauthorized plan rolls the job and reservations back together", async () => {
 	await expect(claim("missing", shared)).rejects.toThrow();
 	await expect(

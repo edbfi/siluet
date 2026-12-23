@@ -92,6 +92,7 @@ export function hasDisclosure(
 	const edit = wording.edit;
 	return (
 		!!edit &&
+		(!muse || (edit.order === bound?.edit?.order && edit.limit === bound?.edit?.limit)) &&
 		filled(edit.disclosure) &&
 		nonempty(edit.order) &&
 		nonempty(edit.limit) &&

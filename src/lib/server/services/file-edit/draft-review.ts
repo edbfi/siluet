@@ -1,5 +1,6 @@
-import { maxInputPositions, maxReferenceSlots } from "../../../shared/image-studio/references";
+import { maxInputPositions, referenceSlotLimit } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { isMuseImage2Edit } from "../../../shared/media-catalog/muse";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import { providerIds } from "../../../shared/providers/connections";
 import type { InventoryKey } from "../../../shared/providers/inventory";
@@ -52,15 +53,21 @@ function validTerms(terms: unknown, editor: Composer): terms is DraftTerms {
 	);
 }
 
-export function parseComposer(value: unknown, action: "review"): Composer | null;
-export function parseComposer(value: unknown, action: "submit"): AcceptedComposer | null;
+export function parseComposer(value: unknown, action: "review", key?: unknown): Composer | null;
+export function parseComposer(
+	value: unknown,
+	action: "submit",
+	key?: unknown,
+): AcceptedComposer | null;
 export function parseComposer(
 	value: unknown,
 	action: "review" | "submit",
+	key?: unknown,
 ): Composer | AcceptedComposer | null;
 export function parseComposer(
 	value: unknown,
 	action: "review" | "submit",
+	key?: unknown,
 ): Composer | AcceptedComposer | null {
 	if (!isRecord(value)) return null;
 	const { composer, revision, attachments, terms, acceptUploadCost } = value;
@@ -70,8 +77,9 @@ export function parseComposer(
 		!Number.isSafeInteger(revision) ||
 		revision < 0 ||
 		!Array.isArray(attachments) ||
-		attachments.length > maxReferenceSlots ||
-		!attachments.every(opaqueId)
+		attachments.length > referenceSlotLimit(key) ||
+		!attachments.every(opaqueId) ||
+		(isMuseImage2Edit(key) && new Set(attachments).size !== attachments.length)
 	)
 		return null;
 	const editor = { composer, revision, attachments };

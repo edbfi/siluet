@@ -262,7 +262,7 @@ const elementsOnlyError =
 
 /**
  * The draft's references and any guides, checked against the row's ranges, or the errors Review
- * shows: at most 10 local files across both (S:59), each slot a public URL or a file, and no URL
+ * shows: the provider’s upload limit across both, each slot a public URL or a file, and no URL
  * in two slots of either role. With guides, each slot is named by its role.
  */
 function referencesOf(

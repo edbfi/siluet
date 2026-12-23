@@ -30,7 +30,7 @@ const body = (...references: unknown[]) => ({
 	retryLimit: 0,
 	acceptUnknown: false,
 });
-async function open(mode?: "drafts" | "expiring") {
+async function open(mode?: "drafts" | "expiring", poolBytes?: number) {
 	const feeds: PricingFeeds = {};
 	const root = await createOwnerDirectory();
 	const db = await openRuntimeInstallation(root);
@@ -45,7 +45,7 @@ async function open(mode?: "drafts" | "expiring") {
 	const uploads: number[][] = [];
 	const edits: unknown[] = [];
 	const queueObserver = { observe: async () => null };
-	const stages = await openTestStages(db, { now: () => now });
+	const stages = await openTestStages(db, { now: () => now }, poolBytes);
 	let sent = 0;
 	const queue = () =>
 		createFileQueue(
@@ -67,7 +67,7 @@ async function open(mode?: "drafts" | "expiring") {
 								uploads.push([...bytes]);
 								return {
 									kind: "ready",
-									url: "https://storage.example.org/1",
+									url: `https://storage.example.org/${uploads.length}`,
 									...(mode === "expiring" && { expiresAt: now + 60000 }),
 								};
 							},
@@ -797,6 +797,118 @@ test("Standard keeps upload consent separate and binds the delivery rate through
 			image_urls: ["https://storage.example.org/1"],
 		},
 	]);
+});
+
+test("Muse Image 2 binds 20 distinct pending files through Queue when ready and replay", async () => {
+	await using api = await open("drafts", 20);
+	const operationKey = {
+		provider: "toapis",
+		model: "muse-image-2",
+		route: "POST /v1/images/generations",
+		operation: "reference-image-edit",
+	} as const;
+	await api.store.save("toapis", "fixture", api.now(), true, 1, false, [operationKey.model]);
+	const row = queueRowFor(operationKey);
+	if (!row) throw Error("Missing Muse Image 2 edit");
+	const prompt = "Light @Image20 like @Image1";
+	const slots = Array.from({ length: 20 }, pending);
+	const batch = {
+		composer: crypto.randomUUID(),
+		revision: 1,
+		attachments: slots.map(() => crypto.randomUUID()),
+	};
+	const request = (references: unknown[]) => ({
+		...body(),
+		batch,
+		operationKey,
+		draft: { ...createDerivedDraft(row, prompt), references },
+	});
+	const pendingRequest = { ...request(slots), ratioChosen: true };
+	const approved = await api.post(pendingRequest);
+	expect(approved).toMatchObject({
+		provisional: true,
+		unresolved: [],
+		requiresConsent: true,
+		batch: { terms: { requiresUploadConsent: true } },
+		wording: {
+			edit: {
+				order: expect.stringContaining("@Image20"),
+				limit: "This model takes 1–20 references.",
+			},
+		},
+	});
+	expect(approved.batch.terms.slots).toEqual(
+		slots.map((_, i) => ({ position: i + 1, copy: 1, transfer: "first" })),
+	);
+	for (const invalid of [
+		{ ...pendingRequest, operationKey: { ...operationKey, model: "minimax-h3-image" } },
+		{
+			...pendingRequest,
+			operationKey: { ...operationKey, provider: "poyo", route: "POST /api/generate/submit" },
+		},
+		{ ...pendingRequest, draft: { ...pendingRequest.draft, guides: [] } },
+		{
+			...pendingRequest,
+			batch: { ...batch, attachments: [...batch.attachments.slice(0, 19), batch.attachments[0]] },
+		},
+		{
+			...pendingRequest,
+			batch: { ...batch, attachments: [...batch.attachments, crypto.randomUUID()] },
+		},
+		request([...slots, pending()]),
+	])
+		expect((await api.post(invalid)).status).toBe(400);
+	expect(await api.post(request([...slots.slice(0, 19), slots[0]]))).toMatchObject({
+		error: "duplicate",
+		positions: [1, 20],
+	});
+	// Each prepared fixture costs one byte. A different draft still holds the last byte.
+	const extra = pending();
+	await api.stage(extra, 21);
+	const stages = await Promise.all(slots.slice(0, 19).map((slot, i) => api.stage(slot, i + 1)));
+	await expect(api.stage(slots[19], 20)).rejects.toThrow("Local scratch full");
+	expect(api.uploads).toEqual([]);
+	await api.discard(extra.draft);
+	stages.push(await api.stage(slots[19], 20));
+	const ready = request(stages);
+	const final = await api.post(ready);
+	expect(final.batch.terms).toEqual(approved.batch.terms);
+	const click = {
+		...ready,
+		token: final.token,
+		whenReady: approved.token,
+		acceptUnknown: true,
+		batch: { ...batch, terms: final.batch.terms, acceptUploadCost: true },
+	};
+	for (const change of [
+		{ acceptUnknown: false },
+		{ batch: { ...click.batch, acceptUploadCost: false } },
+		{ batch: { ...click.batch, attachments: batch.attachments.toReversed() } },
+		{ draft: { ...ready.draft, references: stages.toReversed() } },
+	])
+		expect(await api.post({ ...click, ...change }, "submit")).not.toHaveProperty("jobId");
+	expect(api.uploads).toEqual([]);
+	const claim = await api.post(click, "submit");
+	expect(claim).toHaveProperty("jobId");
+	for (let i = 0; i < 500 && !api.edits.length; i++) await Bun.sleep(5);
+	expect(api.uploads).toEqual(slots.map((_, i) => [i + 1]));
+	expect(JSON.stringify(api.edits)).toBe(
+		JSON.stringify([
+			{
+				model: "muse-image-2",
+				prompt,
+				resolution: "2K",
+				size: "1:1",
+				n: 1,
+				disable_nsfw: false,
+				image_urls: slots.map((_, i) => `https://storage.example.org/${i + 1}`),
+			},
+		]),
+	);
+	await api.restart();
+	expect(await api.post(click, "submit")).toEqual(claim);
+	expect(api.edits).toHaveLength(1);
+	expect(api.uploads).toHaveLength(20);
 });
 
 test("ToAPIs auto framing defers, a fixed ratio queues only with upload cost consent", async () => {

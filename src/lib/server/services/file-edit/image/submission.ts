@@ -3,6 +3,7 @@ import { mapElements } from "../../../../shared/image-studio/element-fields";
 import { isPublicReferenceUrl, slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { poyoImageUrl } from "../../../../shared/image-studio/poyo-derived";
 import { slotLabel } from "../../../../shared/image-studio/references";
+import { isMuseImage2Edit } from "../../../../shared/media-catalog/muse";
 import { bodySnapshot, fieldSnapshot } from "../../prompts/snapshot";
 import { derivedImageOutput, imageJobContract } from "../../queue/contract";
 import { validDerivedBody } from "../../queue/derived";
@@ -75,6 +76,7 @@ export function derivedSend(
 	live: DerivedFileRequest,
 	{ schemas, template, sources }: ResolvedImage,
 ): FileDispatch {
+	const muse = isMuseImage2Edit(live.key);
 	const elements = sources && "elementViews" in sources ? sources : undefined;
 	const filled = (uploaded: (position: number) => string) => {
 		const request = fillTemplate(
@@ -90,6 +92,17 @@ export function derivedSend(
 		files: live.files,
 		build: (urls) => {
 			const request = filled((position) => urls[position - 1]);
+			if (muse) {
+				const actual =
+					request && request.url !== poyoImageUrl ? request.body.image_urls : undefined;
+				return Array.isArray(actual) &&
+					actual.length === live.slots.length &&
+					actual.length === urls.length &&
+					new Set(actual).size === actual.length &&
+					actual.every((url, i) => url === urls[i] && isPublicReferenceUrl(url))
+					? request
+					: null;
+			}
 			if (!elements) return request;
 			if (!request || request.url !== poyoImageUrl || urls.length !== live.slots.length)
 				return null;
@@ -114,7 +127,7 @@ export function derivedSend(
 			return request;
 		},
 		accepts: (current, url) =>
-			(!elements ||
+			(!(elements || muse) ||
 				(live.files.some((file) => file.position === current) && isPublicReferenceUrl(url))) &&
 			filled((position) => (position === current ? url : slotPlaceholder(position))) !== null,
 	};

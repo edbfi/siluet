@@ -330,8 +330,7 @@ test("Muse Image 2 documents one output and separate reference count and order r
 		count: 1,
 		d4: { state: "open-absent" },
 		edit: {
-			max: 10,
-			documentedMax: 20,
+			max: 20,
 			countQuote: { line: 74, quote: expect.stringContaining("Up to `20` images") },
 			order: { line: 43, quote: expect.stringContaining("case-sensitive 1-based") },
 		},

@@ -3,6 +3,7 @@ import { fileDispatchLimit } from "../../../shared/activity/activity";
 import { isKlingElementKey } from "../../../shared/gallery/kling-image-set";
 import { slotLabel } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { isMuseImage2Edit, isMuseImage2EditJob } from "../../../shared/media-catalog/muse";
 import { isFlashEditKey } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
@@ -51,6 +52,8 @@ function validSlots(draft: DraftInput) {
 	if (!slots.length) return true;
 	if (!validFilePositions(draft, slots.length, slots.filter((slot) => slot.kind === "file").length))
 		return false;
+	if (isMuseImage2EditJob(draft))
+		return isMuseImage2Edit(draft) && slots.every((slot) => slot.role === "reference");
 	const roles = contractSources(draft.contract, slots.length, draft.operation);
 	if (!roles || !("elementViews" in roles)) return true;
 	return (

@@ -114,9 +114,7 @@ export type AdmittedPage = ToapisPage & {
 	readonly edit?: {
 		/** A documented edit that cannot queue yet, with its creator-facing reason. */
 		readonly hold?: string;
-		/** What Siluet offers: the documented maximum, unless `documentedMax` states a higher one. */
 		readonly max: number;
-		readonly documentedMax?: number;
 		readonly countQuote: PageQuote;
 		readonly file: NonNullable<QueueReferences["file"]>;
 		readonly fileQuote?: PageQuote;

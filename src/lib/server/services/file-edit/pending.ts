@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { elementLimits, isKlingElementKey } from "../../../shared/gallery/kling-image-set";
 import { elementSources, maxReferenceSlots } from "../../../shared/image-studio/references";
+import { isMuseImage2Edit, museImage2Max } from "../../../shared/media-catalog/muse";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
@@ -34,15 +35,17 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 			slots.length > maxReferenceSlots &&
 			(name !== "references" ||
 				!isRecord(body.operationKey) ||
-				!isKlingElementKey(body.operationKey as InventoryKey) ||
 				draft.operation !== body.operationKey.operation ||
 				draft.model !== body.operationKey.model ||
-				!elementSources(
-					slots.length,
-					draft.elementViews,
-					...elementLimits(body.operationKey as InventoryKey),
-				) ||
-				Object.hasOwn(draft, "guides"))
+				Object.hasOwn(draft, "guides") ||
+				(isMuseImage2Edit(body.operationKey)
+					? slots.length > museImage2Max || Object.hasOwn(draft, "elementViews")
+					: !isKlingElementKey(body.operationKey as InventoryKey) ||
+						!elementSources(
+							slots.length,
+							draft.elementViews,
+							...elementLimits(body.operationKey as InventoryKey),
+						)))
 		)
 			return false;
 		for (const [index, slot] of slots.entries()) {

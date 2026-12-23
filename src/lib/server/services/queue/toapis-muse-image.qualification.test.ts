@@ -357,12 +357,16 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				const { service, snapshot, advance, calls, posts, summary, jobs, prior } = await setup();
 				const row = queueRowFor(operationKey);
 				if (!row) throw Error("Missing Muse Image 2 row");
+				const references = Array.from(
+					{ length: 20 },
+					(_, i) => `https://images.example.org/paper-${i + 1}.png`,
+				);
 				const request = {
 					operationKey,
 					draft: {
 						...createDerivedDraft(row, ` ${prompt} `),
 						options: { size: "auto", resolution },
-						...(edit && { references: links.map((url) => ({ kind: "url", url })) }),
+						...(edit && { references: references.map((url) => ({ kind: "url", url })) }),
 					},
 					count: 1,
 					retryLimit: 0,
@@ -418,7 +422,9 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				expect(await service.submit("owner", click)).toEqual(claim);
 				expect(await summary()).toMatchObject({ state: "waiting", taskId: task.id });
 				expect(calls).toEqual([`POST ${endpoint}`]);
-				expect(posts).toEqual([{ ...body, size: "auto", resolution }]);
+				expect(posts).toEqual([
+					{ ...body, size: "auto", resolution, ...(edit && { image_urls: references }) },
+				]);
 			},
 		);
 
@@ -432,7 +438,9 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			const earlier = {
 				...row,
 				page: { accessed: "2026-12-18", sha256: "0367a53" },
-				...(references && { references: { ...references, documentedMax: 10 } }),
+				...(references && {
+					references: { ...references, max: 10, localMax: 10, documentedMax: 10 },
+				}),
 			};
 			const rowDigest = edit
 				? "a6dfc3f64f705ba237bc993221ad190b8d18ce3c2e24a14de03d29e3322af020"
@@ -479,8 +487,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 						samePath: expect.stringContaining("read 2026-12-23 (75629e9)"),
 						...(edit && {
 							edit: {
-								limit:
-									"ToAPIs documents up to 20 references for this model. Siluet sends at most 10.",
+								limit: "This model takes 1–20 references.",
 							},
 						}),
 					},

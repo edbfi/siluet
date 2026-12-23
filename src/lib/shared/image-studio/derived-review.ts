@@ -442,7 +442,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 						order: translation
 							? ""
 							: museTags
-								? "Use @Image1 through @Image10 in the order shown. The tags are case-sensitive. Check them after moving or removing images. Siluet leaves your prompt unchanged."
+								? `Use @Image1 through @Image${row.references.max} in the order shown. The tags are case-sensitive. Check them after moving or removing images. Siluet leaves your prompt unchanged.`
 								: orderSentence(row.references, row.key.provider),
 						limit:
 							referenceLimitSentence(row.references, row.key.provider) +

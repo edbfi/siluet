@@ -1,3 +1,4 @@
+import { isMuseImage2Edit, museImage2Max } from "../media-catalog/muse";
 import {
 	localGifLimitRefusal,
 	localImageLimit,
@@ -17,7 +18,7 @@ export type SeedreamReference = LocalReference | RemoteReference;
 /**
  * Siluet's reference cap: the most references one edit sends, where no larger documented maximum
  * is qualified (D5, G6b). Seedream 5.5 takes at most this many; a derived row takes its documented
- * maximum, up to 16, with at most this many local files.
+ * maximum and its provider’s local limit.
  */
 export const referenceCap = 10;
 /**
@@ -25,8 +26,11 @@ export const referenceCap = 10;
  * 60 seconds, which Siluet reads as a rolling window (spec, "More than 10 Poyo.ai references").
  */
 export const localReferenceCap = 10;
-/** The most ordinary reference and guide positions across roles (G6b). */
+/** Default ceiling for ordinary reference and guide positions across roles (G6b). */
 export const maxReferenceSlots = 16;
+/** The Muse Image 2 edit alone qualifies 20 ordinary URLs or files. */
+export const referenceSlotLimit = (key: unknown) =>
+	isMuseImage2Edit(key) ? museImage2Max : maxReferenceSlots;
 /** D3 storage capacity for Kling edits and series with grouped views (3 + 7 × 4). */
 export const maxInputPositions = 31;
 

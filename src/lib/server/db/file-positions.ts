@@ -14,9 +14,14 @@ import {
 	referenceCap,
 	validSources,
 } from "../../shared/image-studio/references";
+import {
+	isMuseImage2Edit,
+	isMuseImage2EditJob,
+	museImage2Max,
+} from "../../shared/media-catalog/muse";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { InventoryKey } from "../../shared/providers/inventory";
-import { poyoImageAdapter } from "../services/queue/contracts/adapters";
+import { contracts, poyoImageAdapter } from "../services/queue/contracts/adapters";
 
 export type FileOperation = {
 	provider: ProviderId;
@@ -98,11 +103,28 @@ export function contractSources(
 	}
 }
 
-/** Count local slots before copy sharing. Only a request with grouped elements can use the extended layout. */
+/** Count local slots before copy sharing. Muse uses ordinary images, Kling needs grouped views. */
 export function validFilePositions(job: FileOperation, total: number, files: number) {
 	if (job.operation === "localized-mask-image-edit") return false;
-	if (!Number.isSafeInteger(total) || total < 1 || files > localReferenceLimit(job.provider))
-		return false;
+	if (!Number.isSafeInteger(total) || total < 1 || files > total) return false;
+	if (isMuseImage2EditJob(job)) {
+		if (!job.contract || total > museImage2Max) return false;
+		try {
+			const stored = JSON.parse(job.contract);
+			return (
+				stored?.v === 1 &&
+				stored.adapter === contracts.toapis.image.adapter &&
+				isMuseImage2Edit(stored.operationKey) &&
+				Object.keys(stored.operationKey).length === 4 &&
+				stored.result?.responseModel === job.model &&
+				stored.sources === undefined &&
+				stored.references === total
+			);
+		} catch {
+			return false;
+		}
+	}
+	if (files > localReferenceLimit(job.provider)) return false;
 	if (!isKlingElementJob(job)) return total <= maxReferenceSlots;
 	// O3 text uploads views alone, so its files always need their grouping.
 	if (total <= referenceCap && job.operation !== "text-to-image") return true;
