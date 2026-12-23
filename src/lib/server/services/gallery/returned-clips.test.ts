@@ -18,13 +18,14 @@ const returned = {
 	library: "unsupported",
 	retryable: false,
 	message:
-		"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.",
+		"The returned link matches a video or audio file you submitted, so Siluet didn’t save it. Check provider history.",
 } as const;
 const uncheckable =
 	"Siluet can no longer check this job’s links against your inputs, so it can’t save this video. Check provider history.";
 
 describe.each([...clipOperations])("%s", (operation) => {
-	const sent = clipInputs[operation][1];
+	const inputs = clipInputs[operation];
+	const sent = inputs[inputs.length - 1];
 	const renewed = sent.replace(/\?.*/, "?sig=renewed");
 
 	test.each([
@@ -112,7 +113,10 @@ describe.each([...clipOperations])("%s", (operation) => {
 		["prefix", "UPDATE image_job SET binding='Media1'||substr(binding,7)"],
 		["binding without its prefix", "UPDATE image_job SET binding=substr(binding,8)"],
 		["binding cut short", "UPDATE image_job SET binding=substr(binding,8,63)"],
-		["contract", "UPDATE image_job SET contract=json_set(contract,'$.revision','x')"],
+		[
+			"contract",
+			"UPDATE image_job SET contract=json_set(COALESCE(contract,'{}'),'$.revision','x')",
+		],
 		["Save limit", "UPDATE image_job SET save_seconds=60"],
 		["signing key", "UPDATE image_review_key SET secret=lower(hex(randomblob(32)))"],
 	])("a changed %s withholds the result", async (_, change) => {
@@ -280,8 +284,8 @@ describe.each([...clipOperations])("%s", (operation) => {
 		job.serve({ url: result }, mp4);
 		await job.refresh();
 		const row = await job.row();
-		expect(row?.binding).toMatch(/^media1(\.[0-9a-f]{64})(\.[if][0-9a-f]{64}){2}\.[0-9a-f]{64}$/);
-		expect(Object.keys(JSON.parse(String(row?.contract)))).not.toContain("imageInput");
+		expect(String(row?.binding).match(/\.[if][0-9a-f]{64}/g)).toHaveLength(inputs.length);
+		expect(String(row?.contract)).not.toContain("imageInput");
 		expect(JSON.stringify({ ...row, video_terms: null })).not.toContain("inputs.example.com");
 		await job.restart();
 		expect(await job.replay()).toEqual({ jobId: job.id });

@@ -6,8 +6,10 @@ import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
+import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { parseVideo } from "../../../shared/video-studio/request";
 import { resultLinkStore } from "../../db/job-result-links";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
@@ -20,6 +22,7 @@ import {
 	parseDerivedVideoRequest,
 } from "../queue/derived-video";
 import { seedVideoAccess } from "../queue/toapis-video.fixture";
+import { createVideoQueue } from "../queue/video";
 import { createAutoSave } from "./auto-save";
 import { createGallery } from "./gallery";
 
@@ -40,13 +43,18 @@ export const guardedOperations = {
 	"ToAPIs HappyWan text": toapis("happywan", "text-to-video"),
 	"ToAPIs Mini clips": toapis("seedance-2-mini", "video-reference-to-video"),
 	"ToAPIs Mini images and audio": toapis("seedance-2-mini", "multimodal-reference-to-video"),
+	"ToAPIs edit": seedanceEditOperation.key,
 } as const;
 export type GuardedOperation = keyof typeof guardedOperations;
 /** These share the records above but send no input, so no result can lead back to one. */
 export const textOperations = ["ToAPIs Wan 2.6 text", "ToAPIs HappyWan text"] as const;
 
 /** These name a returned clip or sound by its file, whatever its signature. */
-export const clipOperations = ["ToAPIs Mini clips", "ToAPIs Mini images and audio"] as const;
+export const clipOperations = [
+	"ToAPIs Mini clips",
+	"ToAPIs Mini images and audio",
+	"ToAPIs edit",
+] as const;
 
 export const input = "https://inputs.example.com/a.png?sig=input";
 /** The links each clip operation sends. The last one is a clip, or a file sent as a sound. */
@@ -56,6 +64,7 @@ export const clipInputs = {
 		"https://inputs.example.com/take.mp4?sig=input#t=2",
 	],
 	"ToAPIs Mini images and audio": [input, "https://inputs.example.com/take.mp4?sig=input"],
+	"ToAPIs edit": ["https://inputs.example.com/take.mp4?sig=input#t=2"],
 } as const;
 const taskId = "tsk_vid_guarded";
 export const mp4 = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
@@ -92,6 +101,7 @@ export async function guardedJob(
 		"wan2.6",
 		"happywan",
 		"seedance-2-mini",
+		"seedance-2-5",
 	]);
 
 	async function open() {
@@ -168,59 +178,98 @@ export async function guardedJob(
 		await runtime.autoSave.close();
 	}
 
-	const row = derivedVideoRows.row(key);
-	if (!row) throw new Error("Missing row.");
-	const openQueue = () =>
-		createDerivedVideoQueue(
-			installation,
-			createVideoAccess(installation, providerStore(installation)),
-			(...sent) => runtime.jobs.dispatchVideo(...sent),
-			{
-				now: () => now,
-				feeds: async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
-			},
-		);
-	const queue = await openQueue();
-	const sent = name in clipInputs ? clipInputs[name as keyof typeof clipInputs] : [input];
-	const sound = key.operation === "multimodal-reference-to-video";
-	const value = {
-		operationKey: key,
-		draft: {
-			...createDerivedVideoDraft(
-				row,
-				"A calm sea",
-				row.frames && [input],
-				row.references && sent.slice(0, sound ? -1 : undefined),
-			),
-			...(sound && { referenceAudio: sent.at(-1) }),
-		},
-		count: 1,
-		retryLimit: 0,
-		acceptUnknown: false,
+	const change = async () => {
+		if (beforeClaim) await installation.use((db) => db.run(sql.raw(beforeClaim)));
 	};
-	const parsed = parseDerivedVideoRequest(value);
-	const review = parsed && (await queue.review("owner", parsed));
-	if (!review || !("token" in review)) throw new Error(JSON.stringify(review));
-	const click = parseDerivedVideoRequest(
-		{
-			...value,
-			token: review.token,
-			acceptUnknown: review.requiresConsent,
-			...("requiresTerms" in review && { acceptTerms: true }),
-			...(review.requiresAcknowledgement && { acknowledgeD4: true }),
-		},
-		"submit",
-	);
-	if (beforeClaim) await installation.use((db) => db.run(sql.raw(beforeClaim)));
-	const claim = click && (await queue.submit("owner", click));
-	if (!claim || !("jobId" in claim)) {
+	async function refused(claim: object | null | undefined): Promise<never> {
 		const jobs = (await runtime.jobs.list()).length;
 		await closeRuntime();
 		await installation.close();
 		await rm(directory, { recursive: true, force: true });
 		throw new Error(JSON.stringify({ ...claim, posts: posts.length, jobs }));
 	}
-	const id = claim.jobId;
+	async function claimLinks() {
+		const row = derivedVideoRows.row(key as Parameters<typeof derivedVideoRows.row>[0]);
+		if (!row) throw new Error("Missing row.");
+		const openQueue = () =>
+			createDerivedVideoQueue(
+				installation,
+				createVideoAccess(installation, providerStore(installation)),
+				(...sent) => runtime.jobs.dispatchVideo(...sent),
+				{
+					now: () => now,
+					feeds: async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
+				},
+			);
+		const queue = await openQueue();
+		const sent = name in clipInputs ? clipInputs[name as keyof typeof clipInputs] : [input];
+		const sound = key.operation === "multimodal-reference-to-video";
+		const value = {
+			operationKey: key,
+			draft: {
+				...createDerivedVideoDraft(
+					row,
+					"A calm sea",
+					row.frames && [input],
+					row.references && sent.slice(0, sound ? -1 : undefined),
+				),
+				...(sound && { referenceAudio: sent.at(-1) }),
+			},
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		};
+		const parsed = parseDerivedVideoRequest(value);
+		const review = parsed && (await queue.review("owner", parsed));
+		if (!review || !("token" in review)) throw new Error(JSON.stringify(review));
+		const click = parseDerivedVideoRequest(
+			{
+				...value,
+				token: review.token,
+				acceptUnknown: review.requiresConsent,
+				...("requiresTerms" in review && { acceptTerms: true }),
+				...(review.requiresAcknowledgement && { acknowledgeD4: true }),
+			},
+			"submit",
+		);
+		await change();
+		const claim = click && (await queue.submit("owner", click));
+		if (!claim || !("jobId" in claim)) return refused(claim);
+		return { id: claim.jobId, replay: async () => (await openQueue()).submit("owner", click) };
+	}
+
+	/** The source-clip edit has its own Queue. */
+	async function claimEdit() {
+		const openQueue = () =>
+			createVideoQueue(
+				installation,
+				createVideoAccess(installation, providerStore(installation)),
+				(...sent) => runtime.jobs.dispatchVideo(...sent),
+				async () => ({}),
+				() => now,
+			);
+		const live = parseVideo({
+			operationKey: key,
+			draft: {
+				prompt: "Make it dusk",
+				resolution: "720p",
+				generate_audio: true,
+				frames: [{ role: "reference_video", url: clipInputs["ToAPIs edit"][0] }],
+			},
+			count: 1,
+			retryLimit: 0,
+			acceptTerms: false,
+		});
+		if (!live) throw new Error("Missing edit.");
+		const queue = await openQueue();
+		const review = await queue.review("owner", live);
+		const click = { ...live, token: review.token, acceptTerms: true };
+		await change();
+		const claim = await queue.submit("owner", click);
+		if (!("jobId" in claim)) return refused(claim);
+		return { id: claim.jobId, replay: async () => (await openQueue()).submit("owner", click) };
+	}
+	const { id, replay } = await (name === "ToAPIs edit" ? claimEdit() : claimLinks());
 
 	const keyPath = join(directory, providerKeyFilename);
 	const cleanup = () => resultLinkStore(installation, () => now).sweep();
@@ -233,7 +282,7 @@ export async function guardedJob(
 			return installation;
 		},
 		/** Send the accepted Queue click again. */
-		replay: async () => (await openQueue()).submit("owner", click),
+		replay,
 		/** What the provider returns, and what each address then serves. */
 		serve(next: typeof links, respond: typeof media) {
 			links = next;

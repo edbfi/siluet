@@ -149,7 +149,7 @@ const statusNotes: Record<StatusNote, string> = {
 	"unsupported-video-result":
 		"The provider did not return a video result Gallery can save. Check provider history.",
 	"returned-input":
-		"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.",
+		"The returned link matches a video or audio file you submitted, so Siluet didn’t save it. Check provider history.",
 	"unverified-link":
 		"Siluet can no longer check this job’s links against your inputs, so it can’t save this video. Check provider history.",
 	"multiple-image-result":

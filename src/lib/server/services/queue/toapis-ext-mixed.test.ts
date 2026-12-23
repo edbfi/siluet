@@ -53,7 +53,7 @@ const list = (make: (n: number) => string, count: number) =>
 	Array.from({ length: count }, (_, i) => make(i + 1));
 const resultUrl = "https://cdn.example.edu/result.mp4?sig=result";
 const echoMessage =
-	"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.";
+	"The returned link matches a video or audio file you submitted, so Siluet didn’t save it. Check provider history.";
 const settled = { status: "settled", credits: "250", cost_usd: "1.25" };
 
 type Draft = Record<string, unknown>;

@@ -2319,7 +2319,7 @@ Require a clip or sound, and an image or clip beside any sound (80). Offer 4–3
 - For this key, when a redirect reaches an input, exclude the addresses before it by host and path too. Save applies those exclusions to every candidate and hop, also on Retry download and after a restart. It saves nothing once Jobs has closed the job’s links because an exclusion was lost, could not be stored or [was removed by cleanup at expiry](SPEC-job-result-links.md#which-files-count).
 - A result that matches a clip or sound, or a primary link that leads to an input, ends Save for the job. Jobs still shows a later distinct link but does not save it. A backup that leads to an input is dropped and the primary is tried again.
 - All of this can withhold a real result: one that shares a submitted clip’s or sound’s host and path, or an excluded redirector’s, in any of these spellings. That is safer than saving the creator’s own file as the result.
-- Jobs says: “The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.” It also says so when such a backup was dropped and the primary it came with could not be downloaded, also after a restart. Each excluded address keeps its own reason, so one that led to an image gets the general message. Keep the task ID and charge.
+- Jobs says: “The returned link matches a video or audio file you submitted, so Siluet didn’t save it. Check provider history.” It also says so when such a backup was dropped and the primary it came with could not be downloaded, also after a restart. Each excluded address keeps its own reason, so one that led to an image gets the general message. Keep the task ID and charge.
 
 **Save.** 30 seconds plus one, under ordinary D6.
 
