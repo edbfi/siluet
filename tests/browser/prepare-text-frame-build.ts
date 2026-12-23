@@ -86,6 +86,7 @@ for (const {model, digest} of ${JSON.stringify(missing)} as const) {
 }
 `,
 	);
+	// Deriving again would overwrite both projections and remove the Auto row installed above.
 	if (!measureAuto) steps.push(["scripts/media-catalog/derive.ts"]);
 }
 console.log(`G14c build uses ${missing.length ? "fixture" : "production"} projections.`);
