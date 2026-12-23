@@ -219,7 +219,7 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 
 /** A file stop takes precedence over a submission note. Later outcomes can supersede both. */
 export function jobMessage(
-	job: ImageJob,
+	job: ImageJob & { dispatch_started_at?: number | null },
 	media: JobMedia,
 	slots: readonly FileSlotSummary[],
 	note: StatusNote | null,
@@ -282,19 +282,12 @@ export function jobMessage(
 				? "ToAPIs declined this follow-up."
 				: "Siluet could not confirm that ToAPIs allows this follow-up.";
 		message += " No generation request was sent.";
-		if (slots.some((slot) => slot.outcome !== "unsent"))
-			message += " Uploads may still cost credits.";
 	} else if (
 		(job.file_stop === "cooldown" ||
 			(job.skipped === "cooldown" && job.binding?.startsWith(nanoBindingPrefix))) &&
 		job.retry_at !== null
 	) {
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
-		if (
-			job.binding?.startsWith(nanoBindingPrefix) &&
-			slots.some((slot) => slot.outcome !== "unsent")
-		)
-			message += " Uploads may still cost credits.";
 	} else if (job.file_stop) message = fileStopMessage(job, media) ?? message;
 	else if (job.skipped === "retry-evidence")
 		message = "Not submitted. New task evidence ruled out this retry.";
@@ -304,6 +297,22 @@ export function jobMessage(
 				? "Not submitted. A provider cooldown was active. Review again before queuing."
 				: "Not submitted. The dispatch window closed before sending.";
 	else if (job.throttle && job.batch_id) message = "Not admitted · throttled";
+	if (
+		(reason === "continuation-refused" ||
+			reason === "continuation-unconfirmed" ||
+			(job.file_stop && job.binding?.startsWith(nanoBindingPrefix))) &&
+		// Before dispatch, a shared copy can only be another job's upload.
+		job.dispatch_started_at !== null &&
+		slots.some((slot) => slot.outcome !== "unsent")
+	) {
+		if (reason === "cancelled")
+			message = "A required upload was cancelled. No generation request was sent.";
+		if (reason === "key-changed")
+			message = "The provider key changed. No generation request was sent.";
+		message = message
+			? `${message} Uploads may still cost credits.`
+			: "Uploads may still cost credits.";
+	}
 	if (job.state === "failed") {
 		const unreadable =
 			job.failure_reason === "reference_media_unreadable" ? unreadableMedia[kind] : null;

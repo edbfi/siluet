@@ -24,7 +24,7 @@ type Reader = Pick<InstallationTransaction, "get">;
 export type Relationship = { continues: string; parentDigest: string };
 
 export function nanoFileAdmission(
-	{ now, credential, mac }: Pick<FileQueueContext, "now" | "credential" | "mac">,
+	{ db, now, credential, mac }: Pick<FileQueueContext, "db" | "now" | "credential" | "mac">,
 	check: NanoPreflight,
 ) {
 	const context: Pick<NanoContext, "credential" | "now" | "pins"> = {
@@ -50,7 +50,7 @@ export function nanoFileAdmission(
 		if (
 			!grant ||
 			!live.continues ||
-			grant.parent.reservation ||
+			(grant.parent.reservation && !pendingNanoRead(db, now(), grant.parent)) ||
 			(revision !== undefined && grant.revision !== revision)
 		)
 			return;
@@ -102,7 +102,7 @@ export function nanoFileAdmission(
 					...grant,
 					listedAt,
 					current,
-					reader: pendingNanoRead(grant.parent),
+					reader: pendingNanoRead(db, now(), grant.parent),
 				};
 		}
 		async function active(tx: InstallationTransaction, purpose?: "granted-upload") {
@@ -138,7 +138,7 @@ export function nanoFileAdmission(
 				const grant = await eligible(tx);
 				if (
 					!grant ||
-					grant.parent.reservation ||
+					(grant.parent.reservation && !grant.reader) ||
 					grant.revision !== saved.revision ||
 					grant.credential.key !== saved.key
 				)
@@ -147,15 +147,12 @@ export function nanoFileAdmission(
 				currentKey = saved.key;
 				return true;
 			},
-			async preflight(signal: AbortSignal, receiptDeadline?: number) {
-				// Bound the first check at the head of the provider line to 30 s.
-				// A shared upload may release every dispatch place at once. Allow one
-				// ordinary read interval per sibling before starting the model timeout.
-				const until = now() + submitTimeoutMs;
-				const limit =
-					receiptDeadline === undefined
-						? until
-						: Math.min(receiptDeadline, until + (fileDispatchLimit - 1) * nanoReadWindow);
+			async preflight(signal: AbortSignal, receiptDeadline: number) {
+				// One shared upload can release every other job ahead of either check.
+				const limit = Math.min(
+					receiptDeadline,
+					now() + submitTimeoutMs + (fileDispatchLimit - 1) * nanoReadWindow,
+				);
 				const answer = await check(active, limit, signal).catch(
 					() => ({ kind: "continuation-unconfirmed" }) as const,
 				);

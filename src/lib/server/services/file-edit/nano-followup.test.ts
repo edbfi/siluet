@@ -493,19 +493,29 @@ test("Leave remains available during the first GET and cancels all transfers", a
 	expect(a.events).toEqual(["read"]);
 });
 
-test.each(["shutdown", "parent expiry"])(
-	"no model request after %s during upload",
+test.each(["shutdown", "parent expiry", "shutdown during final check"])(
+	"%s after upload starts preserves the stop reason and possible cost",
 	async (phase) => {
 		await using a = await fixture();
+		if (phase === "parent expiry") a.h.onRead(async () => parentReply(a.h.clock() + 15000));
 		a.onUpload(async () => {
 			if (phase === "shutdown") a.shutdown.abort();
-			else a.h.advance(2 * 86400_000);
+			else if (phase === "parent expiry") a.h.advance(15000);
+			else
+				a.h.onRead(async () => {
+					a.shutdown.abort();
+					return undefined;
+				});
 		});
 		const id = await a.submit();
-		expect((await a.settled(id)).task_id).toBeNull();
+		expect(await a.settled(id)).toMatchObject({
+			task_id: null,
+			file_stop: phase === "parent expiry" ? "continuation-unconfirmed" : "interrupted",
+		});
 		expect(a.events.filter((x) => x === "upload")).toHaveLength(1);
-		expect(a.h.reads).toHaveLength(2);
+		expect(a.h.reads).toHaveLength(phase === "shutdown during final check" ? 3 : 2);
 		expect(a.posts).toHaveLength(0);
+		expect(await a.message(id)).toContain("Uploads may still cost");
 	},
 );
 
@@ -561,59 +571,113 @@ test.each(["none", "expired", "rotation", "withdrawal"])(
 	},
 );
 
+function siblingRead(a: Awaited<ReturnType<typeof fixture>>, shorten = false) {
+	const { h, parent } = a;
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	let sibling: ReturnType<typeof h.checkNano> | undefined;
+	async function check() {
+		if (sibling) return;
+		h.onRead(async () => {
+			started.resolve();
+			await release.promise;
+			h.onRead(undefined);
+			if (shorten) return parentReply(h.clock());
+		});
+		sibling = h.checkNano(
+			async (tx) => {
+				const history = await nanoParentIn(tx, parent, h.clock());
+				const credential = await providerStore(h.db).credential(
+					"toapis",
+					1,
+					"toapis-image",
+					"job",
+					tx,
+				);
+				if (history && credential) return { parent: history, credential, listedAt: h.clock() };
+			},
+			h.clock() + 30000,
+			a.shutdown.signal,
+		);
+		await started.promise;
+	}
+
+	return {
+		check,
+		started: started.promise,
+		async finish() {
+			release.resolve();
+			await sibling;
+		},
+	};
+}
+
+test.each(["live", "overdue", "replaced", "lost write"])(
+	"Review and Queue during a sibling check (%s)",
+	async (phase) => {
+		await using a = await fixture();
+		const file = await a.stage();
+		const click = await a.prepare(file);
+		const sibling = siblingRead(a);
+		await sibling.check();
+		let id: string;
+		try {
+			if (phase === "overdue") a.h.advance(15000);
+			if (phase === "replaced")
+				await a.h.db.use((db) =>
+					db.run(sql`UPDATE image_job SET read_token='other' WHERE id=${a.parent}`),
+				);
+			if (phase === "lost write") {
+				await a.h.db.use((db) =>
+					db.run(
+						sql`CREATE TRIGGER lost_cutoff BEFORE UPDATE ON nano_continuation BEGIN SELECT RAISE(FAIL,'offline failure'); END`,
+					),
+				);
+				await expect(sibling.finish()).rejects.toThrow();
+			}
+			if (phase !== "live") {
+				expect((await a.post(a.body(file))).status).toBe(400);
+				expect((await a.post(click, "submit")).status).toBe(409);
+				return;
+			}
+			const reply = await a.post(await a.prepare(file), "submit");
+			expect(reply.status).toBe(200);
+			id = reply.jobId;
+			expect(a.events).not.toContain("upload");
+		} finally {
+			if (phase !== "lost write") await sibling.finish();
+		}
+		expect((await a.settled(id)).task_id).toBe("tsk_img_edit_1");
+		expect(a.h.reads).toHaveLength(4);
+	},
+);
+
 test.each(["second grant", "retry pin", "model pin", "shorter cutoff"])(
 	"a sibling read must settle before another send (%s)",
 	async (phase) => {
 		await using a = await fixture();
-		const { h, parent } = a;
+		const { h } = a;
 		const click = await a.prepare(await a.stage(), await a.stage(6));
-		const started = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		let sibling: ReturnType<typeof h.checkNano> | undefined;
-		async function check() {
-			if (sibling) return;
-			h.onRead(async () => {
-				started.resolve();
-				await release.promise;
-				h.onRead(undefined);
-				if (phase === "shorter cutoff") return parentReply(h.clock());
-			});
-			sibling = h.checkNano(
-				async (tx) => {
-					const history = await nanoParentIn(tx, parent, h.clock());
-					const credential = await providerStore(h.db).credential(
-						"toapis",
-						1,
-						"toapis-image",
-						"job",
-						tx,
-					);
-					if (history && credential) return { parent: history, credential, listedAt: h.clock() };
-				},
-				h.clock() + 30000,
-				a.shutdown.signal,
-			);
-			await started.promise;
-		}
+		const sibling = siblingRead(a, phase === "shorter cutoff");
 		a.onUpload(async () => {
-			if (phase === "second grant" || phase === "shorter cutoff") await check();
-			if (phase === "retry pin" && !sibling) return new Response("Lost acknowledgement");
+			if (phase === "second grant" || phase === "shorter cutoff") await sibling.check();
+			if (phase === "retry pin" && a.events.filter((e) => e === "upload").length === 1)
+				return new Response("Lost acknowledgement");
 		});
 		let modelPins = 0;
 		a.onPin(async (model) => {
 			if (model) modelPins++;
 			if (model ? phase === "model pin" : phase === "retry pin" && a.events.includes("upload"))
-				await check();
+				await sibling.check();
 		});
 		const { jobId } = await a.post(click, "submit");
 		try {
-			await started.promise;
+			await sibling.started;
 			await Bun.sleep(50);
 			expect((await imageJobStore(h.db).get(jobId))?.state).toBe("submitting");
 			expect(a.posts).toHaveLength(0);
 		} finally {
-			release.resolve();
-			await sibling;
+			await sibling.finish();
 		}
 		const job = await a.settled(jobId);
 		if (phase === "shorter cutoff") {
@@ -666,3 +730,55 @@ test.each(["interrupted", "continuation-refused", "cooldown"])(
 		expect(a.events).toEqual(["read"]);
 	},
 );
+
+test("a new file gets its own parent check after six edits sharing an upload", async () => {
+	await using a = await fixture();
+	const { h } = a;
+	const shared = 6;
+	const file = await a.stage();
+	const uploading = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	a.onUpload(async () => {
+		uploading.resolve();
+		await release.promise;
+	});
+	let last: string;
+	try {
+		for (let i = 0; i < shared; i++) {
+			const reply = await a.post(await a.prepare(file), "submit");
+			expect(reply.status).toBe(200);
+			if (!i) await uploading.promise;
+		}
+		const extra = await a.post(await a.prepare(await a.stage(6)), "submit");
+		expect(extra.status).toBe(200);
+		last = extra.jobId;
+		// All contenders sleep until the same parent is due. Wake the first in
+		// line, then let its siblings recheck just after its read settles.
+		const timers: { at: number; wake: () => void }[] = [];
+		h.onSleep(
+			(ms) =>
+				new Promise((wake) => {
+					timers.push({ at: h.clock() + ms, wake });
+					if (timers.length < shared + 1 - a.posts.length) return;
+					timers.sort((a, b) => a.at - b.at);
+					const next = timers.shift();
+					if (next) {
+						h.advance(next.at - h.clock());
+						next.wake();
+					}
+				}),
+		);
+		a.onEdit(async () => {
+			h.advance(1);
+			for (const { wake } of timers.splice(0)) wake();
+			return `tsk_img_edit_${a.posts.length}`;
+		});
+	} finally {
+		release.resolve();
+	}
+	const job = await a.settled(last);
+	expect(job).toMatchObject({ file_stop: null, task_id: "tsk_img_edit_7" });
+	expect(a.events.filter((e) => e === "upload")).toHaveLength(2);
+	expect(h.reads).toEqual(Array(10).fill("tsk_img_kite_1"));
+	expect(a.posts).toHaveLength(7);
+});

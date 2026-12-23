@@ -389,6 +389,10 @@ export function createDraftHandoff(
 			}
 		}
 
+		// A sibling can force a fresh pin. All pins share one model deadline.
+		const modelUntil = nano ? now() + submitTimeoutMs : Infinity;
+		const monotonicUntil = nano ? performance.now() + submitTimeoutMs : Infinity;
+		const waitUntil = Math.min(modelUntil, receiptDeadline);
 		// A sharing-only member has no grant. Read outside the send lock and
 		// commit the observation only if this member wins the final boundary.
 		let before: { balance: string; at: number } | undefined;
@@ -423,16 +427,20 @@ export function createDraftHandoff(
 				)
 					return { ...unusable, slot: slot.position };
 			}
+			if (nano && (time >= modelUntil || performance.now() >= monotonicUntil)) return unconfirmed;
 		};
 		let withdrawn = false;
 		let restoreBinding: Awaited<ReturnType<typeof sealInputHandoff>>;
 		const attempt = async () => {
-			// A pin includes the POST timeout. Never spend it waiting on a sibling.
+			const remaining = nano
+				? Math.floor(Math.min(monotonicUntil - performance.now(), modelUntil - now()))
+				: submitTimeoutMs;
+			if (remaining <= 0) return { stop: check() ?? unconfirmed };
 			let read: Awaited<ReturnType<typeof pin>>;
 			try {
-				read = await pin(request.url, submitTimeoutMs);
+				read = await pin(request.url, remaining);
 			} catch {
-				return { stop: { reason: "destination" } as const };
+				return { stop: (nano && check()) ?? ({ reason: "destination" } as const) };
 			}
 			const guard = guardFilePost<Stop>(read, check);
 			return fileSendBoundary<Submission, Stop | NanoReadWait>(
@@ -499,7 +507,6 @@ export function createDraftHandoff(
 				},
 			);
 		};
-		const waitUntil = Math.min(now() + submitTimeoutMs, receiptDeadline);
 		let handoff = await attempt();
 		while (handoff.stop?.reason === "parent-read") {
 			if (!(await awaitNanoRead(handoff.stop, now, shutdown, waitUntil)) || now() >= waitUntil)

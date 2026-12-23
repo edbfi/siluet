@@ -275,7 +275,14 @@ export function createDraftLine(
 				}
 				if (!uploadReady.has(candidate)) {
 					run(author.id, async () => {
-						const stopped = await nano.preflight(signal);
+						const assigned = await db.use((tx) => draftAssignments(tx, author.id));
+						const deadline = Math.min(...assigned.map((slot) => slot.expires_at ?? Infinity));
+						const stopped = await nano.preflight(signal, deadline);
+						if (stopped?.reason === "continuation-unconfirmed" && now() >= deadline) {
+							// Reconcile the expired copy and attribute the stop to its slot.
+							await dispatch.reconcile();
+							return;
+						}
 						if (!stopped) {
 							uploadReady.add(candidate);
 							return;

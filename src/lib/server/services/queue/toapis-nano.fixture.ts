@@ -20,6 +20,7 @@ export async function nanoHarness(model: string, rejection?: string) {
 	const downloads: string[] = [];
 	const reads: string[] = [];
 	let onRead: (() => Promise<Response | undefined>) | undefined;
+	let onSleep: ((ms: number) => Promise<void>) | undefined;
 	let outcome: "rejection" | "uncertain" | "throttle" | "expiry" | "download" | undefined;
 	const clock = () => now;
 	const feeds: PricingFeeds = {};
@@ -45,6 +46,7 @@ export async function nanoHarness(model: string, rejection?: string) {
 			random: () => 0,
 			scheduleRead: () => () => {},
 			sleep: async (ms) => {
+				if (onSleep) return onSleep(ms);
 				now += ms;
 			},
 			onDelivery: (id, delivery) => saves.deliver(id, delivery),
@@ -145,6 +147,9 @@ export async function nanoHarness(model: string, rejection?: string) {
 		posts,
 		downloads,
 		reads,
+		onSleep: (fn: typeof onSleep) => {
+			onSleep = fn;
+		},
 		onRead: (fn: typeof onRead) => {
 			onRead = fn;
 		},

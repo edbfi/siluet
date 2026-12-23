@@ -83,7 +83,7 @@ export function createImageFileQueue(
 	}: ImageFileOptions,
 ) {
 	const nano =
-		batches && checkNano ? nanoFileAdmission({ now, credential, mac }, checkNano) : undefined;
+		batches && checkNano ? nanoFileAdmission({ db, now, credential, mac }, checkNano) : undefined;
 	const { imageSignature, seedreamTerms, derivedTerms } = imageReviewBinding(
 		mac,
 		now,

@@ -50,18 +50,30 @@ export const nanoReadWindow = statusTimeoutMs + cadence.initial + cadence.jitter
 
 // Only a live reader can wake another claim. A lost or orphaned reservation
 // remains sealed and cannot be bypassed, even after its predicted read time.
-const readers = new Map<string, AbortSignal>();
+const readers = new Map<
+	string,
+	{ installation: Installation; parent: string; settled: AbortSignal }
+>();
 export type NanoReadWait = { reason: "parent-read"; settled: AbortSignal; until: number };
 export function pendingNanoRead(
+	installation: Installation,
+	now: number,
 	parent: NonNullable<Awaited<ReturnType<NanoGrant>>>["parent"],
 	until = Infinity,
 ): NanoReadWait | undefined {
 	const { job, reservation, cutoff } = parent;
-	const settled = reservation && reservation === job.read_token && readers.get(reservation);
-	if (settled && job.next_read_at !== null)
+	const reader = reservation && reservation === job.read_token && readers.get(reservation);
+	if (
+		reader &&
+		reader.installation === installation &&
+		reader.parent === job.id &&
+		!reader.settled.aborted &&
+		job.next_read_at !== null &&
+		now < Math.min(cutoff, job.next_read_at, until)
+	)
 		return {
 			reason: "parent-read",
-			settled,
+			settled: reader.settled,
 			until: Math.min(until, cutoff, job.next_read_at),
 		};
 }
@@ -95,6 +107,8 @@ async function reserve(
 	runtime: Runtime,
 	deadline: number,
 	token: string,
+	installation: Installation,
+	settled: AbortSignal,
 ) {
 	const grant = await eligible(tx);
 	if (!grant) return unconfirmed;
@@ -106,7 +120,7 @@ async function reserve(
 		sql`SELECT query_after AS until FROM provider_gate WHERE provider='toapis'`,
 	);
 	if (gate && gate.until > now) return cooldown(gate.until);
-	if (reservation) return pendingNanoRead(grant.parent, deadline) ?? unconfirmed;
+	if (reservation) return pendingNanoRead(installation, now, grant.parent, deadline) ?? unconfirmed;
 	const at = Math.max(readAllowedAt(job), await nextProviderStart(tx, "toapis", "query", now));
 	if (at >= Math.min(cutoff, deadline)) return unconfirmed;
 	if (at > now) return { kind: "wait", ms: at - now } as const;
@@ -116,6 +130,7 @@ async function reserve(
 		sql`UPDATE image_job SET read_token=${token},next_read_at=${until} WHERE id=${job.id}`,
 	);
 	await recordProviderStart(tx, "toapis", "query", now);
+	readers.set(token, { installation, parent: job.id, settled });
 	return {
 		kind: "read",
 		job,
@@ -135,13 +150,16 @@ export async function checkNanoParent(
 ) {
 	const settled = new AbortController();
 	const token = crypto.randomUUID();
-	readers.set(token, settled.signal);
 	try {
 		for (;;) {
 			const reserved = await installation.use((db) =>
-				db.transaction((tx) => reserve(tx, clock, eligible, runtime, deadline, token), {
-					behavior: "immediate",
-				}),
+				db.transaction(
+					(tx) =>
+						reserve(tx, clock, eligible, runtime, deadline, token, installation, settled.signal),
+					{
+						behavior: "immediate",
+					},
+				),
 			);
 			if ("reason" in reserved) {
 				if (!(await awaitNanoRead(reserved, clock, runtime.signal))) return unconfirmed;
