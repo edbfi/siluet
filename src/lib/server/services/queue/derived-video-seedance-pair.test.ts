@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { errorGuide } from "../../providers/toapis/error-guide";
 import { seedancePricingGuide } from "../../providers/toapis/flash-edit";
-import { createToapisVideo } from "../../providers/toapis/video";
+import { createToapisVideo, submitOfflineSeedancePair } from "../../providers/toapis/video";
 import { extensionFramingGuide } from "../../providers/toapis/video/extension-evidence";
 import { seedancePairDigest } from "../../providers/toapis/video/seedance-2-pair";
 import inventory from "../../providers/toapis/video-rows-inventory.json";
@@ -85,6 +85,31 @@ test.each(models)(
 		expect(posts).toHaveLength(2);
 	},
 );
+
+test("the offline submitter refuses an invalid pair before contacting the fixture", async () => {
+	const body = { ...pair, model: models[0], prompt, disable_nsfw: false };
+	const business = `siluet-${id}`;
+	const posts: string[] = [];
+	const respond = (value: string) => {
+		posts.push(value);
+		return new Response();
+	};
+	const rejected = { kind: "rejected", reason: "validation" } as const;
+	for (const change of [
+		{ model: "happywan" },
+		{ return_last_frame: false },
+		{ disable_nsfw: true },
+	]) {
+		expect(await submitOfflineSeedancePair({ ...body, ...change }, business, respond)).toEqual(
+			rejected,
+		);
+	}
+	const preset = { ...body, client_business_id: business };
+	// @ts-expect-error The adapter must also refuse a caller-supplied ID at runtime.
+	expect(await submitOfflineSeedancePair(preset, business, respond)).toEqual(rejected);
+	expect(await submitOfflineSeedancePair(body, "", respond)).toEqual(rejected);
+	expect(posts).toBeEmpty();
+});
 
 test.each(models)("%s single dispatch refuses the last-frame flag before a POST", async (model) => {
 	let sent = false;

@@ -45,7 +45,6 @@ export function resolveSeedanceTextPair(live: DerivedVideoRequest, rows: Derived
 				typeof id !== "string" ||
 				!isSharedOriginal(id) ||
 				!current ||
-				current.digest !== prepared.digest ||
 				JSON.stringify(current.body) !== JSON.stringify(prepared.body)
 			)
 				return { kind: "rejected", reason: "validation" } as const;

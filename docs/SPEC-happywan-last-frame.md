@@ -256,7 +256,7 @@ Follow the Gallery sizes calibration rule in a guarded run on both D8 Linux jobs
 
 ## Seedance 2 Fast and Mini
 
-**2026-12-23 · Council approved offline qualification.** Start after the [ToAPIs refresh](SPEC-media-catalog.md#toapis-seedance-26-flash-on-23-december-2026) (catalog `d8d9ce30`, HappyWan pair v3). Apply the pair rules above with the changes below. Qualify these ToAPIs `POST /v1/videos/generations` groups in order before HappyWan. Keep production closed until [separate admission](#production-admission) for each group.
+**2026-12-23 · Council approved offline qualification.** Start after the [ToAPIs refresh](SPEC-media-catalog.md#toapis-seedance-26-flash-on-23-december-2026) (catalog `d8d9ce30`, HappyWan pair v3). Apply the pair rules above with the changes below. Qualify these ToAPIs `POST /v1/videos/generations` groups in order before the HappyWan production admission run. Keep production closed until [separate admission](#production-admission) for each group.
 
 1. Text on `seedance-2-fast` and `seedance-2-mini`.
 2. Starting frame and starting plus ending frames on both.
