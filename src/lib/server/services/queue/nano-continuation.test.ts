@@ -7,10 +7,11 @@ import { imageJobStore } from "../../db/image-job-store";
 import { nanoParentIn } from "../../db/nano-continuation";
 import { providerStore } from "../../db/provider-store";
 import { createToapisImage } from "../../providers/toapis/image";
+import { nanoEvidence } from "../../providers/toapis/nano-evidence";
 import { queryHolds } from "../jobs/query-holds";
 import { createJobTracking } from "../jobs/tracking";
 import { parseDerivedRequest } from "./derived";
-import { claimNanoIn, nanoEvidence, reviewNanoIn } from "./nano-continuation";
+import { claimNanoIn, reviewNanoIn } from "./nano-continuation";
 import { completedNano } from "./nano-continuation.fixture";
 import { dispatchNano } from "./nano-dispatch";
 
@@ -401,7 +402,7 @@ test.each(["parent", "sibling", "duplicate", "late"] as const)(
 	},
 );
 
-test("the public draft parser still refuses local and provider continuations", async () => {
+test("only a local job ID on the Nano draft can select a continuation", async () => {
 	const { h, live, parent } = await setup();
 	try {
 		const input = {
@@ -412,7 +413,11 @@ test("the public draft parser still refuses local and provider continuations", a
 			acceptUnknown: false,
 		};
 		expect(parseDerivedRequest(input)).toBeTruthy();
-		for (const field of [{ continues: parent }, { previous_task_id: "tsk_parent" }]) {
+		expect(
+			parseDerivedRequest({ ...input, draft: { ...live.draft, continues: parent } })?.continues,
+		).toBe(parent);
+		expect(parseDerivedRequest({ ...input, continues: parent })).toBeNull();
+		for (const field of [{ continues: "tsk_parent" }, { previous_task_id: "tsk_parent" }]) {
 			expect(parseDerivedRequest({ ...input, ...field })).toBeNull();
 			expect(parseDerivedRequest({ ...input, draft: { ...live.draft, ...field } })).toBeNull();
 		}

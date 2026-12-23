@@ -49,6 +49,7 @@ export async function loadRunAgain(
 			prompt: value.prompt ?? "",
 			draft: draft as PromptDraft,
 			elements: target.elements,
+			...("continued" in target && target.continued && { continued: true }),
 		};
 	} catch {
 		return { message: promptsUnavailable };

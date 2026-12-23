@@ -12,7 +12,7 @@ import type { reviewSigner } from "./review-signature";
 
 export type QueueDrafts = { batches: ReturnType<typeof createDraftBatches>; runtime: string };
 export type Editor = (Composer | AcceptedComposer) & { session: string };
-type RequestDraft = Pick<ResolvedDraft, "provider" | "model" | "operation" | "route"> & {
+export type RequestDraft = Pick<ResolvedDraft, "provider" | "model" | "operation" | "route"> & {
 	body: object;
 	contract: string | null;
 	credentialRevision: number;
@@ -116,7 +116,7 @@ export function createQueueDrafts(
 			owner: string,
 			editor: Editor | undefined,
 			job: string,
-			draft: RequestDraft | null,
+			draft: RequestDraft | (() => RequestDraft) | null,
 			insert: (tx: InstallationTransaction) => Promise<T>,
 		) {
 			return db.use(async (connection) => {
@@ -149,7 +149,10 @@ export function createQueueDrafts(
 							if (!drafts || !("terms" in editor)) throw new Changed();
 							const prepared = drafts.batches.prepare(
 								{ ...editor, owner },
-								resolveDraft(await readCleaningIn(tx), draft),
+								resolveDraft(
+									await readCleaningIn(tx),
+									typeof draft === "function" ? draft() : draft,
+								),
 								editor.terms,
 								job,
 							);

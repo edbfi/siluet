@@ -29,6 +29,7 @@ import {
 import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { linksClosed } from "../../db/job-result-links";
+import { nanoBindingPrefix, nanoParentIn } from "../../db/nano-continuation";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import type { reopenedPairs } from "../../db/pair-recovery";
 import {
@@ -50,6 +51,7 @@ import {
 	statusTimeoutMs,
 } from "../../providers/image-job";
 import { matchesBillingOnly, observedResultLinks } from "../../providers/result-links";
+import { currentNanoEvidence } from "../../providers/toapis/nano-evidence";
 import { submitOfflineHappyWanPair } from "../../providers/toapis/video";
 import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
@@ -74,7 +76,14 @@ import {
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { isSeedanceTrialTarget, videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { wanStatusProfile } from "../queue/contracts/wan-input";
-import { isOriginalVideoId, isSharedOriginal, reviewSigner } from "../queue/review-signature";
+import type { NanoClaim, NanoContext } from "../queue/nano-continuation";
+import { dispatchNano } from "../queue/nano-dispatch";
+import {
+	isOriginalVideoId,
+	isSharedOriginal,
+	reviewIdV4,
+	reviewSigner,
+} from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -262,7 +271,7 @@ export function createJobTracking(
 		);
 	}
 
-	async function readablePair(job: ImageJob, connection?: Pick<StudioDatabase, "get">) {
+	async function readableToapisJob(job: ImageJob, connection?: Pick<StudioDatabase, "get">) {
 		const credential = await originalCredential(job, connection);
 		return (
 			!!credential?.key &&
@@ -270,13 +279,43 @@ export function createJobTracking(
 			credential.revision === job.revision
 		);
 	}
+
+	/** One local lookup per Jobs page. Never return the provider task or a result URL. */
+	async function nanoTargets(ids: string[]) {
+		const targets = new Map<
+			string,
+			{ operation: ImageJob["operation"]; cutoff: number; pending: boolean; checking: boolean }
+		>();
+		if (!ids.length || !currentNanoEvidence()) return targets;
+		return installation.use(async (db) => {
+			const readable = new Map<number, boolean>();
+			for (const id of ids) {
+				if (!reviewIdV4.test(id)) continue;
+				const parent = await nanoParentIn(db, id, now());
+				if (!parent) continue;
+				const { job, cutoff, reservation } = parent;
+				if (!readable.has(job.revision))
+					readable.set(job.revision, await readableToapisJob(job, db));
+				if (!readable.get(job.revision) || now() >= cutoff) continue;
+				targets.set(id, {
+					operation: job.operation,
+					cutoff,
+					pending: !!reservation,
+					// A lost answer can leave a permanent hold after restart. Don't poll it forever.
+					checking: !!reservation && dispatches.size > 0,
+				});
+			}
+			return targets;
+		});
+	}
+
 	const handoffs = offlinePair?.status
 		? pairHandoffs(
 				installation,
 				() => offlinePair.enabled(),
 				() => closed,
 				now,
-				readablePair,
+				readableToapisJob,
 				offlinePair.scheduleExpiry ?? scheduleReadTimer,
 				offlinePair.wake,
 			)
@@ -292,7 +331,7 @@ export function createJobTracking(
 					supervise,
 					inFlight,
 					store.get,
-					readablePair,
+					readableToapisJob,
 					async (job, since, clock, live, sent) => {
 						const respond = offlinePair.status;
 						if (!respond) return;
@@ -307,7 +346,7 @@ export function createJobTracking(
 							clock,
 							random,
 							holdQuery,
-							{ since, readable: (db) => readablePair(job, db).catch(() => false) },
+							{ since, readable: (db) => readableToapisJob(job, db).catch(() => false) },
 							handoffs.committed,
 							{ kind: "automatic" },
 						);
@@ -385,7 +424,7 @@ export function createJobTracking(
 			};
 			const time = pairTime();
 			if (!Number.isSafeInteger(time) || readAllowedAt(job) > time) return null;
-			if (await readablePair(job)) {
+			if (await readableToapisJob(job)) {
 				const expiryChanged = await refreshOfflinePair(
 					installation,
 					job,
@@ -394,7 +433,7 @@ export function createJobTracking(
 					pairTime,
 					random,
 					holdQuery,
-					{ since: time, readable: (db) => readablePair(job, db) },
+					{ since: time, readable: (db) => readableToapisJob(job, db) },
 					handoffs?.committed,
 					eligible && handoffs
 						? { kind: "recovery", take: (snapshot) => handoffs.take(id, snapshot) }
@@ -1109,7 +1148,7 @@ export function createJobTracking(
 				now,
 				random,
 				holdQuery,
-				{ since, readable: (db) => readablePair(job, db) },
+				{ since, readable: (db) => readableToapisJob(job, db) },
 				handoffs.committed,
 				{
 					kind: "action",
@@ -1150,7 +1189,7 @@ export function createJobTracking(
 			? async (id: string, digest: string) => {
 					if (closed || !handoffs.enabled()) return;
 					const option = await installation.use((db) =>
-						db.transaction((tx) => pairAgainOption(tx, id, digest, now(), readablePair)),
+						db.transaction((tx) => pairAgainOption(tx, id, digest, now(), readableToapisJob)),
 					);
 					if (closed || !handoffs.enabled() || !option) return;
 					if (inFlight.has(`pair:${id}`)) {
@@ -1165,7 +1204,7 @@ export function createJobTracking(
 					if (closed || !handoffs.enabled()) return [];
 					const options = await installation.use((db) =>
 						db.transaction((tx) =>
-							pairRetryOptions(tx, id, digest, now(), readablePair, (member) =>
+							pairRetryOptions(tx, id, digest, now(), readableToapisJob, (member) =>
 								unchangedPairPrior(installation, member),
 							),
 						),
@@ -1188,7 +1227,7 @@ export function createJobTracking(
 				? {
 						enabled: handoffs.enabled,
 						reading: (id: string) => inFlight.has(`pair:${id}`),
-						readable: readablePair,
+						readable: readableToapisJob,
 						bind: handoffs.bind,
 						available: handoffs.available,
 						cleanupSnapshot: handoffs.cleanupSnapshot,
@@ -1281,6 +1320,21 @@ export function createJobTracking(
 					await send(sent, id, provider, key, wire, 1, provider === "poyo", undefined, check);
 				}),
 			),
+		dispatchNano: (context: NanoContext, claim: NanoClaim) =>
+			supervise(
+				untilSent(claim.id, async (sent, reserved) => {
+					const job = await dispatchNano(installation, context, claim, {
+						api: adapters.toapis.image,
+						holdQuery,
+						random,
+						wait: pause,
+						signal: stopCapture.signal,
+						sent,
+						reserved,
+					});
+					if (job) schedule(job);
+				}),
+			),
 		dispatchBatch: (auth: BatchAuthorization) => supervise(dispatchAll(auth)),
 		batches: batches.list,
 
@@ -1326,10 +1380,12 @@ export function createJobTracking(
 			credentials.jobReadability,
 			now,
 			handoffs?.enabled,
-			pairTimers && { now, state: pairTimers.state, readable: readablePair },
+			pairTimers && { now, state: pairTimers.state, readable: readableToapisJob },
 		),
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,
+		nanoTargets,
+		nanoTarget: async (id: string) => (await nanoTargets([id])).get(id),
 		/** Whether a job can run again, and whether it sent elements. Its saved prompt cannot tell. */
 		async runAgainTarget(studio: "image" | "video", id: string, slot?: number) {
 			if (slot !== undefined) {
@@ -1353,7 +1409,10 @@ export function createJobTracking(
 			)
 				return false;
 			const sources = contractSources(job.contract, job.file_references, job.operation);
-			return { elements: !!sources && "elementViews" in sources };
+			return {
+				elements: !!sources && "elementViews" in sources,
+				...(job.binding?.startsWith(nanoBindingPrefix) && { continued: true }),
+			};
 		},
 		async history() {
 			const snapshot = await batches.history();

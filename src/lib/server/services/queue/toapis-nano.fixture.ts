@@ -18,6 +18,8 @@ export async function nanoHarness(model: string, rejection?: string) {
 	let now = Date.parse("2026-12-12T12:00:00Z");
 	const posts: unknown[] = [];
 	const downloads: string[] = [];
+	const reads: string[] = [];
+	let outcome: "rejection" | "uncertain" | "throttle" | "expiry" | "download" | undefined;
 	const clock = () => now;
 	const feeds: PricingFeeds = {};
 	const loadFeeds = async () => feeds;
@@ -41,13 +43,25 @@ export async function nanoHarness(model: string, rejection?: string) {
 			now: clock,
 			random: () => 0,
 			scheduleRead: () => () => {},
+			sleep: async (ms) => {
+				now += ms;
+			},
 			onDelivery: (id, delivery) => saves.deliver(id, delivery),
 			fetch: async (url, init) => {
 				if (init.method === "POST") {
 					posts.push(JSON.parse(String(init.body)));
-					if (rejection)
+					if (outcome === "uncertain") throw Error("Lost reply");
+					if (outcome === "throttle")
 						return Response.json(
-							{ error: { code: "invalid_request", message: rejection } },
+							{ error: { code: "rate_limit_exceeded" } },
+							{
+								status: 429,
+								headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" },
+							},
+						);
+					if (rejection || outcome === "rejection")
+						return Response.json(
+							{ error: { code: "invalid_request", message: rejection ?? "Invalid request" } },
 							{ status: 400 },
 						);
 					return Response.json({
@@ -58,6 +72,8 @@ export async function nanoHarness(model: string, rejection?: string) {
 					});
 				}
 				const id = String(url).split("/").at(-1);
+				if (!id) throw Error("Missing task");
+				reads.push(id);
 				expect(url).toBe(`https://api.toapis.com/v1/images/generations/${id}`);
 				return Response.json({
 					id,
@@ -65,10 +81,12 @@ export async function nanoHarness(model: string, rejection?: string) {
 					object: "generation.task",
 					status: "completed",
 					progress: 100,
-					expires_at: Math.floor(now / 1000) + 86400,
+					expires_at:
+						outcome === "expiry" && id !== "tsk_img_kite_1" ? 1 : Math.floor(now / 1000) + 86400,
 					billing: { status: "settled", credits: "6", cost_usd: "0.03" },
 					result: {
 						type: "image",
+						continuation_available: true,
 						data:
 							count === "malformed"
 								? [{ url: 42 }]
@@ -85,6 +103,7 @@ export async function nanoHarness(model: string, rejection?: string) {
 			now: clock,
 			transferImage: async (url) => {
 				downloads.push(String(url));
+				if (outcome === "download") throw Error("Offline");
 				return Buffer.from(referencePng);
 			},
 		});
@@ -113,9 +132,23 @@ export async function nanoHarness(model: string, rejection?: string) {
 		feeds,
 		loadFeeds,
 		overview: () => runtime.jobs.overview(),
+		nanoTarget: (id: string) => runtime.jobs.nanoTarget(id),
+		runAgainTarget: (studio: "image" | "video", id: string, slot?: number) =>
+			runtime.jobs.runAgainTarget(studio, id, slot),
 		scope,
 		posts,
 		downloads,
+		reads,
+		outcome: (mode: typeof outcome) => {
+			outcome = mode;
+		},
+		async retryDownloads(delays: readonly number[]) {
+			for (const delay of delays) {
+				now += delay;
+				runtime.saves.recheck();
+				await runtime.saves.idle();
+			}
+		},
 		summaries: () => runtime.jobs.list(),
 		queue: (options?: DerivedQueueOptions) =>
 			createSubmissionQueue(

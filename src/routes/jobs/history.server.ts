@@ -1,4 +1,5 @@
 import { error, type RequestEvent, redirect } from "@sveltejs/kit";
+import { nanoOfficial } from "#lib/server/providers/toapis/image.ts";
 import type { UploadActivity } from "#lib/shared/activity/activity.ts";
 import {
 	type HistoryCursor,
@@ -413,6 +414,14 @@ export async function loadJobs({
 		activityStates.set(id, reason ? "stopped" : null);
 		if (!reason) historyDelay = Math.min(historyDelay, historyPollMs);
 	}
+	const nanoIds = all
+		.filter(
+			(job) => job.state === "completed" && job.provider === "toapis" && job.model === nanoOfficial,
+		)
+		.map((job) => job.id);
+	const targets = nanoIds.length
+		? await studio.jobs.nanoTargets(nanoIds).catch(() => undefined)
+		: undefined;
 	const announcementIds: string[] = [];
 	const views: Record<string, ReturnType<typeof jobView>> = {};
 	for (const job of all) {
@@ -423,7 +432,16 @@ export async function loadJobs({
 			historyDelay = Math.min(historyDelay, Math.max(0, job.expiresAt - now) + 50);
 		for (const at of [job.nextReadAt, job.checksResumeAt, job.submitAfter])
 			if (at && at > now) historyDelay = Math.min(historyDelay, at - now + 50);
-		views[job.id] = jobView(job, details[job.id], now, !!retrying[job.id]);
+		const target = targets?.get(job.id);
+		if (target) historyDelay = Math.min(historyDelay, Math.max(0, target.cutoff - now) + 50);
+		if (target?.checking) historyDelay = Math.min(historyDelay, historyPollMs);
+		views[job.id] = jobView(
+			job,
+			details[job.id],
+			now,
+			!!retrying[job.id],
+			target && (target.pending ? "pending" : "available"),
+		);
 		if (job.id === pairAction?.id)
 			for (const { note, ...button } of pairRetries ?? []) {
 				const view = views[job.id];

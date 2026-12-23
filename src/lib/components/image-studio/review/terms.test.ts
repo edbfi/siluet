@@ -333,3 +333,40 @@ test("only plain O3 text may leave out edit terms", () => {
 	// Losing the browser's own terms as well opens no other row.
 	expect(check(edit)).toEqual([false, false]);
 });
+
+test("Nano follow-ups require the exact parent notice and fresh unknown-cost consent", () => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model: "gemini-nano-banana-2.1-official",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!row) throw new Error("Missing Nano Banana 2.1 Official.");
+	const id = "13349cb7-ee19-45af-92ad-22227fe4a9a7";
+	const draft = createDerivedDraft(row, "Morning mist");
+	draft.options["metadata.grounding"] = "web";
+	const input = {
+		draft: { ...draft, continues: id },
+		operationKey: row.key,
+		count: 1,
+		retryLimit: 0,
+	};
+	const bound = derivedWording(row, draft.options, 0);
+	const terms: ReviewTerms = {
+		token: "review",
+		quote: { status: "unknown", reason: "unsupported-input", maxAttempts: 1 },
+		requiresConsent: true,
+		notice: `Continues job ${id}. After Queue, Siluet checks whether ToAPIs still allows a follow-up. ToAPIs uses earlier conversation context even if you removed local copies. Earlier settings may carry over. This request may incur a new charge. How ToAPIs bills earlier turns is unknown.`,
+		wording: bound,
+	};
+	expect(hasDisclosure(input, terms, row, bound)).toBeTrue();
+	for (const change of [
+		{ notice: undefined },
+		{ notice: terms.notice?.replace(id, "other") },
+		{ requiresConsent: false },
+		{ quote: undefined },
+		{ wording: { ...bound, priceNotes: [] } },
+	])
+		expect(hasDisclosure(input, { ...terms, ...change } as ReviewTerms, row, bound)).toBeFalse();
+	expect(hasDisclosure({ ...input, draft }, terms, row, bound)).toBeFalse();
+});

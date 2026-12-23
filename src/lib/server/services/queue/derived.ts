@@ -88,7 +88,9 @@ import {
 	toapisImageContract,
 	toapisSchemas,
 } from "../../providers/toapis/image-contracts";
+import { isNanoContinuationKey } from "../../providers/toapis/nano-evidence";
 import { parseAcknowledgement } from "./acknowledgement";
+import { reviewIdV4 } from "./review-signature";
 
 /** A derived Queue request: the canonical draft, and its row once resolved. */
 export type DerivedLiveRequest = {
@@ -97,6 +99,8 @@ export type DerivedLiveRequest = {
 	readonly retryLimit: 0;
 	readonly key: QueueKey<ImageQueueOperation>;
 	draft: DerivedDraft;
+	/** Local parent. Never pass it through to the ordinary request builder or file uploads. */
+	readonly continues?: string;
 	readonly acceptUnknown: boolean;
 	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
 	readonly acknowledgeD4: boolean;
@@ -309,13 +313,22 @@ export function parseDerivedRequest(
 	rows: DerivedRows = derivedRows,
 ): DerivedLiveRequest | null {
 	if (!plain(value)) return null;
-	const parsed = derivedShape(value, action);
-	if (!parsed) return null;
+	let raw = value;
+	let continues: string | undefined;
+	if (plain(value.draft) && Object.hasOwn(value.draft, "continues")) {
+		const { continues: parent, ...draft } = value.draft;
+		if (typeof parent !== "string" || !reviewIdV4.test(parent)) return null;
+		continues = parent;
+		raw = { ...value, draft };
+	}
+	const parsed = derivedShape(raw, action);
+	if (!parsed || (continues !== undefined && !isNanoContinuationKey(parsed.key))) return null;
 	const live: DerivedLiveRequest = {
 		derived: true,
 		count: 1,
 		retryLimit: 0,
 		...parsed,
+		...(continues && { continues }),
 		acceptUnknown: value.acceptUnknown as boolean,
 		token: value.token,
 	};

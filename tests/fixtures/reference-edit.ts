@@ -57,6 +57,7 @@ export function referenceEditFixtures(
 	options?: {
 		retryFirstUpload?: boolean;
 		taskModel?: string;
+		continuationAvailable?: boolean;
 		beforeUploadReceipt?: (upload: number) => Promise<void>;
 		uploadResponse?: (upload: number) => Response;
 		resultPng?: Uint8Array<ArrayBuffer>;
@@ -187,7 +188,11 @@ export function referenceEditFixtures(
 						...identity,
 						status: "completed",
 						billing: { status: "settled", credits: "5.6", cost_usd: "0.028" },
-						result: { type: "image", data: files },
+						result: {
+							type: "image",
+							data: files,
+							continuation_available: options?.continuationAvailable,
+						},
 					});
 		}
 		if (path === editedImagePath && request.method === "GET") {

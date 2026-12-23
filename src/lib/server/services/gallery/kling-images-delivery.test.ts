@@ -62,6 +62,7 @@ test.each([2, 3])(
 		const ordinary = await setTicket(fixture, n, {});
 		expect(review).not.toHaveProperty("original");
 		expect(review.quote).toEqual(ordinary.review.quote);
+		if (!("deliveryNotice" in review)) throw new Error("Missing Kling delivery notice");
 		const notice = review.deliveryNotice;
 		for (const text of [
 			`${n} independent 8K square PNGs`,

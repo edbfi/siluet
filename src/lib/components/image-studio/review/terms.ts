@@ -1,3 +1,4 @@
+import { continuationNotice } from "#lib/shared/image-studio/continued.ts";
 import type { DerivedWording, ReviewedRow } from "#lib/shared/image-studio/derived-review.ts";
 import { isLocalizedKey } from "#lib/shared/image-studio/references.ts";
 import type { ReviewOperation } from "#lib/shared/image-studio/review.ts";
@@ -18,6 +19,7 @@ export type ReviewTerms = QueueReview &
 		/** A closed-absent row: Queue needs the D4 acknowledgement beside any consent. */
 		requiresAcknowledgement?: boolean;
 		deliveryNotice?: string;
+		notice?: string;
 		editDisclosure?: readonly string[];
 		disclosure?: readonly string[];
 		/** What a derived Review bound. */
@@ -34,6 +36,17 @@ export function hasDisclosure(
 	catalogRow: ReviewedRow | null,
 	bound: DerivedWording | null,
 ) {
+	const parent = "continues" in input.draft && input.draft.continues;
+	if (parent) {
+		if (
+			terms.notice !== continuationNotice(parent) ||
+			!bound ||
+			JSON.stringify(terms.wording) !== JSON.stringify(bound) ||
+			terms.requiresConsent !== true ||
+			terms.quote?.status !== "unknown"
+		)
+			return false;
+	} else if (terms.notice !== undefined) return false;
 	if (!catalogRow) {
 		if (input.operationKey.model === zImageModel.id) return filled(terms.disclosure);
 		return input.draft.operation !== "edit" || filled(terms.editDisclosure);

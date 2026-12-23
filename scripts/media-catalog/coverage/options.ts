@@ -16,6 +16,7 @@ import {
 	geminiQualityCoverage,
 	geminiSafetyGap,
 	geminiThinkingGap,
+	nanoContinuationCoverage,
 } from "../providers/toapis/coverage";
 import { toapisTextLimit } from "../providers/toapis/text-coverage";
 import type { Offered } from "../verified";
@@ -153,6 +154,11 @@ export function optionObligations(
 	const items = [...disputed, ...heldItems];
 	const values = range(domain);
 	if (key.provider === "toapis") {
+		if (covered && !reasons.length) {
+			const continuation = nanoContinuationCoverage(key, row, option);
+			if (continuation)
+				return [...items, { ...base, values: "completed parent task", ...continuation }];
+		}
 		const limit = toapisTextLimit(
 			row,
 			option,

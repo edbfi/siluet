@@ -21,6 +21,8 @@ import { type NanoClaim, type NanoContext, nanoGrantIn } from "./nano-continuati
 import { createSubmitGate } from "./submit-gate";
 
 type Runtime = {
+	sent?: () => void;
+	reserved?: (time: number) => void;
 	api: ReturnType<typeof createToapisImage>;
 	holdQuery: ReturnType<typeof queryHolds>;
 	random: () => number;
@@ -147,7 +149,7 @@ export async function checkNanoParent(
 	}
 }
 
-/** An issued single-request claim only. No public Queue surface calls this offline proof. */
+/** Only the winner of the editor claim can start the preflight or a submission. */
 export async function dispatchNano(
 	installation: Installation,
 	context: NanoContext,
@@ -158,6 +160,7 @@ export async function dispatchNano(
 	const started = context.now();
 	const deadline = claim.created + submitTimeoutMs;
 	if (!(await store.beginDispatch(claim.id, "toapis", started))) return;
+	runtime.reserved?.(started);
 	const stop = (
 		reason: "continuation-unconfirmed" | "continuation-refused" | "cooldown",
 		until: number | null = null,
@@ -181,6 +184,7 @@ export async function dispatchNano(
 			throw new Error("Missing continuation handoff");
 		},
 		{
+			job: claim.id,
 			allowed: async (tx) => {
 				const grant = await nanoGrantIn(tx, context, claim);
 				return !!grant && !grant.parent.reservation && !runtime.signal.aborted;
@@ -211,6 +215,7 @@ export async function dispatchNano(
 					delete body.metadata;
 					body.previous_task_id = grant.parent.job.task_id;
 					if (metadata) body.metadata = metadata;
+					runtime.sent?.();
 					return {
 						time,
 						receipt: runtime.api.submit(grant.credential.key, { ...grant.request, body }),
@@ -221,7 +226,7 @@ export async function dispatchNano(
 		},
 	);
 	if ("blocked" in outcome) return;
-	await store.recordSubmission(
+	return store.recordSubmission(
 		claim.id,
 		outcome.result,
 		outcome.finished,

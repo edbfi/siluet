@@ -62,6 +62,8 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type DerivedReference = { kind: "url"; url: string } | { kind: "file" };
 
 export type DerivedDraft = {
+	/** The local job to continue. Only the server can resolve its provider task. */
+	continues?: string;
 	model: string;
 	operation: ImageQueueOperation;
 	prompt: string;
