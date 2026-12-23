@@ -47,10 +47,10 @@ export type DescriptorField = {
 	readonly default?: Json;
 	/** Not offered: why the field has no covered path. */
 	readonly gap?: FieldGap;
-	/** Custom sizes beside the listed values: offered within the range, or held by a gap. */
+	/** A local range may qualify part of a custom domain and leave a gap beyond it. */
 	readonly custom?:
 		| { readonly range: PageCustomRange; readonly pending: string }
-		| { readonly gap: FieldGap };
+		| { readonly gap: FieldGap; readonly range?: PageCustomRange };
 	/** A typed custom ratio beside the listed values, pending its class (H3). */
 	readonly customRatio?: PageCustomRatio & { readonly pending: string };
 	/** Names the page allows beyond the listed ones without listing them (question 11). */

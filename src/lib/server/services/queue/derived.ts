@@ -37,6 +37,7 @@ import {
 } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { canonicalSize } from "../../../shared/media-catalog/custom-size";
 import { geminiOutputModels } from "../../../shared/media-catalog/gemini-output";
 import { isWanImage } from "../../../shared/media-catalog/image-counts";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
@@ -571,10 +572,15 @@ export function validDerivedBody(
 	if (key.model === "muse-image-2") {
 		const { prompt, image_urls: urls } = request.body;
 		const edit = key.operation === "reference-image-edit";
+		// The schema declares a string. Only the pinned size rule constrains its values.
+		const { schema, sha256 } = schemas.top.catalog;
+		const rules = boundRules(schema, { ...target, source: "catalog", sha256, rules: toapisRules });
+		if (!rules.some((rule) => rule.field === "size")) return false;
 		if (
 			key.route !== "POST /v1/images/generations" ||
 			(!edit && key.operation !== "text-to-image") ||
 			edit !== Object.hasOwn(request.body, "image_urls") ||
+			!!canonicalSize(request.body.size) === Object.hasOwn(request.body, "resolution") ||
 			(edit &&
 				(!Array.isArray(urls) ||
 					new Set(urls).size !== urls.length ||

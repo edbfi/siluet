@@ -22,6 +22,7 @@ import {
 	imageReviewRepresentatives,
 	multipleOutputsClass,
 } from "../media-catalog/image-verified";
+import { isToapisMuseImage2, musePixelTier } from "../media-catalog/muse";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import {
 	type QueueField,
@@ -335,7 +336,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		priceNotes.push(
 			"At very_low quality, Poyo.ai limits output to 4,194,304 pixels and may refuse larger sources. It lists no separate fee for the mask or guides.",
 		);
-	const museImage2 = toapis && row.key.model === "muse-image-2";
+	const museImage2 = isToapisMuseImage2(row.key);
 	if (museImage2)
 		priceNotes.push(
 			"ToAPIs charges per generated image and resolution tier, with no extra fee for input images. Exact dimensions for each tier and ratio are unspecified. If the reply is lost, ToAPIs may still charge you and Siluet cannot track the task.",
@@ -699,9 +700,10 @@ export function draftWording(
 			: undefined;
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
-	if (guidance.museSizeNote && options.size && options.resolution) {
+	if (guidance.museSizeNote && options.size) {
+		const tier = musePixelTier(options.size) ?? options.resolution;
 		const size = options.size === "auto" ? "Auto" : options.size;
-		priceNotes.push(`Requested size ${size}. Billing tier ${options.resolution}.`);
+		if (tier) priceNotes.push(`Requested size ${size}. Billing tier ${tier}.`);
 		if (options.size === "auto") priceNotes.push(guidance.museSizeNote);
 	}
 	if (guidance.layerNote)

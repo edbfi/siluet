@@ -188,9 +188,9 @@ function operationFields(
 /** A descriptor field as coverage reads a derived option. */
 export function descriptorOption(field: DescriptorField): DerivedOption {
 	const custom = field.custom
-		? "range" in field.custom
-			? { state: "pending" as const, reason: field.custom.pending, range: field.custom.range }
-			: field.custom.gap
+		? "gap" in field.custom
+			? { ...field.custom.gap, ...(field.custom.range && { range: field.custom.range }) }
+			: { state: "pending" as const, reason: field.custom.pending, range: field.custom.range }
 		: field.customRatio && { state: "pending" as const, reason: field.customRatio.pending };
 	return {
 		field: field.wire,
@@ -323,7 +323,7 @@ export function toapisContractRow(
 	const prompt = own.find((field) => field.wire === "prompt") as DescriptorField;
 	const fields: QueueField[] = own.filter(offers).map((field) => {
 		const values = field.values?.filter((value) => !field.held?.values.includes(value));
-		const range = field.custom && "range" in field.custom ? field.custom.range : undefined;
+		const range = field.custom?.range;
 		const followsAuto = edit?.followsAuto?.wire === field.wire;
 		// Use the documented follow value even when there are no local dimensions.
 		const preselect = followsAuto
@@ -572,7 +572,7 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 			"model",
 			"prompt",
 			...(row.count === 1 ? ["n"] : []),
-			...(muse ? ["resolution", "size"] : []),
+			...(muse ? ["size"] : []),
 			"disable_nsfw",
 			...(row.references?.min ? ["image_urls"] : []),
 		]),

@@ -552,6 +552,7 @@ $effect(() => {
 								bind:sources={composer.sources}
 								bind:guideSources={composer.guideSources}
 								bind:referenceDraft={composer.references}
+								bind:museTier={composer.museTier}
 								bind:previewIndex
 								bind:ratioSource
 								row={derivedRow}

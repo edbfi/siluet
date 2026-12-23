@@ -390,6 +390,57 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		},
 	);
 
+	test.each(["text-to-image", "reference-image-edit"] as const)(
+		"Muse Image 2 %s sends exact pixels without a resolution and refuses conflicting sizes",
+		(operation) => {
+			const model = "muse-image-2";
+			const target = rows.find(({ key }) => key.model === model && key.operation === operation);
+			if (!target) throw new Error(operation);
+			const edit = operation === "reference-image-edit";
+			const url = "https://example.com/paper.png";
+			const start = {
+				...createDerivedDraft(target, prompt),
+				...(edit && { references: [{ kind: "url", url }] }),
+			};
+			const schemas = toapisSchemas(target, page(model));
+			const request = (options: Record<string, unknown>) => ({
+				method: "POST" as const,
+				url: "https://api.toapis.com/v1/images/generations" as const,
+				body: {
+					model,
+					prompt,
+					...options,
+					n: 1,
+					disable_nsfw: false,
+					...(edit && { image_urls: [url] }),
+				},
+			});
+			const stale = {
+				...schemas,
+				top: { ...schemas.top, catalog: { ...schemas.top.catalog, sha256: "f".repeat(64) } },
+			};
+			expect(validDerivedBody(target.key, stale, request({ size: "759x645" }))).toBeFalse();
+			for (const size of ["759x645", "1x16384", "16384x1", "5000x4000"]) {
+				const check = validateDerivedDraft(target, { ...start, options: { size } });
+				if (!check.ok) throw Error(JSON.stringify(check.errors));
+				const actual = buildToapisDerivedTemplate(target, check.draft);
+				expect(JSON.stringify(actual)).toBe(JSON.stringify(request({ size })));
+				expect(validDerivedBody(target.key, schemas, actual)).toBeTrue();
+			}
+			for (const options of [
+				{ size: "1:1" },
+				{ size: "auto" },
+				{ size: "759x645", resolution: "1K" },
+				...["16385x1", "1x16385", "5001x4000", "0x3", "02x2", "1X1", "2x3 ", "2.5x3"].map(
+					(size) => ({ size }),
+				),
+			]) {
+				expect(validateDerivedDraft(target, { ...start, options }).ok).toBeFalse();
+				expect(validDerivedBody(target.key, schemas, request(options))).toBeFalse();
+			}
+		},
+	);
+
 	test("Muse Image 2 applies the local prompt limit and refuses incomplete or extended bodies", () => {
 		const model = "muse-image-2";
 		const text = row(model);
@@ -407,17 +458,17 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 				body: { ...body, metadata: {} },
 			}),
 		).toBeFalse();
+		const valid = (body: Record<string, unknown>) =>
+			validDerivedBody(text.key, toapisSchemas(text, page(model)), {
+				method: "POST",
+				url: "https://api.toapis.com/v1/images/generations",
+				body,
+			} as Parameters<typeof validDerivedBody>[2]);
 		for (const field of Object.keys(body))
 			expect(
-				bodyErrors(
-					model,
-					Object.fromEntries(Object.entries(body).filter(([wire]) => wire !== field)),
-				),
-			).not.toEqual([]);
+				valid(Object.fromEntries(Object.entries(body).filter(([wire]) => wire !== field))),
+			).toBeFalse();
 		for (const invalid of [
-			{ size: "1024x1024" },
-			// Documented on 2026-12-23, not offered.
-			{ size: "759x645" },
 			{ size: "Auto" },
 			{ resolution: "4K" },
 			{ n: 2 },
@@ -433,7 +484,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			{ client_business_id: "id" },
 			{ metadata: { resolution: "2K" } },
 		])
-			expect(bodyErrors(model, { ...body, ...invalid })).not.toEqual([]);
+			expect(valid({ ...body, ...invalid })).toBeFalse();
 	});
 
 	test("Muse Image 2 binds reference order separately from the count", () => {

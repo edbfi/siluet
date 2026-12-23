@@ -362,6 +362,100 @@ test("ToAPIs Muse Image 2 can cancel then queue twenty local references in order
 	);
 });
 
+test("Muse Image 2 signs exact pixels without a tier and restores the choice without approval", async ({
+	page,
+}) => {
+	await withEditStudio(
+		page,
+		"toapis",
+		"rejected",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${successor}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await chooseUrl(page, 1, signedReference);
+			const size = page.getByLabel("Size", { exact: true });
+			const resolution = page.getByLabel("Resolution", { exact: true });
+			const custom = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
+			const review = page.getByRole("region", { name: "Review request" });
+			const open = review.getByRole("button", { name: "Review request" });
+			const consent = review.getByLabel("I accept the unknown cost of this request.");
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			await resolution.selectOption("1K");
+			await size.selectOption("custom");
+			await expect(page.locator("[data-option-status]")).toContainText(
+				"Resolution left out for a custom size.",
+			);
+			await expect(resolution).toHaveCount(0);
+			for (const text of ["", " 759x645", "16385x1", "4001x5000"]) {
+				await custom.fill(text);
+				await expect(custom).toHaveAttribute("aria-invalid", "true");
+			}
+			await expect(
+				page.getByText(
+					"Siluet accepts up to 16,384 pixels per edge and 20,000,000 pixels in total.",
+				),
+			).toBeVisible();
+			await custom.fill("759x645");
+			await page.getByRole("link", { name: "Jobs", exact: true }).click();
+			await expect(page).toHaveURL(`${origin}/jobs`);
+			await page.getByRole("link", { name: "Image Studio", exact: true }).click();
+			await expect(custom).toHaveValue("759x645");
+			await open.click();
+			await expect(review.getByText("Requested size 759x645. Billing tier 1K.")).toBeVisible();
+			await consent.check();
+			await size.selectOption("auto");
+			await expect(resolution).toHaveValue("1K");
+			await expect(custom).toHaveValue("");
+			await expect(page.locator("[data-option-status]")).toContainText(
+				"Resolution restored to 1K.",
+			);
+			await custom.fill("1537x900");
+			await open.click();
+			await expect(review.getByText("Requested size 1537x900. Billing tier 2K.")).toBeVisible();
+			await expect(consent).not.toBeChecked();
+			await expect(queue).toBeDisabled();
+			await consent.check();
+			await queue.click();
+			await viewQueuedJob(page);
+			expect(fixtures.submissions).toEqual([
+				{
+					model: successor,
+					prompt,
+					size: "1537x900",
+					n: 1,
+					disable_nsfw: false,
+					image_urls: [signedReference],
+				},
+			]);
+			await page.getByRole("link", { name: "Run again", exact: true }).click();
+			await expect(custom).toHaveValue("1537x900");
+			await expect(resolution).toHaveCount(0);
+			await page
+				.getByLabel("Reference image 1", { exact: true })
+				.setInputFiles(await jpeg(300, 400, true));
+			const match = page.getByRole("button", { name: /^Use 3:4, closest/ });
+			await expect(match).toBeVisible();
+			await expect(custom).toHaveValue("1537x900");
+			await open.click();
+			await expect(consent).not.toBeChecked();
+			await expect(uploadConsent(page)).not.toBeChecked();
+			await match.click();
+			await expect(page.locator("[data-option-status]")).toContainText(
+				"Resolution restored to 2K.",
+			);
+			await expect(custom).toHaveValue("");
+			await expect(resolution).toHaveValue("2K");
+			await expect(size).toHaveValue("3:4");
+			expect(fixtures.uploads).toEqual([]);
+		},
+		undefined,
+		models,
+		{ provider: { taskModel: successor } },
+	);
+});
+
 test("Muse keeps a pending Review when matching finishes before the reply", async ({ page }) => {
 	await withEditStudio(
 		page,

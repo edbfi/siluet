@@ -1,5 +1,5 @@
 // Fields left out by mode (G10a D15): a non-optional field that one mode sends and another omits.
-// Poyo.ai's rows have none, by construction and by the invariant below; ToAPIs' rows have 15.
+// Poyo.ai has no such fields. The table below pins the ToAPIs cases.
 import { describe, expect, test } from "bun:test";
 import { toapisQueueRows } from "../../../../scripts/media-catalog/toapis-derive";
 import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
@@ -30,7 +30,13 @@ const anyValue = (matches: readonly ValueMatch[] | undefined) =>
 const candidates = (field: QueueField): Json[] =>
 	field.kind === "boolean" ? [true, false] : [...(field.values ?? [])];
 const valid = (row: ComposerRow, options: Record<string, Json>) =>
-	validateDerivedDraft(row, { ...createDerivedDraft(row, prompt), options });
+	validateDerivedDraft(row, {
+		...createDerivedDraft(row, prompt),
+		options,
+		...(row.references?.min && {
+			references: [{ kind: "url", url: "https://example.com/ref.png" }],
+		}),
+	});
 
 test("a Gemini method belongs to one category and clears with its threshold", () => {
 	const row = toapisRow("gemini-3.1-flash-image-official");
@@ -190,7 +196,7 @@ describe("ToAPIs rows leave a field out by mode and restore it after (R7.3)", ()
 	/** A valid sample of a custom-size matcher within each page's range. */
 	const customSample = (model: string) =>
 		model.startsWith("doubao-seedream") ? "2560x1440" : "1536x1024";
-	type Case = { model: string; field: string; combination: QueueCombination };
+	type Case = { row: ComposerRow; field: string; combination: QueueCombination };
 	const cases: Case[] = toapis.flatMap((row) =>
 		row.combinations.flatMap((combination) =>
 			Object.entries(combination.refuses)
@@ -202,13 +208,13 @@ describe("ToAPIs rows leave a field out by mode and restore it after (R7.3)", ()
 					// The table builder fails loudly on a combination it cannot enter by one choice.
 					if (Object.keys(combination.when).length !== 1)
 						throw new Error(`${row.key.model} ${field}: a when with more than one entry`);
-					return { model: row.key.model, field, combination };
+					return { row, field, combination };
 				}),
 		),
 	);
 
-	test("the table is pinned: 13 (ID, field) pairs on 8 IDs", () => {
-		const pairs = [...new Set(cases.map(({ model, field }) => `${model} ${field}`))].sort();
+	test("the table is pinned: 14 (ID, field) pairs on 9 IDs", () => {
+		const pairs = [...new Set(cases.map(({ row, field }) => `${row.key.model} ${field}`))].sort();
 		expect(pairs).toEqual(
 			[
 				"doubao-seedream-5-0 metadata.resolution",
@@ -220,17 +226,18 @@ describe("ToAPIs rows leave a field out by mode and restore it after (R7.3)", ()
 				].flatMap((model) => [`${model} output_compression`, `${model} resolution`]),
 				"minimax-h3-image aspect_ratio",
 				"minimax-h3-image resolution",
+				"muse-image-2 resolution",
 				"qwen-image-3.0 resolution",
 				"qwen-image-3.0-pro resolution",
 			].sort(),
 		);
-		expect(new Set(cases.map(({ model }) => model)).size).toBe(8);
+		expect(new Set(cases.map(({ row }) => row.key.model)).size).toBe(9);
 	});
 
-	for (const { model, field, combination } of cases) {
+	for (const { row, field, combination } of cases) {
+		const { model, operation } = row.key;
 		const [[whenWire, match]] = Object.entries(combination.when);
-		test(`${model}: ${field} leaves with ${whenWire} ${JSON.stringify(match)} and returns after`, () => {
-			const row = toapisRow(model);
+		test(`${model} ${operation}: ${field} leaves with ${whenWire} ${JSON.stringify(match)} and returns after`, () => {
 			let options = createDerivedDraft(row, prompt).options;
 			const whenField = row.fields.find((candidate) => candidate.wire === whenWire) as QueueField;
 			const target = isCustomSizeMatch(match) ? customSample(model) : (match as Json);

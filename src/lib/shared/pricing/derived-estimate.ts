@@ -27,6 +27,7 @@ import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isKlingNegativePrompt, isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
+import { isToapisMuseImage2, musePixelTier } from "../media-catalog/muse";
 import { isPoyoHappyWan } from "../media-catalog/poyo-happywan";
 import {
 	type ImageQueueRow,
@@ -322,6 +323,8 @@ function toapisQuote(
 	const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
 	const references = input.image_urls;
 	const referenceCount = Array.isArray(references) ? references.length : 0;
+	// A generic rate cannot price a tier inferred from exact dimensions.
+	if (isToapisMuseImage2(row.key) && musePixelTier(input.size)) return unknown("rate-unavailable");
 	if (model === nanoStandardModel) {
 		const { resolution } = metadata;
 		if (

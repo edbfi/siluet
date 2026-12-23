@@ -40,6 +40,7 @@ import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
 import { geminiSafety } from "#lib/shared/media-catalog/gemini-safety.ts";
 import { geminiThinking } from "#lib/shared/media-catalog/gemini-thinking.ts";
 import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
+import { isToapisMuseImage2 } from "#lib/shared/media-catalog/muse.ts";
 import { promptOptimizationWire } from "#lib/shared/media-catalog/prompt-optimization.ts";
 import type {
 	ImageQueueOperation,
@@ -81,6 +82,7 @@ let {
 	guideSources = $bindable([]),
 	referenceDraft = $bindable(),
 	previewIndex = $bindable(),
+	museTier = $bindable(),
 	ratioSource = $bindable("default"),
 	row,
 	guidance,
@@ -102,6 +104,7 @@ let {
 	guideSources?: SeedreamReference[];
 	referenceDraft: ReferenceDraft;
 	previewIndex: number;
+	museTier?: string;
 	/** Where the shape field's value came from (G15): the preselect, the matcher or the creator. */
 	ratioSource?: RatioSource;
 	row: ImageQueueRow;
@@ -128,7 +131,9 @@ onMount(() => {
 async function useMatch() {
 	const wire = ratioField?.wire;
 	onEdit();
+	const restore = tierNotice;
 	ratio.match();
+	if (restore && draft.options.resolution) optionStatus += ` ${restore}`;
 	await tick();
 	if (wire) document.getElementById(`${id}-${wire}`)?.focus();
 }
@@ -217,6 +222,17 @@ let optionStatus = $state("");
 // The field reference 1's shape sets (G15), and that input: empty, a link, or a local file with
 // its staged copy's shape. A copy still listed for an earlier file at position 1 is not read.
 const ratioField = $derived(shapeField(row));
+// Custom Muse sizes omit the tier. Keep it outside the request until a preset or Match needs it.
+const lastTier = $derived(museTier ?? "2K");
+const muse = $derived(isToapisMuseImage2(row.key));
+const tierNotice = $derived(
+	muse && !draft.options.resolution ? `Resolution restored to ${lastTier}.` : "",
+);
+function presetOptions() {
+	return muse && !draft.options.resolution
+		? { ...draft.options, resolution: lastTier }
+		: draft.options;
+}
 const ratioInput = $derived.by((): RatioInput => {
 	const first = sources[0];
 	if (!first) return { kind: "empty" };
@@ -227,7 +243,7 @@ const ratioInput = $derived.by((): RatioInput => {
 });
 /** Sets the shape field, or leaves an optional one out. */
 function setShape(wire: string, value: DerivedDraft["options"][string] | undefined) {
-	const { options, changes } = chooseOption(row, draft.options, wire, value);
+	const { options, changes } = chooseOption(row, presetOptions(), wire, value);
 	draft.options = options;
 	if (changes.length) optionStatus = changes.map(resetAnnouncement).join(" ");
 }
@@ -241,14 +257,19 @@ const ratio = new RatioFollower({
 	},
 	value: () => (ratioField ? draft.options[ratioField.wire] : undefined),
 	set: (value) => ratioField && setShape(ratioField.wire, value),
-	target: (shape) => ratioFor(row, draft.options, shape),
+	target: (shape) => ratioFor(row, presetOptions(), shape),
 	follows: (value) =>
 		!!ratioField?.follows &&
 		(ratioField.follows === "omit" ? value === undefined : value === ratioField.follows),
 	revert: () => {
 		if (ratioField?.preselect === undefined)
 			return ratioField && setShape(ratioField.wire, undefined);
-		draft.options = chooseOption(row, draft.options, ratioField.wire, ratioField.preselect).options;
+		draft.options = chooseOption(
+			row,
+			presetOptions(),
+			ratioField.wire,
+			ratioField.preselect,
+		).options;
 	},
 	announce: (text) => {
 		optionStatus = text;
@@ -264,13 +285,19 @@ function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {
 	// returns to a tier's verified ratio even while reference 1's shape is unknown.
 	const following = ratioField && field.wire !== ratioField.wire ? ratio.matching : null;
 	const match = following && ratioField ? { wire: ratioField.wire, ...following } : undefined;
-	const { options, changes } = chooseOption(row, draft.options, field.wire, value, match);
+	const restore = tierNotice;
+	const current = field.wire === "size" ? presetOptions() : draft.options;
+	const { options, changes } = chooseOption(row, current, field.wire, value, match);
 	draft.options = options;
 	// A re-matched shape field is announced as a match; a refusal or a verified tier as a reset.
 	const matched = match ? ratio.rematched() : null;
-	optionStatus = changes
-		.map((change) => (matched && change.wire === match?.wire ? matched : resetAnnouncement(change)))
-		.join(" ");
+	optionStatus =
+		(options.resolution && restore) ||
+		changes
+			.map((change) =>
+				matched && change.wire === match?.wire ? matched : resetAnnouncement(change),
+			)
+			.join(" ");
 }
 function choose(field: QueueField, text: string) {
 	// An optional field's empty choice is "Model default": the request leaves it out.
@@ -283,6 +310,9 @@ function choose(field: QueueField, text: string) {
 }
 /** A typed custom size: kept as typed, and applied with its resets once it passes its checks. */
 function enterSize(field: QueueField, text: string) {
+	if (muse && field.wire === "size" && !field.values?.includes(text)) {
+		return chooseCustom(field, text);
+	}
 	const typed = text.trim();
 	// Clearing a typed size goes back to Model default on an optional field, else to its preselect.
 	if (typed === "") {
@@ -306,10 +336,17 @@ function enterSize(field: QueueField, text: string) {
  * Choosing Custom drops the listed value, so the field asks for a size instead of sending it.
  * Focus stays on the select: arrow keys change a closed select's value (WCAG 3.2.2).
  */
-function chooseCustom(field: QueueField) {
+function chooseCustom(field: QueueField, text = "") {
 	if (field.wire === ratioField?.wire) ratio.pick();
-	draft.options = { ...draft.options, [field.wire]: "" };
-	optionStatus = "";
+	const options = { ...draft.options, [field.wire]: text };
+	if (muse && field.wire === "size") {
+		if (typeof options.resolution === "string") {
+			museTier = options.resolution;
+			optionStatus = "Resolution left out for a custom size.";
+		}
+		delete options.resolution;
+	} else optionStatus = "";
+	draft.options = options;
 }
 const customRefused = (field: QueueField) => !!refused[field.wire]?.some(isCustomSizeMatch);
 const isListed = (field: QueueField) =>
