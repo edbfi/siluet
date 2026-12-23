@@ -132,11 +132,16 @@ export const all = css({
 });
 
 export const progress = {
-	track: css({ ...track, overflow: "hidden" }),
+	track: css({
+		...track,
+		overflow: "hidden",
+		"@media (forced-colors: active)": { outline: "1px solid CanvasText" },
+	}),
 	range: css({
 		height: "100%",
 		background: "accent",
 		borderRadius: "full",
+		"@media (forced-colors: active)": { background: "Highlight", forcedColorAdjust: "none" },
 		"&[data-state=indeterminate]": {
 			width: "35%",
 			animation: "activity-confirming 1.4s ease-in-out infinite alternate",

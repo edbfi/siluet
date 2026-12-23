@@ -1,5 +1,5 @@
 <script lang="ts">
-import { useProgress } from "@ark-ui/svelte/progress";
+import { progressRange } from "#lib/shared/activity/presentation.ts";
 import { grouped } from "#lib/shared/text.ts";
 import { css } from "#styled-system/css";
 import type { LocalCopy } from "./local-copy.svelte.ts";
@@ -28,23 +28,24 @@ const sweep = css({
 
 const progress = $derived(copy.progress);
 const bytes = $derived(progress?.phase === "sending" ? progress.bytes : null);
-const id = $props.id();
-const bar = useProgress(() => ({ id, value: bytes?.loaded ?? null, max: bytes?.total ?? 100 }));
+const range = $derived(progressRange(bytes?.loaded ?? null, bytes?.total));
 const figure = $derived(
-	bytes ? `${grouped(bytes.loaded)} of ${grouped(bytes.total)} bytes sent` : undefined,
+	range.value === undefined
+		? undefined
+		: `${grouped(range.value)} of ${grouped(range.max)} bytes sent`,
 );
 </script>
 
-<div {...bar().getRootProps()}>
-	<div
-		{...bar().getTrackProps()}
-		role="progressbar"
-		class={track}
-		aria-label={`${copy.progressLabel} · ${label}`}
-		aria-valuetext={figure}
-	>
-		<div {...bar().getRangeProps()} class={[fill, !bytes && sweep]}></div>
-	</div>
+<div
+	role="progressbar"
+	class={track}
+	aria-label={`${copy.progressLabel} · ${label}`}
+	aria-valuemin="0"
+	aria-valuemax={range.max}
+	aria-valuenow={range.value}
+	aria-valuetext={figure}
+>
+	<div class={[fill, range.value === undefined && sweep]} style:width={range.width}></div>
 </div>
 {#if figure}
 	<p

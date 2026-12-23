@@ -10,6 +10,7 @@ import { markedFile } from "../fixtures/local-image";
 import { signedReference } from "../fixtures/reference-edit";
 import { referencePng } from "../fixtures/reference-image";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { readProgress } from "./progress";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
@@ -33,7 +34,7 @@ const uploading = {
 
 // The endpoint's real grouping and privacy are checked in activity.test.ts. This journey holds
 // each activity response long enough to inspect the built page at both widths and both themes.
-test("Activity stays in the shell and shows Ark progress, terminal announcements and narrow navigation", async ({
+test("Activity stays in the shell and shows upload progress, terminal announcements and narrow navigation", async ({
 	page,
 }) => {
 	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
@@ -49,13 +50,20 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 		await page.goto(`${origin}/image`);
 		const strip = page.getByRole("region", { name: "Activity" });
 		const bar = strip.getByRole("progressbar", { name: /Seedream 5.5 Uploading/ });
-		const range = strip.locator('[data-scope="progress"][data-part="range"]');
+		const range = strip.getByRole("progressbar").locator("div");
 		const live = strip.getByRole("log");
+		await expect(bar).toHaveAttribute("aria-valuemin", "0");
+		await expect(bar).toHaveAttribute("aria-valuemax", "100");
 		await expect(bar).toHaveAttribute("aria-valuenow", "60");
 		await expect(bar).toHaveAttribute("aria-valuetext", "About 240 of 400 bytes sent");
 		await expect(strip.getByText("About 240 of 400 bytes sent", { exact: true })).toBeVisible();
-		await expect(range).toHaveAttribute("data-state", "loading");
-		await expect(range).toHaveAttribute("style", /width:\s*60%/);
+		expect((await readProgress(bar)).fraction).toBeCloseTo(0.6);
+		await page.emulateMedia({ forcedColors: "active" });
+		expect(await range.evaluate((fill) => getComputedStyle(fill).backgroundColor)).not.toBe(
+			await bar.evaluate((track) => getComputedStyle(track).backgroundColor),
+		);
+		await expect(bar).toHaveCSS("outline-style", "solid");
+		await page.emulateMedia({ forcedColors: "none" });
 		const light = await strip.evaluate((element) => getComputedStyle(element).backgroundColor);
 		expect(light).toBe("rgb(255, 255, 255)");
 		await expect(strip.getByRole("link", { name: /Seedream.*3a249de1/ })).toHaveAttribute(
@@ -90,6 +98,11 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 			overflow: 0,
 		};
 		await expect(range).toHaveAttribute("data-state", "indeterminate");
+		const confirming = strip.getByRole("progressbar", { name: /Confirming upload/ });
+		await expect(confirming).toHaveAttribute("aria-valuemax", "100");
+		await expect(confirming).not.toHaveAttribute("aria-valuenow");
+		await expect(confirming).not.toHaveAttribute("aria-valuetext");
+		expect((await readProgress(confirming)).fraction).toBeCloseTo(0.35);
 		await expect(range).toHaveCSS("animation-name", "none");
 		await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
 		await expect(strip).toHaveCSS("background-color", "rgb(29, 41, 59)");
@@ -596,7 +609,7 @@ test("Jobs shows the shared file bar and a wait before the first send", async ({
 		await page.emulateMedia({ reducedMotion: "reduce" });
 		item = { ...item, confirming: true, sent: 400 };
 		await expect(slots.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow", /./);
-		const range = slots.locator('[data-part="range"]');
+		const range = slots.getByRole("progressbar").locator("div");
 		await expect(range).toHaveAttribute("data-state", "indeterminate");
 		await expect(range).toHaveCSS("animation-name", "none");
 		await expect(range).toHaveCSS("height", "5px");
