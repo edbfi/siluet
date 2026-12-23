@@ -1,3 +1,4 @@
+import { c2AutoRow } from "../../../scripts/media-catalog/c2-auto";
 import { deriveRows } from "../../../scripts/media-catalog/derive";
 import { queueRow, shippedRow } from "../../../scripts/media-catalog/queue-build";
 import {
@@ -36,17 +37,43 @@ export function c2ProductionRows() {
 }
 
 /** Preserve the synthetic #259 calibration identity independently of the real issuance. */
-export function c2QualificationFixture() {
+export function c2QualificationFixture(base = held) {
 	const pins = {
 		provider: "1".repeat(64),
 		status: "2".repeat(64),
 		maker: "3".repeat(64),
 		host: "4".repeat(64),
 	};
-	const candidate = c2Candidate(held, pins);
-	const literal = c2Candidate(held, pins, true);
+	const candidate = c2Candidate(base, pins);
+	const literal = c2Candidate(base, pins, true);
 	if (!candidate || !literal) throw new Error("Missing C2 candidate.");
-	const issuers = [{ digest: candidate.contract, profile: c2Profile }] as const;
+	const issuers = [
+		{ digest: candidate.contract, profile: c2Profile, heldDigest: base.contract },
+	] as const;
 	const qualification = { pins, issuers };
-	return { held, qualified: c2Projection(held, qualification), qualification, literal };
+	return { held: base, qualified: c2Projection(base, qualification), qualification, literal };
+}
+
+// Pin the expanded pre-admission row, synthetic control and prospective issuer
+// separately. Neither expanded issuer appears in production's c2Issuers.
+export const c2AutoDigests = {
+	heldDigest: "5824c497e9aa1d96618bb7005fca717cda4440a2a72bca67b9e9d6c5895c3328",
+	fixtureDigest: "9479ab462e7d9088ad8fb596573980a07574601d4d69d395531b9ccbdc3de70c",
+	admissionDigest: "d4bf2a2215a6eb18ccb57f43755c2fd3c8ee42d9b80b4df03c2db4e26fdbbb3d",
+};
+
+export function c2AutoFixture() {
+	const held = c2AutoRow();
+	if (!held) throw Error("Missing C2 Auto evidence.");
+	const { qualified, qualification } = c2QualificationFixture(held);
+	const admission = c2Candidate(held, currentC2.pins);
+	if (
+		!admission ||
+		held.contract !== c2AutoDigests.heldDigest ||
+		qualified.contract !== c2AutoDigests.fixtureDigest ||
+		admission.contract !== c2AutoDigests.admissionDigest ||
+		canonicalJson({ ...qualified, contract: admission.contract }) !== canonicalJson(admission)
+	)
+		throw Error("C2 Auto candidate changed.");
+	return { held, qualified, qualification, admission };
 }

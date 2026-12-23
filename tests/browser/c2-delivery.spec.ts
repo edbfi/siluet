@@ -12,7 +12,7 @@ import { afterFileType, c2paBox } from "../fixtures/video/mp4-boxes";
 import { fileIdentity } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { c2Composer, c2Prompt } from "./c2-composer";
-import { c2Provider, checkC2Claim, queueC2 } from "./c2-studio";
+import { c2Build, c2Provider, checkC2Claim, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, ownerRequest, signedInPage } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo, playAfterSeek } from "./saved-video-playback";
@@ -132,7 +132,7 @@ async function checkOriginal(page: Page, browser: Browser, browserName: string, 
 		const identity = await fileIdentity(path);
 		const env = { ...fixture.env, XDG_CACHE_HOME: join(scratch, "cache") };
 		await writeBundledPricing(env.XDG_CACHE_HOME);
-		server = await startStudio(directory, "0", false, env);
+		server = await startStudio(directory, "0", false, env, c2Build);
 		const { origin, port } = server.origin;
 		await claimOwner(page, server, crypto.randomUUID());
 		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
@@ -280,7 +280,7 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 		studio = undefined;
 		expect(provider.requests.filter(({ method }) => method === "POST")).toHaveLength(drafts.length);
 		const outbound = provider.requests.length;
-		studio = await startStudio(directory, port, false, env);
+		studio = await startStudio(directory, port, false, env, c2Build);
 		await page.goto(`${origin}/video?model=poyo:seedance-2.5`);
 		await editor.switchOptions();
 		await editor.prompt.fill(c2Prompt);
@@ -306,6 +306,32 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 			expect(review.preview.input).toEqual(input);
 		}
 		expect(provider.requests).toHaveLength(outbound);
+		if (c2Build) {
+			await page.goto(`${origin}/video?model=poyo:seedance-2.5`);
+			await editor.settings("1080p");
+			await editor.ratio("auto").check();
+			await expect(page.locator("[data-option-status]")).toContainText(
+				"Resolution changed from 1080p to 720p",
+			);
+			await editor.blocked("auto");
+			await editor.prompt.fill(c2Prompt);
+			const autoReview = await (await editor.requestReview()).json();
+			expect(autoReview.preview.input).toEqual({
+				prompt: c2Prompt,
+				aspect_ratio: "auto",
+				duration: 4,
+				generate_audio: false,
+				resolution: "720p",
+			});
+			await expect(editor.review).toContainText("1,470 px per edge and 927,408 px");
+			await expect(editor.review).toContainText("Estimated 252 Poyo.ai credits");
+			const { jobId } = await (await editor.queue()).json();
+			await viewQueuedJob(page, jobId);
+			await page.locator(`#job-${jobId}`).getByRole("link", { name: "Run again" }).click();
+			await editor.blocked("auto");
+			await editor.ratio("16:9").check();
+			await expect(editor.tier).toBeEnabled();
+		}
 	} finally {
 		await studio?.stop();
 		await provider.stop();

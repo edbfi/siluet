@@ -24,7 +24,7 @@ import {
 	kling21FrameNote,
 	klingTurboFrameNote,
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
-import { flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
+import { c2TextBounds, flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import { seedance2AutoModels } from "../../../../../providers/poyo/catalog/frames/seedance2-text";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
@@ -45,7 +45,19 @@ export function inputVerdict(
 	const cell = Object.fromEntries(
 		fields.map((field) => [field, input?.[field] as string | number | boolean]),
 	);
-	return cellVerdict(row.key.model, cell, {}, row.key.operation);
+	const c2Auto =
+		row.key.model === "seedance-2.5" &&
+		row.key.operation === "text-to-video" &&
+		cell.aspect_ratio === "auto" &&
+		row.cells?.offered.some(
+			(offered) => offered.aspect_ratio === "auto" && offered.resolution === cell.resolution,
+		);
+	return cellVerdict(
+		row.key.model,
+		cell,
+		c2Auto ? { bounds: c2TextBounds } : {},
+		row.key.operation,
+	);
 }
 
 /** A bound's ceiling: every frame of the cell, not one frame. */
@@ -278,6 +290,10 @@ export function documentedFrame(
 		} else if (basis.kind === "bound" && row.key.model === flashModel && !frames) {
 			details.push(
 				`The model chooses the aspect ratio. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,
+			);
+		} else if (basis.kind === "bound" && row.key.model === "seedance-2.5" && !frames) {
+			details.push(
+				`Poyo.ai does not say how Auto picks the aspect ratio. Siluet infers that the model chooses from the prompt, with limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,
 			);
 		} else if (basis.kind === "bound" && seedance2AutoModels.includes(row.key.model) && !frames) {
 			details.push(

@@ -4,7 +4,10 @@ import { sql } from "drizzle-orm";
 import bundled from "../../../../../pricing/v1/poyo.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { addC2PrefixSei, c2Hevc } from "../../../../../tests/fixtures/video/c2-hevc";
-import { c2ProductionRows } from "../../../../../tests/fixtures/video/c2-qualification";
+import {
+	c2AutoFixture,
+	c2ProductionRows,
+} from "../../../../../tests/fixtures/video/c2-qualification";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
@@ -44,6 +47,7 @@ import {
 import { reviewSigner } from "./review-signature";
 
 const { held, qualified } = c2ProductionRows();
+let auto: ReturnType<typeof c2AutoFixture> | undefined;
 const literal = c2Candidate(held, qualification.pins, true);
 if (!literal) throw new Error("Missing C2 literal control.");
 const contradiction = literal.contract;
@@ -132,6 +136,8 @@ async function open(production = false) {
 						row(key) {
 							if (removed) return;
 							if (current === qualification) return derivedVideoRows.row(key);
+							if (auto && current === auto.qualification)
+								return JSON.parse(canonicalJson(auto.qualified));
 							// Match the shipped JSON key order in the signed Review terms.
 							return JSON.parse(canonicalJson(c2Projection(held, current)));
 						},
@@ -166,6 +172,7 @@ beforeEach(async () => {
 	downloads = 0;
 	media = addC2PrefixSei(c2Hevc());
 	current = qualification;
+	auto = undefined;
 	duringPricing = undefined;
 	removed = false;
 	await providerStore(db).save("poyo", "offline-c2-key", now, false, 0);
@@ -502,3 +509,100 @@ for (const row of [held, qualified])
 		expect(await finish(job.id)).toMatchObject({ library: "unsupported" });
 		expect(await createGallery(db).list()).toHaveLength(0);
 	});
+
+test.each([
+	["480p", "112", "992 px per edge and 428,544 px"],
+	["720p", "252", "1,470 px per edge and 927,408 px"],
+])(
+	"offline C2 Auto signs the inferred %s limits, price and D4 without a HEVC allowance",
+	async (resolution, price, limits) => {
+		auto = c2AutoFixture();
+		const input = { ...draft, options: { ...draft.options, resolution, aspect_ratio: "auto" } };
+		expect(await runtime.queue.review("owner", request(input))).toEqual({ error: "invalid" });
+		current = auto.qualification;
+		const { result, click } = await review(input);
+		expect(result.quote).toMatchObject({ status: "known", perRequest: price });
+		expect(result.wording.framing).toContain(
+			"Poyo.ai does not say how Auto picks the aspect ratio.",
+		);
+		expect(result.wording.framing).toContain("from the prompt");
+		expect(result.wording.framing).toContain(limits);
+		expect(result.wording.framing).toContain("BytePlus");
+		expect(result.wording.framing).toContain("still charged");
+		expect(result.wording.framing).not.toContain(" × ");
+		expect(await runtime.queue.submit("owner", { ...click, acknowledgeD4: false })).toMatchObject({
+			error: "invalid",
+		});
+		current = qualification;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		current = auto.qualification;
+		feeds = {};
+		const unknown = await review(input);
+		expect(unknown.result.requiresConsent).toBeTrue();
+		expect(await runtime.queue.submit("owner", unknown.click)).toMatchObject({ error: "invalid" });
+		expect(posts).toBeEmpty();
+		const accepted = { ...unknown.click, acceptUnknown: true };
+		const sent = await runtime.queue.submit("owner", accepted);
+		expect(sent).toHaveProperty("jobId");
+		expect(posts).toEqual([
+			JSON.stringify({
+				model: "seedance-2.5",
+				input: { prompt, aspect_ratio: "auto", duration: 4, generate_audio: false, resolution },
+			}),
+		]);
+		const [job] = await imageJobStore(db).list();
+		expect(job.save_seconds).toBe(30);
+		expect(
+			contractC2Colour(await reviewSigner(db), job, auto.qualification.issuers),
+		).toBeUndefined();
+		expect(job.video_terms).toContain(limits);
+		removed = true;
+		await providerStore(db).remove("poyo");
+		expect(await runtime.queue.submit("owner", accepted)).toEqual(sent);
+		expect(posts).toHaveLength(1);
+	},
+);
+
+test("C2 refuses an expanded approval after fallback and keeps the original fixed choice", async () => {
+	auto = c2AutoFixture();
+	const original = await review();
+	current = auto.qualification;
+	const candidate = await review();
+	expect(candidate.result.wording).toEqual(original.result.wording);
+	expect(candidate.result.preview).toEqual(original.result.preview);
+	expect(candidate.result.quote).toEqual(original.result.quote);
+	duringPricing = () => {
+		current = qualification;
+	};
+	expect(await runtime.queue.submit("owner", candidate.click)).toMatchObject({ error: "stale" });
+	expect(posts).toBeEmpty();
+	expect(await runtime.queue.submit("owner", original.click)).toHaveProperty("jobId");
+	expect(posts).toEqual([
+		JSON.stringify({
+			model: "seedance-2.5",
+			input: {
+				prompt,
+				aspect_ratio: "16:9",
+				duration: 4,
+				generate_audio: false,
+				resolution: "1080p",
+			},
+		}),
+	]);
+});
+
+test("an injected Auto row alone cannot authorize 1080p dispatch or Save in production", async () => {
+	auto = c2AutoFixture();
+	current = auto.qualification;
+	const { click, id } = await claim();
+	const [job] = await imageJobStore(db).list();
+	expect(JSON.parse(job.contract ?? "{}").rowDigest).toBe(auto.qualified.contract);
+	const sign = await reviewSigner(db);
+	expect(contractC2Colour(sign, job, auto.qualification.issuers)).toBe("bt709");
+	expect(contractC2Colour(sign, job)).toBeUndefined();
+	expect(job.task_id).toBeNull();
+	expect(posts).toBeEmpty();
+	current = qualification;
+	expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(posts).toBeEmpty();
+});

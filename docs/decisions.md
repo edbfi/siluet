@@ -240,7 +240,7 @@ Offer Auto as a choice and keep the 720p 1:1 start. Changing what a new draft st
 
 Keep Kling 4.5 Preview Auto held at both tiers. [Kling](https://kling.ai/document-api/api/video/4-5-preview/text-to-video.md) first follows a ratio named in the prompt. [Published sizes](https://docs.dev.runwayml.com/guides/models/#kling-45-draft-mode) cover only the fixed ratios, so a limit for Auto would be a tier-label estimate. A pinned source that keeps every Auto result within Gallery’s limits at a tier would release that tier.
 
-Keep Seedance 2 and 2.5 text Auto held. Their approved 1080p settings bind the whole row, so adding a choice would withdraw them until each approval is reissued.
+**Seedance 2.5 and 2 text Auto, 2026-12-23 (council).** Keep Auto held on both keys until each qualifies. [Qualify each expanded row](SPEC-catalog-engine.md#seedance-25-and-2-text-auto-on-poyoai) before replacing the current one. Both columns in BytePlus’s table bound every listed text ratio at 480p and 720p. Auto stays opt-in because Poyo.ai gives no text selection rule. Adding the choice changes the whole signed row, including its 1080p approval. Reissue that approval on fresh Linux measurements and keep prior issuers for replay and Save. The existing Poyo.ai contract carries the row digest, so shared-original single-video and paired delivery versions stay unchanged.
 
 ### Seedance 2 frame Auto on Poyo.ai
 

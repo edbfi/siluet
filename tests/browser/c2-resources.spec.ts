@@ -10,7 +10,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import { writeC2Measurement } from "../fixtures/video/c2-measurement";
 import { startStudio } from "./built-studio";
-import { c2Provider, checkC2Claim, queueC2 } from "./c2-studio";
+import { c2Build, c2Provider, checkC2Claim, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, signedInPage } from "./owner-session";
 import { test } from "./studio-test";
 import { publishDelivery } from "./text-frame-delivery-fixture";
@@ -35,7 +35,7 @@ for (const kind of ["control", "maxima", "slices"] as const) {
 			await mkdir(directory, { mode: 0o700 });
 			const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
 			await writeBundledPricing(env.XDG_CACHE_HOME);
-			server = await startStudio(directory, "0", false, peakEnv(directory, env));
+			server = await startStudio(directory, "0", false, peakEnv(directory, env), c2Build);
 			const { origin, port } = server.origin;
 			await claimOwner(page, server, crypto.randomUUID());
 			await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
@@ -48,7 +48,7 @@ for (const kind of ["control", "maxima", "slices"] as const) {
 			await checkC2Claim(directory, id);
 			const outbound = provider.requests.length;
 			provider.goOffline();
-			server = await startStudio(directory, port, false, env);
+			server = await startStudio(directory, port, false, env, c2Build);
 			await page.goto(`${origin}/gallery`);
 			await expect(
 				page.getByRole("link", { name: new RegExp(`^Video ${id.slice(0, 8)}`) }),
@@ -100,7 +100,13 @@ test.describe("C2 delivery", () => {
 						load === "tab" ? 4 : 1,
 					);
 					const unit = await rssUnit();
-					server = await startStudio(directory, "0", false, peakEnv(directory, provider.env));
+					server = await startStudio(
+						directory,
+						"0",
+						false,
+						peakEnv(directory, provider.env),
+						c2Build,
+					);
 					const session = await claimOwner(page, server, crypto.randomUUID());
 					const { origin } = server.origin;
 					if (load === "tab") {
