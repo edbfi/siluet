@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { poyoFeedExpiryMs } from "../../../shared/pricing/poyo-feed";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { originalClaimSql } from "../../db/set-retry";
 import { now, openDelivery, trial } from "../gallery/original-delivery.fixture";
 import { videoInput, videoQueue } from "../gallery/single-delivery.fixture";
@@ -196,9 +197,37 @@ test("an unused H3 Review cannot claim with a retired installation signing key",
 	await f.db.use((tx) =>
 		tx.run(sql`UPDATE image_review_key SET secret=lower(hex(randomblob(32)))`),
 	);
-	expect(await queue.submit("owner", { ...input, token, acceptTerms: true })).toEqual({
-		error: "invalid",
+	expect(await queue.submit("owner", { ...input, token, acceptTerms: true })).toMatchObject({
+		error: "signing-key",
 	});
 	expect(f.calls).toBeEmpty();
 	expect(await imageJobStore(f.db).get(token.split(".")[0])).toBeUndefined();
+});
+
+test.each(signingKeyChanges)(
+	"the H3 capture trial refuses a claim whose signing key was %s",
+	async (_, change) => {
+		await using f = await openDelivery();
+		const queue = await videoQueue(f, trial);
+		const input = videoInput();
+		const { token } = await queue.review("owner", input);
+		await f.db.use((tx) => tx.run(change));
+		expect(await queue.submit("owner", { ...input, token, acceptTerms: true })).toMatchObject({
+			error: "signing-key",
+		});
+		expect(f.calls).toBeEmpty();
+		expect(await imageJobStore(f.db).list()).toEqual([]);
+	},
+);
+
+test("a stale H3 Review still says so when the signing key is lost as well", async () => {
+	await using f = await openDelivery();
+	const queue = await videoQueue(f, trial);
+	const input = videoInput();
+	const { token } = await queue.review("owner", input);
+	await f.db.use((tx) => tx.run("DELETE FROM image_review_key"));
+	await providerStore(f.db).remove("poyo");
+	expect(await queue.submit("owner", { ...input, token, acceptTerms: true })).toMatchObject({
+		error: "stale",
+	});
 });

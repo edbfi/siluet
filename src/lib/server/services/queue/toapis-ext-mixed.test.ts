@@ -21,6 +21,7 @@ import {
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import { redirectExclusions, resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { seedancePricingGuide } from "../../providers/toapis/flash-edit";
 import { extMixedRow } from "../../providers/toapis/video/seedance-ext";
@@ -1060,4 +1061,23 @@ test("a refused reference names no single link and keeps the claim unsent", asyn
 	expect(job).toMatchObject({ state: "rejected", taskId: null });
 	expect(job.message).toContain("Check that each link is public");
 	expect(JSON.stringify(job)).not.toContain("sentinel");
+});
+
+test.each(signingKeyChanges)(
+	"a signing key %s since Review refuses the claim before anything is sent",
+	async (_, change) => {
+		const accepted = await click(request());
+		await installation.use((db) => db.run(sql.raw(change)));
+		expect(await live().queue.submit("owner", accepted)).toMatchObject({ error: "signing-key" });
+		expect(posts).toEqual([]);
+		expect(await live().jobs.list()).toEqual([]);
+	},
+);
+
+test("a stale Review still says so when the signing key is lost as well", async () => {
+	const accepted = await click(request());
+	await installation.use((db) => db.run(sql.raw("DELETE FROM image_review_key")));
+	await providerStore(installation).remove("toapis");
+	expect(await live().queue.submit("owner", accepted)).toMatchObject({ error: "stale" });
+	expect(posts).toEqual([]);
 });

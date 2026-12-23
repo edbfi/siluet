@@ -95,7 +95,7 @@ export function queueResponse(result: object) {
 			? 429
 			: result.error === "stale"
 				? 409
-				: result.error === "closing" || result.error === "busy" || result.error === "dispatch-full"
+				: ["closing", "busy", "dispatch-full", "signing-key"].includes(String(result.error))
 					? 503
 					: 400;
 	return json(result, { status });

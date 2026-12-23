@@ -14,9 +14,11 @@ import { galleryStagingStore } from "../../db/gallery-staging";
 import { imageJobStore } from "../../db/image-job-store";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { providerStore } from "../../db/provider-store";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { poyoLayerContractDigest } from "../../providers/poyo/layer-admission";
 import { createJobTracking, type DeliveryHandoff } from "../jobs/tracking";
+import { signingKeyRefusals } from "../queue/contracts/sealed-input";
 import { parseDerivedRequest } from "../queue/derived";
 import { reviewSigner } from "../queue/review-signature";
 import { createSubmissionQueue, type DerivedQueueOptions } from "../queue/submission";
@@ -143,6 +145,33 @@ test("a guarded linked Layerize Review signs a maximum, preserves price consent 
 	);
 	expect(await legacy.queue.submit("owner", click)).toEqual(result);
 	expect(calls).toEqual(["submit"]);
+});
+
+test.each(signingKeyChanges)(
+	"a signing key %s since Review refuses a guarded layer request without a job",
+	async (_, change, refusal) => {
+		const { queue, click } = await ticket();
+		await db.use((tx) => tx.run(change));
+		expect(await queue.submit("owner", click)).toEqual(signingKeyRefusals[refusal]);
+		expect(await imageJobStore(db).list()).toEqual([]);
+		expect(calls).toEqual([]);
+	},
+);
+
+test("a layer contract changed during the claim is stale even without the signing key", async () => {
+	let reads = 0;
+	let changed = false;
+	const { queue, click } = await ticket({
+		captureLimits: trial,
+		contracts: () => {
+			if (changed) reads++;
+			return reads > 1 ? "0".repeat(64) : poyoLayerContractDigest;
+		},
+	});
+	changed = true;
+	await db.use((tx) => tx.run("DELETE FROM image_review_key"));
+	expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(await imageJobStore(db).list()).toEqual([]);
 });
 
 test("nonmatching settings preserve the legacy layer Review", async () => {

@@ -15,6 +15,7 @@ import { recordSnapshot } from "../../db/inventory-store";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
 import { UploadTransportError } from "../../providers/upload-post";
@@ -25,6 +26,7 @@ import { createStreamedWavPreparation } from "../media-cleanup/wav-preparation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
+import { signingKeyRefusals } from "../queue/contracts/sealed-input";
 import { derivedVideoWording } from "../queue/derived-video/review";
 import { fileDispatcher } from "./dispatch";
 import { createDraftBatches } from "./draft-batches";
@@ -77,6 +79,7 @@ async function openFixture() {
 	const hooks = {
 		beforePull: async (_body: BodyInit | null | undefined) => {},
 		submission: undefined as Response | undefined,
+		beforePin: async (): Promise<unknown> => undefined,
 	};
 	const endpoints: string[] = [];
 	const uploads: { name: string; size: number; digest: string }[] = [];
@@ -147,13 +150,16 @@ async function openFixture() {
 		const nonce = crypto.randomUUID();
 		const transportOptions: Parameters<typeof fileDispatcher>[3] = {
 			now: () => now,
-			pin: async (_endpoint, bound) => async (url, init) => {
-				const response = await transport(url, init);
-				if (typeof bound !== "number") {
-					bound.facts.status = response.status;
-					bound.facts.ms = 17;
-				}
-				return response;
+			pin: async (_endpoint, bound) => {
+				await hooks.beforePin();
+				return async (url, init) => {
+					const response = await transport(url, init);
+					if (typeof bound !== "number") {
+						bound.facts.status = response.status;
+						bound.facts.ms = 17;
+					}
+					return response;
+				};
 			},
 			balance: async () => null,
 			record: (input) => {
@@ -874,4 +880,63 @@ test("a business ID changed just before the handoff is never signed or sent", as
 	expect(fixture.endpoints).toEqual([uploadEndpoint]);
 	expect(job).toMatchObject({ state: "rejected", file_phase: "stored", file_stop: "interrupted" });
 	expect(job.binding).toMatch(/^[0-9a-f]{64}$/);
+});
+
+test.each(signingKeyChanges)(
+	"a signing key %s since Review refuses a local WAV before its upload",
+	async (_, change, refusal) => {
+		const queue = await fixture.openQueue();
+		const { click } = await reviewFor(queue, await fixture.stage());
+		await fixture.db.use((db) => db.run(sql.raw(change)));
+		expect(await queue.submit(scope, request(click, "submit"))).toEqual(
+			signingKeyRefusals[refusal],
+		);
+		await expectNoJobOrTransfer();
+	},
+);
+
+test("a signing key lost while a WAV waits stops it before its upload", async () => {
+	const queue = await fixture.openQueue();
+	const { click } = await reviewFor(queue, await fixture.stage());
+	fixture.hooks.beforePin = () => fixture.db.use((db) => db.run(sql`DELETE FROM image_review_key`));
+	const queued = await queue.submit(scope, request(click, "submit"));
+	if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+	expect(await fixture.settled(queued.jobId)).toMatchObject({
+		state: "rejected",
+		file_stop: "interrupted",
+		task_id: null,
+	});
+	expect(fixture.endpoints).toEqual([]);
+	expect(fixture.events.filter(({ type }) => type === "upload.failed")).toMatchObject([
+		{ attempt: null, detail: { reason: "interrupted" } },
+	]);
+});
+
+test.each([
+	["lost", "DELETE FROM image_review_key"],
+	["unreadable", "DROP TABLE image_review_key"],
+])("a signing key %s during a WAV upload stops the job before generation", async (_, change) => {
+	const stage = await fixture.stage();
+	fixture.onUpload(async () => {
+		await fixture.db.use((db) => db.run(change));
+		return Response.json({
+			success: true,
+			data: { id: "fixture-wav", url: audio, mime_type: "audio/wav", size: stage.size },
+		});
+	});
+	expect(await dispatchWav(stage)).toMatchObject({
+		state: "rejected",
+		file_phase: "stored",
+		file_stop: "interrupted",
+	});
+	expect(fixture.endpoints).toEqual([uploadEndpoint]);
+});
+
+test("a stale WAV Review still says so when the signing key is lost as well", async () => {
+	const queue = await fixture.openQueue();
+	const { click } = await reviewFor(queue, await fixture.stage());
+	await fixture.db.use((db) => db.run(sql`DELETE FROM image_review_key`));
+	await fixture.disableCleaning();
+	expect(await queue.submit(scope, request(click, "submit"))).toMatchObject({ error: "stale" });
+	await expectNoJobOrTransfer();
 });

@@ -757,7 +757,44 @@ export function createJobTracking(
 		if (job.batch_id) await finishBatchWallet(job.batch_id);
 		else await afterBalance(job);
 	}
+	/**
+	 * Settle an error or a shutdown before the POST as a known interruption, because recovery would
+	 * call the job uncertain although nothing was sent. `reserved` is called once this dispatch holds
+	 * the job, with its start, and `sent` just before the POST. Another dispatch of the same job may be
+	 * sending, so settle only a job that this one holds or that nobody has started. A dispatch that is
+	 * not allowed to start leaves the job as it is. The offline trials record their sends themselves.
+	 */
+	async function untilSent<T>(
+		id: string,
+		run: (sent: () => void, reserved: (at: number) => void) => Promise<T>,
+		started: number | null = null,
+	) {
+		let unsent = true;
+		let failed = true;
+		try {
+			const result = await run(
+				() => {
+					unsent = false;
+				},
+				(at) => {
+					started = at;
+				},
+			);
+			failed = false;
+			return result;
+		} finally {
+			const skip = (tx: InstallationTransaction) =>
+				skipImageSend(tx, id, "interrupted", now(), null, started);
+			// If this write fails too, recovery treats the job as uncertain.
+			if (unsent && (failed || closed))
+				await installation
+					.use((db) => db.transaction(skip, { behavior: "immediate" }))
+					.catch(() => {});
+		}
+	}
+
 	async function send(
+		sent: () => void,
 		id: string,
 		provider: ProviderId,
 		key: string,
@@ -776,7 +813,10 @@ export function createJobTracking(
 				provider,
 				deadline,
 				attempt,
-				() => adapters[provider].image.submit(key, request),
+				() => {
+					sent();
+					return adapters[provider].image.submit(key, request);
+				},
 				{
 					job: id,
 					allowed: async (tx) => {
@@ -857,7 +897,14 @@ export function createJobTracking(
 	}
 
 	const runners = {
-		async dispatchVideo(id: string, key: string, request: VideoTarget, proof?: string) {
+		async dispatchVideo(
+			sent: () => void,
+			reserved: (at: number) => void,
+			id: string,
+			key: string,
+			request: VideoTarget,
+			proof?: string,
+		) {
 			const target = structuredClone(request);
 			const { provider } = target;
 			const started = now();
@@ -874,7 +921,8 @@ export function createJobTracking(
 					: undefined;
 			if (target.provider === "poyo" && isSharedOriginal(id) && isSeedanceTrialTarget(target)) {
 				if (closed) return;
-				const sent = await submitSeedanceTrial(
+				sent();
+				const trial = await submitSeedanceTrial(
 					{
 						installation,
 						store,
@@ -890,15 +938,16 @@ export function createJobTracking(
 					started,
 					proof,
 				);
-				if (sent) scheduleTrial(sent);
+				if (trial) scheduleTrial(trial);
 				return;
 			}
 			const check = videoDispatchCheck(id, key, target, started, captureLimits, proof);
-			const current = async (tx: InstallationTransaction, time?: number) =>
+			if (pair) sent();
+			const current = async (tx: InstallationTransaction, time?: number, sealed = false) =>
 				pair
 					? pairAllowed(tx, id, pair, started, time ?? now())
 					: !closed &&
-						(await check(tx)) &&
+						(await check(tx, sealed)) &&
 						!!(await tx.get(
 							sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,
 						));
@@ -908,6 +957,7 @@ export function createJobTracking(
 				!(await store.beginDispatch(id, provider, started, production ? current : check, pair))
 			)
 				return;
+			reserved(started);
 			using _privacy =
 				target.provider === "toapis" && target.checkTaskPrivacy
 					? protectSubmission(installation.id, id)
@@ -923,8 +973,9 @@ export function createJobTracking(
 				provider,
 				Infinity,
 				1,
-				() =>
-					pair && offlinePair
+				() => {
+					sent();
+					return pair && offlinePair
 						? submitOfflineHappyWanPair(pair.target.body, offlinePair.respond)
 						: submitVideo(
 								adapters,
@@ -935,7 +986,8 @@ export function createJobTracking(
 									: production
 										? "h3-max-production-v1"
 										: undefined,
-							),
+							);
+				},
 				{
 					job: id,
 					offlineHandoff: pair
@@ -949,7 +1001,8 @@ export function createJobTracking(
 								},
 							}
 						: undefined,
-					allowed: current,
+					// Reserving the send is the last step that can still stop it.
+					allowed: (tx, time) => current(tx, time, true),
 					// An unsent job closes its wallet interval without an after-read.
 					blocked: (tx, reason, until) => {
 						const time = now();
@@ -1003,8 +1056,12 @@ export function createJobTracking(
 			reason = await dispatchBatch(
 				auth,
 				batches,
-				(id, attempt, before) =>
-					send(id, auth.provider, auth.key, auth.request, attempt, before, auth),
+				(id, attempt, before, started) =>
+					untilSent(
+						id,
+						(sent) => send(sent, id, auth.provider, auth.key, auth.request, attempt, before, auth),
+						started,
+					),
 				now,
 				pause,
 				() => closed,
@@ -1144,8 +1201,8 @@ export function createJobTracking(
 						pendingRead: async (id: string) => handoffs.reopened.has(id) && handoffs.enabled(),
 					}
 				: undefined,
-		dispatchVideo: (...args: Parameters<typeof runners.dispatchVideo>) =>
-			supervise(runners.dispatchVideo(...args)),
+		dispatchVideo: (id: string, ...rest: [key: string, request: VideoTarget, proof?: string]) =>
+			supervise(untilSent(id, (...marks) => runners.dispatchVideo(...marks, id, ...rest))),
 		/** Track a job a file dispatcher recorded, as Queue does for its own submissions. */
 		schedule: (job: ImageJob) => schedule(job),
 		async lookup(id: string) {
@@ -1215,13 +1272,14 @@ export function createJobTracking(
 			proof?: string,
 		) =>
 			supervise(
-				(async () => {
+				untilSent(id, async (sent, reserved) => {
 					const wire = structuredClone(request);
 					const started = now();
 					const check = imageDispatchCheck(id, provider, key, wire, started, captureLimits, proof);
 					if (closed || !(await store.beginDispatch(id, provider, started, check))) return;
-					await send(id, provider, key, wire, 1, provider === "poyo", undefined, check);
-				})(),
+					reserved(started);
+					await send(sent, id, provider, key, wire, 1, provider === "poyo", undefined, check);
+				}),
 			),
 		dispatchBatch: (auth: BatchAuthorization) => supervise(dispatchAll(auth)),
 		batches: batches.list,

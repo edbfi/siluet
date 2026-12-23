@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { frameHold } from "#lib/components/video-studio/file-response.ts";
 import {
 	answerPositions,
 	cooldownMessage,
@@ -11,12 +12,16 @@ import {
 } from "./file-edit";
 
 test("only known file refusals say nothing was sent, and a cooldown rounds up", () => {
-	expect(fileUnavailableMessage("dispatch-full", "Queue")).toBe(
+	expect(fileUnavailableMessage({ error: "dispatch-full" }, "Queue")).toBe(
 		"All 20 dispatch places are in use. Nothing sent. Try Queue again when a place opens.",
 	);
-	expect(fileUnavailableMessage("dispatch-full", "Retry")).toEndWith("Retry when a place opens.");
+	expect(fileUnavailableMessage({ error: "dispatch-full" }, "Retry")).toEndWith(
+		"Retry when a place opens.",
+	);
 	expect(fileUnavailableMessage(undefined, "Queue")).toBeNull();
-	expect(fileUnavailableMessage("closing", "Retry")).toContain("this Retry sent nothing");
+	expect(fileUnavailableMessage({ error: "closing" }, "Retry")).toContain(
+		"this Retry sent nothing",
+	);
 	expect(cooldownMessage(1001, "Queue again")).toEndWith(
 		"Queue again after 1970-01-01 00:00:02 UTC.",
 	);
@@ -358,4 +363,16 @@ test("elements alone are disclosed as a generation, and every other request keep
 				expect(lines(beside).join(" ")).toContain("The edit request is sent once.");
 			}
 		}
+});
+
+test("a refusal the server explains is shown as it is", () => {
+	const answer = { error: "signing-key", refused: "Nothing was sent. Restart." };
+	for (const action of ["Queue", "Retry", "Review"] as const)
+		expect(fileUnavailableMessage(answer, action)).toBe(answer.refused);
+	expect(fileUnavailableMessage(null, "Queue")).toBeNull();
+	// An unexpected failure has a message too, but may hide a queued job.
+	const unexpected = { error: undefined, message: "Internal Error" };
+	expect(fileUnavailableMessage(unexpected, "Queue")).toBeNull();
+	for (const retry of [true, false])
+		expect(frameHold(503, answer, true, retry)).toBe(answer.refused);
 });

@@ -20,7 +20,7 @@ import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db
 import { fileAttemptStore } from "../../db/file-attempt";
 import { contractSources } from "../../db/file-positions";
 import { imageJobStore } from "../../db/image-job-store";
-import { sealInputHandoff } from "../../db/input-handoff";
+import { handoffSigner, sealInputHandoff } from "../../db/input-handoff";
 import type { Installation } from "../../db/installation";
 import { submitCooldown } from "../../db/provider-gate";
 import { extensionEnabled } from "../../db/runtime-installation";
@@ -416,7 +416,9 @@ export function createDraftHandoff(
 				const checked = validate(current, time);
 				if ("reason" in checked) return checked;
 				if (canonicalJson(request) !== canonicalJson(checked.request)) return unusable;
+				const signer = await handoffSigner(tx, current);
 				if (
+					signer === undefined ||
 					!(await startDraftHandoff(
 						tx,
 						owner,
@@ -434,6 +436,7 @@ export function createDraftHandoff(
 					current,
 					checked.request,
 					checked.urls,
+					signer,
 					member.live.video === "toapis" ? member.live.save : undefined,
 				);
 			},

@@ -17,6 +17,7 @@ import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
 import { acceptedMediaClick, mediaBinding, signsMedia } from "./contracts/media-input";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
+import { claimSigner, sealsInput } from "./contracts/sealed-input";
 import { seedanceGenerationV6, seedanceStamp } from "./contracts/seedance-generation-v6";
 import {
 	matchesSharedBinding,
@@ -579,11 +580,6 @@ export async function createDerivedVideoQueue(
 				const pricing = await feeds(now());
 				const until = await nextProviderStart(tx, provider, "submit", now());
 				const protectedInput = isPoyoInput(row.key);
-				// A proof sealed with a lost or replaced key could never be checked, so its paid result would
-				// be withheld. Read the key again before anything is sent.
-				const signedMedia = signsMedia(row.key);
-				const sealsInput = shared || protectedInput || signedMedia;
-				const liveSigner = sealsInput ? await availableReviewSignerIn(tx) : sign;
 				const time = now();
 				const evidence = accessAt(snapshot, time);
 				const revision = videoAccessRevision(evidence);
@@ -633,13 +629,14 @@ export async function createDerivedVideoQueue(
 				if (current.requiresConsent && !live.acceptUnknown) return invalid;
 				if (current.estimateTerms && live.acceptTerms !== true) return invalid;
 				if (until > time) return { error: "cooldown" as const, until };
-				if (
-					!liveSigner ||
-					(sealsInput &&
-						signature(id, reviewed, owner, live, liveSigner) !==
-							signature(id, reviewed, owner, live))
-				)
-					return invalid;
+				const c2 = resolved.provider === "poyo" && resolved.scope === c2Profile;
+				const liveSigner = await claimSigner(
+					tx,
+					sign,
+					shared || c2 || sealsInput(row.key),
+					(signer) => signature(id, reviewed, owner, live, signer),
+				);
+				if (typeof liveSigner !== "function") return liveSigner;
 				const save = row.save?.seconds ?? null;
 				// Counted by role, in the order the links are sent.
 				const mixed =
@@ -668,7 +665,7 @@ export async function createDerivedVideoQueue(
 										? { wanInputs: { v: 1, audio: live.draft.referenceAudio !== undefined } }
 										: requiresInputProof(row.key) && {
 												imageInput: frameInputProof(
-													sign,
+													liveSigner,
 													id,
 													row.key,
 													mixed?.inputs ??
@@ -712,7 +709,7 @@ export async function createDerivedVideoQueue(
 							)
 						: resolved.provider === "poyo" && resolved.scope === c2Profile
 							? c2Contract(
-									sign,
+									liveSigner,
 									{ id, revision: context.saved.revision, binding },
 									row.contract,
 									resolved.body,
@@ -751,7 +748,7 @@ export async function createDerivedVideoQueue(
 							: sharedSingleBinding(binding)
 					: wan
 						? wanBinding(
-								sign,
+								liveSigner,
 								id,
 								contract,
 								binding,
@@ -760,7 +757,7 @@ export async function createDerivedVideoQueue(
 							)
 						: protectedInput && resolved.provider === "poyo"
 							? poyoBinding(liveSigner, id, contract, binding, resolved.inputUrls)
-							: signedMedia && resolved.provider === "toapis"
+							: resolved.provider === "toapis" && signsMedia(row.key)
 								? mediaBinding(
 										liveSigner,
 										{ id, ...row.key, business_id: business, contract, save_seconds: save },

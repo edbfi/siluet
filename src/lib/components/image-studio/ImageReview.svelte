@@ -513,7 +513,7 @@ async function inspect() {
 		if (!response.ok) {
 			const message =
 				response.status === 503
-					? fileUnavailableMessage(result?.error, "Review")
+					? fileUnavailableMessage(result, "Review")
 					: input.files
 						? fileAnswerMessage(response.status, result, {
 								fileWord,
@@ -601,8 +601,10 @@ async function submit(sent: Submission, input: QueueInput | null) {
 			return;
 		}
 		if (response.status === 503) {
-			const message = fileUnavailableMessage(result?.error, input ? "Queue" : "Retry");
+			const message = fileUnavailableMessage(result, input ? "Queue" : "Retry");
 			if (!message) throw new Error();
+			// A refused claim proves that the earlier request never became a job.
+			if (!input && result.refused) submitted = null;
 			return tell(message);
 		}
 		if (response.status === 429 || (response.status === 409 && result?.error === "cooldown")) {

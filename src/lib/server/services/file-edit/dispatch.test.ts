@@ -1155,7 +1155,8 @@ test.each([
 				},
 			});
 			const run = () => dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
-			if (outcome !== "unknown" && outcome !== "expire") await expect(run()).rejects.toThrow();
+			if (outcome === "failed write" || outcome === "changed limit")
+				await expect(run()).rejects.toThrow();
 			else await run();
 			const row = await imageJobStore(db).get("file");
 			expect(row?.contract).toBe(contract);
@@ -1169,7 +1170,8 @@ test.each([
 			} else {
 				expect(row).toMatchObject({
 					binding: accepted,
-					file_phase: outcome === "expire" ? "stored" : "uploaded",
+					file_phase:
+						outcome === "expire" ? "stored" : outcome === "no signer" ? "unsent" : "uploaded",
 				});
 				expect(posts).toBe(0);
 				expect(

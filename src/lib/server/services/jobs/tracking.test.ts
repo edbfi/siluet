@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
@@ -149,6 +149,142 @@ function retainedLink(id: string, role: "primary" | "alternate" = "primary") {
 		db.transaction((tx) => links.disclose(tx, id, { position: 1, role })),
 	);
 }
+
+const refuse = (event: string) =>
+	sql.raw(`CREATE TRIGGER refused BEFORE ${event} BEGIN SELECT RAISE(ABORT,'refused'); END`);
+
+describe.each([
+	["image", "job", () => insert("job", "poyo"), () => dispatch("poyo")],
+	[
+		"video",
+		"video",
+		() => insertH3("video"),
+		() => tracker?.dispatchVideo("video", credential, h3Target),
+	],
+] as const)("an error around a %s request", (_, id, claim, send) => {
+	const posts: string[] = [];
+	const read: CheckFetch = async (url, init) => {
+		if (init.method !== "POST") return Response.json({ code: 200, data: { credits_amount: 100 } });
+		posts.push(url);
+		return Response.json({ code: 200, data: { task_id: taskId } });
+	};
+	beforeEach(() => {
+		posts.length = 0;
+	});
+
+	test.each([
+		["dispatch start", refuse("UPDATE OF dispatch_started_at ON image_job")],
+		["balance", refuse("UPDATE OF wallet_before ON image_job")],
+		["send reservation", refuse("INSERT ON provider_start")],
+	])("a failed %s before it ends the job as interrupted, also after a restart", async (_, fail) => {
+		makeTracking(read);
+		await claim();
+		await installation.use((db) => db.run(fail));
+		await expect(send()).rejects.toThrow();
+		const interrupted = {
+			state: "rejected",
+			skipped: "interrupted",
+			task_id: null,
+			wallet_open: 0,
+		};
+		expect(await imageJobStore(installation).get(id)).toMatchObject(interrupted);
+		await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+		await reopen(read);
+		await tracker?.resume();
+		expect(await imageJobStore(installation).get(id)).toMatchObject(interrupted);
+		expect(posts).toEqual([]);
+	});
+
+	test.each(["before its dispatch", "during its balance read"])(
+		"a shutdown %s ends the job as interrupted, also after a restart",
+		async (when) => {
+			let closing: Promise<unknown> | undefined;
+			const close = () => {
+				closing ??= tracker?.close();
+			};
+			makeTracking(async (url, init) => {
+				if (init.method !== "POST") close();
+				return read(url, init);
+			});
+			await claim();
+			if (when === "before its dispatch") close();
+			await send();
+			await closing;
+			const interrupted = { state: "rejected", skipped: "interrupted", wallet_open: 0 };
+			expect(await imageJobStore(installation).get(id)).toMatchObject(interrupted);
+			await reopen(read);
+			await tracker?.resume();
+			expect(await imageJobStore(installation).get(id)).toMatchObject(interrupted);
+			expect(posts).toEqual([]);
+		},
+	);
+
+	test("a second dispatch that fails leaves the first one its open request and its task", async () => {
+		const use = installation.use;
+		let fail = false;
+		const failing = spyOn(installation, "use").mockImplementation(((work) => {
+			if (!fail) return use(work);
+			fail = false;
+			return Promise.reject(new Error("refused read"));
+		}) as typeof use);
+		const posted = Promise.withResolvers<void>();
+		const answer = Promise.withResolvers<void>();
+		try {
+			makeTracking(async (url, init) => {
+				if (init.method === "POST") {
+					posted.resolve();
+					await answer.promise;
+				}
+				return read(url, init);
+			});
+			await claim();
+			const first = send();
+			await posted.promise;
+			fail = true;
+			await expect(send()).rejects.toThrow("refused read");
+			expect(await imageJobStore(installation).get(id)).toMatchObject({
+				state: "submitting",
+				skipped: null,
+			});
+			answer.resolve();
+			await first;
+			expect(await imageJobStore(installation).get(id)).toMatchObject({
+				state: "waiting",
+				skipped: null,
+				task_id: taskId,
+			});
+			expect(posts).toHaveLength(1);
+		} finally {
+			answer.resolve();
+			failing.mockRestore();
+		}
+	});
+
+	test("a failed record of its answer stays uncertain", async () => {
+		makeTracking(read);
+		await claim();
+		await installation.use((db) => db.run(refuse("UPDATE OF task_id ON image_job")));
+		await expect(send()).rejects.toThrow();
+		expect(posts).toHaveLength(1);
+		await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+		await reopen(read);
+		await tracker?.resume();
+		expect(await imageJobStore(installation).get(id)).toMatchObject({
+			state: "unknown",
+			skipped: null,
+		});
+	});
+});
+
+test("a dispatch that may not start leaves the job as it is", async () => {
+	makeTracking(async () => {
+		throw new Error("Unexpected request");
+	});
+	await insert("job", "poyo");
+	const before = await imageJobStore(installation).get("job");
+	await dispatch("toapis");
+	expect(await imageJobStore(installation).get("job")).toEqual(before);
+});
 
 test("lookup stores the recovered task's links independently of a failed video preview", async () => {
 	const backup = "https://cdn.example.net/fallback.mov?sig=backup#one";

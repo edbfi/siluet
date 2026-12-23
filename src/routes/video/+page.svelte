@@ -1045,6 +1045,14 @@ async function act(
 				notice = `${capitalised(localSlotNames(replaced, videoFiles))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
 			return;
 		}
+		// Refused claims, so the earlier request never became a job. An old body's slot numbers
+		// never describe the current attachments.
+		if (replay && (answer?.refused || (!response.ok && files && answer?.error === "stale"))) {
+			attempt = null;
+			if (retried.token === reviewed?.token) clearReview();
+			notice = hold || queueNotes.notQueued;
+			return;
+		}
 		if (hold) {
 			notice = hold;
 			return;
@@ -1053,13 +1061,6 @@ async function act(
 			if (!queue && extending && response.status === 409 && answer?.error === "access") {
 				clearReview();
 				blockedAccess = answer.access;
-				return;
-			}
-			// An old body's slot numbers never describe the current attachments.
-			if (replay && answer?.error === "stale") {
-				attempt = null;
-				if (retried.token === reviewed?.token) clearReview();
-				notice = queueNotes.notQueued;
 				return;
 			}
 			const refusal = frameRefusal(response.status, answer, videoFiles, data);
@@ -1116,7 +1117,7 @@ async function act(
 				return;
 			}
 			clearReview();
-			notice = fileUnavailableMessage(refusal?.error, "Review") ?? queueNotes.terms;
+			notice = fileUnavailableMessage(refusal, "Review") ?? queueNotes.terms;
 			return;
 		}
 		const result = answer;

@@ -5,11 +5,13 @@ import { orderedSetSave } from "../../../shared/gallery/image-set";
 import { poyoFeedExpiryMs } from "../../../shared/pricing/poyo-feed";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { saveIntentStore } from "../../db/save-intent";
 import { createHistoryReader } from "../jobs/history-reader";
 import { poyoResultWindowMs } from "../jobs/result-window";
 import { summarizeJob } from "../jobs/summary";
 import { loadBundledPricing, loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import { signingKeyRefusals } from "../queue/contracts/sealed-input";
 import { reviewSigner } from "../queue/review-signature";
 import { createGallery } from "./gallery";
 import {
@@ -122,6 +124,18 @@ test.each([2, 3])(
 		expect(taskSeal).toBe((await reviewSigner(fixture.db))("original-task-v1", seal, "task"));
 		expect(await ordinary.queue.submit("owner", click)).toEqual(result);
 		expect(fixture.calls).toEqual(["submit"]);
+	},
+);
+
+test.each(signingKeyChanges)(
+	"a signing key %s since Review refuses a guarded image set without a job",
+	async (_, change, refusal) => {
+		await using fixture = await openDelivery();
+		const { queue, click } = await setTicket(fixture, 3);
+		await fixture.db.use((tx) => tx.run(change));
+		expect(await queue.submit("owner", click)).toEqual(signingKeyRefusals[refusal]);
+		expect(await imageJobStore(fixture.db).list()).toBeEmpty();
+		expect(fixture.calls).toBeEmpty();
 	},
 );
 

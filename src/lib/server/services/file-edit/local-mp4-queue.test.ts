@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import toapisBundle from "../../../../../pricing/v1/toapis.json";
@@ -24,6 +24,7 @@ import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { submitCooldown } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
 import { measuredFlashEvidence } from "../../providers/toapis/flash-edit";
@@ -937,4 +938,22 @@ test("a lookup after an uncertain edit refuses the uploaded source as the result
 		message: returnedMessage,
 		downloads: 0,
 	});
+});
+
+describe.each([
+	["Standard", undefined],
+	["Flash", "720P"],
+] as const)("%s", (_, tier) => {
+	test.each(signingKeyChanges)(
+		"a signing key %s since Review refuses a local clip before its upload",
+		async (_, change) => {
+			const api = await queue(true, { flash: true });
+			const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, !!tier), tier);
+			await db.use((tx) => tx.run(change));
+			expect(await api.submit(accepted, request(click, "submit"))).toMatchObject({
+				error: "signing-key",
+			});
+			await expectUnsent();
+		},
+	);
 });

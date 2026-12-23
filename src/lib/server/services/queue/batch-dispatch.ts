@@ -41,7 +41,12 @@ function nextSlot(jobs: ImageJob[], count: number, retries: number, now: number)
 export async function dispatchBatch(
 	auth: BatchAuthorization,
 	store: ReturnType<typeof imageBatchStore>,
-	send: (id: string, attempt: number, before: boolean) => Promise<BatchStop | undefined>,
+	send: (
+		id: string,
+		attempt: number,
+		before: boolean,
+		started: number,
+	) => Promise<BatchStop | undefined>,
 	now: () => number,
 	sleep: (delay: number) => Promise<void>,
 	closed: () => boolean,
@@ -53,7 +58,12 @@ export async function dispatchBatch(
 			const reserved = await store.reserve(auth.id, next.slot, now, check);
 			if (reserved.stop) return reserved.stop;
 			if (reserved.jobId) {
-				const stop = await send(reserved.jobId, reserved.attempt, reserved.wallet);
+				const stop = await send(
+					reserved.jobId,
+					reserved.attempt,
+					reserved.wallet,
+					reserved.started,
+				);
 				if (stop) return stop;
 				continue;
 			}

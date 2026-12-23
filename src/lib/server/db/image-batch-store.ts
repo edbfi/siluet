@@ -217,7 +217,7 @@ export function imageBatchStore({ use }: Installation) {
 					VALUES(${jobId},'',${batch.provider},${batch.revision},${batch.quote},${batch.accepted_unknown},'submitting',${batch.model},${operation.operation},${time},
 					${time + imagePollWindowMs[batch.provider]},${time},${id},${slot},${attempt},${Number(wallet)},${watch ? "watch" : null})`);
 						if (wallet) await markWalletOverlap(tx, time);
-						return { jobId, wallet, attempt } as const;
+						return { jobId, wallet, attempt, started: time } as const;
 					},
 					{ behavior: "immediate" },
 				),

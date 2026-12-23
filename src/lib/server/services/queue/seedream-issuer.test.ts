@@ -7,6 +7,7 @@ import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { seedreamRejected } from "../../providers/poyo/seedream-sets.fixture";
 import { createJobTracking } from "../jobs/tracking";
 import {
@@ -14,6 +15,7 @@ import {
 	permitsCapture,
 	permitsProductionSeedream,
 } from "./contracts/original-claim";
+import { signingKeyRefusals } from "./contracts/sealed-input";
 import { qualifiedSeedream, seedreamCapture } from "./contracts/seedream-delivery";
 import { parseQueueRequest } from "./request";
 import { reviewSigner } from "./review-signature";
@@ -385,3 +387,39 @@ test.each(["intact", "credential", "balance"])(
 		});
 	},
 );
+
+test.each(signingKeyChanges)(
+	"a signing key %s since Review refuses the claim without a job",
+	async (_, change, refusal) => {
+		const { submit } = await ticket();
+		await db.use((tx) => tx.run(change));
+		expect(await submit()).toEqual(signingKeyRefusals[refusal]);
+		expect(await imageJobStore(db).list()).toEqual([]);
+		expect(calls).toEqual([]);
+	},
+);
+
+test.each(signingKeyChanges)(
+	"a signing key %s after the claim ends the job unsent",
+	async (_, change) => {
+		const { id, submit } = await ticket();
+		interrupt = async (phase) => {
+			if (phase === "claim") await db.use((tx) => tx.run(change));
+		};
+		expect(await submit()).toEqual({ jobId: id });
+		expect(await imageJobStore(db).get(id)).toMatchObject({
+			state: "rejected",
+			skipped: "interrupted",
+			task_id: null,
+		});
+		expect(calls).not.toContain("post");
+	},
+);
+
+test("a stale Review still says so when the signing key is lost as well", async () => {
+	const { submit } = await ticket();
+	await db.use((tx) => tx.run("DELETE FROM image_review_key"));
+	await providerStore(db).remove("poyo");
+	expect(await submit()).toMatchObject({ error: "stale" });
+	expect(calls).toEqual([]);
+});

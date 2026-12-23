@@ -152,6 +152,50 @@ async function history() {
 	return batchHistory(header, await jobs.list());
 }
 
+test("an error before a batch request is sent leaves it unsent, also after a restart", async () => {
+	const posts: string[] = [];
+	read = async (url, init) => {
+		if (init.method === "POST") posts.push(url);
+		return balance();
+	};
+	const error = spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const queue = await runtime();
+		const click = await review(queue, "poyo", 2, 0, false);
+		await db.use((tx) =>
+			tx.run(sql`CREATE TRIGGER refused BEFORE INSERT ON provider_start
+				BEGIN SELECT RAISE(ABORT,'refused'); END`),
+		);
+		await queue.submit("owner", click);
+		await Promise.allSettled(dispatched);
+		const counts = { unsent: 2, uncertain: 0, pending: 0 };
+		expect((await history()).counts).toMatchObject(counts);
+		jobs.close();
+		await runtime();
+		expect((await history()).counts).toMatchObject(counts);
+		expect(posts).toEqual([]);
+	} finally {
+		error.mockRestore();
+	}
+});
+
+test("a shutdown during a batch's balance read leaves every request unsent", async () => {
+	const posts: string[] = [];
+	let closing: Promise<unknown> | undefined;
+	read = async (url, init) => {
+		if (init.method === "POST") posts.push(url);
+		else closing ??= jobs.close();
+		return balance();
+	};
+	const queue = await runtime();
+	await queue.submit("owner", await review(queue, "poyo", 2, 0, false));
+	await Promise.all(dispatched);
+	await closing;
+	await runtime();
+	expect((await history()).counts).toMatchObject({ unsent: 2, uncertain: 0, pending: 0 });
+	expect(posts).toEqual([]);
+});
+
 test("an interrupted batch dispatch keeps its console line and records the job", async () => {
 	const recorded: RecordInput[] = [];
 	const error = spyOn(console, "error").mockImplementation(() => {});

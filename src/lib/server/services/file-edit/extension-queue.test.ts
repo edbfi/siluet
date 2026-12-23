@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
@@ -33,6 +33,7 @@ import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { bindOriginalTask } from "../../db/review-signature";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import {
 	extensionEnabled,
 	openRuntimeInstallation,
@@ -1185,3 +1186,16 @@ test.each(models)(
 		}
 	},
 );
+
+describe.each(models)("%s", (model) => {
+	test.each(signingKeyChanges)(
+		"a signing key %s since Review refuses the claim before its upload",
+		async (_, change) => {
+			const api = await queue();
+			const { send } = await review(api, await stage(model), model);
+			await db.use((c) => c.run(change));
+			expect(await send()).toMatchObject({ error: "signing-key" });
+			await unsent();
+		},
+	);
+});

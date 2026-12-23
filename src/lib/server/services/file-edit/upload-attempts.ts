@@ -10,6 +10,7 @@ import {
 } from "../../db/file-attempt";
 import type { Installation } from "../../db/installation";
 import { readUploadHold, recordUploadHold, submitCooldown } from "../../db/provider-gate";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import type { CheckFetch } from "../../providers/connection-check";
 import { guardFilePost } from "../../providers/file-post";
 import type { UploadOutcome } from "../../providers/file-upload";
@@ -20,6 +21,7 @@ import {
 	UploadTransportError,
 } from "../../providers/upload-post";
 import { ChangedStage, type StageChunks } from "../media-staging/stage-readers";
+import { jobSealsInput } from "../queue/contracts/sealed-input";
 import type { draftAttempts } from "./draft-attempts";
 import { fileProviders } from "./file-providers";
 import { fileSendBoundary } from "./send-boundary";
@@ -117,7 +119,7 @@ export type UploadContext = UploadEventContext & {
 };
 
 type BoundaryStop =
-	| { reason: "interrupted" }
+	| { reason: "interrupted" | "signing-key" }
 	| { reason: "expired-link"; slot: number }
 	| { reason: "limit" }
 	| { reason: "cooldown" | "hold" | "window"; until: number };
@@ -329,6 +331,9 @@ export async function uploadWithRetries(
 			now,
 			async (tx, at) => {
 				if (ctx.closing()) return { reason: "interrupted" };
+				// Without the signing key this upload could never lead to a request.
+				if (jobSealsInput(ctx) && !(await availableReviewSignerIn(tx)))
+					return { reason: "signing-key" };
 				const hold = await readUploadHold(tx, provider);
 				if (hold > at) return { reason: "hold", until: hold };
 				if (uploadWindow) {
@@ -379,7 +384,7 @@ export async function uploadWithRetries(
 			if (reason === "destination") continue;
 			if (reason === "limit") return late();
 			if (reason === "expired-link") return expiredLink(handoff.stop.slot);
-			return stop(interrupted(), null, null, "shutdown");
+			return stop(interrupted(), null, null, reason === "signing-key" ? "interrupted" : "shutdown");
 		}
 		const attempt = sent + 1;
 		if (!started) {

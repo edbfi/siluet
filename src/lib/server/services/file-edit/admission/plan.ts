@@ -9,6 +9,7 @@ import type { InventorySnapshot } from "../../../db/inventory-store";
 import type { extensionEvidence } from "../../../providers/toapis/video/extension-evidence";
 import type { StageMode } from "../../media-staging/stages";
 import type { PoyoVideoAccess } from "../../providers/video-access";
+import type { Sign, SigningKeyRefusal } from "../../queue/contracts/sealed-input";
 import type { FileIntent } from "../draft-review";
 import type { FileDispatch, FileRequest } from "../request";
 import type { StagedFiles } from "../staged-files";
@@ -39,6 +40,8 @@ export type Admission = FileIntent & {
 	live: StagedFiles & { input: { provider: Provider; model: string }; acceptUnknown: boolean };
 	lookup: () => Promise<{ binding: string; active: number } | undefined>;
 	replay: (previous: { binding: string; active: number }) => Answer;
+	/** The signer that seals this claim, or the refusal when the current signing key cannot. */
+	signer?: (trx: InstallationTransaction) => Promise<Sign | SigningKeyRefusal>;
 	termsNow: (
 		revision: number,
 		feeds: PricingFeeds,

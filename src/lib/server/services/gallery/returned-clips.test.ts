@@ -1,6 +1,7 @@
 // A provider can return a clip or sound the creator sent as if it were the result. Save must not keep
 // the creator's own file. All provider replies are fixtures.
 import { describe, expect, test } from "bun:test";
+import { signingKeyChanges } from "../../db/review-signature.fixture";
 import {
 	clipInputs,
 	clipOperations,
@@ -217,15 +218,11 @@ describe.each([...clipOperations])("%s", (operation) => {
 		expect(message).not.toBe(returned.message);
 	});
 
-	test.each([
-		["lost", "DELETE FROM image_review_key"],
-		["damaged", "UPDATE image_review_key SET secret='damaged'"],
-		["replaced", "UPDATE image_review_key SET secret=lower(hex(randomblob(32)))"],
-	])(
+	test.each(signingKeyChanges)(
 		"a signing key %s after Review refuses the claim before anything is sent",
 		async (_, change) => {
-			await expect(guardedJob(operation, [0, 0], change)).rejects.toThrow(
-				'{"error":"invalid","posts":0,"jobs":0}',
+			await expect(guardedJob(operation, [0, 0], { beforeClaim: change })).rejects.toThrow(
+				/^\{"error":"signing-key",.*"posts":0,"jobs":0\}$/,
 			);
 		},
 	);

@@ -225,6 +225,15 @@ test("Retry's answers stay beside Retry and only a definite refusal drops the re
 				contentType: "application/json",
 				body: JSON.stringify({ error: "limit", provider: "toapis", limit: 30e6, size: 31e6 }),
 			},
+			"lost",
+			{
+				status: 503,
+				contentType: "application/json",
+				body: JSON.stringify({
+					error: "signing-key",
+					refused: "Nothing was sent. Restart Siluet.",
+				}),
+			},
 		];
 		let lost = true;
 		await page.route("**/image/file-queue", (route) => {
@@ -275,6 +284,17 @@ test("Retry's answers stay beside Retry and only a definite refusal drops the re
 			),
 		).toBeVisible();
 		await expect(retry).toHaveCount(0);
+		// So is a claim that the changed signing key refused. A newer Review stays.
+		await inspect.press("Enter");
+		await acceptSeedreamCosts(page);
+		await queue.press("Enter");
+		await expect(retry).toBeVisible();
+		await inspect.press("Enter");
+		await acceptSeedreamCosts(page);
+		await retry.press("Enter");
+		await expect(review.getByText("Nothing was sent. Restart Siluet.")).toBeVisible();
+		await expect(retry).toHaveCount(0);
+		await expect(queue).toBeEnabled();
 		expect(fixtures.uploads).toHaveLength(0);
 	});
 });
