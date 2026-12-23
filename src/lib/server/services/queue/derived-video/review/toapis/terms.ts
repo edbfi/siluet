@@ -58,7 +58,7 @@ const singleSubmissionAcceptance =
 	"I accept Gallery’s Save limits and the risk of a charge for an unsaved clip. I authorize one submission with no uploads or retries.";
 const seedance2Count = `${unstatedCountDisclosure} If several clips arrive, Jobs keeps no result links.`;
 const frameRouting = `${seedanceMediaNotes} If the primary download is inaccessible, Gallery can try a backup link for the same clip. This does not start another generation or extend the expiry.`;
-const frameDeposit =
+export const frameDeposit =
 	"ToAPIs reserves an estimated token deposit at submission and settles on the actual total tokens used. The total charge is unknown.";
 function frameSettings(input?: Readonly<Record<string, unknown>>) {
 	return typeof input?.duration === "number"
