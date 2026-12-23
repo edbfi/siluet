@@ -222,11 +222,11 @@ for (const { model, options, credits, source, alone } of [
 			).toBeVisible();
 			const disclosure = page.getByRole("listitem").filter({ hasText: "one potentially billable" });
 			await expect(disclosure).toContainText(
-				`one potentially billable ${alone ? "image" : "edit"}.`,
+				`one potentially billable ${alone ? "generation" : "edit"}.`,
 			);
 			await expect(
 				page.getByText(
-					alone ? "The image request is sent once." : "The edit request is sent once.",
+					alone ? "The generation request is sent once." : "The edit request is sent once.",
 				),
 			).toBeVisible();
 			// The provider disclosure of a new image never calls it an edit.

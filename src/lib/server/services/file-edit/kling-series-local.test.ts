@@ -6,9 +6,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { jobDetails } from "../../../../routes/jobs/rows.server";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
@@ -766,6 +768,18 @@ describe.each([
 		const id = uploadedJob.jobId as string;
 		for (let i = 0; i < 200 && (await summary(id))?.state !== "rejected"; i++) await Bun.sleep(5);
 		expect(await jobs.runAgainTarget("image", id)).toEqual({ elements: true });
+
+		// Jobs names what was not sent, also when the job stopped before its request.
+		const what = ordinary ? "edit" : "generation";
+		const failed = await summary(id);
+		if (!failed) throw new Error("No summary");
+		const shown = JSON.stringify(jobDetails(failed, { now, detail: true, retryRemoval: false }));
+		expect(shown).toContain(`can incur ${what} charges.`);
+		await installation.use((db) =>
+			db.run(sql`UPDATE image_job SET file_stop='unusable', file_stop_slot=NULL WHERE id=${id}`),
+		);
+		const stopped = await summary(id);
+		expect(stopped?.message).toEndWith(`so the ${what} was not sent.`);
 	});
 
 	test("a pending request above 16 slots may hold a lone frontal view", () => {

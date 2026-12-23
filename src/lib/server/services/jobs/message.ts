@@ -20,7 +20,7 @@ import type { FileSlotSummary, JobMedia, MediaKind } from "./media";
 
 /**
  * Why a file job stopped before its edit, naming the slots it concerns, by role where it has them.
- * A local-frame video's (G8c) names its frames and says "video" for "edit". Elements alone say "image".
+ * A local-frame video's (G8c) names its frames and says "video" for "edit". Elements alone say "generation".
  */
 function fileStopMessage(job: ImageJob, media: JobMedia) {
 	const { local: references, sources, uploadLabel, referenceCount } = media;

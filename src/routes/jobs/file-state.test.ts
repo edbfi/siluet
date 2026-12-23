@@ -257,7 +257,7 @@ test("a shared slot only follows its own numbered copy and exposes cancellation"
 	expect(fileSlotProgress(cancelled, live, 30)).toBeUndefined();
 });
 
-test("a job with elements alone makes an image and never says edit", () => {
+test("a job with elements alone says generation and never edit", () => {
 	const alone = sentNoun({ references: 0, elementViews: [1, 2] });
 	const phases = [
 		"uploaded",
@@ -274,7 +274,7 @@ test("a job with elements alone makes an image and never says edit", () => {
 	for (const phase of phases)
 		for (const files of [slots.slice(0, 1), slots]) {
 			const label = fileStateLabel(phase, files, alone);
-			expect([phase, label]).toEqual([phase, expect.stringMatching(/\bimage\b/)]);
+			expect([phase, label]).toEqual([phase, expect.stringMatching(/\bgeneration\b/)]);
 			expect(label).not.toMatch(/edit/i);
 		}
 	// Beside an ordinary image, by any role, the request stays an edit.

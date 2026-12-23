@@ -332,7 +332,7 @@ describe("a video's local frames (G8c)", () => {
 	});
 });
 
-test("elements alone are disclosed as an image, and every other request keeps its words", () => {
+test("elements alone are disclosed as a generation, and every other request keeps its words", () => {
 	const files = [
 		{ position: 1, transform: "none", rotated: false },
 		{ position: 2, transform: "original", rotated: true },
@@ -350,8 +350,8 @@ test("elements alone are disclosed as an image, and every other request keeps it
 					batch,
 				);
 			const alone = lines({ references: 0, elementViews: [2] }).join(" ");
-			expect(alone).toContain("submits one potentially billable image");
-			expect(alone).toContain("The image request is sent once.");
+			expect(alone).toContain("submits one potentially billable generation");
+			expect(alone).toContain("The generation request is sent once.");
 			expect(alone).not.toMatch(/\bedit/i);
 			for (const beside of [undefined, { references: 1, elementViews: [2] }]) {
 				expect(lines(beside).join(" ")).toContain("submits one potentially billable edit");

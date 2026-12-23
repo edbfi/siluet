@@ -105,8 +105,8 @@ export const rowElementLimits = (references?: {
 }): [views: number, images: number] =>
 	references?.elements === "named" ? [1, references.min] : [2, 1];
 
-/** What a file request makes or changes, as Review and Jobs name it. Elements alone make an image. */
-export type SentNoun = "video" | "edit" | "image";
+/** What a file request makes or changes, as Review and Jobs name it. Elements alone make a new image, a generation. */
+export type SentNoun = "video" | "edit" | "generation";
 export const sentNoun = (sources: unknown, video = false): SentNoun =>
 	video
 		? "video"
@@ -115,7 +115,7 @@ export const sentNoun = (sources: unknown, video = false): SentNoun =>
 				"elementViews" in sources &&
 				"references" in sources &&
 				sources.references === 0
-			? "image"
+			? "generation"
 			: "edit";
 
 export function elementLabel(position: number, value: unknown) {
