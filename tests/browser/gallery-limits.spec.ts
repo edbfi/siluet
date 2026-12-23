@@ -776,6 +776,13 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 		const jobs = [await queueKling8K(page, origin)];
 		await library(page, origin, jobs[0], "Saved", 120_000);
 
+		// Start the real playback worker before the overlapping transfers. A cold start
+		// can otherwise trigger the player's bounded fallback instead of testing ranges.
+		await page.evaluate(async () => {
+			await navigator.serviceWorker.register("/service-worker.js");
+		});
+		await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+
 		// Hold the second automatic Save one MiB short through the first original's thumbnail.
 		provider.deliver({
 			bytes: large,
