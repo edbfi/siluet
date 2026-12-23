@@ -1400,47 +1400,60 @@ test.each(smartTextCases)(
 	},
 );
 
-test("Fast text replays a fixed-only claim after restart and inventory withdrawal", async () => {
-	const current = derivedVideoRows.row(key(fast));
-	if (!current?.cells || !("smartDuration" in current) || !("adaptiveLimits" in current))
-		throw Error("Missing current Fast text evidence.");
-	const { smartDuration: _, adaptiveLimits: _limits, contract: _pin, ...fixed } = current;
-	const definition = {
-		...fixed,
-		fields: fixed.fields.map((field) =>
-			field.wire === "duration"
-				? ({ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 5 } as const)
-				: field.wire === "aspect_ratio"
-					? { ...field, values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] }
-					: field,
-		),
-		cells: {
-			...current.cells,
-			offered: current.cells.offered.filter((cell) => cell.aspect_ratio !== "adaptive"),
-			held: ["480p", "720p"].map((resolution) => ({
-				cell: { resolution, aspect_ratio: "adaptive" },
-				state: "unknown" as const,
-				question: 11,
-				reason: "Adaptive has no documented output frame bound",
-			})),
-		},
-	};
-	const contract = "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a";
-	expect(contractDigest(definition)).toBe(contract);
-	const previous = { ...definition, contract };
-	using priorPin = spyOn(seedanceText, "seedance2TextEvidenceProblem").mockReturnValue(null);
-	runtime = await open({ ...derivedVideoRows, row: () => previous });
-	const { click } = await review(runtime, fastText);
-	const unused = await review(runtime, fastText);
-	const claim = await runtime.queue.submit("owner", click);
-	expect(claim).toHaveProperty("jobId");
-	priorPin.mockRestore();
-	const reopened = await restart();
-	expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
-	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
-	expect(await reopened.queue.submit("owner", click)).toEqual(claim);
-	expect(posts).toHaveLength(1);
-});
+for (const [id, base, contract] of [
+	[fast, fastText, "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a"],
+	[standard, standardText, "c429be02898e5b7e57cf189ce01dc523c4f854b6a7946a3acd1f867d1589b5a3"],
+] as const) {
+	test(`${id} text replays a fixed-only claim after restart and inventory withdrawal`, async () => {
+		const current = derivedVideoRows.row(key(id));
+		if (!current?.cells || !("smartDuration" in current) || !("adaptiveLimits" in current))
+			throw Error("Missing current Seedance text evidence.");
+		const { smartDuration: _, adaptiveLimits: _limits, contract: _pin, ...fixed } = current;
+		const heldAuto = (resolution: string) => ({
+			cell: { resolution, aspect_ratio: "adaptive" },
+			state: "unknown" as const,
+			question: 11,
+			reason: "Adaptive has no documented output frame bound",
+		});
+		const definition = {
+			...fixed,
+			fields: fixed.fields.map((field) =>
+				field.wire === "duration"
+					? ({ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 5 } as const)
+					: field.wire === "aspect_ratio"
+						? { ...field, values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] }
+						: field,
+			),
+			cells: {
+				...current.cells,
+				offered: current.cells.offered.filter((cell) => cell.aspect_ratio !== "adaptive"),
+				held: [
+					heldAuto("480p"),
+					heldAuto("720p"),
+					...current.cells.held.map((hold) =>
+						hold.cell.resolution === "1080p" && hold.cell.aspect_ratio === "adaptive"
+							? heldAuto("1080p")
+							: hold,
+					),
+				],
+			},
+		};
+		expect(contractDigest(definition)).toBe(contract);
+		const previous = { ...definition, contract };
+		using priorPin = spyOn(seedanceText, "seedance2TextEvidenceProblem").mockReturnValue(null);
+		runtime = await open({ ...derivedVideoRows, row: () => previous });
+		const { click } = await review(runtime, base);
+		const unused = await review(runtime, base);
+		const claim = await runtime.queue.submit("owner", click);
+		expect(claim).toHaveProperty("jobId");
+		priorPin.mockRestore();
+		const reopened = await restart();
+		expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+		await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+		expect(await reopened.queue.submit("owner", click)).toEqual(claim);
+		expect(posts).toHaveLength(1);
+	});
+}
 
 test.each(["December 9", "Smart"] as const)(
 	"Flash text reconciles a claim from the %s pin and refreshes unused Reviews",
