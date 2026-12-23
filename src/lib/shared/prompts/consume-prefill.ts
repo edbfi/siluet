@@ -37,6 +37,7 @@ export function consumePrefill<
 >(
 	read: () => Prefill | null,
 	apply: (prefill: Prefill | null, message: string, continuation: boolean) => void,
+	onPlainNavigation?: () => void,
 ) {
 	let pending: AbortController | undefined;
 	const cancel = () => {
@@ -52,7 +53,7 @@ export function consumePrefill<
 		if (shallow) return;
 		cancel();
 		const url = new URL(location.href);
-		if (!hasRunAgain(url)) return;
+		if (!hasRunAgain(url)) return onPlainNavigation?.();
 		const continuation = url.pathname === "/image" && url.searchParams.has("continue");
 		const prefill = read();
 		const client = sessionClient();

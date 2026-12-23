@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RequestEvent } from "@sveltejs/kit";
+import { sql } from "drizzle-orm";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { filePlaceholder, slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
@@ -142,6 +143,20 @@ test("Nano follow-ups use a signed editor claim once, save, replay after restart
 		]),
 	);
 	expect(h.reads).toEqual(["tsk_img_kite_1", "tsk_img_kite_1", "tsk_img_kite_2", "tsk_img_kite_2"]);
+});
+
+test("a submit hold stops a Nano follow-up before claim or parent check", async () => {
+	await using app = await fixture();
+	const { h, prepare, send } = app;
+	const click = await prepare();
+	const until = h.clock() + 60_000;
+	await h.db.use((db) =>
+		db.run(sql`UPDATE provider_gate SET submit_after=${until} WHERE provider='toapis'`),
+	);
+	expect(await send("submit", click, 429)).toEqual({ error: "cooldown", until });
+	expect(await imageJobStore(h.db).list()).toHaveLength(1);
+	expect(h.reads).toEqual(["tsk_img_kite_1"]);
+	expect(h.posts).toHaveLength(1);
 });
 
 test.each(["rejection", "uncertain", "throttle", "expiry", "download"] as const)(

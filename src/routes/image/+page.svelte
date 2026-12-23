@@ -198,6 +198,9 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		draftVersion += 1;
 		rememberDraft = false;
 	},
+	() => {
+		if (continuationBlocked) startFresh();
+	},
 );
 function editDraft() {
 	cancelPrefill();

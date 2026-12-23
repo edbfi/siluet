@@ -1,5 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
+import { imageJobStore } from "../../src/lib/server/db/image-job-store";
+import { openInstallation } from "../../src/lib/server/db/installation";
+import { changeNanoHistory } from "../../src/lib/server/db/nano-continuation";
 import { editedPng } from "../fixtures/reference-edit";
 import { withEditStudio } from "./edit-studio-fixture";
 import { viewQueuedJob } from "./queued-job";
@@ -109,6 +112,12 @@ test("Continue saves a Nano follow-up once and reopens it offline without retain
 				"Starting fresh. This request excludes the earlier conversation.",
 			);
 			await expect(notice).toBeFocused();
+			await page.goBack();
+			await follow.click();
+			await expect(page.getByText(/^Continuing job /)).toBeVisible();
+			await picker.selectOption("seedream-5.5");
+			await expect(notice).toBeVisible();
+			await expect(page.getByText(/^Continuing job /)).toHaveCount(0);
 			await prompt.fill("My unsent draft");
 			await page.goBack();
 			await expect(page).toHaveURL(child);
@@ -126,8 +135,30 @@ test("Continue saves a Nano follow-up once and reopens it offline without retain
 			await expect(page.getByText("This job is unavailable for a follow-up.")).toBeVisible();
 			await expect(prompt).toHaveCount(0);
 			await expect(page).toHaveURL(`${origin}/image`);
+			await page.getByRole("link", { name: "Image Studio", exact: true }).click();
+			await expect(prompt).toBeVisible();
+			await expect(notice).toBeVisible();
 			await fixtures.stop();
-			await restart();
+			// Simulate an interrupted parent check. Jobs must not offer a second check after restart.
+			await restart(async (directory) => {
+				const db = await openInstallation(directory);
+				try {
+					const job = await imageJobStore(db).get(new URL(child).pathname.slice("/jobs/".length));
+					if (!job) throw Error("Missing completed follow-up");
+					expect(
+						await db.use((conn) =>
+							conn.transaction((tx) =>
+								changeNanoHistory(tx, job, null, { from: null, to: crypto.randomUUID() }),
+							),
+						),
+					).toBe(true);
+				} finally {
+					await db.close();
+				}
+			});
+			await page.goto(child);
+			await expect(page.getByText(/A follow-up check is pending or was interrupted/)).toBeVisible();
+			await expect(follow).toHaveCount(0);
 			await page.goto(origin + saved);
 			const download = page.waitForEvent("download");
 			await page.getByRole("link", { name: "Download image", exact: true }).click();
