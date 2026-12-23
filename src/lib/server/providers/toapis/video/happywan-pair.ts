@@ -15,6 +15,8 @@ export function observedHappyWanPair(observation: TaskObservation, taskId: strin
 	return happyWanDelivery(observation, taskId)?.pair ?? null;
 }
 
+// Only a signed pair request authorizes both files (SPEC-happywan-last-frame).
+// Never infer opt-in from a frame field on an ordinary HappyWan reply.
 export function decodeHappyWanPair(
 	response: Awaited<ReturnType<typeof requestImageJson>>,
 	taskId: string,

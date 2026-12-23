@@ -129,20 +129,19 @@ export function decodePair(
 ): PairObservation {
 	const limits = videoQueryStatus(response);
 	if ("kind" in limits) return limits;
+	const seedance = typeof expected !== "string";
 	const {
 		model,
 		business,
 		taskId: requested,
-	} = typeof expected === "string"
-		? { model: "happywan", business: null, taskId: expected }
-		: expected;
+	} = seedance ? expected : { model: "happywan", business: null, taskId: expected };
 	const result = task(response.body, business, model);
 	const state = result && states.get(result.status);
 	if (
 		response.ambiguous ||
 		!result ||
 		!state ||
-		(typeof expected !== "string" && !validSeedancePairRead(expected)) ||
+		(seedance && !validSeedancePairRead(expected)) ||
 		(requested === null ? result.client_business_id !== business : result.id !== requested) ||
 		(state !== "failed" && result.error != null) ||
 		!consistentTaskIdentity(result, model, business, { wanMedia: false, checkMetadata: true })
@@ -156,10 +155,10 @@ export function decodePair(
 	const observation: PairObservation = {
 		kind: "observed",
 		state,
-		...(business !== null && { taskId, progress: videoProgress(result.progress) }),
+		...(seedance && { taskId, progress: videoProgress(result.progress) }),
 		billing: videoBilling(
 			result.billing,
-			business !== null && isRecord(result.usage) ? result.usage.total_tokens : null,
+			seedance && isRecord(result.usage) ? result.usage.total_tokens : null,
 		),
 		failureReason: null,
 		resultUrl: null,
