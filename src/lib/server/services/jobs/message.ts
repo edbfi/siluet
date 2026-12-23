@@ -282,15 +282,13 @@ export function jobMessage(
 				? "ToAPIs declined this follow-up."
 				: "Siluet could not confirm that ToAPIs allows this follow-up.";
 		message += " No generation request was sent.";
-		if (slots.some((slot) => slot.outcome !== "unsent"))
-			message += " Uploads may still cost credits.";
 	} else if (
 		(job.file_stop === "cooldown" ||
 			(job.skipped === "cooldown" && job.binding?.startsWith(nanoBindingPrefix))) &&
 		job.retry_at !== null
-	)
+	) {
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
-	else if (job.file_stop) message = fileStopMessage(job, media) ?? message;
+	} else if (job.file_stop) message = fileStopMessage(job, media) ?? message;
 	else if (job.skipped === "retry-evidence")
 		message = "Not submitted. New task evidence ruled out this retry.";
 	else if (job.skipped)
@@ -299,6 +297,21 @@ export function jobMessage(
 				? "Not submitted. A provider cooldown was active. Review again before queuing."
 				: "Not submitted. The dispatch window closed before sending.";
 	else if (job.throttle && job.batch_id) message = "Not admitted · throttled";
+	if (
+		(reason === "continuation-refused" ||
+			reason === "continuation-unconfirmed" ||
+			(job.file_stop && job.binding?.startsWith(nanoBindingPrefix))) &&
+		// A stored copy may belong to another job. A grant alone sends nothing.
+		slots.some((slot) => slot.assignment?.grantedTo === job.id && slot.attempts > 0)
+	) {
+		if (reason === "cancelled")
+			message = "A required upload was cancelled. No generation request was sent.";
+		if (reason === "key-changed")
+			message = "The provider key changed. No generation request was sent.";
+		message = message
+			? `${message} Uploads may still cost credits.`
+			: "Uploads may still cost credits.";
+	}
 	if (job.state === "failed") {
 		const unreadable =
 			job.failure_reason === "reference_media_unreadable" ? unreadableMedia[kind] : null;

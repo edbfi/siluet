@@ -4,6 +4,7 @@ import { draftAttemptDeadline } from "../../db/draft-dispatch";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { extensionEnabled } from "../../db/runtime-installation";
 import type { createDraftDispatch } from "./draft-dispatch";
+import type { NanoFileDispatch } from "./image/nano";
 import { UploadHoldWriteError, type UploadRun } from "./upload-attempts";
 
 type Dispatch = ReturnType<typeof createDraftDispatch>;
@@ -15,6 +16,7 @@ export function draftAttempts(
 	key: CopyKey,
 	job: string,
 	dispatch: Dispatch,
+	nano?: NanoFileDispatch,
 ) {
 	let marker: Attempt | undefined;
 	let deadline = Infinity;
@@ -37,6 +39,12 @@ export function draftAttempts(
 		async begin(tx: InstallationTransaction, at: number, first: number, retry: boolean) {
 			deadline = await draftAttemptDeadline(tx, owner, key, job, at);
 			if (deadline <= at) return false;
+			if (nano) {
+				// The deadline check established a live dependent of this existing grant.
+				const allowed = await nano.allowed(tx, "granted-upload");
+				if (!allowed) return "continuation-unconfirmed" as const;
+				if (allowed !== true) return { ...allowed, until: Math.min(deadline, allowed.until) };
+			}
 			reservedRetry = retry;
 			marker = await startDraftUpload(tx, owner, key, at, first, retry, extensionEnabled(db));
 			return !!marker;
@@ -46,6 +54,7 @@ export function draftAttempts(
 			marker = undefined;
 			deadline = Infinity;
 		},
+		continuationLost: (at?: number) => nano && !(marker ? nano.valid(at) : nano.canWait(at)),
 		expired(at: number) {
 			return at >= deadline;
 		},

@@ -233,7 +233,6 @@ const fileCount = $derived(localFiles?.length ?? 0);
 const filtering = $derived(entry && catalog.filteringFor(entry.key));
 const unavailable = $derived.by(() => {
 	// More local files than one request uploads: no Review, no Queue, whatever else holds.
-	if (continues && localFileTotal) return "Follow-ups take public image links only.";
 	if (tooManyLocalFiles)
 		return uploadLimitMessageFor(uploadProvider, localFileTotal - localLimit, localLimit);
 	if (!connected && (modelId === zImageModel.id || catalogRow))
@@ -520,7 +519,7 @@ async function inspect() {
 		}
 		if (!response.ok) {
 			const message =
-				continues && response.status === 400
+				continues && response.status === 400 && result?.error === "invalid"
 					? "This job is unavailable for a follow-up. Start fresh or check Jobs."
 					: response.status === 503
 						? fileUnavailableMessage(result, "Review")

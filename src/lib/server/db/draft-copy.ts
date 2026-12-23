@@ -33,7 +33,7 @@ const held = (owner: string, key: CopyKey) => sql`${identity(key)} AND EXISTS(
 
 // Start with the at-most-20 live claims, never the copy's full history.
 // The caller stops ineligible members in this transaction before selection.
-function authorizer(tx: Tx, owner: string, key: CopyKey) {
+export function draftAuthorizer(tx: Pick<Tx, "get">, owner: string, key: CopyKey) {
 	return tx.get<
 		Pick<ImageJob, "id" | "operation" | "binding" | "contract">
 	>(sql`SELECT image_job.id,image_job.operation,image_job.binding,image_job.contract FROM draft_member m INDEXED BY draft_live
@@ -63,7 +63,7 @@ export async function grantDraftCopy(
 	registered?: (job: string) => boolean,
 	extensionTrial = false,
 ) {
-	const eligible = await authorizer(tx, owner, key);
+	const eligible = await draftAuthorizer(tx, owner, key);
 	if (!eligible || (registered && !registered(eligible.id))) return;
 	const job = eligible.id;
 	if (isExtensionClaim(eligible)) {
@@ -81,7 +81,7 @@ export async function grantDraftCopy(
 }
 
 export async function cancelDraftCopy(tx: Tx, owner: string, key: CopyKey, now: number) {
-	if (await authorizer(tx, owner, key)) return false;
+	if (await draftAuthorizer(tx, owner, key)) return false;
 	return !!(await tx.get(sql`UPDATE draft_copy SET outcome='cancelled',settled_at=${now}
 		WHERE ${identity(key)} AND outcome='reserved'
 		AND EXISTS(SELECT 1 FROM draft_member WHERE job_id=draft_copy.reserved_by AND owner=${owner})

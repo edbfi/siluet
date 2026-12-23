@@ -213,7 +213,7 @@ test("Nano follow-ups save only the child's draft once and replay before new cla
 	expect(h.posts).toHaveLength(3);
 });
 
-test("Nano follow-ups refuse upload placeholders and staged files before transfer", async () => {
+test("Nano follow-ups accept staged files only through the dedicated file route", async () => {
 	await using app = await fixture();
 	const request = input(app.parent, true);
 	for (const url of [filePlaceholder, slotPlaceholder(1)]) {
@@ -236,8 +236,24 @@ test("Nano follow-ups refuse upload placeholders and staged files before transfe
 	const file = { ...fresh, references: [{ kind: "file", stage }] };
 	expect(parseFileRequest({ ...request, draft: file })).toBeTruthy();
 	const continued = { ...request, draft: { ...file, continues } };
-	expect(parseFileRequest(continued)).toBeNull();
-	expect(parseFileRequest(continued, "submit")).toBeNull();
+	expect(parseFileRequest(continued)).toMatchObject({ continues });
+	expect(parseFileRequest(continued, "submit")).toMatchObject({ continues });
+	for (const change of [
+		{ continues: "tsk_raw" },
+		{ continues: undefined },
+		{ previous_task_id: "tsk_raw" },
+	]) {
+		expect(parseFileRequest({ ...continued, draft: { ...continued.draft, ...change } })).toBeNull();
+	}
+	for (const change of [
+		{ operation: "text-to-image" },
+		{ model: "gemini-nano-banana-3-official" },
+		{ route: "POST /v1/other" },
+	]) {
+		expect(
+			parseFileRequest({ ...continued, operationKey: { ...continued.operationKey, ...change } }),
+		).toBeNull();
+	}
 	await app.send("review", continued, 400);
 	expect(app.h.posts).toHaveLength(1);
 	expect(app.h.reads).toHaveLength(1);

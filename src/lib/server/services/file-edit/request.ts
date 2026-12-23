@@ -25,9 +25,10 @@ import { isRecord } from "../../providers/connection-check";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import type { VideoFileRequest } from "../../providers/poyo/file-edit";
 import type { ToapisFileVideoRequest } from "../../providers/toapis/file-edit";
-import { derivedShape } from "../queue/derived";
+import { continuedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
 import type { ResolvedDraft } from "./draft-identity";
+import type { NanoFileDispatch } from "./image/nano";
 import { parseVideoFrameFiles, type StagedVideoRequest } from "./video-frames";
 import { parseVideoReferenceFiles } from "./video-references";
 
@@ -60,10 +61,11 @@ export type FileDispatch = {
 	/** Group compatible slots by digest, size and MIME. Otherwise upload each file separately. */
 	readonly uploads?: readonly PlannedUpload[];
 } & (
-	| (FileSend & { readonly video?: undefined })
+	| (FileSend & { readonly video?: undefined; readonly nano?: NanoFileDispatch })
 	| {
 			/** A frame job submits one video through Poyo.ai's video adapter (G8c). */
 			readonly video: true;
+			readonly nano?: never;
 			readonly referenceFiles?: true;
 			readonly validateTemplate?: () => boolean;
 			readonly positionOfHandle?: (handle: number) => number | undefined;
@@ -72,6 +74,7 @@ export type FileDispatch = {
 	  }
 	| {
 			readonly video: "toapis";
+			readonly nano?: never;
 			/** The Save limit in seconds that the claim records. */
 			readonly save: number | null;
 			readonly matchesExtension?: (
@@ -182,6 +185,7 @@ function parseR1bBody(value: Record<string, unknown>, action: "review" | "submit
  */
 export type DerivedFileRequest = {
 	readonly derived: true;
+	readonly continues?: string;
 	readonly version: 3;
 	readonly key: QueueKey;
 	readonly draft: DerivedDraft;
@@ -233,7 +237,7 @@ function parseDerivedFile(
 	value: Record<string, unknown>,
 	action: "review" | "submit",
 ): DerivedFileRequest | Duplicate | null {
-	const shape = derivedShape(
+	const shape = continuedShape(
 		value,
 		action,
 		(references, guides = []) =>
@@ -241,7 +245,12 @@ function parseDerivedFile(
 			// than Poyo.ai uploads in one request still parse and answer `uploads`.
 			Array.isArray(references) && Array.isArray(guides) && references.length >= 1,
 	);
-	if (!shape || shape.key.operation === "localized-mask-image-edit") return null;
+	if (
+		!shape ||
+		shape.key.operation === "localized-mask-image-edit" ||
+		(shape.continues && shape.key.operation !== "reference-image-edit")
+	)
+		return null;
 	// Guides follow the references in one position space: slots, files and repeats are global.
 	const own = (shape.draft.references ?? []) as unknown[];
 	const guides = shape.draft.guides as unknown[] | undefined;
@@ -281,6 +290,7 @@ function parseDerivedFile(
 		derived: true,
 		version: 3,
 		key: shape.key,
+		...(shape.continues && { continues: shape.continues }),
 		draft: {
 			...shape.draft,
 			references: signed.slice(0, own.length),

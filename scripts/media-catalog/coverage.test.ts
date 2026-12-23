@@ -2592,13 +2592,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1492,
+		pending: 1491,
 		envelope: 277,
 		withoutPath: 787,
-		total: 2556,
+		total: 2555,
 	});
-	expect(result.tagBlocking).toBe(653);
-	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 106, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(652);
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 105, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2709,9 +2709,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1498,
+		pending: 1497,
 		withoutPath: 787,
-		total: 2562,
+		total: 2561,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3320,16 +3320,12 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		}
 	});
 
-	test("Nano continuation verifies only 2.1 Official text and loses coverage with its evidence", () => {
+	test("Nano continuation verifies both 2.1 Official operations and loses coverage with its evidence", () => {
 		const model = "gemini-nano-banana-2.1-official";
 		const wire = "previous_task_id";
 		expect(ofToapis(model, wire)).toMatchObject([
 			{ operation: "text-to-image", state: "verified" },
-			{
-				operation: "reference-image-edit",
-				state: "pending",
-				reason: expect.stringContaining("local"),
-			},
+			{ operation: "reference-image-edit", state: "verified" },
 		]);
 		const held = (report: typeof result) =>
 			report.tag
@@ -3337,7 +3333,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 					({ kind, key }) => kind === "C" && key?.provider === "toapis" && key.model === model,
 				)
 				.map(({ key }) => key?.operation);
-		expect(held(result)).toEqual(["reference-image-edit"]);
+		expect(held(result)).toEqual([]);
 		const withdrawn = coverage({
 			rows,
 			toapis: [
@@ -3346,7 +3342,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			],
 		});
 		expect(held(withdrawn)).toEqual(["text-to-image", "reference-image-edit"]);
-		expect(withdrawn.tagBlocking).toBe(result.tagBlocking + 1);
+		expect(withdrawn.tagBlocking).toBe(result.tagBlocking + 2);
 	});
 
 	// Change the same control on verified text and contract-covered edits.
@@ -4057,7 +4053,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
 		// Muse Image 2 documents pixel sizes on both keys (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(62);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(61);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4513,7 +4509,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3978 (Poyo.ai 2361, ToAPIs 1617); verified 390, contract-covered 1467, pending 1408, unsupported 0, unknown 713.",
+		"3978 (Poyo.ai 2361, ToAPIs 1617); verified 391, contract-covered 1467, pending 1407, unsupported 0, unknown 713.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

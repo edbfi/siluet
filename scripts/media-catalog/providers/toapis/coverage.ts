@@ -26,9 +26,7 @@ export function nanoContinuationCoverage(key: Key, row: DerivedRow, option: Deri
 	const pins = currentNanoEvidence();
 	if (!pins || row.catalog !== pins.generation)
 		return { state: "pending", reason: "continuation evidence is stale" } as const;
-	return key.operation === "text-to-image"
-		? ({ state: "verified", reason: "Continue from a completed job" } as const)
-		: ({ state: "pending", reason: "continuation with local reference files is pending" } as const);
+	return { state: "verified", reason: "Continue from a completed job" } as const;
 }
 
 // The general list and the model-specific note disagree on the same line of one guide.

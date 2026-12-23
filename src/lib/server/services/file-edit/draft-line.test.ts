@@ -11,6 +11,7 @@ import { flashEditOperation } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { draftAssignments } from "../../db/draft-batch";
 import { imageJobStore } from "../../db/image-job-store";
+import { nanoBindingPrefix } from "../../db/nano-continuation";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { UploadOutcome } from "../../providers/file-upload";
 import type { RecordInput } from "../diagnostics/redaction";
@@ -525,6 +526,45 @@ test("a failed Flash check releases its reservation even if the gate closed mean
 		dispatch_started_at: null,
 	});
 	expect(posts).toEqual([]);
+});
+
+test("a pending parent read holds no buffer and lets a Poyo upload finish", async () => {
+	const id = `${nanoBindingPrefix}uploader`;
+	const item = await (await request("toapis", [6]))(id);
+	if (item.live.video !== undefined) throw new Error("Missing image draft");
+	const hold = Promise.withResolvers<void>();
+	let reading = false;
+	try {
+		await line.add({
+			...item,
+			live: {
+				...item.live,
+				nano: {
+					id,
+					canWait: () => true,
+					valid: () => true,
+					claim: async () => false,
+					allowed: async () => false,
+					request: async () => undefined,
+					async preflight() {
+						reading = true;
+						await hold.promise;
+						return { reason: "continuation-refused" as const };
+					},
+				},
+			},
+		});
+		await until(() => reading);
+		expect(stages.buffered).toBe(0);
+		await line.add(await (await request("poyo", [6]))("image"));
+		await until(() => scheduled.includes("image"));
+		expect(await job(id)).toMatchObject({ file_phase: "waiting", dispatch_started_at: null });
+	} finally {
+		hold.resolve();
+	}
+	await idle();
+	expect(uploads).toEqual(["image"]);
+	expect(await job(id)).toMatchObject({ file_stop: "continuation-refused" });
 });
 
 test("a Flash check lets the other provider run and rechecks the credential before granting", async () => {

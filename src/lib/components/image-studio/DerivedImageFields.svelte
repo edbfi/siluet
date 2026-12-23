@@ -434,7 +434,7 @@ async function change(index: number, by: number) {
 	labelOf?: (i: number) => string,
 )}
 	<ImageReferenceSlots
-		linksOnly={localized || !!draft.continues}
+		linksOnly={localized}
 		guidesAttached={localized && !!guideSources.length}
 		{id}
 		{group}
@@ -554,9 +554,7 @@ async function change(index: number, by: number) {
 						: "Elements"}
 		</legend>
 		<p class={requestHelp} id={helpId}>
-			{#if draft.continues}
-				Follow-ups take public image links only. Start fresh to attach local files.
-			{:else if localized}
+			{#if localized}
 				{help.sourceIntro} {help.order} {help.limit} {copy.maskOrder}
 			{:else}
 				{guided ? help.sourceIntro : help.intro} that Siluet {preparation} before upload.

@@ -22,12 +22,13 @@ import { contractSources } from "../../db/file-positions";
 import { imageJobStore } from "../../db/image-job-store";
 import { handoffSigner, sealInputHandoff } from "../../db/input-handoff";
 import type { Installation } from "../../db/installation";
+import { nanoBindingPrefix } from "../../db/nano-continuation";
 import { submitCooldown } from "../../db/provider-gate";
 import { extensionEnabled } from "../../db/runtime-installation";
 import { isRecord } from "../../providers/connection-check";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { usableUploadUrl } from "../../providers/file-upload";
-import type { Submission } from "../../providers/image-job";
+import { type Submission, submitTimeoutMs } from "../../providers/image-job";
 import { extensionUploadModel } from "../../providers/toapis/file-edit";
 import { toapisVideoUploadUrl } from "../../providers/toapis/upload";
 import { extensionBody } from "../../providers/toapis/video/extension";
@@ -37,6 +38,7 @@ import { measuredExtension } from "../media-staging/extension-stage";
 import { bodySnapshot } from "../prompts/snapshot";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
+import { awaitNanoRead, type NanoReadWait } from "../queue/nano-dispatch";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
@@ -45,7 +47,12 @@ import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
 import { matchesSourceUpload } from "./source-upload";
-import { buildFileSubmission, type FileSenders, type FileSubmission } from "./submission";
+import {
+	buildFileSubmission,
+	type FileSenders,
+	type FileSubmission,
+	sendFileEdit,
+} from "./submission";
 
 type Batches = Pick<ReturnType<typeof createDraftBatches>, "read">;
 type State = NonNullable<Awaited<ReturnType<typeof draftHandoffState>>>;
@@ -364,6 +371,28 @@ export function createDraftHandoff(
 		const initial = validate(state, now());
 		if ("reason" in initial) return stop(initial);
 		const { request, urls } = initial;
+		const nano = member.live.nano;
+		const unconfirmed = { reason: "continuation-unconfirmed" } as const;
+		const receiptDeadline = Math.min(...state.slots.map((s) => s.expires_at ?? Infinity));
+		let send = initial.send;
+		if (!!nano !== state.binding.startsWith(nanoBindingPrefix)) return stop(unconfirmed);
+		if (nano) {
+			if (nano.id !== job || !shutdown) return stop(unconfirmed);
+			const refused = await nano.preflight(shutdown, receiptDeadline);
+			if (refused) {
+				const time = now();
+				if (refused.reason === "continuation-unconfirmed" && time >= receiptDeadline) {
+					const expired = validate(state, time);
+					if ("reason" in expired) return stop(expired);
+				}
+				return stop(refused);
+			}
+		}
+
+		// A sibling can force a fresh pin. All pins share one model deadline.
+		const modelUntil = nano ? now() + submitTimeoutMs : Infinity;
+		const monotonicUntil = nano ? performance.now() + submitTimeoutMs : Infinity;
+		const waitUntil = Math.min(modelUntil, receiptDeadline);
 		// A sharing-only member has no grant. Read outside the send lock and
 		// commit the observation only if this member wins the final boundary.
 		let before: { balance: string; at: number } | undefined;
@@ -376,16 +405,12 @@ export function createDraftHandoff(
 			if (starting !== null) before = { balance: starting, at: now() };
 		}
 		if (!(await attempts.canPrepare(job)) || interrupted()) return stop({ reason: "interrupted" });
-		let read: Awaited<ReturnType<typeof pin>>;
-		try {
-			read = await pin(request.url, 30_000);
-		} catch {
-			return stop({ reason: "destination" });
-		}
 		// The database lease serializes retirement through transport handoff.
 		// Expiry, shutdown and memory eviction can still win after the durable marker.
-		const guard = guardFilePost<Stop>(read, () => {
+		let eligible = nano?.canWait;
+		const check = (): Stop | undefined => {
 			if (interrupted()) return { reason: "interrupted" };
+			if (eligible && !eligible()) return unconfirmed;
 			const time = now();
 			for (const slot of state.slots) {
 				if (slot.expires_at !== null && time >= slot.expires_at)
@@ -402,65 +427,93 @@ export function createDraftHandoff(
 				)
 					return { ...unusable, slot: slot.position };
 			}
-		});
+			if (nano && (time >= modelUntil || performance.now() >= monotonicUntil)) return unconfirmed;
+		};
 		let withdrawn = false;
 		let restoreBinding: Awaited<ReturnType<typeof sealInputHandoff>>;
-		const handoff = await fileSendBoundary<Submission, Stop>(
-			db,
-			provider,
-			"edit",
-			now,
-			async (tx, time) => {
-				const current = await draftHandoffState(tx, owner, job);
-				if (!current) return { reason: "interrupted" };
-				const checked = validate(current, time);
-				if ("reason" in checked) return checked;
-				if (canonicalJson(request) !== canonicalJson(checked.request)) return unusable;
-				const signer = await handoffSigner(tx, current);
-				if (
-					signer === undefined ||
-					!(await startDraftHandoff(
+		const attempt = async () => {
+			if (nano) {
+				const stop = check();
+				if (stop) return { stop };
+			}
+			let read: Awaited<ReturnType<typeof pin>>;
+			try {
+				// The handoff deadline gates sending. A prior wait must not cut short the reply.
+				read = await pin(request.url, submitTimeoutMs);
+			} catch {
+				return { stop: (nano && check()) ?? ({ reason: "destination" } as const) };
+			}
+			const guard = guardFilePost<Stop>(read, check);
+			return fileSendBoundary<Submission, Stop | NanoReadWait>(
+				db,
+				provider,
+				"edit",
+				now,
+				async (tx, time) => {
+					const current = await draftHandoffState(tx, owner, job);
+					if (!current) return { reason: "interrupted" };
+					const checked = validate(current, time);
+					if ("reason" in checked) return checked;
+					if (canonicalJson(request) !== canonicalJson(checked.request)) return unusable;
+					if (nano) {
+						const final = await nano.request(tx, checked.urls, checked.request, key);
+						if (!final) return unconfirmed;
+						if ("reason" in final) return final;
+						eligible = nano.valid;
+						send = (key, read, { edit = sendFileEdit }) => edit("toapis", key, final, read);
+					}
+					const signer = await handoffSigner(tx, current);
+					if (
+						signer === undefined ||
+						!(await startDraftHandoff(
+							tx,
+							owner,
+							job,
+							time,
+							before,
+							extensionEnabled(db),
+							current.operation === "video-extension" ? checked.urls[0] : undefined,
+						))
+					)
+						return { reason: "interrupted" };
+					restoreBinding = await sealInputHandoff(
 						tx,
-						owner,
 						job,
-						time,
-						before,
-						extensionEnabled(db),
-						current.operation === "video-extension" ? checked.urls[0] : undefined,
-					))
-				)
-					return { reason: "interrupted" };
-				restoreBinding = await sealInputHandoff(
-					tx,
-					job,
-					current,
-					checked.request,
-					checked.urls,
-					signer,
-					member.live.video === "toapis" ? member.live.save : undefined,
-				);
-			},
-			// Enter the adapter synchronously under the fence. Even a synchronous
-			// throw can lose an acknowledgement and must never reopen the claim.
-			async () => initial.send(key, guard.read, senders),
-			{
-				check: guard.check,
-				undo: async (tx, time) => {
-					await restoreBinding?.(tx);
-					withdrawn = await stopDraftHandoff(
-						tx,
-						owner,
-						job,
-						now(),
-						guard.check() ?? { reason: "interrupted" },
-						{
-							at: time,
-							extensionContract: state.operation === "video-extension" ? state.contract : null,
-						},
+						current,
+						checked.request,
+						checked.urls,
+						signer,
+						member.live.video === "toapis" ? member.live.save : undefined,
 					);
 				},
-			},
-		);
+				// Enter the adapter synchronously under the fence. Even a synchronous
+				// throw can lose an acknowledgement and must never reopen the claim.
+				async () => send(key, guard.read, senders),
+				{
+					check: guard.check,
+					undo: async (tx, time) => {
+						await restoreBinding?.(tx);
+						withdrawn = await stopDraftHandoff(
+							tx,
+							owner,
+							job,
+							now(),
+							guard.check() ?? { reason: "interrupted" },
+							{
+								at: time,
+								extensionContract: state.operation === "video-extension" ? state.contract : null,
+							},
+						);
+					},
+				},
+			);
+		};
+		let handoff = await attempt();
+		while (handoff.stop?.reason === "parent-read") {
+			if (!(await awaitNanoRead(handoff.stop, now, shutdown, waitUntil)) || now() >= waitUntil)
+				return stop(check() ?? unconfirmed);
+			handoff = await attempt();
+		}
 		if (handoff.stop) return withdrawn ? jobs.get(job) : stop(handoff.stop);
 		const result = await handoff.receipt.catch(() => ({ kind: "unknown" }) as const);
 		const until =

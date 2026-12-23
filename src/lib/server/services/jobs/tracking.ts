@@ -77,7 +77,7 @@ import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { isSeedanceTrialTarget, videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { wanStatusProfile } from "../queue/contracts/wan-input";
 import type { NanoClaim, NanoContext } from "../queue/nano-continuation";
-import { dispatchNano } from "../queue/nano-dispatch";
+import { checkNanoParent, dispatchNano, type NanoGrant } from "../queue/nano-dispatch";
 import {
 	isOriginalVideoId,
 	isSharedOriginal,
@@ -254,7 +254,17 @@ export function createJobTracking(
 	let closed = false;
 	// close() ends every dispatch sleep at once. Each sender checks `closed` after waking.
 	const shutdown = Promise.withResolvers<void>();
-	const pause = (delay: number) => Promise.race([sleep(delay), shutdown.promise]);
+	function pause(delay: number, signal?: AbortSignal) {
+		if (!signal) return Promise.race([sleep(delay), shutdown.promise]);
+		// The file queue can close before Jobs. Wake without waiting out parent read spacing.
+		if (signal.aborted) return Promise.resolve();
+		const stopped = Promise.withResolvers<void>();
+		const wake = () => stopped.resolve();
+		signal.addEventListener("abort", wake, { once: true });
+		return Promise.race([sleep(delay), stopped.promise]).finally(() =>
+			signal.removeEventListener("abort", wake),
+		);
+	}
 
 	/** No automatic read now: the job is in a pause between spans, or its reads have ended (G13e). */
 	function ended(job: ImageJob) {
@@ -1319,6 +1329,22 @@ export function createJobTracking(
 					reserved(started);
 					await send(sent, id, provider, key, wire, 1, provider === "poyo", undefined, check);
 				}),
+			),
+		checkNano: (grant: NanoGrant, deadline: number, signal: AbortSignal) =>
+			supervise(
+				checkNanoParent(
+					installation,
+					now,
+					grant,
+					{
+						api: adapters.toapis.image,
+						holdQuery,
+						random,
+						wait: pause,
+						signal: AbortSignal.any([signal, stopCapture.signal]),
+					},
+					deadline,
+				),
 			),
 		dispatchNano: (context: NanoContext, claim: NanoClaim) =>
 			supervise(

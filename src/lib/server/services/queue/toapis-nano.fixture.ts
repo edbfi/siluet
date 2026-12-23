@@ -19,6 +19,8 @@ export async function nanoHarness(model: string, rejection?: string) {
 	const posts: unknown[] = [];
 	const downloads: string[] = [];
 	const reads: string[] = [];
+	let onRead: (() => Promise<Response | undefined>) | undefined;
+	let onSleep: ((ms: number) => Promise<void>) | undefined;
 	let outcome: "rejection" | "uncertain" | "throttle" | "expiry" | "download" | undefined;
 	const clock = () => now;
 	const feeds: PricingFeeds = {};
@@ -44,6 +46,7 @@ export async function nanoHarness(model: string, rejection?: string) {
 			random: () => 0,
 			scheduleRead: () => () => {},
 			sleep: async (ms) => {
+				if (onSleep) return onSleep(ms);
 				now += ms;
 			},
 			onDelivery: (id, delivery) => saves.deliver(id, delivery),
@@ -75,6 +78,8 @@ export async function nanoHarness(model: string, rejection?: string) {
 				if (!id) throw Error("Missing task");
 				reads.push(id);
 				expect(url).toBe(`https://api.toapis.com/v1/images/generations/${id}`);
+				const override = await onRead?.();
+				if (override) return override;
 				return Response.json({
 					id,
 					model,
@@ -132,6 +137,9 @@ export async function nanoHarness(model: string, rejection?: string) {
 		feeds,
 		loadFeeds,
 		overview: () => runtime.jobs.overview(),
+		get checkNano() {
+			return runtime.jobs.checkNano;
+		},
 		nanoTarget: (id: string) => runtime.jobs.nanoTarget(id),
 		runAgainTarget: (studio: "image" | "video", id: string, slot?: number) =>
 			runtime.jobs.runAgainTarget(studio, id, slot),
@@ -139,6 +147,12 @@ export async function nanoHarness(model: string, rejection?: string) {
 		posts,
 		downloads,
 		reads,
+		onSleep: (fn: typeof onSleep) => {
+			onSleep = fn;
+		},
+		onRead: (fn: typeof onRead) => {
+			onRead = fn;
+		},
 		outcome: (mode: typeof outcome) => {
 			outcome = mode;
 		},
