@@ -54,7 +54,7 @@ export function draftAttempts(
 			marker = undefined;
 			deadline = Infinity;
 		},
-		continuationLost: (at?: number) => nano && !nano.valid(at),
+		continuationLost: (at?: number) => nano && !(marker ? nano.valid(at) : nano.canWait(at)),
 		expired(at: number) {
 			return at >= deadline;
 		},

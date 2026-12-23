@@ -381,7 +381,7 @@ export function createDraftHandoff(
 			const refused = await nano.preflight(shutdown, receiptDeadline);
 			if (refused) {
 				const time = now();
-				if (time >= receiptDeadline) {
+				if (refused.reason === "continuation-unconfirmed" && time >= receiptDeadline) {
 					const expired = validate(state, time);
 					if ("reason" in expired) return stop(expired);
 				}
@@ -403,9 +403,10 @@ export function createDraftHandoff(
 		if (!(await attempts.canPrepare(job)) || interrupted()) return stop({ reason: "interrupted" });
 		// The database lease serializes retirement through transport handoff.
 		// Expiry, shutdown and memory eviction can still win after the durable marker.
+		let eligible = nano?.canWait;
 		const check = (): Stop | undefined => {
 			if (interrupted()) return { reason: "interrupted" };
-			if (nano && !nano.valid()) return unconfirmed;
+			if (eligible && !eligible()) return unconfirmed;
 			const time = now();
 			for (const slot of state.slots) {
 				if (slot.expires_at !== null && time >= slot.expires_at)
@@ -449,6 +450,7 @@ export function createDraftHandoff(
 						const final = await nano.request(tx, checked.urls, checked.request, key);
 						if (!final) return unconfirmed;
 						if ("reason" in final) return final;
+						eligible = nano.valid;
 						send = (key, read, { edit = sendFileEdit }) => edit("toapis", key, final, read);
 					}
 					const signer = await handoffSigner(tx, current);

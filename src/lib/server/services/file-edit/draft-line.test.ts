@@ -541,6 +541,7 @@ test("a pending parent read holds no buffer and lets a Poyo upload finish", asyn
 				...item.live,
 				nano: {
 					id,
+					canWait: () => true,
 					valid: () => true,
 					claim: async () => false,
 					allowed: async () => false,

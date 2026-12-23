@@ -288,6 +288,7 @@ export async function uploadWithRetries(
 			.pin(endpoint, { bounds, facts, now, signal: ctx.signal })
 			.catch((error: unknown) => error);
 		if (!isTransport(read)) {
+			if (ctx.closing()) return stop(interrupted(), facts, null, "shutdown");
 			if (copy?.continuationLost()) return lost();
 			const dns =
 				(read instanceof UploadTransportError && read.failure === "dns") || facts.failure === "dns";
@@ -323,13 +324,12 @@ export async function uploadWithRetries(
 		}
 		const disk = bytes instanceof Uint8Array ? undefined : bytes;
 		// 3. The send boundary rechecks the hold, cooldown and window under the lock.
-		const guard = guardFilePost(read, (): BoundaryStop | undefined =>
-			copy?.continuationLost()
-				? { reason: "continuation-unconfirmed" }
-				: ctx.closing() || copy?.expired(now())
-					? { reason: "interrupted" }
-					: (ctx.expired() ?? (now() >= capAt ? { reason: "limit" } : undefined)),
-		);
+		const guard = guardFilePost(read, (): BoundaryStop | undefined => {
+			if (ctx.closing()) return { reason: "interrupted" };
+			if (copy?.continuationLost()) return { reason: "continuation-unconfirmed" };
+			if (copy?.expired(now())) return { reason: "interrupted" };
+			return ctx.expired() ?? (now() >= capAt ? { reason: "limit" } : undefined);
+		});
 		let windowStart: number | null = null;
 		let attemptStart = 0;
 		let bytesRead = 0;

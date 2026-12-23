@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../../../shared/activity/activity";
 import { toapisImageUrl } from "../../../../shared/image-studio/toapis-derived";
-import { accessQueues, inventoryFreshMs, isFresh } from "../../../../shared/providers/inventory";
+import { accessQueues, isFresh } from "../../../../shared/providers/inventory";
 import type { InstallationTransaction } from "../../../db/installation";
 import { nanoBindingPrefix } from "../../../db/nano-continuation";
 import { availableReviewSignerIn } from "../../../db/review-signature";
@@ -71,14 +71,11 @@ export function nanoFileAdmission(
 		let currentKey: string | undefined;
 		let deadline = 0;
 		let listedAt: number | undefined;
-		const valid = (time = now()) => {
-			return (
-				listedAt !== undefined &&
-				isFresh(listedAt, time) &&
-				time < deadline &&
-				!!currentNanoEvidence()
-			);
-		};
+		// Settings can refresh the listing while a transfer waits. Check the
+		// current listing in the transaction, then guard it through the POST.
+		const canWait = (time = now()) => time < deadline && !!currentNanoEvidence();
+		const valid = (time = now()) =>
+			listedAt !== undefined && isFresh(listedAt, time) && canWait(time);
 		async function eligible(tx: InstallationTransaction) {
 			const grant = await local(tx, live);
 			if (
@@ -105,7 +102,7 @@ export function nanoFileAdmission(
 					...grant,
 					listedAt,
 					current,
-					reader: pendingNanoRead(grant.parent, listedAt + inventoryFreshMs),
+					reader: pendingNanoRead(grant.parent),
 				};
 		}
 		async function active(tx: InstallationTransaction, purpose?: "granted-upload") {
@@ -129,6 +126,7 @@ export function nanoFileAdmission(
 		}
 		return {
 			id,
+			canWait,
 			valid,
 			async claim(
 				tx: InstallationTransaction,
