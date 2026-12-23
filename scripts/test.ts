@@ -280,6 +280,7 @@ export type Options = {
  * Runs the batches, `workers` at a time. `stop` forwards a signal, or SIGKILL when `force`, to
  * each running batch's process tree and starts nothing new. If spawning or logging a batch
  * throws, the run stops the same way and `done` rejects once every child has exited.
+ * The runner removes its `scratch` directory before `done` settles.
  */
 export function runBatches({ cwd, batches, workers, print = write, env = process.env }: Options) {
 	const scratch = mkdtempSync(join(tmpdir(), "siluet-test-"));
@@ -376,7 +377,7 @@ export function runBatches({ cwd, batches, workers, print = write, env = process
 		stopped = signal;
 		kill(force ? "SIGKILL" : signal);
 	};
-	return { done, stop };
+	return { done, stop, scratch };
 }
 
 type Sink = (text: string) => void;
