@@ -12,6 +12,7 @@ import { toapisVideoUploadUrl } from "../../../../providers/toapis/upload";
 import type { extensionEvidence } from "../../../../providers/toapis/video/extension-evidence";
 import { measuredExtension, reviewExtensionSource } from "../../../media-staging/extension-stage";
 import { bodySnapshot } from "../../../prompts/snapshot";
+import { claimSigner } from "../../../queue/contracts/sealed-input";
 import {
 	authenticExtensionMember,
 	extensionBindingPrefix,
@@ -203,6 +204,10 @@ export function createExtensionQueue(
 			live,
 			lookup,
 			replay,
+			signer: (trx) =>
+				claimSigner(trx, mac, true, (sign) =>
+					videoReviewTokens(sign).videoSignature(id, terms, editor, live),
+				),
 			send: live,
 			claimed: live.handles,
 			uploads: [1],

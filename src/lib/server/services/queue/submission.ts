@@ -49,6 +49,7 @@ import {
 	originalLayerBinding,
 	originalSetBinding,
 } from "./contracts/original-claim";
+import { claimSigner, type Sign, signingKeyRefusal } from "./contracts/sealed-input";
 import { authenticTrialReplay } from "./contracts/single-claim";
 import {
 	type DerivedLiveRequest,
@@ -135,12 +136,10 @@ export async function createSubmissionQueue(
 		typeof dispatcher === "function"
 			? { dispatch: dispatcher, dispatchBatch: undefined }
 			: dispatcher;
-	const { signature, reviewTerms, digest, derivedSignature, derivedTerms } = reviewBinding(
+	const bindWith = (sign: Sign) =>
+		reviewBinding(sign, discloseEdit, discloseZImage, manualPins, captureLimits);
+	const { signature, reviewTerms, digest, derivedSignature, derivedTerms } = bindWith(
 		await reviewSigner(installation),
-		discloseEdit,
-		discloseZImage,
-		manualPins,
-		captureLimits,
 	);
 	const members = createQueueDrafts(installation, digest, drafts, now);
 	const listingUnavailable = (access: ModelAccess | null) =>
@@ -375,13 +374,17 @@ export async function createSubmissionQueue(
 					resolveDerived(live, rows, contracts, manualPins)?.row.contract !== row.contract
 				)
 					return stale;
+				const signer = await claimSigner(tx, digest, !!reviewed.original, (sign) =>
+					bindWith(sign).derivedSignature(id, terms, owner, live),
+				);
+				if (!signer) return signingKeyRefusal;
 				const storedBinding = reviewed.original
 					? positioned
 						? originalLayerBinding(binding)
 						: originalSetBinding(binding)
 					: binding;
 				const contract = reviewed.original
-					? originalClaim(digest, id, saved.revision, storedBinding, reviewed.original)
+					? originalClaim(signer, id, saved.revision, storedBinding, reviewed.original)
 					: positioned
 						? JSON.stringify(positioned)
 						: imageJobContract(
@@ -564,6 +567,7 @@ export async function createSubmissionQueue(
 				)
 					return stale;
 				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
+				let signer = digest;
 				if (batch) {
 					if (!dispatchBatch || live.entry.modelId !== "seedream-5.5") return invalid;
 					await tx.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,accepted_unknown,model,operation,
@@ -574,10 +578,15 @@ export async function createSubmissionQueue(
 					const until = await nextProviderStart(tx, provider, "submit", time);
 					if (listingUnavailable(access)) return stale;
 					if (until > time) return { error: "cooldown" as const, until };
+					const current = await claimSigner(tx, digest, !!reviewed.original, (sign) =>
+						bindWith(sign).signature(id, terms, owner, live),
+					);
+					if (!current) return signingKeyRefusal;
+					signer = current;
 					// A Poyo.ai image job recovers from its stored contract; ToAPIs keeps the shipped path.
 					const storedBinding = reviewed.original ? originalBinding(binding) : binding;
 					const contract = reviewed.original
-						? originalClaim(digest, id, saved.revision, storedBinding, reviewed.original)
+						? originalClaim(signer, id, saved.revision, storedBinding, reviewed.original)
 						: provider === "poyo"
 							? imageJobContract(
 									live.entry.key,
@@ -593,7 +602,7 @@ export async function createSubmissionQueue(
 					listedAt: access?.checkedAt ?? undefined,
 					proof: production
 						? dispatchProof(
-								digest,
+								signer,
 								{
 									id,
 									revision: saved.revision,

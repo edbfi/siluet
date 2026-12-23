@@ -7,7 +7,7 @@ import {
 	undoFileEdit,
 } from "../../db/file-attempt";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
-import { sealInputHandoff } from "../../db/input-handoff";
+import { handoffSigner, sealInputHandoff } from "../../db/input-handoff";
 import type { Installation } from "../../db/installation";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import type { Submission } from "../../providers/image-job";
@@ -333,7 +333,8 @@ export function fileDispatcher(
 			"edit",
 			now,
 			async (tx, time) => {
-				if (closing() || !(await startFileEdit(tx, id, owner, time)))
+				const signer = await handoffSigner(tx, ready);
+				if (signer === undefined || closing() || !(await startFileEdit(tx, id, owner, time)))
 					return { reason: "interrupted" } as const;
 				restoreBinding = await sealInputHandoff(
 					tx,
@@ -341,6 +342,7 @@ export function fileDispatcher(
 					ready,
 					submission.request,
 					urls,
+					signer,
 					live.video === "toapis" ? live.save : undefined,
 				);
 			},

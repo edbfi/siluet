@@ -7,8 +7,8 @@ import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { isPoyoHailuoStart } from "../../../../shared/video-studio/poyo-hailuo";
+import type { InstallationTransaction } from "../../../db/installation";
 import { inventoryAccess } from "../../../db/inventory-store";
-import { availableReviewSignerIn } from "../../../db/review-signature";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { isVeoImage } from "../../../providers/poyo/catalog/video/schemas";
 import { reviewManualProblem } from "../../../providers/poyo/review-manuals";
@@ -20,7 +20,7 @@ import {
 	d4Blocked,
 	requiresAcknowledgement,
 } from "../../queue/acknowledgement";
-import { isPoyoInput } from "../../queue/contracts/poyo-input";
+import { claimSigner, sealsInput } from "../../queue/contracts/sealed-input";
 import { type DerivedVideoRows, derivedVideoRows } from "../../queue/derived-video";
 import { derivedVideoWording } from "../../queue/derived-video/review";
 import { parseReviewToken } from "../acceptance";
@@ -172,7 +172,12 @@ export function createVideoFileQueue(
 			return invalid;
 		const proof = verifyPending(scope, live.slots, categories);
 		if (proof?.error) return proof;
-		const claim = { proof, id, terms, binding, live, lookup, replay };
+		// The upload comes before the seal, so a lost key must be refused here and not at the handoff.
+		const signer = (trx: InstallationTransaction) =>
+			claimSigner(trx, mac, sealsInput(live.key), (sign) =>
+				videoReviewTokens(sign).videoSignature(id, terms, scope, live),
+			);
+		const claim = { proof, id, terms, binding, live, lookup, replay, signer };
 		if ("mp4" in live) {
 			return admit(scope, {
 				...claim,
@@ -238,14 +243,6 @@ export function createVideoFileQueue(
 						const record = await trx.get<PoyoVideoAccess>(poyoAccessQuery);
 						if (!record || record.revision !== revision) return { refused: stale() };
 						if (videoBlockers(row, body, record).length) return { refused: stale() };
-						if (isPoyoInput(row.key)) {
-							const signer = await availableReviewSignerIn(trx);
-							if (
-								!signer ||
-								videoReviewTokens(signer).videoSignature(id, terms, scope, live) !== expected
-							)
-								return { refused: invalid };
-						}
 						const tier = shapeTier(row, body.input, live);
 						if (tier === "invalid") return { refused: invalid };
 						const shape = tier ? stagedFrameRefusal(row, body.input, tier, live, modes) : null;

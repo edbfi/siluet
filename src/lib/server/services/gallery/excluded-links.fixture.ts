@@ -50,6 +50,8 @@ export const guardedOperations = {
 	"ToAPIs edit": seedanceEditOperation.key,
 } as const;
 export type GuardedOperation = keyof typeof guardedOperations;
+export type VideoKey =
+	Parameters<typeof derivedVideoRows.row>[0] | typeof seedanceEditOperation.key;
 /** These share the records above but send no input, so no result can lead back to one. */
 export const textOperations = ["ToAPIs Wan 2.6 text", "ToAPIs HappyWan text"] as const;
 
@@ -61,6 +63,7 @@ export const clipOperations = [
 ] as const;
 
 export const input = "https://inputs.example.com/a.png?sig=input";
+const secondFrame = "https://inputs.example.com/end.png?sig=input";
 /** The links each clip operation sends. The last one is a clip, or a file sent as a sound. */
 export const clipInputs = {
 	"ToAPIs Mini clips": [
@@ -83,14 +86,22 @@ const exclusionWrites = {
 
 /** A claimed job whose provider and result host are scripted. Restart keeps the installation. */
 export async function guardedJob(
-	name: GuardedOperation,
+	/** A named operation, or the key of any other one people can queue by link. */
+	name: GuardedOperation | VideoKey,
 	backoff: readonly [number, number] = [0, 0],
-	/** A change between Review and Queue. A refused claim then throws what it left behind. */
-	beforeClaim?: string,
+	/**
+	 * SQL to run between Review and Queue, before the claimed request is sent, or while it is. A
+	 * refused claim throws its answer with what it left behind.
+	 */
+	{
+		beforeClaim,
+		beforeSend,
+		duringSend,
+	}: { beforeClaim?: string; beforeSend?: string; duringSend?: string } = {},
 	/** Media beyond the operation's own frames or references. */
 	extra: Partial<DerivedVideoDraft> = {},
 ) {
-	const key = guardedOperations[name];
+	const key: VideoKey = typeof name === "string" ? guardedOperations[name] : name;
 	let now = Date.parse(poyo.confirmedAt);
 	const directory = await createOwnerDirectory();
 	let installation = await openRuntimeInstallation(directory);
@@ -108,6 +119,7 @@ export async function guardedJob(
 		"happywan",
 		"seedance-2-mini",
 		"seedance-2-5",
+		...(key.provider === "toapis" ? [key.model] : []),
 	]);
 
 	async function open() {
@@ -121,6 +133,7 @@ export async function guardedJob(
 					return Response.json({ code: 200, data: { credits_amount: 10 } });
 				const post = init.method === "POST";
 				if (post) posts.push(JSON.parse(String(init.body)));
+				if (post && duringSend) await installation.use((db) => db.run(sql.raw(duringSend)));
 				const { model, client_business_id } = posts[0];
 				if (key.provider === "poyo")
 					return Response.json({
@@ -137,7 +150,8 @@ export async function guardedJob(
 					});
 				return Response.json({
 					id: taskId,
-					object: "generation.task",
+					// Gemini Omni acknowledges a request as a video.
+					object: post && String(model).startsWith("gemini-omni") ? "video" : "generation.task",
 					model,
 					...(client_business_id !== undefined && { client_business_id }),
 					status: post ? "queued" : "completed",
@@ -184,6 +198,10 @@ export async function guardedJob(
 		await runtime.autoSave.close();
 	}
 
+	const send = async (...sent: Parameters<typeof runtime.jobs.dispatchVideo>) => {
+		if (beforeSend) await installation.use((db) => db.run(sql.raw(beforeSend)));
+		await runtime.jobs.dispatchVideo(...sent);
+	};
 	const change = async () => {
 		if (beforeClaim) await installation.use((db) => db.run(sql.raw(beforeClaim)));
 	};
@@ -201,7 +219,7 @@ export async function guardedJob(
 			createDerivedVideoQueue(
 				installation,
 				createVideoAccess(installation, providerStore(installation)),
-				(...sent) => runtime.jobs.dispatchVideo(...sent),
+				send,
 				{
 					now: () => now,
 					rows,
@@ -209,15 +227,23 @@ export async function guardedJob(
 				},
 			);
 		const queue = await openQueue();
-		const sent = name in clipInputs ? clipInputs[name as keyof typeof clipInputs] : [input];
+		const sent =
+			typeof name === "string" && name in clipInputs
+				? clipInputs[name as keyof typeof clipInputs]
+				: [input];
 		const sound = key.operation === "multimodal-reference-to-video";
 		const value = {
 			operationKey: key,
 			draft: {
 				...createDerivedVideoDraft(
 					row,
-					"A calm sea",
-					row.frames?.map(() => input),
+					// Kling v3 Omni requires a prompt that names each image.
+					key.model === "kling-v3-omni"
+						? row.frames?.length === 2
+							? "From <<<image_1>>> to <<<image_2>>>"
+							: "Follow <<<image_1>>>"
+						: "A calm sea",
+					row.frames?.map((_, i) => (i ? secondFrame : input)),
 					row.references && sent.slice(0, sound ? -1 : undefined),
 				),
 				...(sound && { referenceAudio: sent.at(-1) }),
@@ -264,7 +290,7 @@ export async function guardedJob(
 			createVideoQueue(
 				installation,
 				createVideoAccess(installation, providerStore(installation)),
-				(...sent) => runtime.jobs.dispatchVideo(...sent),
+				send,
 				async () => ({}),
 				() => now,
 			);
@@ -298,8 +324,11 @@ export async function guardedJob(
 
 	return {
 		id,
-		transfers,
+		/** The task that every accepted request gets. */
+		taskId,
+		/** Generation requests that were sent. */
 		posts,
+		transfers,
 		/** What the Queue for links reviewed. The edit has another Review. */
 		get reviewed() {
 			if (!("reviewAgain" in claimed)) throw new Error("No such review.");

@@ -486,6 +486,63 @@ test("video Queue and Retry explain shutdown, and a lost response still replays 
 	}
 });
 
+test("a retry refused for a changed signing key drops the request and keeps only a newer Review", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const cache = await createOwnerDirectory();
+	const counts = { posts: 0 };
+	const fixture = poyoFixtures(new Uint8Array(0), counts);
+	const refused = "Nothing was sent. Restart Siluet.";
+	let server: Studio | undefined;
+	try {
+		await writeReviewPricing(cache, 0, undefined, { "h3-max": h3Rate });
+		server = await startStudio(directory, "0", false, { ...fixture.env, XDG_CACHE_HOME: cache });
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video?model=h3-max`);
+		// H3 Max opens at 1080p (G16), which has no published rate; this test quotes 768p.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
+		const promptField = page.getByRole("textbox", { name: "Prompt" });
+		const review = page.getByRole("button", { name: "Review request" });
+		const consent = page.getByRole("checkbox", { name: /I accept/ });
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		let lost = true;
+		await page.route("**/video/queue", (route) => {
+			lost = !lost;
+			return lost
+				? route.fulfill({ status: 503, json: { error: "signing-key", refused } })
+				: route.abort("failed");
+		});
+		for (const newer of [false, true]) {
+			await promptField.fill(prompt);
+			await review.press("Enter");
+			await consent.check();
+			await queue.press("Enter");
+			await expect(page.getByText(/Queue response was interrupted/)).toBeVisible();
+			if (newer) {
+				await promptField.fill("A newer request.");
+				await review.press("Enter");
+				await expect(page.getByText("Request reviewed.")).toBeVisible();
+				await consent.check();
+			}
+			await retry.press("Enter");
+			await expect(reviewStatus(page)).toHaveText(refused);
+			await expect(retry).toHaveCount(0);
+			if (newer) await expect(queue).toBeEnabled();
+			else await expect(queue).toHaveCount(0);
+		}
+		await expect(consent).toBeChecked();
+		expect(counts.posts).toBe(0);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+		await rm(cache, { recursive: true, force: true });
+	}
+});
+
 test("a refused retry of a request that never arrived keeps the newer Review", async ({ page }) => {
 	test.setTimeout(60_000);
 	const directory = await createOwnerDirectory();

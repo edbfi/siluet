@@ -500,9 +500,12 @@ export async function skipImageSend(
 	reason: NonNullable<ImageJob["skipped"]>,
 	now: number,
 	until: number | null,
+	/** Only while the job's dispatch is the one that started then, or, for null, has not started. */
+	started?: number | null,
 ) {
 	await tx.run(sql`UPDATE image_job SET state='rejected',skipped=${reason},updated_at=${now},phase_changed_at=${now},retry_at=${until},
-		submission_recorded_at=${now},wallet_open=0,retry_state=NULL WHERE id=${id} AND file_phase IS NULL AND state='submitting' AND submission_recorded_at IS NULL`);
+		submission_recorded_at=${now},wallet_open=0,retry_state=NULL WHERE id=${id} AND file_phase IS NULL AND state='submitting' AND submission_recorded_at IS NULL
+		AND ${started === undefined ? sql`1` : sql`dispatch_started_at IS ${started}`}`);
 }
 
 type DispatchCheck = (tx: InstallationTransaction) => Promise<boolean | { interruptedAt: number }>;

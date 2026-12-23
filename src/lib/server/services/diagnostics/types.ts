@@ -67,6 +67,7 @@ const uploadDetail = {
 		"authorization",
 		"quota",
 		"shutdown",
+		"interrupted",
 		"expired",
 		"cancelled",
 		"stage-changed",

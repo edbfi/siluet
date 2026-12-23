@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../../../shared/providers/connections";
 import type { ImageJob } from "../../../db/image-job-store";
 import type { InstallationTransaction } from "../../../db/installation";
-import { reviewSignerIn } from "../../../db/review-signature";
+import { availableReviewSignerIn, type reviewSignerIn } from "../../../db/review-signature";
 import type { ReviewedImageRequest } from "../../../providers/image-job";
 import type { CaptureBudget } from "../../gallery/capture";
 import {
@@ -60,10 +60,11 @@ export function imageDispatchCheck(
 			job.task_id !== null
 		)
 			return false;
-		const signer = () => reviewSignerIn(tx);
-		if (!isProductionSeedream(id)) return !proof && permitsTrialDispatch(job, limits, signer);
+		const sign = await availableReviewSignerIn(tx);
+		if (!sign) return false;
+		if (!isProductionSeedream(id))
+			return !proof && permitsTrialDispatch(job, limits, async () => sign);
 		if (!proof) return false;
-		const sign = await signer();
 		return (
 			proof === dispatchProof(sign, job, key, request) &&
 			authenticSeedreamClaim(job, async () => sign)

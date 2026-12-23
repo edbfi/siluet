@@ -751,8 +751,7 @@ test.each([
 				return sendFileVideo(...args);
 			},
 		});
-		if (outcome === "no signer" || outcome === "failed write")
-			await expect(run(share)).rejects.toThrow();
+		if (outcome === "failed write") await expect(run(share)).rejects.toThrow();
 		else await run(share);
 		const row = await jobs().get("share");
 		expect(row?.contract).toBe(opening.contract);
@@ -785,7 +784,7 @@ test.each([
 		} else {
 			expect(row).toMatchObject({
 				binding: accepted,
-				file_phase: outcome === "expire" ? "unsent" : "waiting",
+				file_phase: outcome === "failed write" ? "waiting" : "unsent",
 			});
 			expect(posts).toEqual([]);
 			expect(await assigned("share")).toMatchObject([{ used: 0 }]);
@@ -832,7 +831,7 @@ test.each([
 			"changed business": sql`business_id='other'`,
 			"no terms": sql`video_terms=NULL`,
 		};
-		const refused = outcome !== "sent" && outcome !== "expire";
+		const refused = !["sent", "expire", "no signer"].includes(outcome);
 		if (outcome in changes)
 			await write((tx) =>
 				tx.run(

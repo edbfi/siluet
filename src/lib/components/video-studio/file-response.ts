@@ -38,7 +38,7 @@ export function frameHold(
 			retry ? "Retry" : queue ? "Queue this Review again" : "Review again",
 		);
 	return status === 503
-		? fileUnavailableMessage(answer?.error, retry ? "Retry" : queue ? "Queue" : "Review")
+		? fileUnavailableMessage(answer, retry ? "Retry" : queue ? "Queue" : "Review")
 		: null;
 }
 

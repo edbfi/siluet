@@ -6,6 +6,7 @@ import type { CaptureBudget } from "../../gallery/capture";
 import { isProductionH3, isSharedOriginal } from "../review-signature";
 import type { VideoTarget } from "../video";
 import { hasOriginalClaim, permitsTrialDispatch } from "./original-claim";
+import { keepsSeal } from "./sealed-input";
 import { sharedClosed, sharedVersion } from "./shared-video-binding";
 import { validSharedClaim } from "./shared-video-claim";
 import { authenticH3Claim, type Signer } from "./single-claim";
@@ -54,7 +55,8 @@ export function videoDispatchCheck(
 	limits?: CaptureBudget,
 	proof?: string,
 ) {
-	return async (tx: Pick<InstallationTransaction, "get">) => {
+	// `sealed` also checks the seal of what the job sends. Never ask for it after the send.
+	return async (tx: Pick<InstallationTransaction, "get">, sealed = false) => {
 		const job = await tx.get<DispatchJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
 		if (!job || job.provider !== target.provider || sharedClosed(job)) return false;
 		const trial = isSeedanceTrialTarget(target);
@@ -64,7 +66,7 @@ export function videoDispatchCheck(
 			(job.batch_id !== null || (await tx.get(sql`SELECT 1 FROM draft_member WHERE job_id=${id}`)))
 		)
 			return false;
-		if (!hasOriginalClaim(job)) return !proof;
+		if (!hasOriginalClaim(job)) return !proof && (!sealed || keepsSeal(tx, job));
 		if (
 			(!isSharedOriginal(id) && target.provider !== "poyo") ||
 			job.video_terms === null ||

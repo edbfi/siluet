@@ -19,10 +19,10 @@ import { imagePollWindowMs, videoClaimWindowMs } from "../../../db/poll-windows"
 import { type PromptStorage, readPromptStorageIn } from "../../../db/prompt-storage";
 import { submitCooldown } from "../../../db/provider-gate";
 import type { providerStore } from "../../../db/provider-store";
-import { reviewSignerIn } from "../../../db/review-signature";
 import { StageError, type StageMode } from "../../media-staging/stages";
 import type { loadStudioPricingFeeds } from "../../pricing/studio-feeds";
 import type { PromptClaims } from "../../prompts/claims";
+import { signingKeyRefusal } from "../../queue/contracts/sealed-input";
 import { extensionClaim } from "../../queue/contracts/seedance-extension";
 import type { AcceptedComposer, FileScope } from "../draft-review";
 import { shapeRefusal } from "../image/references";
@@ -229,6 +229,11 @@ export function createFileClaim(
 				refused = dispatchFull;
 				return false;
 			}
+			const signer = await plan.signer?.(trx);
+			if (plan.signer && !signer) {
+				refused = signingKeyRefusal;
+				return false;
+			}
 			// The key must still pass the check this model needs: Seedream's for Poyo.ai's
 			// Seedream 5.5, a verified balance for every derived row and a fresh listing
 			// for ToAPIs.
@@ -241,9 +246,10 @@ export function createFileClaim(
 			let storedBinding = binding;
 			const quote = JSON.stringify(termsNow.quote);
 			if (extension) {
-				if (!editor || !video || !termsNow.extension || !termsNow.requiresConsent) return false;
+				if (!editor || !video || !signer || !termsNow.extension || !termsNow.requiresConsent)
+					return false;
 				const current = termsNow.extension;
-				const issued = extensionClaim(await reviewSignerIn(trx), current.key, current.evidence, {
+				const issued = extensionClaim(signer, current.key, current.evidence, {
 					id,
 					binding,
 					revision: saved.revision,

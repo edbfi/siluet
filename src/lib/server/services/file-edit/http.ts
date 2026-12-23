@@ -26,6 +26,7 @@ const statusFor = {
 	"dispatch-full": 503,
 	closing: 503,
 	unavailable: 503,
+	"signing-key": 503,
 	access: 409,
 	stale: 409,
 	changed: 409,

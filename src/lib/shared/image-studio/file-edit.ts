@@ -51,8 +51,12 @@ export const neutralFilename = (mime: StageDescriptor["mime"]) =>
 const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 
 /** Only a recognized refusal can confirm that this request sent nothing. */
-export function fileUnavailableMessage(error: unknown, action: "Queue" | "Retry" | "Review") {
-	switch (error) {
+export function fileUnavailableMessage(
+	/** `refused` is the server's own sentence about a claim that never became a job. */
+	answer: { error?: unknown; refused?: string } | null | undefined,
+	action: "Queue" | "Retry" | "Review",
+): string | null {
+	switch (answer?.error) {
 		case "dispatch-full":
 			return `All ${fileDispatchLimit} dispatch places are in use. Nothing sent. ${action === "Retry" ? "Retry" : `Try ${action} again`} when a place opens.`;
 		case "busy":
@@ -64,7 +68,7 @@ export function fileUnavailableMessage(error: unknown, action: "Queue" | "Retry"
 				? "Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then."
 				: "Siluet is shutting down · nothing sent. Review again after it restarts.";
 		default:
-			return null;
+			return answer?.refused ?? null;
 	}
 }
 

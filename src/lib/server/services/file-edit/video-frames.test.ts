@@ -1266,7 +1266,9 @@ describe("claim and dispatch", () => {
 			await installation.use((db) =>
 				db.run(sql`UPDATE image_review_key SET secret=${"c".repeat(64)}`),
 			);
-			expect(await runtime.files.frames.submit(scope, click)).toEqual({ error: "invalid" });
+			expect(await runtime.files.frames.submit(scope, click)).toMatchObject({
+				error: "signing-key",
+			});
 			expect([uploads, posts]).toEqual([0, 0]);
 		});
 
