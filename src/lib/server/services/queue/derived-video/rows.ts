@@ -71,6 +71,8 @@ import { videoDispositions } from "../../../providers/poyo/catalog/video/disposi
 import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video/happywan";
 import { isPoyoKling4, klingGenerationMatches } from "../../../providers/poyo/catalog/video/kling4";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
+import { textFrameIssuers } from "../../../providers/poyo/text-frame-calibrations";
+import { textFrameModel } from "../../../providers/poyo/text-frame-qualification";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { flashFrameBodyProblem } from "../../../providers/toapis/video/flash-frames";
 import { geminiFrameBodyProblem } from "../../../providers/toapis/video/gemini-omni";
@@ -109,6 +111,7 @@ import {
 } from "../../../providers/toapis/video-rows";
 import { isPoyoInput, poyoInputSeconds, poyoWireMatches } from "../contracts/poyo-input";
 import type { DerivedVideoRequest } from "./request";
+import { standardTextQualified } from "./standard-text";
 
 /** Where a derived video row and its pinned schemas come from: the current projection by default. */
 export type DerivedVideoRows = {
@@ -134,7 +137,11 @@ export const derivedVideoRows: DerivedVideoRows = {
  * longer accepts the draft: the browser's validation, then both pinned schemas with the reviewed
  * rules, no defaults.
  */
-export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVideoRows) {
+export function resolveDerivedVideo(
+	live: DerivedVideoRequest,
+	rows = derivedVideoRows,
+	frameIssuers = textFrameIssuers,
+) {
 	if (live.key.provider !== "poyo") return null;
 	const base = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
@@ -152,6 +159,11 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
+	if (
+		textFrameModel(row.key) === "seedance-2" &&
+		!standardTextQualified(row, schemas, frameIssuers, body.input.aspect_ratio)
+	)
+		return null;
 	const {
 		frames,
 		startImage,
@@ -287,9 +299,10 @@ export function resolveQueueVideo(
 	live: DerivedVideoRequest,
 	rows: DerivedVideoRows,
 	purpose: "review" | "submit" = "submit",
+	frameIssuers = textFrameIssuers,
 ) {
 	if (live.key.provider === "poyo") {
-		const resolved = resolveDerivedVideo(live, rows);
+		const resolved = resolveDerivedVideo(live, rows, frameIssuers);
 		if (resolved && isPoyoInput(live.key) && !resolved.inputUrls.every(isPublicReferenceUrl))
 			return null;
 		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };

@@ -1,6 +1,33 @@
+import { flashGrid } from "./catalog/frames/flash-text";
 import { seedanceFrameAllowances } from "./seedance-frame-qualification";
 
 export const textFrameRoute = "POST /api/generate/submit";
+export const standardFixedDigest =
+	"c896ade93f1dd953bf572d2eb16bd35ffa7b0b5f0b9f38b006d1b6f3223f3a41";
+export const standardAutoDigest =
+	"d3a22e9cbc3e6eca8f27d28ff42132019d90a6aa78c5d99d348188424e7861ac";
+export const standardAutoSchema =
+	"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0";
+
+// Standard (read 2026-12-23) shares Fast’s input schema, manual (38–65,
+// 298–309) and model page (20–25, 82–88). Each has its own bounds and issuance.
+export const seedance2TextSources = {
+	input: standardAutoSchema,
+	guides: [
+		// Read 2026-12-22 as published. An older watch pins the same Markdown without
+		// its eight leading lines of search metadata (video-markdown-publications.ts).
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
+			sha256: "05af18dcab3574a43e54e58e5bba434dd6d0578acf0a246f171b3139c233f465",
+		},
+		{
+			url: "https://poyo.ai/models/seedance-2/llms.txt",
+			sha256: "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3",
+		},
+		flashGrid,
+	],
+};
+
 const seedance = {
 	...seedanceFrameAllowances,
 	"21:9": { id: "seedance-2-1080p-21x9-v1", width: 2206, height: 946 },
@@ -63,3 +90,17 @@ export type TextFrameIssuer = {
 	/** G14b jobs predate the separate stored wire cell. */
 	readonly legacy?: true;
 };
+
+/** A G14c issuance covers the entire measured set of exceptional frames. */
+export function matchesTextFrameIssuer(
+	issuer: TextFrameIssuer,
+	model: TextFrameModel,
+	digest: string,
+) {
+	if (issuer.legacy || issuer.model !== model || issuer.digest !== digest) return false;
+	const frames = Object.values(textFrameProfiles[model].frames);
+	return (
+		issuer.allowances.length === frames.length &&
+		frames.every(({ id }) => issuer.allowances.includes(id))
+	);
+}

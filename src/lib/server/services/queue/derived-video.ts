@@ -79,7 +79,10 @@ import {
 	reviewManualTerms,
 } from "../../providers/poyo/review-manuals";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
-import type { TextFrameIssuer } from "../../providers/poyo/text-frame-qualification";
+import {
+	type TextFrameIssuer,
+	textFrameModel,
+} from "../../providers/poyo/text-frame-qualification";
 import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guidance";
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
@@ -205,7 +208,7 @@ export async function createDerivedVideoQueue(
 			const candidate = resolveSeedanceTrial(live, rows, gate.evidence, phase);
 			return candidate ? { ...candidate, stamp: gate.stamp } : null;
 		}
-		if (!pairRequested(live)) return resolveQueueVideo(live, rows, phase);
+		if (!pairRequested(live)) return resolveQueueVideo(live, rows, phase, frameIssuers);
 		const pair = issueSharedOriginals && offlinePair?.() && resolveHappyWanPair(live, rows);
 		return pair ? { ...pair.resolved, pair } : null;
 	}
@@ -423,6 +426,7 @@ export async function createDerivedVideoQueue(
 				((klingStandardFrameTier(row.key) || isSeedance26Text(row.key) || isPoyoHailuo(row.key)) &&
 					reviewManualProblem(row.key, manualPins)) ||
 				((sameQueueKey(row.key, c2Key) ||
+					textFrameModel(row.key) === "seedance-2" ||
 					isDerivedSeedanceText(row.key) ||
 					isExtMedia(row.key) ||
 					isKlingOmniReference(row.key) ||
@@ -590,6 +594,7 @@ export async function createDerivedVideoQueue(
 					(resolved.trial ||
 						protectedInput ||
 						sameQueueKey(live.key, c2Key) ||
+						textFrameModel(live.key) === "seedance-2" ||
 						isHappyWanKey(live.key) ||
 						isFlashFrame(live.key) ||
 						isDerivedSeedanceText(live.key) ||
@@ -843,6 +848,7 @@ export async function createDerivedVideoQueue(
 					proof: issued?.proof,
 					standalone: !!resolved.trial,
 					...((sameQueueKey(row.key, c2Key) ||
+						textFrameModel(row.key) === "seedance-2" ||
 						isDerivedSeedanceText(row.key) ||
 						isExtMedia(row.key) ||
 						isKlingOmniReference(row.key) ||

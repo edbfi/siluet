@@ -27,6 +27,7 @@ import type {
 } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import { firstFrameFramingFor } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import { standardTextBounds } from "../../src/lib/server/providers/poyo/catalog/frames/seedance2-text";
 import { fluxOrMuseImage } from "../../src/lib/server/providers/poyo/catalog/image/flux-muse";
 import {
 	translator,
@@ -51,18 +52,19 @@ import {
 	exampleContainerStatement,
 } from "../../src/lib/server/providers/poyo/example-containers";
 import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
-import {
-	g14cTextFrameIssuers,
-	textFrameIssuer,
-} from "../../src/lib/server/providers/poyo/text-frame-calibrations";
+import { g14cTextFrameIssuers } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
 import { textFrameEvidence } from "../../src/lib/server/providers/poyo/text-frame-evidence";
 import {
 	historicalSeedanceAllowances,
+	matchesTextFrameIssuer,
+	seedance2TextSources,
+	standardAutoDigest,
 	type TextFrameAllowance,
 	type TextFrameIssuer,
 	type TextFrameModel,
 	textFrameModel,
 	textFrameProfiles,
+	textFrameRoute,
 } from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import {
 	isKlingImageEdit,
@@ -894,20 +896,21 @@ export function queueRow(
 	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
 		return "reference guide needs review";
 	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
+	// Only the separately measured expansion may use Standard's text Auto bounds.
+	const bounds = records?.bounds;
+	if (row.model === "seedance-2" && operation === "text-to-video")
+		records = { ...records, bounds: [] };
 	if (model && textFrameIssuers.some((issuer) => issuer.model === model)) {
-		const candidate = buildTextFrameCandidate(row, model, records, classes, largest);
-		if (
-			candidate &&
-			textFrameIssuers.some(
-				(issuer) =>
-					issuer.model === model &&
-					issuer.digest === candidate.contract &&
-					textFrameIssuer(model, candidate.contract).allowances.every((id) =>
-						issuer.allowances.includes(id),
-					),
-			)
-		)
-			return candidate;
+		const issued = (digest: string) =>
+			textFrameIssuers.some((issuer) => matchesTextFrameIssuer(issuer, model, digest));
+		const fixed = buildTextFrameCandidate(row, model, records, classes, largest, pages);
+		if (fixed && issued(fixed.contract)) {
+			if (model === "seedance-2" && issued(standardAutoDigest)) {
+				const expanded = standardAutoCandidate(row, pages, bounds, { records, classes, largest });
+				if (expanded?.contract === standardAutoDigest) return expanded;
+			}
+			return fixed;
+		}
 	}
 	if (model === "seedance-2" && seedanceDigests.length) {
 		const candidate = buildQueueRow(
@@ -990,14 +993,10 @@ function buildTextFrameCandidate(
 	records: FrameRecords | undefined,
 	classes: readonly string[],
 	largest: boolean,
+	pages: readonly GuidePage[],
 ) {
 	const evidence = textFrameEvidence[model];
-	if (
-		!pageReviews.pages.some(
-			({ url, sha256 }) => url === evidence.poyo.url && sha256 === evidence.poyo.sha256,
-		)
-	)
-		return undefined;
+	if (!guidesMatch([evidence.poyo], pages)) return undefined;
 	const { frames } = textFrameProfiles[model];
 	const candidate = buildQueueRow(
 		row,
@@ -1023,7 +1022,57 @@ export function textFrameCandidate(row: DerivedRow, records?: FrameRecords) {
 		route: row.route,
 		operation: "text-to-video",
 	});
-	return model && buildTextFrameCandidate(row, model, records, videoQualifiedClasses(), true);
+	if (!model) return;
+	return buildTextFrameCandidate(
+		row,
+		model,
+		model === "seedance-2" ? { ...records, bounds: [] } : records,
+		videoQualifiedClasses(),
+		true,
+		guidePages,
+	);
+}
+
+/** Bind the lower-tier evidence alongside all three 1080p allowances. */
+export function standardAutoCandidate(
+	row: DerivedRow,
+	pages: readonly GuidePage[] = guidePages,
+	bounds: readonly FrameBound[] = standardTextBounds,
+	{
+		records,
+		classes = videoQualifiedClasses(),
+		largest = true,
+	}: Pick<QueueRowOptions, "records" | "classes" | "largest"> = {},
+) {
+	const { input, guides } = seedance2TextSources;
+	if (
+		row.model !== "seedance-2" ||
+		row.route !== textFrameRoute ||
+		row.catalog !== input ||
+		row.rest !== input ||
+		!guidesMatch(guides, pages) ||
+		!isDeepStrictEqual(bounds, standardTextBounds)
+	)
+		return;
+	const { catalog, rest } = rowSchemas(row);
+	if (
+		!rest?.schema ||
+		[catalog, rest].some(({ schema }) => sha256(canonicalJson(schema)) !== input)
+	)
+		return;
+	const candidate = buildTextFrameCandidate(
+		row,
+		"seedance-2",
+		{ ...records, bounds },
+		classes,
+		largest,
+		pages,
+	);
+	if (!candidate) return;
+	return {
+		...candidate,
+		contract: sha256(canonicalJson({ contract: candidate.contract, guides, bounds })),
+	};
 }
 
 function buildQueueRow(
