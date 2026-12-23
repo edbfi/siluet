@@ -40,3 +40,24 @@ export function trackNanoRead(
 	readers.set(token, { installation, parent, settled });
 	settled.addEventListener("abort", () => readers.delete(token), { once: true });
 }
+
+/** Always re-enter the original transaction and check its gates after waking. */
+export async function awaitNanoRead(
+	read: NanoReadWait,
+	clock: () => number,
+	signal?: AbortSignal,
+	until = Infinity,
+) {
+	const remaining = Math.min(read.until, until) - clock();
+	if (remaining <= 0 || signal?.aborted) return false;
+	const wake = AbortSignal.any([
+		read.settled,
+		AbortSignal.timeout(remaining),
+		...(signal ? [signal] : []),
+	]);
+	if (!wake.aborted)
+		await new Promise<void>((resolve) =>
+			wake.addEventListener("abort", () => resolve(), { once: true }),
+		);
+	return read.settled.aborted && !signal?.aborted;
+}

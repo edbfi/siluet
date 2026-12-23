@@ -9,7 +9,7 @@ import { nanoBindingPrefix } from "../../db/nano-continuation";
 import { providerStore } from "../../db/provider-store";
 import { createPoyoImage } from "../../providers/poyo/image";
 import { copyRecorder, recordCopyLine } from "../diagnostics/copy-events";
-import { awaitNanoRead, type NanoReadWait } from "../queue/nano-dispatch";
+import { awaitNanoRead, type NanoReadWait } from "../queue/nano-reads";
 import type { fileDispatcher } from "./dispatch";
 import type { createDraftBatches } from "./draft-batches";
 import type { createDraftClaims } from "./draft-claim";

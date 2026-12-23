@@ -9,12 +9,8 @@ import { submitTimeoutMs } from "../../../providers/image-job";
 import { nanoOfficial } from "../../../providers/toapis/image";
 import { currentNanoEvidence } from "../../../providers/toapis/nano-evidence";
 import { type NanoContext, nanoAccessIn } from "../../queue/nano-continuation";
-import {
-	continuedRequest,
-	type NanoPreflight,
-	nanoReadWindow,
-	pendingNanoRead,
-} from "../../queue/nano-dispatch";
+import { continuedRequest, type NanoPreflight, nanoReadWindow } from "../../queue/nano-dispatch";
+import { pendingNanoRead } from "../../queue/nano-reads";
 import type { FileQueueContext } from "../queue";
 import type { DerivedFileRequest } from "../request";
 import type { ResolvedImage } from "./resolution";

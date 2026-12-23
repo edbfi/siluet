@@ -36,6 +36,17 @@ async function setup() {
 	const ack = { object: "generation.task", model: live.key.model, id: "tsk_child" };
 	let pins: Record<keyof typeof nanoEvidence, string> | null = { ...nanoEvidence };
 	const controls = {
+		loseReadToken(stage: "reserve" | "release") {
+			const when =
+				stage === "reserve"
+					? sql`NEW.read_token IS NOT NULL`
+					: sql`OLD.read_token IS NOT NULL AND NEW.read_token IS NULL`;
+			return h.db.use((db) =>
+				db.run(
+					sql`CREATE TRIGGER lost BEFORE UPDATE OF read_token ON image_job WHEN ${when} BEGIN SELECT RAISE(IGNORE); END`,
+				),
+			);
+		},
 		now: h.clock,
 		terms: () => {},
 		status: async () => Response.json(query),
@@ -542,7 +553,21 @@ test("a readable task without a continuation flag resets the parent's transport 
 	}
 });
 
-test.each(["claim", "reservation", "GET", "POST"] as const)(
+test("a lost parent read token rolls back the reservation before any GET", async () => {
+	const { h, queue, calls, job, history, controls } = await setup();
+	try {
+		const item = await queue();
+		await controls.loseReadToken("reserve");
+		await item.run();
+		expect(calls).toEqual([]);
+		expect((await job(item.id))?.skipped).toBe("continuation-unconfirmed");
+		expect((await history())?.reservation).toBeNull();
+	} finally {
+		await h.close();
+	}
+});
+
+test.each(["claim", "reservation", "GET", "GET with lost release", "POST"] as const)(
 	"an image listing expiring just before %s stops the follow-up",
 	async (stage) => {
 		const { h, review, claim, controls, queue, history, calls, get, parent, job } = await setup();
@@ -562,11 +587,13 @@ test.each(["claim", "reservation", "GET", "POST"] as const)(
 			}
 			const item = await queue();
 			const before = await job(parent);
+			const lostRelease = stage === "GET with lost release";
+			if (lostRelease) await controls.loseReadToken("release");
 			let grants = 0;
 			controls.terms = () => {
 				// Dispatch checks the parent, the submit gate and finally the outgoing body.
 				if (++grants !== (stage === "POST" ? 3 : 1)) return;
-				if (stage === "GET") {
+				if (stage === "GET" || lostRelease) {
 					const fresh = h.clock();
 					controls.now = () => {
 						controls.now = h.clock;
@@ -578,6 +605,12 @@ test.each(["claim", "reservation", "GET", "POST"] as const)(
 			await item.run();
 			expect(calls).toEqual(stage === "POST" ? [get] : []);
 			expect((await job(item.id))?.skipped).toBe("continuation-unconfirmed");
+			if (lostRelease) {
+				const reservation = (await history())?.reservation;
+				expect(reservation).toBeTruthy();
+				expect((await job(parent))?.read_token).toBe(reservation);
+				return;
+			}
 			expect((await history())?.reservation).toBeNull();
 			if (stage !== "POST") {
 				expect(await job(parent)).toEqual(before);
@@ -649,12 +682,7 @@ test.each([
 				),
 			),
 		).toBeEmpty();
-		if (outcome === "lost token")
-			await h.db.use((db) =>
-				db.run(
-					sql`CREATE TRIGGER lost BEFORE UPDATE OF read_token ON image_job WHEN OLD.read_token IS NOT NULL AND NEW.read_token IS NULL BEGIN SELECT RAISE(IGNORE); END`,
-				),
-			);
+		if (outcome === "lost token") await controls.loseReadToken("release");
 		if (outcome === "submit hold")
 			await h.db.use((db) =>
 				db.run(

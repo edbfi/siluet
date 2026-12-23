@@ -19,10 +19,7 @@ import { readInterval } from "../jobs/polling";
 import { pollCadence } from "../jobs/providers/cadence";
 import type { queryHolds } from "../jobs/query-holds";
 import { type NanoClaim, type NanoContext, nanoGrantIn } from "./nano-continuation";
-import { type NanoReadWait, pendingNanoRead, trackNanoRead } from "./nano-reads";
-
-export { type NanoReadWait, pendingNanoRead } from "./nano-reads";
-
+import { awaitNanoRead, type NanoReadWait, pendingNanoRead, trackNanoRead } from "./nano-reads";
 import { createSubmitGate } from "./submit-gate";
 
 type Runtime = {
@@ -51,27 +48,6 @@ const cooldown = (until: number) => ({ kind: "cooldown", until }) as const;
 const cadence = pollCadence.toapis;
 // Leave time for a timed-out reader to commit its outcome and wake its siblings.
 export const nanoReadWindow = statusTimeoutMs + cadence.initial + cadence.jitter;
-
-/** Always re-enter the original transaction and check its gates after waking. */
-export async function awaitNanoRead(
-	read: NanoReadWait,
-	clock: () => number,
-	signal?: AbortSignal,
-	until = Infinity,
-) {
-	const remaining = Math.min(read.until, until) - clock();
-	if (remaining <= 0 || signal?.aborted) return false;
-	const wake = AbortSignal.any([
-		read.settled,
-		AbortSignal.timeout(remaining),
-		...(signal ? [signal] : []),
-	]);
-	if (!wake.aborted)
-		await new Promise<void>((resolve) =>
-			wake.addEventListener("abort", () => resolve(), { once: true }),
-		);
-	return read.settled.aborted && !signal?.aborted;
-}
 
 /** No upload slot or SQL transaction is held while waiting for the ordinary query cadence. */
 async function reserve(

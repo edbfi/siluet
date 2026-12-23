@@ -22,7 +22,7 @@ import {
 } from "../../providers/upload-post";
 import { ChangedStage, type StageChunks } from "../media-staging/stage-readers";
 import { jobSealsInput } from "../queue/contracts/sealed-input";
-import { awaitNanoRead, type NanoReadWait } from "../queue/nano-dispatch";
+import { awaitNanoRead, type NanoReadWait } from "../queue/nano-reads";
 import type { draftAttempts } from "./draft-attempts";
 import { fileProviders } from "./file-providers";
 import { fileSendBoundary } from "./send-boundary";
