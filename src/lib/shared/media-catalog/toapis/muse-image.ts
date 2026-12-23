@@ -116,19 +116,14 @@ export const museImage2Page: AdmittedPage = {
 			values: ["1K", "2K"],
 			default: "1K",
 		},
-		// Lines 58–64. Exact pixels must be positive integers. The guide states no range.
+		// Line 62 lets the model decide. Do not mark Auto as following reference 1.
+		// Line 64 requires positive integer dimensions without stating a range.
 		{
 			wire: "size",
 			kind: "enum",
 			quote: size,
 			values: ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
 			default: "1:1",
-			held: {
-				values: ["auto"],
-				slice: "G10a",
-				reason: "the `auto` ratio is not reviewed for use",
-				envelope: false,
-			},
 			custom: {
 				gap: {
 					state: "unknown",

@@ -442,7 +442,7 @@ function renewFiles(input: QueueInput, positions: readonly number[]) {
 		};
 }
 
-function applyTerms(input: QueueInput, terms: ReviewTerms, editor?: Editor) {
+function applyTerms(input: QueueInput, terms: ReviewTerms, editor?: Editor, expected = bound) {
 	if (
 		editor &&
 		(!terms.batch ||
@@ -450,10 +450,10 @@ function applyTerms(input: QueueInput, terms: ReviewTerms, editor?: Editor) {
 			editor.revision !== composer.revision)
 	)
 		return false;
-	if (!hasDisclosure(input, terms, catalogRow, bound)) {
+	if (!hasDisclosure(input, terms, catalogRow, expected)) {
 		authorized = null;
 		feedback = {
-			request: input,
+			request: request ?? input,
 			message: notes.disclosure,
 		};
 		return false;
@@ -486,6 +486,8 @@ async function inspect() {
 		? undefined
 		: composer.review(localCopies.files.map(({ copy }) => copy.attachment));
 	const slots = reviewSlots(localFiles ?? []);
+	// Reference matching can finish before the provisional reply arrives.
+	const submittedWording = bound;
 	const provisional = !!input.files && input.files.length < fileCount;
 	const valid = () =>
 		mounted &&
@@ -533,7 +535,7 @@ async function inspect() {
 			if (!copy?.stage || copy.stage.handle !== stage.handle) throw new Error();
 			copy.extend(stage.deadline, serverNow);
 		}
-		if (!applyTerms(input, answer, editor)) return false;
+		if (!applyTerms(input, answer, editor, submittedWording)) return false;
 		await focusReview("inspect");
 		return (
 			valid() &&
@@ -919,7 +921,7 @@ $effect(() => {
 				{quote}
 				{selectedProvider}
 				{catalogRow}
-				{wording}
+				wording={reviewOnly && guidance?.museSizeNote ? bound : wording}
 				{pngSeries}
 				{maxAttempts}
 				{uploadCount}

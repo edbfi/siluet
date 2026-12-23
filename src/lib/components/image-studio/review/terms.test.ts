@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { derivedWording } from "#lib/shared/image-studio/catalog-review.ts";
-import { createDerivedDraft } from "#lib/shared/image-studio/derived.ts";
+import { createDerivedDraft, type DerivedDraft } from "#lib/shared/image-studio/derived.ts";
 import { buildDerivedFor, derivedPricedInput } from "#lib/shared/image-studio/derived-request.ts";
 import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
 import { geminiThinking } from "#lib/shared/media-catalog/gemini-thinking.ts";
 import { queueRowFor } from "#lib/shared/media-catalog/image-queue.ts";
+import type { ImageQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { estimateDerivedPrice } from "#lib/shared/pricing/derived-estimate.ts";
 import { decodeToapisPricingFeed } from "#lib/shared/pricing/toapis-feed.ts";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
@@ -54,6 +55,83 @@ test.each(["text-to-image", "reference-image-edit", "sequential-image-set"] as c
 			{ ...terms.quote, advertisedUnitRate: { unit: "delivered-image" } },
 		])
 			expect(hasDisclosure(input, { ...terms, quote } as ReviewTerms, row, bound)).toBe(false);
+	},
+);
+
+function knownQuote(row: ImageQueueRow, draft: DerivedDraft, tier: Record<string, string> = {}) {
+	const { model } = row.key;
+	const feed = decodeToapisPricingFeed(
+		toapisFeed({
+			...toapisSnapshot,
+			models: {
+				...toapisSnapshot.models,
+				[model]: {
+					source: model.replaceAll(".", "-"),
+					unit: "request",
+					cacheAgeSeconds: null,
+					receiptDelaySeconds: 0,
+					references: { covered: draft.references?.length ?? 0 },
+				},
+			},
+			rates: [...toapisSnapshot.rates, { model, tier, usd: "0.061" }],
+		}),
+	);
+	if (!feed) throw new Error("Invalid ToAPIs feed.");
+	const quote = estimateDerivedPrice(
+		{ toapis: feed },
+		row,
+		derivedPricedInput(buildDerivedFor(row, draft)),
+		Date.parse(feed.observedAt) + 1000,
+	);
+	expect(quote.status).toBe("known");
+	return quote;
+}
+
+test.each(["text-to-image", "reference-image-edit"] as const)(
+	"Muse Image 2 %s rejects stale Auto terms and missing consent",
+	(operation) => {
+		const row = queueRowFor({
+			provider: "toapis",
+			model: "muse-image-2",
+			route: "POST /v1/images/generations",
+			operation,
+		});
+		if (!row) throw Error("Missing Muse Image 2");
+		const draft = createDerivedDraft(row, "Morning mist");
+		if (row.references)
+			draft.references = [{ kind: "url", url: "https://media.example.org/image.png" }];
+		const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
+		const preset = derivedWording(row, draft.options);
+		draft.options.size = "auto";
+		const bound = derivedWording(row, draft.options);
+		const smaller = derivedWording(row, { ...draft.options, resolution: "1K" });
+		const terms: ReviewTerms = {
+			token: "review",
+			quote: { status: "unknown", reason: "rate-unavailable", maxAttempts: 1 },
+			requiresConsent: true,
+			wording: bound,
+		};
+		expect(hasDisclosure(input, terms, row, bound)).toBeTrue();
+		const quote = knownQuote(row, draft, { resolution: "2K" });
+		const priced = { ...terms, quote, requiresConsent: false };
+		expect(hasDisclosure(input, priced, row, bound)).toBeTrue();
+		expect(hasDisclosure(input, { ...priced, wording: preset }, row, bound)).toBeFalse();
+		expect(hasDisclosure(input, { ...terms, quote }, row, bound)).toBeFalse();
+		if (row.references) {
+			// A pending file selects the upload route before it has a stage descriptor.
+			const pending = { ...input, files: [] };
+			const upload = { ...terms, quote, editDisclosure: ["Upload files"] };
+			expect(hasDisclosure(pending, upload, row, bound)).toBeTrue();
+			expect(hasDisclosure(pending, { ...upload, requiresConsent: false }, row, bound)).toBeFalse();
+		}
+		for (const stale of [
+			{ wording: preset },
+			{ wording: smaller },
+			{ wording: { ...bound, priceNotes: [] } },
+			{ wording: { ...bound, samePath: "Old evidence" } },
+			{ requiresConsent: false },
+		])
+			expect(hasDisclosure(input, { ...terms, ...stale }, row, bound)).toBeFalse();
 	},
 );
 
@@ -140,31 +218,7 @@ test("2.5 Flash requires the signed safety choices even with a known price", () 
 		"BLOCK_LOW_AND_ABOVE";
 	const bound = derivedWording(row, draft.options);
 	const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
-	const { model } = row.key;
-	const feed = decodeToapisPricingFeed(
-		toapisFeed({
-			...toapisSnapshot,
-			models: {
-				...toapisSnapshot.models,
-				[model]: {
-					source: "gemini-2-5-flash-image-official",
-					unit: "request",
-					cacheAgeSeconds: null,
-					receiptDelaySeconds: 0,
-					references: { covered: 0 },
-				},
-			},
-			rates: [...toapisSnapshot.rates, { model, tier: {}, usd: "0.061" }],
-		}),
-	);
-	if (!feed) throw new Error("Invalid ToAPIs feed.");
-	const quote = estimateDerivedPrice(
-		{ toapis: feed },
-		row,
-		derivedPricedInput(buildDerivedFor(row, draft)),
-		Date.parse(feed.observedAt) + 1000,
-	);
-	expect(quote.status).toBe("known");
+	const quote = knownQuote(row, draft);
 	const terms = { token: "review", quote, requiresConsent: false, wording: bound };
 	expect(hasDisclosure(input, terms, row, bound)).toBe(true);
 	expect(bound.safety).toContain("Harassment — BLOCK_LOW_AND_ABOVE");

@@ -335,7 +335,8 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		priceNotes.push(
 			"At very_low quality, Poyo.ai limits output to 4,194,304 pixels and may refuse larger sources. It lists no separate fee for the mask or guides.",
 		);
-	if (toapis && row.key.model === "muse-image-2")
+	const museImage2 = toapis && row.key.model === "muse-image-2";
+	if (museImage2)
 		priceNotes.push(
 			"ToAPIs charges per generated image and resolution tier, with no extra fee for input images. Exact dimensions for each tier and ratio are unspecified. If the reply is lost, ToAPIs may still charge you and Siluet cannot track the task.",
 		);
@@ -473,6 +474,9 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		priceNotes,
+		...(museImage2 && {
+			museSizeNote: "With Auto, ToAPIs may choose the shape even with references.",
+		}),
 		...(nanoBanana3 && {
 			priceConsent:
 				"I accept the unknown total, including charges for multiple images that Gallery cannot save.",
@@ -695,6 +699,11 @@ export function draftWording(
 			: undefined;
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
+	if (guidance.museSizeNote && options.size && options.resolution) {
+		const size = options.size === "auto" ? "Auto" : options.size;
+		priceNotes.push(`Requested size ${size}. Billing tier ${options.resolution}.`);
+		if (options.size === "auto") priceNotes.push(guidance.museSizeNote);
+	}
 	if (guidance.layerNote)
 		priceNotes.push(`The limit of ${options.max_images} ${guidance.layerNote}`);
 	const colors = row.fields.flatMap(({ wire, kind }) => {

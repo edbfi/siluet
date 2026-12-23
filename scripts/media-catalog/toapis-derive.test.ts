@@ -333,43 +333,62 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		];
 	};
 
-	test("Muse Image 2 sends one text request for every documented tier and ratio", () => {
-		const model = "muse-image-2";
-		const text = row(model);
-		expect(text).toMatchObject({
-			prompt: { min: 1, max: 5000, documented: false },
-			d4: { d4: "open-absent" },
-			saveBound: { mode: "tier", statement: "gallery" },
-		});
-		expect(draft(model).options).toEqual({ resolution: "2K", size: "1:1" });
-		const schemas = toapisSchemas(text, page(model));
-		for (const resolution of ["1K", "2K"])
-			for (const size of [
-				"1:1",
-				"2:3",
-				"3:2",
-				"3:4",
-				"4:3",
-				"4:5",
-				"5:4",
-				"9:16",
-				"16:9",
-				"21:9",
-			]) {
-				const check = validateDerivedDraft(text, {
-					...draft(model, { resolution, size }),
-					prompt: `  ${prompt}  `,
-				});
-				if (!check.ok) throw new Error(JSON.stringify(check.errors));
-				const request = buildToapisDerivedTemplate(text, check.draft);
-				expect(request).toEqual({
-					method: "POST",
-					url: "https://api.toapis.com/v1/images/generations",
-					body: { model, prompt, resolution, size, n: 1, disable_nsfw: false },
-				});
-				expect(validDerivedBody(text.key, schemas, request)).toBe(true);
-			}
-	});
+	test.each(["text-to-image", "reference-image-edit"] as const)(
+		"Muse Image 2 sends every preset and Auto at both tiers for %s",
+		(operation) => {
+			const model = "muse-image-2";
+			const target = rows.find(({ key }) => key.model === model && key.operation === operation);
+			if (!target) throw new Error(operation);
+			const edit = operation === "reference-image-edit";
+			const links = ["https://example.com/paper.png", "https://example.com/crane.png"];
+			const start = createDerivedDraft(target, `  ${prompt}  `);
+			expect(target).toMatchObject({
+				prompt: { min: 1, max: 5000, documented: false },
+				d4: { d4: "open-absent" },
+				saveBound: { mode: "tier", statement: "gallery" },
+			});
+			expect(start.options).toEqual({ resolution: "2K", size: "1:1" });
+			const schemas = toapisSchemas(target, page(model));
+			for (const resolution of ["1K", "2K"])
+				for (const size of [
+					"auto",
+					"1:1",
+					"2:3",
+					"3:2",
+					"3:4",
+					"4:3",
+					"4:5",
+					"5:4",
+					"9:16",
+					"16:9",
+					"21:9",
+				]) {
+					const check = validateDerivedDraft(target, {
+						...start,
+						options: { resolution, size },
+						...(edit && { references: links.map((url) => ({ kind: "url", url })) }),
+					});
+					if (!check.ok) throw new Error(JSON.stringify(check.errors));
+					const request = buildToapisDerivedTemplate(target, check.draft);
+					expect(JSON.stringify(request)).toBe(
+						JSON.stringify({
+							method: "POST",
+							url: "https://api.toapis.com/v1/images/generations",
+							body: {
+								model,
+								prompt,
+								resolution,
+								size,
+								n: 1,
+								disable_nsfw: false,
+								...(edit && { image_urls: links }),
+							},
+						}),
+					);
+					expect(validDerivedBody(target.key, schemas, request)).toBe(true);
+				}
+		},
+	);
 
 	test("Muse Image 2 applies the local prompt limit and refuses incomplete or extended bodies", () => {
 		const model = "muse-image-2";
@@ -399,7 +418,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			{ size: "1024x1024" },
 			// Documented on 2026-12-23, not offered.
 			{ size: "759x645" },
-			{ size: "auto" },
+			{ size: "Auto" },
 			{ resolution: "4K" },
 			{ n: 2 },
 			{ n: "1" },
