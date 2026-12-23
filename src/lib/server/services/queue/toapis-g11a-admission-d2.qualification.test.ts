@@ -40,6 +40,7 @@ import {
 	parseDerivedVideoRequest,
 } from "./derived-video";
 import { unstatedCountDisclosure } from "./derived-video/review/toapis/disclosures";
+import { readDraft } from "./draft-http";
 import { jobRow, reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-g11a-key";
@@ -1241,14 +1242,95 @@ test("2.5 flash sends MP4, no last frame, its watermark and disable_nsfw false, 
 	}
 });
 
+test("Flash text accepts exact Smart duration but refuses fractions rounded to it", async () => {
+	const draft = textRequest(flash, { ...flashRequest.draft.options, duration: -1 });
+	async function parse(literal: string) {
+		const body = JSON.stringify(draft).replace('"duration":-1', `"duration":${literal}`);
+		const request = new Request("https://studio.test/video/review", { method: "POST", body });
+		return parseDerivedVideoRequest(await readDraft(request, "video"), "review");
+	}
+	expect(await parse("-10e-1")).toMatchObject({ draft: { options: { duration: -1 } } });
+	expect(await parse("-1.00000000000000001")).toBeNull();
+});
+
+test("Flash text Smart binds its deposit at both tiers with or without search", async () => {
+	runtime = await open(derivedVideoRows, pricedFrames);
+	const expected: string[] = [];
+	for (const resolution of ["480p", "720p"]) {
+		for (const search of [false, true]) {
+			const draft = textRequest(flash, {
+				...flashRequest.draft.options,
+				resolution,
+				duration: -1,
+				...(search && { tools: "web_search" }),
+			});
+			const { reviewed, click } = await review(runtime, draft);
+			expect(reviewed).toMatchObject({
+				requiresConsent: true,
+				acceptUnknown: false,
+				quote: { status: "unknown" },
+				preview: { duration: -1 },
+			});
+			expect(reviewed.quote).not.toHaveProperty("advertisedUnitRate");
+			expect(reviewed.wording.price).toMatch(
+				/Smart.*BytePlus.*4–30.*30 seconds.*10%.*actual token/,
+			);
+			expect(reviewed.wording.price?.includes("No web search rate")).toBe(search);
+			const claim = await runtime.queue.submit("owner", click);
+			if (!("jobId" in claim) || !claim.jobId) throw Error(JSON.stringify(claim));
+			expect((await jobRow(db, claim.jobId))?.save_seconds).toBe(30);
+			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+			expected.push(
+				JSON.stringify({
+					duration: -1,
+					resolution,
+					aspect_ratio: "16:9",
+					generate_audio: true,
+					watermark: false,
+					...(search && { tools: [{ type: "web_search" }] }),
+					output_format: "mp4",
+					return_last_frame: false,
+					disable_nsfw: false,
+					model: flash,
+					prompt,
+					client_business_id: `siluet-${claim.jobId}`,
+				}),
+			);
+		}
+	}
+	expect(rawPosts).toEqual(expected);
+});
+
+test("Flash text Smart cannot reuse fixed-duration consent or queue after access withdrawal", async () => {
+	runtime = await open();
+	const fixed = await review(runtime, flashRequest);
+	const { click } = await review(
+		runtime,
+		textRequest(flash, { ...flashRequest.draft.options, duration: -1 }),
+	);
+	for (const invalid of [
+		{ ...click, acceptUnknown: false },
+		{ ...click, token: fixed.click.token },
+	])
+		expect(await runtime.queue.submit("owner", invalid)).toEqual({ error: "invalid" });
+	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(requests).toEqual([]);
+});
+
 test("Flash text reconciles a claim from the prior pin and refreshes unused Reviews", async () => {
 	const current = derivedVideoRows.row(key(flash));
-	if (!current?.countNote) throw new Error("Missing current Flash text count note.");
+	if (!current?.countNote || !("smartDuration" in current))
+		throw new Error("Missing current Flash text evidence.");
+	const { smartDuration: _, ...legacy } = current;
 	// The text descriptor and count note at 6377c93, before the December 11 re-pin.
 	const sha256 = "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55";
 	const previous = {
-		...current,
-		fields: current.fields.filter(({ wire }) => wire !== "tools"),
+		...legacy,
+		fields: [
+			{ wire: "duration", kind: "integer", min: 4, max: 30, preselect: 5 } as const,
+			...current.fields.filter(({ wire }) => wire !== "tools" && wire !== "duration"),
+		],
 		page: { accessed: "2026-12-09", sha256 },
 		basis: sha256,
 		countNote: { ...current.countNote, page: sha256 },
@@ -1291,7 +1373,10 @@ test("2.5 flash accepts only its own model in the acknowledgement", async () => 
 
 test.each([
 	["adaptive", { aspect_ratio: "adaptive" }],
-	["Auto duration", { duration: -1 }],
+	["zero seconds", { duration: 0 }],
+	["string Smart", { duration: "-1" }],
+	["fractional seconds", { duration: 4.5 }],
+	["missing duration", { duration: undefined }],
 	["MOV", { output_format: "mov" }],
 	["the last frame", { return_last_frame: true }],
 	["31 seconds", { duration: 31 }],
@@ -1304,7 +1389,7 @@ test.each([
 ])("2.5 flash refuses %s with zero POSTs", async (_, options) => {
 	runtime = await open();
 	const input = parseDerivedVideoRequest(
-		textRequest(flash, { ...flashRequest.draft.options, ...options }),
+		JSON.parse(JSON.stringify(textRequest(flash, { ...flashRequest.draft.options, ...options }))),
 		"review",
 	);
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");

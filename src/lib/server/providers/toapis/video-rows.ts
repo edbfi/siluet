@@ -29,6 +29,7 @@ import {
 	isKlingFlashFrame,
 } from "../../../shared/media-catalog/toapis-kling4";
 import {
+	flashTextKey,
 	miniImageAudioKey,
 	toapisBaseVideoRows,
 } from "../../../shared/media-catalog/toapis-video-rows";
@@ -81,6 +82,7 @@ import {
 	seedance2FrameEvidenceProblem,
 } from "./video/seedance-2-frames";
 import {
+	flashSmartDuration,
 	isDerivedSeedanceText,
 	seedance2TextDescriptorFor,
 	seedance2TextEvidenceProblem,
@@ -130,7 +132,11 @@ const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 		if (operation !== "text-to-video") return [];
 		const contract = textContracts.get(composer.key.model);
 		if (!contract) return [];
-		descriptor = { ...composer, ...contract };
+		descriptor = {
+			...composer,
+			...contract,
+			...(sameQueueKey(composer.key, flashTextKey) && { smartDuration: flashSmartDuration }),
+		};
 	}
 	return {
 		...descriptor,

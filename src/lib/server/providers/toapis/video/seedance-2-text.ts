@@ -84,12 +84,19 @@ export const seedance2TextCandidates = seedance2TextComposers.map((composer) => 
 export const seedance2TextDescriptorFor = (key: QueueKey) =>
 	seedance2TextCandidates.find((row) => sameQueueKey(row.key, key));
 
+// Flash text only, 2026-12-23. Generation 54–58 and BytePlus 592–620 bound
+// Smart to 4–30 seconds. Pricing line 11 governs the deposit and settlement.
+export const flashSmartDuration = {
+	maker: extensionFramingGuide,
+	pricing: seedancePricingGuide.sha256,
+};
+
 // Generation guides rechecked 2026-12-21. Seedance 2 lines 220–232 and 2.5
 // Flash lines 118–122 allow [{type:"web_search"}] on text only. Neither
 // specifies a default or a search rate. The entire text descriptor is pinned.
 const pins: Readonly<Record<string, string>> = {
 	"seedance-2-mini": "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
-	"seedance-2-5-flash": "15498a13afb6f4c8041b0f2d022ab27536296ddacfc17e1f6b1ad5eb8dc8dfe5",
+	"seedance-2-5-flash": "fcf710eb89ae2db72d090fca7600b30a57a9264f2ec0210609399c864b540396",
 	"seedance-2": "415971dedcaa96e28123f449d02b3d94d4152292a42fc7c33e0da963c47a1a7e",
 	"seedance-2-fast": "660f5fafdbdc93d5e1e48dcfd130551126abd81a5be0d7883522096d77d74aee",
 };

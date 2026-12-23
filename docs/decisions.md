@@ -365,6 +365,10 @@ Compare returned links with submitted clips and sounds by host and path, because
 
 **2026-12-15 (council).** The owner’s [documented input policy](#d2--full-image-and-video-model-coverage) and [December direction](#d5--verify-gallery-images-before-saving) resolve the earlier picker deferral. Qualify [4–30 seconds](SPEC-video-save-limits.md#explicit-seedance-25-durations) on text and both frame modes. The earlier ten-second limit was a Studio choice. The documented maximum already governs Save on these keys. A longer choice can increase the creator’s charge, so keep five seconds selected and explain the deposit and settlement before approval. No paid check or new Gallery limit is needed.
 
+### Smart duration on ToAPIs Seedance 2.5 Flash text
+
+**2026-12-23.** Apply the existing 30 s provider limit to [Smart on Flash text](SPEC-catalog-engine.md#smart-duration-on-toapis-seedance-25-flash-text). The [generation guide](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation.md) (`d75d19fe9026`, 48–58) gives the official output range and the model choice in one field. [BytePlus](https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md) (`ce326d09e8ea`, 592–620) confirms that `-1` for 2.5 generation selects whole seconds inside that range. This supports the ceiling for this request. Attribute the interpretation to the maker in Review. The [pricing guide](https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md) (`cda43173850f`, 7–11) establishes the deposit and settlement only. Keep five seconds selected so the larger reservation requires a deliberate choice. No paid check or new delivery profile.
+
 ### Smart duration on ToAPIs HappyWan
 
 **2026-12-15.** Keep five seconds as the default. Offer [Smart](SPEC-catalog-engine.md#smart-duration-on-toapis-happywan) explicitly because the provider places automatic generation under its 45-second output cap. Creators need to know about the temporary credit reservation before they agree to an unknown charge. The existing Save profile already covers this duration. Keep other automatic settings under their own evidence rules.
