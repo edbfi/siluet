@@ -4,6 +4,7 @@ import {
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
 import { namedEvidenceFor } from "../../src/lib/server/providers/poyo/catalog/image/kling-named";
+import { klingSubjectPins } from "../../src/lib/server/providers/poyo/catalog/video/kling30-subjects";
 import { frameAutoEvidence, withFrameAuto } from "./providers/poyo/frame-auto";
 import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
 import { guidesMatch, textAutoEvidence } from "./providers/poyo/text-auto";
@@ -69,6 +70,7 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	imageVerifiedOperations,
 	missingKlingReferenceClass,
+	namedSubjectsClass,
 } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	customSizeClass,
@@ -94,23 +96,28 @@ import {
 	isHappyWanReference,
 	isPoyoHappyWan,
 } from "../../src/lib/shared/media-catalog/poyo-happywan";
-import type {
-	QueueCombination,
-	QueueField,
-	QueueKey,
-	QueueOperation,
-	QueuePrice,
-	QueueReferences,
-	QueueRow,
-	QueueSave,
-	VideoQueueRow,
+import {
+	type QueueCombination,
+	type QueueField,
+	type QueueKey,
+	type QueueOperation,
+	type QueuePrice,
+	type QueueReferences,
+	type QueueRow,
+	type QueueSave,
+	sameQueueKey,
+	type VideoQueueRow,
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { klingReferences } from "../../src/lib/shared/video-studio/kling-references";
 import { kling21StartTier } from "../../src/lib/shared/video-studio/kling21";
-import { klingO3PairTier, klingO3StartTier } from "../../src/lib/shared/video-studio/kling30-pair";
+import {
+	kling30Pair,
+	klingO3PairTier,
+	klingO3StartTier,
+} from "../../src/lib/shared/video-studio/kling30-pair";
 import { kling45Model } from "../../src/lib/shared/video-studio/kling45";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { hailuo23Model } from "../../src/lib/shared/video-studio/poyo-hailuo";
@@ -189,6 +196,28 @@ function klingNamedReady(row: DerivedRow, key: QueueKey) {
 		openapi.manifest.some(({ path, sha256 }) => path === pins.spec && sha256 === pins.document) &&
 		Object.entries(pins.pages).every(([url, digest]) =>
 			pageReviews.pages.some((page) => page.url === url && page.sha256 === digest),
+		)
+	);
+}
+
+/** Whether a Kling 3.0 Standard pair may offer named subjects. A changed pin leaves the pair as it was. */
+function klingSubjectsReady(row: DerivedRow, key: QueueKey, classes: readonly string[]) {
+	const pins = klingSubjectPins;
+	return (
+		sameQueueKey(key, kling30Pair) &&
+		classes.includes(namedSubjectsClass) &&
+		row.inputs.includes("kling_elements") &&
+		row.catalog === pins.schema &&
+		row.rest === pins.schema &&
+		row.spec === pins.spec &&
+		openapi.manifest.some(({ path, sha256 }) => path === pins.spec && sha256 === pins.document) &&
+		Object.entries(pins.pages).every(([url, digest]) =>
+			pageReviews.pages.some((page) => page.url === url && page.sha256 === digest),
+		) &&
+		pageReviews.pages.some(
+			(page) =>
+				page.url === pins.guide.url &&
+				page.sections?.some(({ sha256 }) => sha256 === pins.guide.section),
 		)
 	);
 }
@@ -1415,6 +1444,8 @@ function buildQueueRow(
 		: contract;
 	return {
 		...contract,
+		// Outside the digest, so a pair without subjects reads as before.
+		...(klingSubjectsReady(row, key, classes) && { subjects: true as const }),
 		contract: sha256(
 			canonicalJson(
 				happy

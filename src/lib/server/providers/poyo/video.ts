@@ -2,6 +2,7 @@ import { poyoHappyWanModels } from "../../../shared/media-catalog/poyo-happywan"
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { validateBody } from "../../../shared/media-catalog/schema";
 import { klingReferences } from "../../../shared/video-studio/kling-references";
+import { kling30PairTier, validKlingStandardShot } from "../../../shared/video-studio/kling30-pair";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { type CheckFetch, isRecord } from "../connection-check";
 import { isTaskId, type Rejection, requestImageJson, type Submission } from "../image-job";
@@ -56,7 +57,7 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 			) {
 				if (
 					!referenceKey ||
-					!klingReferences(referenceKey) ||
+					!(klingReferences(referenceKey) || kling30PairTier(referenceKey)) ||
 					body.model !== referenceKey.model ||
 					Object.keys(body).length !== 2
 				)
@@ -66,7 +67,9 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 				if (
 					!row ||
 					!schemas ||
-					!klingGenerationMatches(row, schemas) ||
+					!(kling30PairTier(referenceKey)
+						? row.subjects && validKlingStandardShot(body.input, 2, true)
+						: klingGenerationMatches(row, schemas)) ||
 					validateBody(schemas, body.input, reviewedRules, {
 						...referenceKey,
 						dispositions: videoDispositions,

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import { klingSubjectPins } from "../../src/lib/server/providers/poyo/catalog/video/kling30-subjects";
 import { seedancePricingGuide } from "../../src/lib/server/providers/toapis/flash-edit";
 import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
@@ -249,7 +250,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Vidu Q3 Pro text verifies the optional metadata controls.
 	// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired public frames.
 	// Gemini Omni 1.1 Official verifies one public starting image. Grok 1.5 verifies image references.
-	expect(shipped).toHaveLength(76);
+	// Kling 3.0 Standard verifies named subjects on its paired frames.
+	expect(shipped).toHaveLength(77);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -298,7 +300,8 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-1.6/standard", "pending"],
 			["hailuo-2.3", "contract-covered"],
 			["kling-2.1/standard", "contract-covered"],
-			["kling-3.0/standard", "contract-covered"],
+			// Its paired frames verify named subjects.
+			["kling-3.0/standard", "verified"],
 			["kling-3.0-turbo/standard", "contract-covered"],
 			["kling-o3/standard", "contract-covered"],
 			["kling-o3/standard", "contract-covered"],
@@ -2317,6 +2320,42 @@ test("a stale Kling edit price basis reopens the image elements class and its en
 	expect(inputObligations(key, kling, edit.slice)).toContainEqual(edit);
 });
 
+test.each(["page", "guide"] as const)(
+	"a changed Kling %s withdraws pair subjects alone",
+	(source) => {
+		const pages = klingSubjectPins.pages as Record<string, string>;
+		const guide = klingSubjectPins.guide as { section: string };
+		const [url] = Object.keys(pages);
+		const [digest, section] = [pages[url], guide.section];
+		const pairRow = () => {
+			const row = deriveRows().find(({ model }) => model === "kling-3.0/standard");
+			const queued = row && queueRow(row, "first-and-last-frame-to-video");
+			if (!queued || typeof queued === "string") throw new Error("Missing pair.");
+			return queued;
+		};
+		const { subjects, ...before } = pairRow();
+		expect(subjects).toBeTrue();
+		try {
+			if (source === "page") pages[url] = "0".repeat(64);
+			else guide.section = "0".repeat(64);
+			// The pair itself keeps every field and its digest.
+			expect(pairRow()).toStrictEqual(before);
+			const next = coverage({ rows: deriveRows() });
+			const items = next.items.filter(
+				(item) =>
+					item.model === "kling-3.0/standard" && item.operation === "first-and-last-frame-to-video",
+			);
+			expect(items.find((item) => !item.option)?.state).toBe("contract-covered");
+			expect(items.filter((item) => item.state === "verified")).toEqual([]);
+			expect(items.find((item) => item.option === "kling_elements")?.state).toBe("pending");
+			expect(next.tagBlocking).toBe(result.tagBlocking + 1);
+		} finally {
+			pages[url] = digest;
+			guide.section = section;
+		}
+	},
+);
+
 test.each(["series-elements-rest", "series-elements-catalog", "elements-rest"])(
 	"withdrawing the Kling %s rule reopens grouped series but preserves ordinary generation",
 	(suffix) => {
@@ -2358,11 +2397,21 @@ test("Kling image elements leave no key pending", () => {
 	const elements = all.filter(
 		(item) => item.model.endsWith("-image") || item.model.endsWith("-image-edit"),
 	);
-	const video = all.filter((item) => !elements.includes(item) && item.state !== "verified");
+	const pair = all.filter(
+		(item) =>
+			item.model === "kling-3.0/standard" && item.operation === "first-and-last-frame-to-video",
+	);
+	expect(pair.map(({ state, values }) => [state, values])).toEqual([
+		["verified", "1–3 public subjects with both frames, 2–4 image views or one video each"],
+		["unknown", "above 3 subjects"],
+	]);
+	const video = all.filter(
+		(item) => !elements.includes(item) && !pair.includes(item) && item.state !== "verified",
+	);
 	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
 	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
 	// Kling O3's six frame keys and Kling 4.0's three across base and Flash narrow them too.
-	expect(video).toHaveLength(21);
+	expect(video).toHaveLength(20);
 	expect(
 		video.every(
 			(item) => item.state === "pending" && item.reason === "P3 · character and object elements",
@@ -2542,13 +2591,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1488,
+		pending: 1487,
 		envelope: 277,
-		withoutPath: 793,
+		withoutPath: 794,
 		total: 2558,
 	});
-	expect(result.tagBlocking).toBe(651);
-	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 110, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(650);
+	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 109, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2659,8 +2708,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1494,
-		withoutPath: 793,
+		pending: 1493,
+		withoutPath: 794,
 		total: 2564,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -2953,7 +3002,7 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		]);
 	});
 
-	test("exactly 21 pending video kling_elements items, none on the eight narrowed text keys", () => {
+	test("exactly 20 pending video kling_elements items, none on the eight narrowed text keys", () => {
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&
@@ -2964,7 +3013,8 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 			(item) => rows.find((row) => row.model === item.model)?.media === "video",
 		);
 		// G8 T3 narrows kling-o3's frame keys and Kling 4.0 Flash's first frame (30 → 23).
-		expect(video).toHaveLength(21);
+		// Kling 3.0 Standard pairs offer named subjects.
+		expect(video).toHaveLength(20);
 		expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
 	});
 });
@@ -4358,7 +4408,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 76, contract-covered 298, pending 355, unsupported 20, unknown 74.",
+		"Keys: verified 77, contract-covered 297, pending 355, unsupported 20, unknown 74.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4425,7 +4475,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3984 (Poyo.ai 2364, ToAPIs 1620); verified 388, contract-covered 1467, pending 1410, unsupported 0, unknown 719.",
+		"3985 (Poyo.ai 2365, ToAPIs 1620); verified 389, contract-covered 1467, pending 1409, unsupported 0, unknown 720.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

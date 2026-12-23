@@ -44,6 +44,7 @@ import {
 	switchDraft,
 } from "#lib/components/video-studio/released.ts";
 import { shownReview, type VideoReview } from "#lib/components/video-studio/review.ts";
+import SubjectFields from "#lib/components/video-studio/SubjectFields.svelte";
 import {
 	splitReferences,
 	videoBody,
@@ -112,6 +113,12 @@ import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references
 import { offerLastFrame } from "#lib/shared/video-studio/happywan-pair.ts";
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
 import { klingLinkProblem, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
+import {
+	type NamedSubject,
+	nextSubject,
+	subjectProblems,
+	trimSubjects,
+} from "#lib/shared/video-studio/kling-subjects.ts";
 import { isMuseVideoGeneration } from "#lib/shared/video-studio/muse-video.ts";
 import { isPixverseV7 } from "#lib/shared/video-studio/pixverse.ts";
 import { poyoFrameLabels } from "#lib/shared/video-studio/poyo-frames.ts";
@@ -176,13 +183,24 @@ let tailCount = $state(untrack(() => (clipsOf(initialDerived) ? 0 : 1)));
 let soundCount = $state(0);
 // The first list holds the optional start. Each subsequent list holds one subject's ordered views.
 let groups = $state<string[][]>([[]]);
+let subjects = $state<NamedSubject[]>([]);
+// Another model keeps the prompt and its tags, so the numbers go on. Run again starts over.
+let lastSubject = 0;
+function nextName() {
+	lastSubject = nextSubject(lastSubject, subjects);
+	return `element_${lastSubject}`;
+}
+// A shipped model never clears them, so only a row that takes subjects reads them.
+const named = $derived(derivedRow?.subjects ? trimSubjects(subjects) : []);
 const extra = $derived(
 	derivedRow && sameQueueKey(derivedRow.key, klingReferenceKey)
 		? {
 				...(groups[0].length && { startImage: groups[0][0] }),
 				...(groups.length > 1 && { subjects: groups.slice(1) }),
 			}
-		: undefined,
+		: named[0]
+			? { namedSubjects: named }
+			: undefined,
 );
 const canGuide = $derived(!!derivedRow?.references && wanGuidance(derivedRow.key));
 const guidance = $derived(canGuide && referenceType === "video");
@@ -441,6 +459,7 @@ const promptLimit = $derived(
 	derivedRow ? rowPromptLimit(derivedRow, draft.prompt) : current.prompt,
 );
 const size = $derived(promptSize(promptLimit, draft.prompt));
+const subjectIssues = $derived(subjectProblems(named, derivedFrameValues));
 // The row's own checks; an empty prompt keeps "Enter a video prompt." below.
 const derivedErrors = $derived.by(() => {
 	if (!derivedRow) return {};
@@ -468,6 +487,8 @@ const derivedErrors = $derived.by(() => {
 		// Each frame and view explains its own link. Any problem, or an empty slot, blocks Review.
 		if (groups.flat().some((url) => klingLinkProblem(url, klingError))) errors.draft = klingError;
 	}
+	// The subject fields show each one. Any of them blocks Review.
+	Object.assign(errors, subjectIssues);
 	return localVideo && overMiniDuration(localCopies.files)
 		? { ...errors, references: queueNotes.clipLimit }
 		: errors;
@@ -578,6 +599,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		reviewOnly = null;
 		extensionSelected = !!saved?.extension;
 		requestedTotal = saved?.extension?.duration;
+		lastSubject = 0;
 		const controls =
 			saved?.extension ?? (saved && "generation" in saved ? saved.generation : undefined);
 		seedText = controls?.seed?.toString() ?? "";
@@ -609,6 +631,7 @@ function resetDerivedMedia() {
 	tailCount = clipsOf(derivedRow) ? 0 : 1;
 	soundCount = 0;
 	groups = [[]];
+	subjects = [];
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
 		: [];
@@ -1262,7 +1285,7 @@ const frame = css({
 						required={!derivedRow?.prompt.optional}
 						bind:this={promptField}
 						bind:value={draft.prompt}
-						aria-describedby="prompt-help"
+						aria-describedby="prompt-help subjects-missing"
 						aria-invalid={!!promptError && !!draft.prompt}
 					></textarea></label
 				>
@@ -1307,6 +1330,16 @@ const frame = css({
 								local={!!derivedRow.localFrames}
 								limitNote={derivedRow.localFrames ? localFrameLimit : ""}
 							/>
+							{#if derivedRow.subjects}
+								<SubjectFields
+									bind:subjects
+									{nextName}
+									prompt={draft.prompt}
+									problems={subjectIssues}
+									hints={referenceHints.subjects}
+									onchange={edit}
+								/>
+							{/if}
 							{#if isPoyoHappyWanPair(derivedRow.key)}
 								<label class={requestLabel}>
 									<input type="checkbox" bind:checked={separateClosingLink} onchange={edit}>
@@ -1604,7 +1637,7 @@ const frame = css({
 						? ["wan-clip"]
 						: derivedRow?.references
 							? referenceHelpIds(derivedReferences.length, extra && groups)
-							: []),
+							: Object.keys(subjectIssues).map((name) => `${name}-error`)),
 				].join(" ")}
 			>
 				Review request
@@ -1657,7 +1690,7 @@ const frame = css({
 					{videoFiles}
 					{editing}
 					{guidance}
-					clips={tailCount || soundCount ? clips?.legend : undefined}
+					clips={named[0] ? "Subjects" : tailCount || soundCount ? clips?.legend : undefined}
 					listRates={queueNotes.listRates}
 					priceCopy={queueNotes.price}
 					{seedanceReferences}

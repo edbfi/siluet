@@ -26,6 +26,26 @@ export const referenceHints = {
 		"Enter public links starting with lowercase http:// or https:// and without credentials.",
 	kling:
 		"A starting frame is optional. Use 2–4 public images of each subject, front first. Each subject counts as one asset. Check prompt tags after moving or removing images.",
+	/** Kling 3.0 Standard pairs. The page data carries these, so the browser ships no copy. */
+	subjects: {
+		guide:
+			"Add up to 3 characters or objects, each with 2–4 images or one video. Name each in the prompt by its tag, such as @element_1. Tags stay with their subject. Siluet never edits your prompt. Both frames must be public links. Kling says each subject must appear in the frames. Poyo.ai does not confirm this. Images: JPG or PNG up to 10 MB each. Video: MP4 or MOV up to 50 MB. Siluet does not open these links.",
+		legend: "Subjects (optional)",
+		description: "description (optional)",
+		images: "image links, one per line",
+		video: "video link",
+		videoGuide:
+			"Kling limits video subjects to kling-video-o3 and later models and does not say whether that includes Kling 3.0 Standard. Poyo.ai's manual lists them for Kling 3.0 Standard, and nobody has confirmed that it accepts them. Kling asks for 3–8 seconds at 1080p in 16:9 or 9:16, with realistic people only, and says speech may customize a voice. Poyo.ai confirms none of this.",
+		missing: "no subject has this tag. Edit the prompt or add a subject.",
+		problems: {
+			views: "Add 2–4 image links.",
+			link: "Each line needs a public http:// or https:// link without credentials.",
+			clip: "Add one public http:// or https:// link without credentials.",
+			repeat: "This link is already used. Use each link once.",
+			description: "Use up to 100 characters.",
+			frames: "Subjects need public links for both frames. Replace any attached frame file.",
+		},
+	},
 	image: seedanceReferenceHint("image"),
 	video: seedanceReferenceHint("video"),
 	pair: [seedanceReferenceHint("image-audio", 1), seedanceReferenceHint("image-audio", 2)],

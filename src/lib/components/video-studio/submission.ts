@@ -46,7 +46,7 @@ type Derived = {
 	clipCount?: number;
 	/** How many references are sounds, after the clips. */
 	soundCount?: number;
-	extra?: Pick<DerivedVideoDraft, "startImage" | "subjects">;
+	extra?: Pick<DerivedVideoDraft, "startImage" | "subjects" | "namedSubjects">;
 };
 
 /** One ordered list as its images, clips and sounds. An empty list of clips or sounds is left out. */

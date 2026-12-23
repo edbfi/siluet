@@ -51,10 +51,12 @@ import { isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { hasExtFiles, validExtBody, validExtMixedBody } from "../video-studio/ext-body";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
+import { hasSubjectClip } from "../video-studio/kling-subjects";
 import { kling21Start, kling21StartTier, validKling21Start } from "../video-studio/kling21";
 import {
 	kling30Pair,
 	kling30PairRate,
+	kling30PairTier,
 	klingO3Pair,
 	klingO3PairRate,
 	klingO3StartRate,
@@ -513,7 +515,13 @@ export function estimateDerivedPrice(
 			[kling30PairRate, klingO3PairRate, klingO3StartRate].includes(row.rateKey))
 	) {
 		if (!klingStandardShotBinding(row)) return unknown("rate-unavailable");
-		if (!validKlingStandardShot(input, mode === "first-frame-to-video" ? 1 : 2))
+		if (
+			!validKlingStandardShot(
+				input,
+				mode === "first-frame-to-video" ? 1 : 2,
+				rowModel === kling30Pair.model,
+			)
+		)
 			return unknown("unsupported-input");
 	}
 	if (rowModel === hailuo23Model || rateModel === hailuo23Model) {
@@ -936,8 +944,8 @@ const videoPricing = {
 		if (rateAtTier === undefined) return unknown("rate-unavailable");
 		return advertisedRate(feed, expiresAt, creditUnits(rateAtTier), "output-second");
 	},
-	// The maker's usage.duration includes the source clip. Requested output seconds
-	// alone cannot establish a total or maximum for G8e.
+	// The maker's usage.duration includes the source clip, so requested output seconds alone
+	// cannot establish a total or maximum for G8e. Poyo.ai does not say how it bills a subject's clip.
 	sourceSeconds(
 		rate: PoyoRate,
 		row: PricedRow,
@@ -946,7 +954,8 @@ const videoPricing = {
 		expiresAt: number,
 		priced: Credits,
 	) {
-		if (!wanGuidance(row.key) || !Object.hasOwn(input, "reference_video_urls")) return;
+		const guided = wanGuidance(row.key) && Object.hasOwn(input, "reference_video_urls");
+		if (!guided && !(kling30PairTier(row.key) && hasSubjectClip(input))) return;
 		if (rate.kind !== "per-second-table" || priced.each === undefined || priced.maximum)
 			return unknown("rate-unavailable");
 		return advertisedRate(feed, expiresAt, priced.each);

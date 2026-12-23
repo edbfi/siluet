@@ -8,7 +8,10 @@ import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
-import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import {
+	createDerivedVideoDraft,
+	type DerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
 import { parseVideo } from "../../../shared/video-studio/request";
 import { resultLinkStore } from "../../db/job-result-links";
 import { providerKeyFilename } from "../../db/provider-key";
@@ -37,6 +40,7 @@ export const guardedOperations = {
 	"ToAPIs Wan 2.6 frame": toapis("wan2.6", "first-frame-to-video"),
 	"Poyo.ai H3 Max images": poyoKey("h3-max", "reference-to-video"),
 	"Poyo.ai Omni frame": poyoKey("gemini-omni-1.2-flash", "first-frame-to-video"),
+	"Poyo.ai Kling 3.0 pair": poyoKey("kling-3.0/standard", "first-and-last-frame-to-video"),
 	"ToAPIs Wan 2.6 text": toapis("wan2.6", "text-to-video"),
 	"ToAPIs HappyWan frame": toapis("happywan", "first-frame-to-video"),
 	"Poyo.ai HappyWan frame": poyoKey("happywan", "first-frame-to-video"),
@@ -83,6 +87,8 @@ export async function guardedJob(
 	backoff: readonly [number, number] = [0, 0],
 	/** A change between Review and Queue. A refused claim then throws what it left behind. */
 	beforeClaim?: string,
+	/** Media beyond the operation's own frames or references. */
+	extra: Partial<DerivedVideoDraft> = {},
 ) {
 	const key = guardedOperations[name];
 	let now = Date.parse(poyo.confirmedAt);
@@ -93,7 +99,7 @@ export async function guardedJob(
 	let links: { url: string; fallback_url?: string } = {
 		url: "https://cdn.example.net/unset.mp4",
 	};
-	let media: (url: string) => Response | Promise<Response> = gone;
+	let answer: (url: string) => Response | Promise<Response> = gone;
 	let admitted: (() => Promise<unknown>) | undefined;
 	await providerStore(installation).save("poyo", "fixture-key", now, false, 0);
 	await seedVideoAccess(installation, "fixture-key", now, [
@@ -158,7 +164,7 @@ export async function guardedJob(
 				request: async (url, init) => {
 					const link = `https://${new Headers(init.headers).get("host")}${url.pathname}${url.search}`;
 					transfers.push(link);
-					return media(link);
+					return answer(link);
 				},
 			},
 		});
@@ -191,13 +197,14 @@ export async function guardedJob(
 	async function claimLinks() {
 		const row = derivedVideoRows.row(key as Parameters<typeof derivedVideoRows.row>[0]);
 		if (!row) throw new Error("Missing row.");
-		const openQueue = () =>
+		const openQueue = (rows = derivedVideoRows) =>
 			createDerivedVideoQueue(
 				installation,
 				createVideoAccess(installation, providerStore(installation)),
 				(...sent) => runtime.jobs.dispatchVideo(...sent),
 				{
 					now: () => now,
+					rows,
 					feeds: async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
 				},
 			);
@@ -210,10 +217,11 @@ export async function guardedJob(
 				...createDerivedVideoDraft(
 					row,
 					"A calm sea",
-					row.frames && [input],
+					row.frames?.map(() => input),
 					row.references && sent.slice(0, sound ? -1 : undefined),
 				),
 				...(sound && { referenceAudio: sent.at(-1) }),
+				...extra,
 			},
 			count: 1,
 			retryLimit: 0,
@@ -235,7 +243,19 @@ export async function guardedJob(
 		await change();
 		const claim = click && (await queue.submit("owner", click));
 		if (!claim || !("jobId" in claim)) return refused(claim);
-		return { id: claim.jobId, replay: async () => (await openQueue()).submit("owner", click) };
+		return {
+			id: claim.jobId,
+			replay: async (withdrawn = false) =>
+				(
+					await openQueue(withdrawn ? { ...derivedVideoRows, row: () => undefined } : undefined)
+				).submit("owner", click),
+			review,
+			/** The terms digest a fresh Review of the same draft signs. */
+			async reviewAgain() {
+				const again = await queue.review("owner", parsed);
+				return again && "token" in again ? again.token.split(".")[1] : undefined;
+			},
+		};
 	}
 
 	/** The source-clip edit has its own Queue. */
@@ -269,7 +289,8 @@ export async function guardedJob(
 		if (!("jobId" in claim)) return refused(claim);
 		return { id: claim.jobId, replay: async () => (await openQueue()).submit("owner", click) };
 	}
-	const { id, replay } = await (name === "ToAPIs edit" ? claimEdit() : claimLinks());
+	const claimed = await (name === "ToAPIs edit" ? claimEdit() : claimLinks());
+	const { id, replay } = claimed;
 
 	const keyPath = join(directory, providerKeyFilename);
 	const cleanup = () => resultLinkStore(installation, () => now).sweep();
@@ -278,15 +299,22 @@ export async function guardedJob(
 	return {
 		id,
 		transfers,
+		posts,
+		/** What the Queue for links reviewed. The edit has another Review. */
+		get reviewed() {
+			if (!("reviewAgain" in claimed)) throw new Error("No such review.");
+			return claimed;
+		},
+		job: async () => (await runtime.jobs.list()).find((entry) => entry.id === id),
 		get installation() {
 			return installation;
 		},
-		/** Send the accepted Queue click again. */
+		/** Send the accepted Queue click again, also once the catalog no longer has the row. */
 		replay,
 		/** What the provider returns, and what each address then serves. */
-		serve(next: typeof links, respond: typeof media) {
+		serve(next: typeof links, respond: typeof answer) {
 			links = next;
-			media = respond;
+			answer = respond;
 			transfers.length = 0;
 		},
 		async refresh(purpose?: "status") {

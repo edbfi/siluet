@@ -1,6 +1,7 @@
 import { isPublicReferenceUrl, slotPlaceholder } from "../image-studio/file-edit";
 import type { PricedKey, QueueRow } from "../media-catalog/queue-row";
 import { hasKeys } from "../pricing/feed";
+import { validSubjectInput } from "./kling-subjects";
 import { isPoyoVideoModel } from "./poyo-video";
 
 const model = "kling-3.0/standard";
@@ -54,10 +55,18 @@ export function klingStandardShotBinding(row: ShotRow) {
 	);
 }
 
-// Both public links and file-slot placeholders are estimated before dispatch.
-export function validKlingStandardShot(input: Readonly<Record<string, unknown>>, count: 1 | 2) {
+/** Both public links and file-slot placeholders are estimated before dispatch. Only a pair whose
+ * caller allows them carries named subjects, and then both frames are links. */
+export function validKlingStandardShot(
+	input: Readonly<Record<string, unknown>>,
+	count: 1 | 2,
+	subjects = false,
+) {
+	const named = subjects && count === 2 && Object.hasOwn(input, "kling_elements");
+	if (named && !validSubjectInput(input.kling_elements, input.image_urls)) return false;
 	if (
 		!hasKeys(input, [
+			...(named ? ["kling_elements"] : []),
 			"prompt",
 			"sound",
 			"duration",

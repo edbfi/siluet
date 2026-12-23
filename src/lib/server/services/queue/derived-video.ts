@@ -69,6 +69,7 @@ import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
+import { klingSubjectPins } from "../../providers/poyo/catalog/video/kling30-subjects";
 import { isVeoImage } from "../../providers/poyo/catalog/video/schemas";
 import { omniClipPins } from "../../providers/poyo/omni-clips";
 import {
@@ -341,6 +342,7 @@ export async function createDerivedVideoQueue(
 						...(resolved.provider === "poyo" && resolved.clips
 							? [omniClipPins[row.key.model as keyof typeof omniClipPins]]
 							: []),
+						...(resolved.provider === "poyo" && resolved.namedSubjects ? [klingSubjectPins] : []),
 						body,
 						row.contract,
 						row.save ?? null,
@@ -544,7 +546,13 @@ export async function createDerivedVideoQueue(
 		const business = provider === "toapis" && !uncorrelated ? `siluet-${id}` : null;
 		const target: VideoTarget =
 			provider === "poyo"
-				? { provider, body, ...(klingReferences(row.key) && { referenceKey: row.key }) }
+				? {
+						provider,
+						body,
+						...((klingReferences(row.key) || body.input.kling_elements) && {
+							referenceKey: row.key,
+						}),
+					}
 				: {
 						provider,
 						body,
@@ -717,6 +725,13 @@ export async function createDerivedVideoQueue(
 									subjectViews:
 										resolved.provider === "poyo"
 											? resolved.subjects?.map((group) => group.length)
+											: undefined,
+									namedSubjects:
+										resolved.provider === "poyo"
+											? resolved.namedSubjects?.map(
+													({ name, views }) =>
+														[Number(name.slice("element_".length)), views?.length ?? 1] as const,
+												)
 											: undefined,
 									references: row.references ? references.length : undefined,
 									referenceVideo: live.draft.referenceVideo !== undefined,

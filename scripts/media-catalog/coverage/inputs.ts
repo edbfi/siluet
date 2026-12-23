@@ -10,7 +10,9 @@ import {
 	secondRoleClass,
 	unqualifiedClass,
 } from "../../../src/lib/shared/media-catalog/eligibility";
+import { type QueueKey, sameQueueKey } from "../../../src/lib/shared/media-catalog/queue-row";
 import { klingReferences } from "../../../src/lib/shared/video-studio/kling-references";
+import { kling30Pair } from "../../../src/lib/shared/video-studio/kling30-pair";
 import type { Key } from "../assignment";
 import { type DerivedRow, excludedOn } from "../derive";
 import { poyoActionFields, referenceObligations } from "../providers/poyo/inputs";
@@ -164,6 +166,27 @@ export function inputObligations(
 					state: "contract-covered",
 					reason: "Kling Image 4.0 edit elements with the ordered series through position 31",
 				});
+				continue;
+			}
+		}
+		if (sameQueueKey(key as QueueKey, kling30Pair) && covered === "verified") {
+			const pair = queueRow(row, kling30Pair.operation);
+			if (typeof pair !== "string" && pair.subjects) {
+				items.push(
+					{
+						...base,
+						values: "1–3 public subjects with both frames, 2–4 image views or one video each",
+						state: "verified",
+						reason: "Kling 3.0 Standard pair fixtures",
+					},
+					{
+						...base,
+						values: "above 3 subjects",
+						state: "unknown",
+						reason: `${policy.name} does not document how many elements this model accepts`,
+						question: 11,
+					},
+				);
 				continue;
 			}
 		}

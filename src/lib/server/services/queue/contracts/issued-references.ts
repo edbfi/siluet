@@ -3,9 +3,11 @@ import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhor
 import { isToapisHappyWanReference } from "../../../../shared/media-catalog/happywan-reference";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import { isHappyWanReference } from "../../../../shared/media-catalog/poyo-happywan";
+import type { PricedKey } from "../../../../shared/media-catalog/queue-row";
 import { isGrokReference } from "../../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingOmniReference } from "../../../../shared/media-catalog/toapis-kling-omni";
 import type { KlingLimits } from "../../../../shared/video-studio/kling-references";
+import { kling30PairTier } from "../../../../shared/video-studio/kling30-pair";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 
 type Key = { provider?: string; model?: string; route?: string; operation?: string | null };
@@ -36,3 +38,29 @@ export const issuedKlingLimits: KlingLimits = {
 	assets: 15,
 	links: 10,
 };
+
+/** Kling 3.0 Standard pairs' named subjects. Three with four views each make 14 links with the frames. */
+export const issuedSubjects = { subjects: 3, views: 4 } as const;
+
+/** Each subject's number beside its count of image views, or 1 for a clip. */
+export type SubjectCounts = readonly (readonly [number: number, links: number])[];
+
+/** The subjects a stored pair claim sent, or undefined for any count never issued. */
+export function issuedSubjectCounts(key: Key, value: unknown): SubjectCounts | undefined {
+	const within = (n: unknown, max: number) =>
+		Number.isInteger(n) && Number(n) >= 1 && Number(n) <= max;
+	return kling30PairTier(key as PricedKey) !== null &&
+		Array.isArray(value) &&
+		value.length > 0 &&
+		value.length <= issuedSubjects.subjects &&
+		value.every(
+			(entry) =>
+				Array.isArray(entry) &&
+				entry.length === 2 &&
+				within(entry[0], 999_999_999_999) &&
+				within(entry[1], issuedSubjects.views),
+		) &&
+		new Set(value.map(([number]) => number)).size === value.length
+		? (value as unknown as SubjectCounts)
+		: undefined;
+}

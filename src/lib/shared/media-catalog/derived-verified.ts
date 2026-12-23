@@ -1,4 +1,5 @@
 import { klingReferenceKey, klingReferences } from "../video-studio/kling-references";
+import { kling30Pair } from "../video-studio/kling30-pair";
 import type { FilteringEvidence } from "./filtering";
 import { frameOperations } from "./frame-roles";
 import { hailuo02Key } from "./hailuo";
@@ -25,6 +26,9 @@ import {
 	wan26TextKey,
 	wanTextKey,
 } from "./toapis-video-rows";
+
+/** The class of a Kling 3.0 Standard pair's subjects. No other key sends their shape. */
+export const namedSubjectsClass = "named subjects";
 
 export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
@@ -459,6 +463,14 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classOptionsOnly: true,
 		profile: "kling-4.0-reference-images",
 		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
+		// Only named subjects are verified. A pair without them keeps its contract coverage.
+		key: kling30Pair,
+		classes: [namedSubjectsClass],
+		classOptionsOnly: true,
+		profile: "kling-3.0-pair-subjects",
+		evidence: { d4: "open-absent" },
 	},
 	{
 		// Only G8e's one-clip choice is verified. G8b image drafts retain their contract coverage.

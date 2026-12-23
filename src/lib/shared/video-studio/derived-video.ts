@@ -52,6 +52,13 @@ import { extMixedErrors, extMixedRules } from "./ext-mixed";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
 import { klingStandardFrameTier } from "./kling-standard";
+import {
+	isSubjectList,
+	type NamedSubject,
+	subjectInput,
+	subjectProblems,
+	trimSubjects,
+} from "./kling-subjects";
 import { kling21StartTier } from "./kling21";
 import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
@@ -96,6 +103,8 @@ export type DerivedVideoDraft = KlingImages & {
 	/** A frame row's public frame URLs, in its slots' role order (G8). */
 	frames?: string[];
 	separateClosingLink?: true;
+	/** A Kling 3.0 Standard pair's subjects, under the names its prompt uses. */
+	namedSubjects?: NamedSubject[];
 	/** A reference row's public media URLs, in the order sent (G8b, G11c). */
 	references?: string[];
 	/** Mini internal group boundary, derived from the explicit audio links. One sound is implicit. */
@@ -217,13 +226,18 @@ export function validateDerivedVideoDraft(
 	const clips = plain(value) && Object.hasOwn(value, "referenceVideos") && omniClips(row.key);
 	const separate =
 		row.frames && isPoyoHappyWanPair(row.key) && plain(value) && value.separateClosingLink === true;
-	const mediaKeys = separate
-		? [...frameDraftKeys, "separateClosingLink"]
-		: row.frames
-			? frameDraftKeys
-			: row.references
-				? referenceDraftKeys
-				: draftKeys;
+	const named = !!row.subjects && plain(value) && Object.hasOwn(value, "namedSubjects");
+	if (named && !isSubjectList(value.namedSubjects))
+		return { ok: false, errors: { draft: "Enter this request's subjects again." } };
+	const mediaKeys = named
+		? [...frameDraftKeys, "namedSubjects"]
+		: separate
+			? [...frameDraftKeys, "separateClosingLink"]
+			: row.frames
+				? frameDraftKeys
+				: row.references
+					? referenceDraftKeys
+					: draftKeys;
 	const keys = grouped
 		? [...referenceDraftKeys, "audioCount"]
 		: clips
@@ -277,6 +291,9 @@ export function validateDerivedVideoDraft(
 		referenceVideos,
 		referenceAudio,
 	} = checkVideoFields(row, draft, omniClips(row.key));
+	const subjects = named ? trimSubjects(draft.namedSubjects as NamedSubject[]) : undefined;
+	if (subjects && Object.keys(subjectProblems(subjects, frames ?? [])).length)
+		errors.draft = "Check each subject's links and description, and use links for both frames.";
 	if (!extra) errors.references = "Invalid starting frame, reference images or subject views.";
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
@@ -288,6 +305,7 @@ export function validateDerivedVideoDraft(
 			options: chosen,
 			...(frames && { frames }),
 			...(separate && { separateClosingLink: true as const }),
+			...(subjects && { namedSubjects: subjects }),
 			...(references && { references }),
 			...(grouped && { audioCount: draft.audioCount }),
 			...extra,
@@ -608,6 +626,7 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 				(draft.separateClosingLink && isPoyoHappyWanPair(row.key) && draft.frames?.length === 2
 					? { image_urls: [draft.frames[0]], last_frame_url: draft.frames[1] }
 					: frameInput(row.frames, draft.frames ?? []))),
+			...(draft.namedSubjects && { kling_elements: subjectInput(draft.namedSubjects) }),
 			// A reference row's links, in order, on its reference wire (G8b).
 			...(draft.referenceVideo !== undefined
 				? { reference_video_urls: [draft.referenceVideo] }

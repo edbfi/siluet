@@ -1,11 +1,18 @@
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import type { PricedKey } from "../../../../shared/media-catalog/queue-row";
 import {
 	klingReferences,
 	withinKlingLimits,
 } from "../../../../shared/video-studio/kling-references";
+import {
+	type NamedSubject,
+	subjectInput,
+	subjectLinks,
+} from "../../../../shared/video-studio/kling-subjects";
+import { kling30PairTier } from "../../../../shared/video-studio/kling30-pair";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import type { ImageJob } from "../../../db/image-job-store";
-import { issuedKlingLimits } from "./issued-references";
+import { issuedKlingLimits, issuedSubjectCounts, issuedSubjects } from "./issued-references";
 
 type Key = Pick<ImageJob, "provider" | "model" | "operation"> & { route: string };
 type Limits = { start?: number; pair?: number; references?: number; scalarStart?: true };
@@ -87,8 +94,11 @@ export const issuedClips = (key: Readonly<Record<string, unknown>>) =>
 		? issuedOmniClips[String(key.model)]
 		: undefined;
 
-/** Ten links, or Gemini Omni's images and clips together. */
+const namedPair = (key: Key) => kling30PairTier(key as PricedKey) !== null;
+
+/** Ten links, Gemini Omni's images and clips together, or two frames and every subject link. */
 function linkLimit(key: Key, clips: boolean) {
+	if (namedPair(key)) return 2 + issuedSubjects.subjects * issuedSubjects.views;
 	const omni = clips && issuedClips(key);
 	return omni ? omni.images + omni.clips : 10;
 }
@@ -101,11 +111,14 @@ export function matchesInputCount(key: Key, stored: Record<string, unknown>, cou
 		stored.mediaCounts !== undefined
 	)
 		return false;
-	const { frames, references, referenceVideo, referenceVideos, subjectViews } = stored;
+	const { frames, references, referenceVideo, referenceVideos, subjectViews, namedSubjects } =
+		stored;
+	const subjects = issuedSubjectCounts(key, namedSubjects);
+	if (namedSubjects !== undefined && !subjects) return false;
 	if (key.operation !== "reference-to-video") {
 		const expected = key.operation === "first-frame-to-video" ? ["start"] : ["start", "end"];
 		return (
-			count === expected.length &&
+			count === (subjects ?? []).reduce((sum, [, links]) => sum + links, expected.length) &&
 			references === undefined &&
 			referenceVideos === undefined &&
 			referenceVideo === undefined &&
@@ -160,6 +173,7 @@ type ExtraRoles = {
 	subjects?: readonly (readonly string[])[];
 	referenceVideo?: string;
 	referenceVideos?: readonly string[];
+	namedSubjects?: readonly NamedSubject[];
 };
 
 // Compare the media on the actual wire with the reviewed slots, including the final receipt
@@ -207,6 +221,16 @@ export function poyoWireMatches(
 			return false;
 		if (images) expected.reference_image_urls = urls.slice(0, images);
 		expected.reference_video_urls = clips;
+	} else if (extra.namedSubjects) {
+		const links = extra.namedSubjects.flatMap(subjectLinks);
+		if (
+			!namedPair(key) ||
+			urls.length !== links.length + 2 ||
+			links.some((url, i) => urls[i + 2] !== url)
+		)
+			return false;
+		expected.image_urls = urls.slice(0, 2);
+		expected.kling_elements = subjectInput(extra.namedSubjects);
 	} else if (
 		key.operation !== "reference-to-video" ||
 		key.model === "flux-3.1/reference-to-video" ||

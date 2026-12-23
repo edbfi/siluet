@@ -9,7 +9,7 @@ import { countingBlockers, firstHold, holds } from "../holds";
 import { klingVerdictItem } from "../providers/toapis/kling-coverage";
 import { queueRow } from "../queue-build";
 import { heldTextFact } from "../toapis-video-coverage";
-import type { VerifiedOptions } from "../verified";
+import { type VerifiedOptions, withdrawnSubjects } from "../verified";
 import type { CoverageItem } from "./items";
 import { keyReasons, type Provider } from "./keys";
 
@@ -88,7 +88,8 @@ export function operationCoverage(
 			: "missing localized edit row"
 		: undefined;
 	const blocked = missing || row?.countHeld || typeof localized === "string";
-	const key = blocked ? { ...expanded, verified: false } : expanded;
+	const unverified = blocked || (!!row && withdrawnSubjects([row], expanded));
+	const key = unverified ? { ...expanded, verified: false } : expanded;
 	const slice = assignment(key, row?.d4.d4);
 	const page = retiredPageFor(key, pages);
 	const verdict =
