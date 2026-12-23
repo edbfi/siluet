@@ -14,12 +14,14 @@ import {
 	pendingSlot,
 	seedanceCaptureWork,
 } from "../../db/pair-staging";
+import { seedancePairOriginals } from "../../db/pair-verification";
+import { seedancePairWriters } from "../../db/save-intent";
 import { saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { observedSeedancePair } from "../../providers/toapis/video/pair-result";
 import { pairCaptures, seedancePairCaptures } from "../gallery/pair-capture";
-import { seedancePairVerification } from "../gallery/pair-verification";
+import { inspectPairFile, seedancePairVerification } from "../gallery/pair-verification";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
 
@@ -59,19 +61,58 @@ export function seedancePairHandoffs(
 ) {
 	let closed = false;
 	const enabled = () => !closed && fixtureEnabled();
-	const { ready, clear, committed, captureStart, available, bind, dropCaptured } = handoffs(
-		enabled,
-		now,
-		schedule,
-		wake,
-		{
+	const { ready, clear, committed, captureStart, available, bind, dropCaptured, retryLink } =
+		handoffs(enabled, now, schedule, wake, {
 			installation,
 			family: "seedance",
-		},
-	);
+		});
+	const records = seedancePairOriginals(installation, enabled);
+	const writers = seedancePairWriters(installation, enabled, ready);
 	return {
 		ready,
 		committed,
+		async claimReplacement(
+			request: PairSlot & { job: ImageJob },
+			options: Parameters<typeof writers.claimPairStaged>[1],
+		) {
+			const { position, generation, cause, previousRevision } = request;
+			const job = { ...request.job };
+			if (!enabled() || !previousRevision) return;
+			const prior = (await records.scan("prior")).find(
+				(row) =>
+					row.job_id === job.id &&
+					row.position === position &&
+					row.revision === previousRevision &&
+					isDeepStrictEqual(row.identity, deliveryIdentity(job)),
+			);
+			const slot = prior && pendingSlot(prior.member);
+			if (
+				!prior ||
+				!slot ||
+				slot.generation !== generation ||
+				slot.cause !== cause ||
+				slot.due !== request.due ||
+				slot.tries !== request.tries ||
+				slot.rank !== request.rank
+			)
+				return;
+			const drop = retryLink(job, slot);
+			if (!drop) return;
+			const checked = await inspectPairFile(installation, records, prior).catch((error) => {
+				if (enabled()) throw error;
+			});
+			if (!checked) return;
+			if (!checked.unchanged) {
+				drop();
+				return;
+			}
+			return writers.claimInspected(
+				{ job, position, generation, cause, previousRevision },
+				options,
+				{ ...prior.member, file_identity: checked.fileIdentity },
+				checked.unchanged,
+			);
+		},
 		capture: seedancePairCaptures(installation, enabled, now, ready, captureStart),
 		verification(slots: Parameters<typeof seedancePairVerification>[3]) {
 			const { pending, finish } = seedancePairVerification(
@@ -109,6 +150,7 @@ export function pairHandoffs(
 	const {
 		captureStart,
 		dropCaptured: _,
+		retryLink: _retry,
 		...tracker
 	} = handoffs(() => !closed() && fixtureEnabled(), now, schedule, wake, {
 		installation,
@@ -408,6 +450,22 @@ function handoffs(
 		reopened: eligible,
 		resume,
 		take,
+		// Local inspection must not advance the transfer clock or spend another rank's link.
+		retryLink(job: ImageJob, slot: PairSlot) {
+			const entry = pending.get(job.id);
+			const source = entry?.urls.get(slot.position);
+			if (!entry || !source?.retry || !ready(job, slot, entry.latest)) return;
+			return () => {
+				if (
+					pending.get(job.id) !== entry ||
+					entry.urls.get(slot.position) !== source ||
+					source.active
+				)
+					return;
+				entry.urls.delete(slot.position);
+				arm(entry);
+			};
+		},
 		dropCaptured(id: string, position: 1 | 2, revision: string) {
 			const entry = pending.get(id);
 			// A successful retry already rebound this position to the committed rank.
