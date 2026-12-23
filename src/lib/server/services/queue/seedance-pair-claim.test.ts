@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
+import { imageJobStore } from "../../db/image-job-store";
+import { recordSnapshot } from "../../db/inventory-store";
+import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
-import { now, openDelivery } from "../gallery/original-delivery.fixture";
+import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
+import { validPairClaim } from "./contracts/happywan-pair-claim";
 import { validSeedancePairAgreement } from "./contracts/seedance-pair-v4";
 import { sharedClosed } from "./contracts/shared-video-binding";
 import { sealSharedJob } from "./contracts/shared-video-claim";
 import { parseDerivedVideoRequest } from "./derived-video/request";
 import { derivedVideoRows } from "./derived-video/rows";
+import { claimOfflineSeedancePair } from "./derived-video/seedance-pair-lock";
 import {
 	issueSeedanceTextPair,
 	reviewSeedanceTextPair,
@@ -204,3 +210,131 @@ test.each(models)(
 		expect(f.calls).toBeEmpty();
 	},
 );
+
+async function storedReview(f: DeliveryFixture, model: string) {
+	const credentials = providerStore(f.db);
+	await credentials.save("toapis", key, now, false, 0);
+	const listing = { ...snapshot, revision: 1 };
+	const record = (generation: number, listed: string[]) =>
+		f.db.use((db) =>
+			recordSnapshot(db, {
+				...listing,
+				generation,
+				result: { outcome: "succeeded", models: listed },
+			}),
+		);
+	await record(1, models);
+	const sign = await f.db.use(reviewSignerIn);
+	const live = request(model);
+	const review = reviewSeedanceTextPair(live, {
+		sign,
+		owner,
+		key,
+		now,
+		rows: derivedVideoRows,
+		access: { revision: 1, snapshot: listing },
+	});
+	if (!review) throw Error("Missing offline Review");
+	const click = { ...live, token: review.token, acceptUnknown: true, acceptTerms: true };
+	const id = review.token.split(".")[0];
+	const fixture = { enabled: () => true, now: () => now, rows: derivedVideoRows };
+	return {
+		id,
+		click,
+		fixture,
+		record,
+		claim: () => claimOfflineSeedancePair(f.db, owner, click, fixture),
+		job: () => imageJobStore(f.db).get(id),
+	};
+}
+
+test("Fast consumes a paired Review once and authenticates replay offline after withdrawal", async () => {
+	await using f = await openDelivery();
+	const { id, click, claim, job, fixture } = await storedReview(f, models[0]);
+	expect(await Promise.all([claim(), claim()])).toEqual([
+		{ jobId: id, replay: false },
+		{ jobId: id, replay: true },
+	]);
+	const stored = await job();
+	expect(stored).toMatchObject({
+		state: "rejected",
+		skipped: "interrupted",
+		task_id: null,
+		business_id: `siluet-${id}`,
+		submission_recorded_at: now,
+	});
+	if (!stored) throw Error("Missing paired claim");
+	expect(sharedClosed(stored)).toBeTrue();
+	expect(validPairClaim(stored, await f.db.use(reviewSignerIn), "replay")).toBeFalse();
+	await providerStore(f.db).save("toapis", "replacement", now, false, 1);
+	await f.reopenInstallation();
+	fixture.enabled = () => false;
+	fixture.rows = { ...derivedVideoRows, row: () => undefined };
+	expect(await claim()).toEqual({ jobId: id, replay: true });
+	expect(await claimOfflineSeedancePair(f.db, "someone else", click, fixture)).toBeNull();
+	for (const change of [
+		{ acceptUnknown: false },
+		{ acceptTerms: false },
+		{ draft: { ...click.draft, prompt: "other" } },
+		{ acknowledgeD4: true },
+	])
+		expect(
+			await claimOfflineSeedancePair(f.db, owner, { ...click, ...change }, fixture),
+		).toBeNull();
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET file_references=1 WHERE id=${id}`));
+	expect(await claim()).toBeNull();
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET file_references=NULL,contract=contract||' ' WHERE id=${id}`),
+	);
+	expect(await claim()).toBeNull();
+});
+
+test("Mini checks current evidence and the exact listing under the claim lock and rolls back a late withdrawal", async () => {
+	await using f = await openDelivery();
+	const { id, claim, job, fixture, record } = await storedReview(f, models[1]);
+	fixture.enabled = () => false;
+	expect(await claim()).toBeNull();
+	fixture.enabled = () => true;
+	// Withdraw the row on the time check after insertion but before commit.
+	let clockReads = 0;
+	fixture.now = () => {
+		if (++clockReads === 2) fixture.rows = { ...derivedVideoRows, row: () => undefined };
+		return now;
+	};
+	expect(await claim()).toBeNull();
+	fixture.rows = derivedVideoRows;
+	fixture.now = () => now;
+	await record(2, [models[0]]);
+	expect(await claim()).toBeNull();
+	await record(3, models);
+	let at = now;
+	fixture.now = () => {
+		const time = at;
+		at += inventoryFreshMs;
+		return time;
+	};
+	expect(await claim()).toBeNull();
+	expect(await job()).toBeUndefined();
+	fixture.now = () => now;
+	expect(await claim()).toEqual({ jobId: id, replay: false });
+	await f.db.use((db) => db.run(sql`UPDATE image_review_key SET secret=${"ab".repeat(32)}`));
+	expect(await claim()).toBeNull();
+});
+
+test("A replaced credential invalidates an unused paired Review even if its model is still listed", async () => {
+	await using f = await openDelivery();
+	const { claim, job } = await storedReview(f, models[0]);
+	await providerStore(f.db).save("toapis", "replacement", now, false, 1);
+	expect(
+		await f.db.use((db) =>
+			recordSnapshot(db, {
+				...snapshot,
+				revision: 2,
+				generation: 2,
+				result: { outcome: "succeeded", models },
+			}),
+		),
+	).toBeTrue();
+	expect(await claim()).toBeNull();
+	expect(await job()).toBeUndefined();
+});
