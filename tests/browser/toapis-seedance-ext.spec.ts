@@ -269,6 +269,8 @@ async function journey(
 			const terms = panel.getByRole("checkbox", { name: /I accept Gallery’s Save limits/ });
 			await expect(terms).not.toBeChecked();
 			await expect(queue).toBeDisabled();
+			// Each consent starts its own line.
+			expect((await terms.boundingBox())?.x).toBe((await consent.boundingBox())?.x);
 			await terms.check();
 		}
 		await page.route("**/video/queue", (route) => route.continue(), { times: 1 });

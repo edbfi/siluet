@@ -1148,7 +1148,7 @@ const frame = css({
 	/>
 {/snippet}
 {#snippet consent(text: string | undefined, checked: boolean, set: (checked: boolean) => void)}
-	<label
+	<label class={style.consent}
 		><input
 			type="checkbox"
 			disabled={pending}
