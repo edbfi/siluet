@@ -173,7 +173,7 @@ function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[]
 				operation === "multimodal-reference-to-video" ||
 				operation === "video-edit")
 		)
-			// Seedance 2.6 and Flash, lines 76–84 and 228–238. Only the explicit role array states the image formats.
+			// Seedance 2.6 and Flash, lines 76–85 and 228–238. Only the explicit role array states the image formats.
 			return quotedFormats(
 				"image_with_roles",
 				[
