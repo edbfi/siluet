@@ -8,16 +8,16 @@ export function musePixelTier(value: unknown) {
 	if (size) return Math.max(size.width, size.height) <= 1536 ? "1K" : "2K";
 }
 
+export function isToapisMuseImage2(key: { provider?: unknown; model?: unknown }) {
+	return key.provider === "toapis" && key.model === "muse-image-2";
+}
+
 export function isMuseImage2EditJob(job: {
 	provider?: unknown;
 	model?: unknown;
 	operation?: unknown;
 }) {
-	return (
-		job.provider === "toapis" &&
-		job.model === "muse-image-2" &&
-		job.operation === "reference-image-edit"
-	);
+	return isToapisMuseImage2(job) && job.operation === "reference-image-edit";
 }
 
 export function isMuseImage2Edit(key: unknown) {

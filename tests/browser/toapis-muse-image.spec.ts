@@ -398,6 +398,10 @@ test("Muse Image 2 signs exact pixels without a tier and restores the choice wit
 				),
 			).toBeVisible();
 			await custom.fill("759x645");
+			await page.getByRole("link", { name: "Jobs", exact: true }).click();
+			await expect(page).toHaveURL(`${origin}/jobs`);
+			await page.getByRole("link", { name: "Image Studio", exact: true }).click();
+			await expect(custom).toHaveValue("759x645");
 			await open.click();
 			await expect(review.getByText("Requested size 759x645. Billing tier 1K.")).toBeVisible();
 			await consent.check();

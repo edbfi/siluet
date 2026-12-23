@@ -40,6 +40,7 @@ import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
 import { geminiSafety } from "#lib/shared/media-catalog/gemini-safety.ts";
 import { geminiThinking } from "#lib/shared/media-catalog/gemini-thinking.ts";
 import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
+import { isToapisMuseImage2 } from "#lib/shared/media-catalog/muse.ts";
 import { promptOptimizationWire } from "#lib/shared/media-catalog/prompt-optimization.ts";
 import type {
 	ImageQueueOperation,
@@ -81,6 +82,7 @@ let {
 	guideSources = $bindable([]),
 	referenceDraft = $bindable(),
 	previewIndex = $bindable(),
+	museTier = $bindable(),
 	ratioSource = $bindable("default"),
 	row,
 	guidance,
@@ -102,6 +104,7 @@ let {
 	guideSources?: SeedreamReference[];
 	referenceDraft: ReferenceDraft;
 	previewIndex: number;
+	museTier?: string;
 	/** Where the shape field's value came from (G15): the preselect, the matcher or the creator. */
 	ratioSource?: RatioSource;
 	row: ImageQueueRow;
@@ -220,8 +223,8 @@ let optionStatus = $state("");
 // its staged copy's shape. A copy still listed for an earlier file at position 1 is not read.
 const ratioField = $derived(shapeField(row));
 // Custom Muse sizes omit the tier. Keep it outside the request until a preset or Match needs it.
-let lastTier = $state("2K");
-const muse = $derived(row.key.provider === "toapis" && row.key.model === "muse-image-2");
+const lastTier = $derived(museTier ?? "2K");
+const muse = $derived(isToapisMuseImage2(row.key));
 const tierNotice = $derived(
 	muse && !draft.options.resolution ? `Resolution restored to ${lastTier}.` : "",
 );
@@ -338,7 +341,7 @@ function chooseCustom(field: QueueField, text = "") {
 	const options = { ...draft.options, [field.wire]: text };
 	if (muse && field.wire === "size") {
 		if (typeof options.resolution === "string") {
-			lastTier = options.resolution;
+			museTier = options.resolution;
 			optionStatus = "Resolution left out for a custom size.";
 		}
 		delete options.resolution;

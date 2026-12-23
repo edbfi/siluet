@@ -3,7 +3,7 @@ import { isLocalizedKey } from "#lib/shared/image-studio/references.ts";
 import type { ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
-import { musePixelTier } from "#lib/shared/media-catalog/muse.ts";
+import { isToapisMuseImage2, musePixelTier } from "#lib/shared/media-catalog/muse.ts";
 import { zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { seedreamSearchWire } from "#lib/shared/media-catalog/seedream-search.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
@@ -50,7 +50,7 @@ export function hasDisclosure(
 			JSON.stringify(wording) !== JSON.stringify(bound))
 	)
 		return false;
-	const muse = catalogRow.key.provider === "toapis" && catalogRow.key.model === "muse-image-2";
+	const muse = isToapisMuseImage2(catalogRow.key);
 	const search =
 		seedreamSearchWire in input.draft.options &&
 		input.draft.options[seedreamSearchWire] === "web_search";

@@ -20,6 +20,7 @@ import { geminiSafety } from "../media-catalog/gemini-safety";
 import { geminiThinking } from "../media-catalog/gemini-thinking";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
+import { isToapisMuseImage2 } from "../media-catalog/muse";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type {
 	ComposerRow,
@@ -378,7 +379,7 @@ function fieldError(row: ComposerRow, field: QueueField, value: unknown) {
 		if (field.custom && canonicalSize(value)) {
 			if (!customSizeError(field.custom, value)) return null;
 			const { maxSide, maxPixels } = field.custom;
-			if (row.key.provider === "toapis" && row.key.model === "muse-image-2" && maxSide && maxPixels)
+			if (isToapisMuseImage2(row.key) && maxSide && maxPixels)
 				return `Siluet accepts up to ${grouped(maxSide)} pixels per edge and ${grouped(maxPixels)} pixels in total.`;
 			return `Use a listed ${label} or a WIDTHxHEIGHT within this model's documented range.`;
 		}
