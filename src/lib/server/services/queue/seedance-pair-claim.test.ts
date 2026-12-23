@@ -412,6 +412,14 @@ test("A replaced credential invalidates an unused paired Review even if its mode
 	expect(await job()).toBeUndefined();
 });
 
+function refusedPair(throttle: boolean) {
+	if (!throttle) return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
+	return Response.json(
+		{ error: { code: "rate_limit_exceeded" } },
+		{ status: 429, headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" } },
+	);
+}
+
 test.each([
 	[models[0], "accepted", "waiting"],
 	[models[1], "accepted", "waiting"],
@@ -443,16 +451,7 @@ test.each([
 						db.run(sql`UPDATE image_job SET rejection='validation' WHERE id=${id}`),
 					);
 				if (mode === "lost reply") throw Error("offline reply lost");
-				if (mode === "refused")
-					return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
-				if (throttle)
-					return Response.json(
-						{ error: { code: "rate_limit_exceeded" } },
-						{
-							status: 429,
-							headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" },
-						},
-					);
+				if (mode === "refused" || throttle) return refusedPair(throttle);
 				return Response.json({
 					object: "generation.task",
 					model,
@@ -554,8 +553,10 @@ test.each([
 	[models[0], "match"],
 	[models[1], "match"],
 	[models[1], "wrong model"],
+	[models[0], "refused"],
+	[models[1], "throttled"],
 	[models[1], "crossed refusal"],
-])("%s receives a late acknowledgement after local recovery: %s", async (model, mode) => {
+])("%s receives a late reply after local recovery: %s", async (model, mode) => {
 	await using f = await openDelivery();
 	const { id, fixture, click, job } = await storedReview(f, model);
 	const store = imageJobStore(f.db);
@@ -600,19 +601,25 @@ test.each([
 	if (mode === "crossed refusal")
 		await f.db.use((db) => db.run(sql`UPDATE image_job SET rejection='validation' WHERE id=${id}`));
 	time += 100;
+	const throttle = mode === "throttled";
 	reply.resolve(
-		Response.json({
-			object: "generation.task",
-			model: mode === "wrong model" ? models[0] : model,
-			id: "late_task",
-			client_business_id: `siluet-${id}`,
-		}),
+		mode === "refused" || throttle
+			? refusedPair(throttle)
+			: Response.json({
+					object: "generation.task",
+					model: mode === "wrong model" ? models[0] : model,
+					id: "late_task",
+					client_business_id: `siluet-${id}`,
+				}),
 	);
 	expect(await winner).toEqual({ jobId: id, replay: false });
 	const after = await job();
 	const accepted = mode === "match";
 	expect(after).toMatchObject({
-		state: accepted ? "waiting" : "unknown",
+		state: accepted ? "waiting" : mode === "refused" ? "rejected" : "unknown",
+		rejection: mode === "refused" || mode === "crossed refusal" ? "validation" : null,
+		throttle: throttle ? 1 : 0,
+		retry_at: throttle ? time + 30_000 : null,
 		task_id: accepted ? "late_task" : null,
 		video_poll_deadline: accepted ? time + 600_000 : null,
 		submission_recorded_at: mode === "crossed refusal" ? null : time,
