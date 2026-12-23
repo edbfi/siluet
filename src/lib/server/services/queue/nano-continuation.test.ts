@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
 import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { imageJobStore } from "../../db/image-job-store";
 import { nanoParentIn } from "../../db/nano-continuation";
 import { providerStore } from "../../db/provider-store";
@@ -33,6 +34,8 @@ async function setup() {
 	const ack = { object: "generation.task", model: live.key.model, id: "tsk_child" };
 	let pins: Record<keyof typeof nanoEvidence, string> | null = { ...nanoEvidence };
 	const controls = {
+		now: h.clock,
+		terms: () => {},
 		status: async () => Response.json(query),
 		post: async () => Response.json(ack),
 	};
@@ -45,9 +48,12 @@ async function setup() {
 	const stop = new AbortController();
 	const context = () => ({
 		owner: h.scope.owner,
-		now: h.clock,
+		now: () => controls.now(),
 		credential: providerStore(h.db).credential,
-		feeds: h.feeds,
+		get feeds() {
+			controls.terms();
+			return h.feeds;
+		},
 		pins: () => pins,
 	});
 	const runtime = {
@@ -528,3 +534,55 @@ test("a readable task without a continuation flag resets the parent's transport 
 		await h.close();
 	}
 });
+
+test.each(["claim", "reservation", "GET", "POST"] as const)(
+	"an image listing expiring just before %s stops the follow-up",
+	async (stage) => {
+		const { h, review, claim, controls, queue, history, calls, get, parent, job } = await setup();
+		try {
+			h.advance(5000);
+			await h.db.use((db) =>
+				db.run(sql`UPDATE provider_inventory SET checked_at=${h.clock() + 1 - inventoryFreshMs}`),
+			);
+			// Pricing follows the inventory read. Let the listing expire before the next
+			// clock check, or just after reservation so the pre-GET check must release it.
+			if (stage === "claim") {
+				const offer = await review();
+				if (!offer) throw Error("Missing offer");
+				controls.terms = () => h.advance(1);
+				expect(await claim(offer.token)).toBeUndefined();
+				return;
+			}
+			const item = await queue();
+			const before = await job(parent);
+			let grants = 0;
+			controls.terms = () => {
+				// Dispatch checks the parent, the submit gate and finally the outgoing body.
+				if (++grants !== (stage === "POST" ? 3 : 1)) return;
+				if (stage === "GET") {
+					const fresh = h.clock();
+					controls.now = () => {
+						controls.now = h.clock;
+						h.advance(1);
+						return fresh;
+					};
+				} else h.advance(1);
+			};
+			await item.run();
+			expect(calls).toEqual(stage === "POST" ? [get] : []);
+			expect((await job(item.id))?.skipped).toBe("continuation-unconfirmed");
+			expect((await history())?.reservation).toBeNull();
+			if (stage !== "POST") {
+				expect(await job(parent)).toEqual(before);
+				const starts = await h.db.use((db) =>
+					db.all(
+						sql`SELECT 1 FROM provider_start WHERE kind='query' AND started>=${h.clock() - 1}`,
+					),
+				);
+				expect(starts).toHaveLength(stage === "GET" ? 1 : 0);
+			}
+		} finally {
+			await h.close();
+		}
+	},
+);
