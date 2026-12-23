@@ -40,6 +40,7 @@ import {
 	parseDerivedVideoRequest,
 } from "./derived-video";
 import { unstatedCountDisclosure } from "./derived-video/review/toapis/disclosures";
+import { readDraft } from "./draft-http";
 import { jobRow, reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-g11a-key";
@@ -1239,6 +1240,17 @@ test("2.5 flash sends MP4, no last frame, its watermark and disable_nsfw false, 
 		await runtime?.close();
 		runtime = undefined;
 	}
+});
+
+test("Flash text accepts exact Smart duration but refuses fractions rounded to it", async () => {
+	const draft = textRequest(flash, { ...flashRequest.draft.options, duration: -1 });
+	async function parse(literal: string) {
+		const body = JSON.stringify(draft).replace('"duration":-1', `"duration":${literal}`);
+		const request = new Request("https://studio.test/video/review", { method: "POST", body });
+		return parseDerivedVideoRequest(await readDraft(request, "video"), "review");
+	}
+	expect(await parse("-10e-1")).toMatchObject({ draft: { options: { duration: -1 } } });
+	expect(await parse("-1.00000000000000001")).toBeNull();
 });
 
 test("Flash text Smart binds its deposit at both tiers with or without search", async () => {

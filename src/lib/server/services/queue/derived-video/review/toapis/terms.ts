@@ -10,7 +10,7 @@ import {
 import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
-import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { sameQueueKey, type VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
 import {
 	isSeedance2Frame,
@@ -19,6 +19,7 @@ import {
 import { isKlingOmniMedia } from "../../../../../../shared/media-catalog/toapis-kling-omni";
 import { isKling4Media } from "../../../../../../shared/media-catalog/toapis-kling4";
 import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
+import { flashTextKey } from "../../../../../../shared/media-catalog/toapis-video-rows";
 import { isWan26Frame } from "../../../../../../shared/media-catalog/toapis-wan26";
 import { isViduFrame } from "../../../../../../shared/media-catalog/vidu-frames";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
@@ -73,7 +74,7 @@ export function toapisWording(
 	const terms = operationWording(row, input, frame);
 	if (!row.fields.some(({ wire }) => wire === "tools")) return terms;
 	const search = input?.tools !== undefined;
-	const smart = row.key.model === "seedance-2-5-flash" && input?.duration === -1;
+	const smart = sameQueueKey(row.key, flashTextKey) && input?.duration === -1;
 	const deposit = smart
 		? "Smart duration. BytePlus says the model chooses 4–30 seconds. The actual clip can differ. ToAPIs reserves an estimated token deposit for 30 seconds plus a 10% buffer and adjusts the charge to actual token usage on completion. The total charge is unknown."
 		: frameDeposit;
