@@ -456,48 +456,52 @@ describe("the G11a admission review's three text rows", () => {
 		},
 	);
 
-	test("Flash text Adaptive binds the longest edge and largest area of each BytePlus grid", () => {
-		const row = text("seedance-2-5-flash");
-		expect(row?.fields.find(({ wire }) => wire === "aspect_ratio")).toMatchObject({
-			preselect: "16:9",
-			values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],
-		});
-		// BytePlus 551–564, 2.5 series column, in maker order.
-		for (const [tier, grid] of [
-			[
-				"480p",
-				[
-					[854, 480],
-					[752, 560],
-					[640, 640],
-					[560, 752],
-					[480, 854],
-					[992, 432],
-				],
-			],
-			[
-				"720p",
-				[
-					[1280, 720],
-					[1112, 834],
-					[960, 960],
-					[834, 1112],
-					[720, 1280],
-					[1470, 630],
-				],
-			],
-		] as const) {
-			expect(grid.every(([width, height]) => fitsLabelFrame({ width, height }))).toBeTrue();
-			expect(row).toMatchObject({
-				adaptiveLimits: {
-					[tier]: {
-						edge: Math.max(...grid.flat()),
-						area: Math.max(...grid.map(([w, h]) => w * h)),
-					},
-				},
+	test.each(["seedance-2-fast", "seedance-2-5-flash"])(
+		"%s text Adaptive binds the longest edge and largest area of each BytePlus grid",
+		(model) => {
+			const row = text(model);
+			const [wide, short] = model === "seedance-2-fast" ? [864, 496] : [854, 480];
+			expect(row?.fields.find(({ wire }) => wire === "aspect_ratio")).toMatchObject({
+				preselect: "16:9",
+				values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],
 			});
-		}
-	});
+			// BytePlus 551–564, 2.0 and 2.5 columns differ only at 480p 16:9 and 9:16.
+			for (const [tier, grid] of [
+				[
+					"480p",
+					[
+						[wide, short],
+						[752, 560],
+						[640, 640],
+						[560, 752],
+						[short, wide],
+						[992, 432],
+					],
+				],
+				[
+					"720p",
+					[
+						[1280, 720],
+						[1112, 834],
+						[960, 960],
+						[834, 1112],
+						[720, 1280],
+						[1470, 630],
+					],
+				],
+			] as const) {
+				expect(grid.every(([width, height]) => fitsLabelFrame({ width, height }))).toBeTrue();
+				expect(row).toMatchObject({
+					adaptiveLimits: {
+						[tier]: {
+							edge: Math.max(...grid.flat()),
+							area: Math.max(...grid.map(([w, h]) => w * h)),
+						},
+					},
+				});
+			}
+		},
+	);
 
 	test("each fixed ratio's label frame fits Gallery's D6 caps, at the spec's largest frames", () => {
 		for (const [model, largest] of [

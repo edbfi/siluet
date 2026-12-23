@@ -144,8 +144,6 @@ test.each(models)(
 		for (const change of [
 			{ return_last_frame: false },
 			{ return_last_frame: "true" },
-			{ duration: -1 },
-			{ aspect_ratio: "adaptive" },
 			{ disable_nsfw: true },
 			{ client_business_id: "other" },
 		]) {
@@ -164,6 +162,28 @@ test.each(models)(
 			).toBeNull();
 	},
 );
+
+test.each(models)("%s refuses automatic pairs at projection and direct handoff", async (model) => {
+	const posts: string[] = [];
+	for (const change of [
+		{ duration: -1 },
+		{ aspect_ratio: "adaptive" },
+		{ duration: -1, aspect_ratio: "adaptive" },
+	]) {
+		const options = { ...pair, ...change };
+		expect(resolveSeedanceTextPair(request(model, options), derivedVideoRows)).toBeNull();
+		const result = await submitOfflineSeedancePair(
+			{ ...options, model, prompt, disable_nsfw: false },
+			`siluet-${id}`,
+			(body) => {
+				posts.push(body);
+				return new Response();
+			},
+		);
+		expect(result).toEqual({ kind: "rejected", reason: "validation" });
+	}
+	expect(posts).toBeEmpty();
+});
 
 test("Seedance text pairs reject other editions and operations", () => {
 	for (const model of ["seedance-2", "seedance-2-5-flash", "seedance-2-mini-global", "happywan"])

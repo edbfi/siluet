@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { miniTextKey } from "../../../../shared/media-catalog/toapis-mini";
 import { submitOfflineSeedancePair } from "../../../providers/toapis/video";
 import {
+	fixedSeedancePair,
 	isSeedancePairModel,
 	seedancePairDigest,
 } from "../../../providers/toapis/video/seedance-2-pair";
@@ -22,6 +23,7 @@ export function projectSeedanceTextPair(live: DerivedVideoRequest, rows: Derived
 	const single = resolveQueueVideo({ ...live, draft: { ...draft, options } }, rows, "submit");
 	if (
 		single?.provider !== "toapis" ||
+		!fixedSeedancePair(single.body) ||
 		!("return_last_frame" in single.body) ||
 		single.body.return_last_frame !== false
 	)

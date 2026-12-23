@@ -2594,11 +2594,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1493,
 		envelope: 277,
-		withoutPath: 790,
-		total: 2560,
+		withoutPath: 787,
+		total: 2557,
 	});
-	expect(result.tagBlocking).toBe(655);
-	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 108, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(654);
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 107, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2710,8 +2710,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
 		pending: 1499,
-		withoutPath: 790,
-		total: 2566,
+		withoutPath: 787,
+		total: 2563,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4035,7 +4035,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 	});
 
 	test("C: an operation that can queue but leaves out a documented value counts once", () => {
-		// Flash text offers Smart and Adaptive. Both Wan 3.0 text keys still hold those choices.
+		// Flash and Fast text offer Smart and Adaptive. Both Wan 3.0 text keys still hold those choices.
 		// T2 qualifies multiple outputs, so each held ToAPIs `n` is C. Rule 3 adds
 		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2). T3 pins Seedream 4.0's,
 		// 4.5's and 5.0's `n` to 1 (−6).
@@ -4051,7 +4051,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
 		// Muse Image 2 documents pixel sizes on both keys (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(64);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(63);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4508,7 +4508,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3981 (Poyo.ai 2361, ToAPIs 1620); verified 389, contract-covered 1467, pending 1409, unsupported 0, unknown 716.",
+		"3978 (Poyo.ai 2361, ToAPIs 1617); verified 389, contract-covered 1467, pending 1409, unsupported 0, unknown 713.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4894,6 +4894,15 @@ describe("G11a admission review", () => {
 				state: standard ? "verified" : "contract-covered",
 				slice: "G11a",
 			});
+			if (!standard) {
+				const text = toapisVideoCoverageRows().find(
+					(row) => row.model === model && row.operations.includes("text-to-video"),
+				);
+				expect(text?.options.find(({ field }) => field === "duration")).toMatchObject({
+					default: { state: "resolved", value: 0 },
+					domain: { values: [-1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+				});
+			}
 			for (const operation of [
 				"image-reference-to-video",
 				"video-reference-to-video",
@@ -6132,7 +6141,7 @@ test("Seedance web search inherits Hailuo's nested object coverage on all five t
 				)
 				.map(({ kind }) => kind)
 				.sort(),
-		).toEqual(model === "seedance-2-5-flash" ? ["D"] : ["C", "D"]);
+		).toEqual(model === "seedance-2-5-flash" || model === "seedance-2-fast" ? ["D"] : ["C", "D"]);
 	}
 });
 

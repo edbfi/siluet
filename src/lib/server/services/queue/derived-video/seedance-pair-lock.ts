@@ -9,7 +9,7 @@ import { videoClaimWindowMs } from "../../../db/poll-windows";
 import { providerStore } from "../../../db/provider-store";
 import { availableReviewSignerIn } from "../../../db/review-signature";
 import type { Sign } from "../contracts/sealed-input";
-import { validSeedancePairAgreement } from "../contracts/seedance-pair-v4";
+import { validSeedancePairAgreement } from "../contracts/seedance-pair-claim";
 import { standaloneSharedJob } from "../contracts/shared-video-claim";
 import type { DerivedVideoRequest } from "./request";
 import type { DerivedVideoRows } from "./rows";

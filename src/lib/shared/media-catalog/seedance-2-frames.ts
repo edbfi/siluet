@@ -31,7 +31,8 @@ export const seedance2Ratios = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as 
 export function seedance2TextSize(model: string, resolution: unknown, ratio: unknown) {
 	return (
 		isSeedance2FrameModel(model) &&
-		seedance2Ratios.some((r) => r === ratio) &&
+		(seedance2Ratios.some((r) => r === ratio) ||
+			(model === "seedance-2-fast" && ratio === "adaptive")) &&
 		(resolution === "720p" ||
 			resolution === "480p" ||
 			(resolution === "1080p" &&

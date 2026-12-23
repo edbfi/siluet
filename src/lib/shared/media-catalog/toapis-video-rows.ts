@@ -117,23 +117,31 @@ export const seedance2FrameComposers = seedance2FrameModels.flatMap((model) =>
 export const seedance2TextComposers = seedance2FrameModels.map((model) => {
 	const standard = model === "seedance-2";
 	const tiers = standard ? ["480p", "720p", "1080p"] : ["480p", "720p"];
-	const grid = rectangular({ resolution: tiers, aspect_ratio: seedance2Ratios });
+	const ratios = standard ? seedance2Ratios : [...seedance2Ratios, "adaptive"];
+	const grid = rectangular({ resolution: tiers, aspect_ratio: ratios });
 	return {
 		...mini,
 		key: { ...mini.key, model },
 		fields: [
-			...miniFields.map((field) =>
-				field.wire === "duration"
-					? { ...field, preselect: 5 }
-					: field.wire === "resolution" && standard
-						? {
-								...field,
-								values: tiers,
-								preselect: "1080p",
-								verified: { "1080p": { aspect_ratio: standardHdRatios } },
-							}
-						: field,
-			),
+			...miniFields.map((field) => {
+				if (field.wire === "duration")
+					return standard
+						? { ...field, preselect: 5 }
+						: ({
+								wire: "duration",
+								kind: "enum",
+								values: [-1, ...Array.from({ length: 12 }, (_, i) => i + 4)],
+								preselect: 5,
+							} as const);
+				if (field.wire === "resolution" && standard)
+					return {
+						...field,
+						values: tiers,
+						preselect: "1080p",
+						verified: { "1080p": { aspect_ratio: standardHdRatios } },
+					};
+				return field.wire === "aspect_ratio" ? { ...field, values: ratios } : field;
+			}),
 			webSearch,
 		],
 		cells: {

@@ -44,15 +44,15 @@ for (const row of seedance2TextCandidates) {
 		])
 			expect(seedance2TextBodyProblem({ ...body, ...extra }, draft)).toBeTrue();
 	});
-	test(`${model} text offers exactly the fixed sizes that fit ordinary Gallery limits`, () => {
+	test(`${model} text offers the approved Gallery sizes for its edition`, () => {
 		expect(draft.options).toEqual(defaults);
-		expect(row.cells.offered).toHaveLength(standard ? 15 : 12);
-		expect(row.cells.held).toHaveLength(standard ? 13 : 2);
+		expect(row.cells.offered).toHaveLength(standard ? 15 : 14);
+		expect(row.cells.held).toHaveLength(standard ? 13 : 0);
 		for (const aspect_ratio of ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"]) {
 			const fixed = aspect_ratio !== "adaptive";
 			const hd = standard && ["16:9", "9:16", "1:1"].includes(aspect_ratio);
 			for (const resolution of ["480p", "720p", "1080p", "4k"]) {
-				const allowed = resolution === "1080p" ? hd : fixed && resolution !== "4k";
+				const allowed = resolution === "1080p" ? hd : (fixed || !standard) && resolution !== "4k";
 				expect(valid({ aspect_ratio, resolution })).toBe(allowed);
 				if (standard || resolution === "480p" || resolution === "720p")
 					expect(
@@ -61,7 +61,7 @@ for (const row of seedance2TextCandidates) {
 						),
 					).toBe(!allowed);
 			}
-			if (fixed)
+			if (fixed || !standard)
 				expect(chooseVideoOption(row, draft.options, "aspect_ratio", aspect_ratio).options).toEqual(
 					{ ...defaults, aspect_ratio, resolution: hd ? "1080p" : "720p" },
 				);
@@ -70,9 +70,13 @@ for (const row of seedance2TextCandidates) {
 	test(`${model} text accepts only explicit settings and a trimmed prompt within 4,000 bytes`, () => {
 		for (let duration = 4; duration <= 15; duration++) expect(valid({ duration })).toBeTrue();
 		for (const seed of [-1, 0, 4294967295]) expect(valid({ seed, watermark: false })).toBeTrue();
-		for (const duration of [-1, 0, 3, 16, 5.25, "5", null]) expect(valid({ duration })).toBeFalse();
+		expect(valid({ duration: -1 })).toBe(!standard);
+		for (const duration of [0, 3, 16, 5.25, "-1", "5", null, undefined])
+			expect(valid({ duration })).toBeFalse();
 		for (const seed of [-2, 1.2, 4294967296, "0", null]) expect(valid({ seed })).toBeFalse();
 		for (const extra of [
+			{ aspect_ratio: "auto" },
+			{ aspect_ratio: undefined },
 			{ generate_audio: "true" },
 			{ watermark: null },
 			{ watermark: 0 },

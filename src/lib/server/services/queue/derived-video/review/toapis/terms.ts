@@ -42,7 +42,7 @@ import { happyWanWording } from "./happywan";
 import { klingMediaWording } from "./kling";
 import { magiWording } from "./magi";
 import { h3FrameWording } from "./minimax-h3";
-import { admittedText } from "./model-pages";
+import { admittedText, seedanceAdaptiveFraming } from "./model-pages";
 import {
 	miniFrameStatement,
 	miniReferenceWording,
@@ -60,10 +60,10 @@ const seedance2Count = `${unstatedCountDisclosure} If several clips arrive, Jobs
 const frameRouting = `${seedanceMediaNotes} If the primary download is inaccessible, Gallery can try a backup link for the same clip. This does not start another generation or extend the expiry.`;
 export const frameDeposit =
 	"ToAPIs reserves an estimated token deposit at submission and settles on the actual total tokens used. The total charge is unknown.";
-function frameSettings(input?: Readonly<Record<string, unknown>>) {
-	return typeof input?.duration === "number"
-		? [`${input.duration} seconds · 24 fps · Audio ${input.generate_audio ? "on" : "off"}.`]
-		: [];
+function frameSettings(input?: Readonly<Record<string, unknown>>, smart = false) {
+	if (typeof input?.duration !== "number") return [];
+	const duration = smart ? "Smart duration" : `${input.duration} seconds`;
+	return [`${duration} · 24 fps · Audio ${input.generate_audio ? "on" : "off"}.`];
 }
 
 export function toapisWording(
@@ -74,9 +74,10 @@ export function toapisWording(
 	const terms = operationWording(row, input, frame);
 	if (!row.fields.some(({ wire }) => wire === "tools")) return terms;
 	const search = input?.tools !== undefined;
-	const smart = sameQueueKey(row.key, flashTextKey) && input?.duration === -1;
+	const fast = isSeedance2Text(row.key) && row.key.model === "seedance-2-fast";
+	const smart = input?.duration === -1 && (fast || sameQueueKey(row.key, flashTextKey));
 	const deposit = smart
-		? "Smart duration. BytePlus says the model chooses 4–30 seconds. The actual clip can differ. ToAPIs reserves an estimated token deposit for 30 seconds plus a 10% buffer and adjusts the charge to actual token usage on completion. The total charge is unknown."
+		? `Smart duration. BytePlus says the model chooses ${fast ? "4–15 whole" : "4–30"} seconds. The actual clip can differ. ToAPIs reserves an estimated token deposit for ${fast ? 15 : 30} seconds plus a 10% buffer and adjusts the charge to actual token usage on completion. The total charge is unknown.`
 		: frameDeposit;
 	return {
 		...terms,
@@ -145,6 +146,9 @@ function operationWording(
 	if (isSeedance2Text(row.key)) {
 		const fast = row.key.model === "seedance-2-fast";
 		const edition = fast ? "Fast" : "Standard";
+		const smart = fast && input?.duration === -1;
+		// The Fast guide gives the deposit for Smart. BytePlus gives the output bound.
+		const save = smart && row.save ? { ...row.save, basis: "upstream" as const } : row.save;
 		return {
 			samePath: [
 				"Siluet tested the full text-to-video request and recovery process offline on Seedance 2 Standard.",
@@ -157,17 +161,18 @@ function operationWording(
 			references: null,
 			routing: `${fallbackPriceDisclosure} If the primary download is inaccessible, Gallery can try a backup link for the same clip without extending expiry. After a lost reply Siluet checks the business ID and never resubmits.`,
 			framing:
+				(fast ? seedanceAdaptiveFraming("Fast", input) : undefined) ??
 				"Siluet uses BytePlus sizes to check these choices. ToAPIs may deliver different dimensions or codecs.",
 			scalarOptions: [
 				`Seedance 2 ${edition} · Text to video · ${input?.resolution} · ${input?.aspect_ratio}.`,
-				...frameSettings(input),
+				...frameSettings(input, smart),
 				...seedance2Scalars(edition, input),
 			],
 			d4: [seedreamEligibilityNote],
 			output: seedance2Count,
 			access: toapisAccessNote,
 			price: `${frameDeposit} Any displayed unit rate is the advertised global rate. Your account or region may have a different rate.`,
-			save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits}`,
+			save: `${saveDisclosure({ save: save ?? null })} ${videoLimits}`,
 			acceptance: unknownTotalAcceptance,
 			terms: singleSubmissionAcceptance,
 		};

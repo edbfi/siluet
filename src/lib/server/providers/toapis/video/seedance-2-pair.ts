@@ -1,5 +1,6 @@
 import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import { seedance2Ratios } from "../../../../shared/media-catalog/seedance-2-frames";
 import { errorGuide } from "../error-guide";
 import { seedancePricingGuide } from "../flash-edit";
 import inventory from "../video-rows-inventory.json";
@@ -24,11 +25,24 @@ export function seedancePairGuides() {
 // The single-video check binds the complete descriptor. Freeze it again with
 // the pair's extra sources, including guides Mini's single row doesn't carry.
 const pins = {
-	"seedance-2-fast": "6ba6c2e4664af14efdd5b02842101831571ae8273d4b38dec9b1739e06c15257",
+	"seedance-2-fast": "fcd43f820a454abaa25963511baa07e2c332a023703458d681021a8cf8230dee",
 	"seedance-2-mini": "079e4770664d2ba0ec21f9817382608ead96e9bb10ba429746e26635a5a0a988",
 };
 export function isSeedancePairModel(model: string): model is keyof typeof pins {
 	return Object.hasOwn(pins, model);
+}
+
+// Only single-video Fast requests qualify for Smart and Adaptive.
+export function fixedSeedancePair(body: Readonly<Record<string, unknown>>) {
+	const { duration, resolution, aspect_ratio } = body;
+	return (
+		typeof duration === "number" &&
+		Number.isInteger(duration) &&
+		duration >= 4 &&
+		duration <= 15 &&
+		(resolution === "480p" || resolution === "720p") &&
+		seedance2Ratios.some((ratio) => ratio === aspect_ratio)
+	);
 }
 
 export function seedancePairDigest(row: VideoQueueRow) {
