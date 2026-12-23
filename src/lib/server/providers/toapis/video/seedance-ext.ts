@@ -103,7 +103,6 @@ export function extDescriptorFor(key: QueueKey) {
 
 // Images, clips and audio together, reviewed 2026-12-22 against the same guide. Each note names its
 // own lines. More than ten links rest on the HappyWan review, so losing it holds the operation.
-// Slice 2 registers this row with the composer. Until then production neither reviews nor queues it.
 export function extMixedRow() {
 	const dependency = manyEvidence();
 	const composer = extReferenceRows.find(({ key }) => key.model === "seedance-2.5-ext");

@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10, to `ecfa180` on 2026-12-12, to `0460d4a` on 2026-12-18, to `695a325` on 2026-12-19 and to `51e1b35` on 2026-12-22) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 823, of which Poyo.ai 399 (24 verified) and ToAPIs 424 (52 verified). Engine slices hold 539, Phase 3 226 and evidence questions 58. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 823, of which Poyo.ai 399 (24 verified) and ToAPIs 424 (52 verified). Engine slices hold 540, Phase 3 225 and evidence questions 58. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 76, contract-covered 297, pending 356, unsupported 20, unknown 74. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3976 (Poyo.ai 2363, ToAPIs 1613); verified 388, contract-covered 1460, pending 1411, unsupported 0, unknown 717. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 76, contract-covered 298, pending 355, unsupported 20, unknown 74. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3983 (Poyo.ai 2363, ToAPIs 1620); verified 388, contract-covered 1466, pending 1411, unsupported 0, unknown 718. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 653.** A, C and D affect 591 distinct operations. A single operation can count under both C and D. Blocking operations (A) 386; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 111; operations that can queue with output Gallery cannot save yet (D) 156; items a guard catches (E) 0.
+**Tag-blocking count: 652.** A, C and D affect 590 distinct operations. A single operation can count under both C and D. Blocking operations (A) 385; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 111; operations that can queue with output Gallery cannot save yet (D) 156; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -45,7 +45,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 4 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
-| G11c | ToAPIs | `multimodal-reference-to-video` | 3 | 2 |
+| G11c | ToAPIs | `multimodal-reference-to-video` | 4 | 2 |
 | G11c | ToAPIs | `frame-and-image-reference-to-video` | 2 |  |
 | G11d | ToAPIs | `video-edit` | 13 | 1 |
 | Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 3 |  |
@@ -153,7 +153,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · subjects and non-URL characters | ToAPIs | `subjects-to-video` | 1 |  |
 | P3 · video extension | Poyo.ai | `video-extension` | 4 |  |
 | P3 · video extension | ToAPIs | `video-extension` | 10 |  |
-| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 17 |  |
+| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 16 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-media-reference-to-video` | 3 |  |
 | P3 · video or audio references | ToAPIs | `image-and-video-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |

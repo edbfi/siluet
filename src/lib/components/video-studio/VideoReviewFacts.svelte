@@ -30,7 +30,8 @@ let {
 	videoFiles: { extending: boolean; localFlash: boolean; usesMp4: boolean; localVideo: boolean };
 	editing: boolean;
 	guidance: boolean;
-	clips: boolean;
+	/** What the list of links is called when it holds clips or sounds. */
+	clips?: string;
 	listRates: string;
 	priceCopy: PriceCopy;
 	seedanceReferences: SeedanceReferenceKind | null;
@@ -80,9 +81,7 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 						? "Reference images and optional audio"
 						: isWan26Generation(operationKey)
 							? "Reference audio"
-							: clips
-								? "Reference images and videos"
-								: "Reference images"}
+							: clips || "Reference images"}
 	>
 		{#each reviewed.references as reference (reference)}
 			<li>{reference}</li>

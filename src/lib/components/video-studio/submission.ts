@@ -42,10 +42,23 @@ type Derived = {
 	referenceVideo?: string;
 	referenceAudio?: string;
 	audioCount?: number;
-	/** How many trailing references are Gemini Omni clips. */
+	/** How many references are clips, after the images. */
 	clipCount?: number;
+	/** How many references are sounds, after the clips. */
+	soundCount?: number;
 	extra?: Pick<DerivedVideoDraft, "startImage" | "subjects">;
 };
+
+/** One ordered list as its images, clips and sounds. An empty list of clips or sounds is left out. */
+export function splitReferences(values: readonly string[], clipCount: number, soundCount: number) {
+	const sounds = values.length - soundCount;
+	const clips = sounds - clipCount;
+	return {
+		references: values.slice(0, clips),
+		...(clipCount && { referenceVideos: values.slice(clips, sounds) }),
+		...(soundCount && { referenceAudioUrls: values.slice(sounds) }),
+	};
+}
 
 /** Queue reuses the copy signed at Review, even if a newer stage is now ready. */
 export function videoBody(
@@ -79,7 +92,8 @@ export function videoBody(
 			referenceVideo,
 			referenceAudio,
 			audioCount = 1,
-			clipCount,
+			clipCount = 0,
+			soundCount = 0,
 		} = selection;
 		// Public Mini audio needs an explicit role. The tagged WAV stays in the final file slot.
 		const audioLink =
@@ -102,11 +116,8 @@ export function videoBody(
 				...(isWan26Generation(row.key) && referenceAudio && { referenceAudio }),
 				...(referenceVideo !== undefined
 					? { referenceVideo }
-					: clipCount
-						? {
-								references: references.slice(0, -clipCount),
-								referenceVideos: references.slice(-clipCount),
-							}
+					: clipCount || soundCount
+						? splitReferences(references, clipCount, soundCount)
 						: audioLink
 							? {
 									references: references.slice(0, -audioCount),

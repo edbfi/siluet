@@ -101,7 +101,7 @@ function operationWording(
 				"Seedance 2.5 Ext is the offline representative for image references and recovery.",
 				row.key.model === "seedance-2-ext" &&
 					"Seedance 2 Ext shares this path without an individual lifecycle check.",
-				mixed && "Clips and sounds use the same request, recovery and Save checks.",
+				mixed && "Videos and audio use the same request, recovery and Save checks.",
 				`ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}).`,
 			]
 				.filter(Boolean)
@@ -110,7 +110,7 @@ function operationWording(
 			routing:
 				"ToAPIs receives the full links, including signed queries. Siluet never opens them. After a lost reply, use Check submission in Jobs. Siluet checks the business ID and never resubmits.",
 			framing: mixed
-				? "The references guide the result. ToAPIs states no length, size or format for clips and sounds, and does not guarantee acceptance of repeats or how the order affects the result. Siluet does not save a returned link that matches a clip or sound you submitted. If ToAPIs returns a copy of one from a new address, Siluet cannot tell it from a result."
+				? "The references guide the result. ToAPIs states no length, size or format for videos and audio, and does not guarantee acceptance of repeats or how the order affects the result. Siluet does not save a returned link that matches a video or audio file you submitted. If ToAPIs returns a copy of one from a new address, Siluet cannot tell it from a result and may save it as the result."
 				: "Images guide the clip. ToAPIs does not guarantee acceptance of repeats or how the order affects the result.",
 			scalarOptions: [
 				`720p · Size ${input?.size} · ${input?.seconds} seconds · ${

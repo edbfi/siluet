@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isExtMedia, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMedia, isExtMixed, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
@@ -85,7 +85,7 @@ import {
 	seedance2TextDescriptorFor,
 	seedance2TextEvidenceProblem,
 } from "./video/seedance-2-text";
-import { extDescriptorFor, extEvidenceProblem } from "./video/seedance-ext";
+import { extDescriptorFor, extEvidenceProblem, extMixedRow } from "./video/seedance-ext";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduEvidenceProblem, viduFrameDescriptorFor } from "./video/vidu-frames";
 import { viduContracts } from "./video/vidu-q3";
@@ -161,6 +161,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 		return kling4ReferenceCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isKlingFlashFrame(key)) return klingFlashFrameCandidate;
 	if (isExtReference(key)) return extDescriptorFor(key);
+	if (isExtMixed(key)) return extMixedRow();
 	if (isGrokReference(key)) return grokReferenceCandidate;
 	if (isGrokFrame(key)) return grokFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isGeminiOmniFrame(key))

@@ -890,6 +890,18 @@ export const extReferenceRows = extTextRows.map(
 		}) as const satisfies VideoComposerRow,
 );
 
+// Seedance 2.5 Ext's clips and sounds beside optional images. Their limits come with the page.
+export const extMixedComposer = {
+	...extTextRows[1],
+	key: { ...ext25TextKey, operation: "multimodal-reference-to-video" },
+	references: {
+		min: 0,
+		max: extReferenceLimit(ext25TextKey.model),
+		httpsOnly: true,
+		order: { caveat: true },
+	},
+} as const satisfies VideoComposerRow;
+
 export const toapisBaseVideoRows = [
 	{ ...mini, fields: [...mini.fields, webSearch] },
 	...miniFrames,
@@ -936,6 +948,7 @@ export const toapisVideoRows = [
 	...grokFrames,
 	grokReferences,
 	...extReferenceRows,
+	extMixedComposer,
 	klingFlashFrame,
 	...kling4ReferenceRows,
 	...klingOmniFrames,

@@ -113,7 +113,7 @@ export function referenceStatements(
 					? "Siluet sends public image links to Poyo.ai in full without opening them. References guide the content. Poyo.ai gives no naming or duplicate-acceptance guarantee. Image formats, individual file sizes and the combined limit are unknown."
 					: referenceNotes[row.key.model],
 				clips &&
-					`${referenceHints.omni[row.key.model]?.guide} Siluet cannot check a clip. Poyo.ai may refuse it, and Siluet does not resend the request.`,
+					`${referenceHints.lists[`${row.key.model} ${row.key.operation}`]?.guide} Siluet cannot check a clip. Poyo.ai may refuse it, and Siluet does not resend the request.`,
 			];
 	if (isHappyWanReference(row.key)) {
 		notes.push(

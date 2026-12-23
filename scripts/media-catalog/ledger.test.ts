@@ -233,7 +233,7 @@ test("ToAPIs lists Flash Global without inheriting Flash and closes MAGI-2's req
 	expect(toapis.rows.find((row) => row.ids.includes("magi-2"))?.d4).toBe("closed-absent");
 });
 
-test("G11c assigns and promotes only the three reviewed multimodal keys", () => {
+test("G11c assigns and promotes only the four reviewed multimodal keys", () => {
 	const key = {
 		provider: "toapis",
 		model: "seedance-2-mini",
@@ -248,13 +248,17 @@ test("G11c assigns and promotes only the three reviewed multimodal keys", () => 
 		{ ...key, model: "happywan", verified: true },
 	];
 	expect(multimodal.filter((entry) => assignment(entry) === "G11c")).toEqual(
-		expect.arrayContaining([...verified, { ...key, model: "happywan-prime", verified: false }]),
+		expect.arrayContaining([
+			...verified,
+			{ ...key, model: "happywan-prime", verified: false },
+			{ ...key, model: "seedance-2.5-ext", verified: false },
+		]),
 	);
 	expect(multimodal.filter((entry) => entry.verified)).toEqual(expect.arrayContaining(verified));
 	expect(multimodal.filter((entry) => entry.verified)).toHaveLength(2);
 	expect(
 		multimodal.filter((entry) => assignment(entry) === p3("video or audio references")),
-	).toHaveLength(multimodal.length - 3);
+	).toHaveLength(multimodal.length - 4);
 	expect(assignment({ ...key, model: "seedance-2-mini-global" })).toBe(
 		p3("video or audio references"),
 	);

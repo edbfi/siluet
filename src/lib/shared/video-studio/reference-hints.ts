@@ -1,8 +1,9 @@
+import { extMixedRules } from "#lib/shared/video-studio/ext-mixed.ts";
 import {
 	h3CombinedMediaMessage,
 	h3ReferenceFileLimits,
 } from "#lib/shared/video-studio/h3-local-references.ts";
-import { type OmniClips, omniClipLimits } from "#lib/shared/video-studio/omni-clips.ts";
+import { omniClipLimits, type ReferenceLists } from "#lib/shared/video-studio/omni-clips.ts";
 import { poyoReferenceHint } from "#lib/shared/video-studio/poyo-references.ts";
 import {
 	seedanceImageAudioPromptHint,
@@ -10,6 +11,13 @@ import {
 	seedanceVideoReferencePromptHint,
 } from "#lib/shared/video-studio/seedance-references.ts";
 import { wanClipLimits, wanIntentWarning } from "#lib/shared/video-studio/wan-guidance.ts";
+
+const omni = {
+	legend: "Reference images and videos",
+	links: [
+		"Public HTTP or HTTPS video URL. Siluet sends it to Poyo.ai exactly as entered and never opens it.",
+	],
+};
 
 // Resolve the static guidance once in the Video page load. Only the active slots render it.
 export const referenceHints = {
@@ -43,21 +51,29 @@ export const referenceHints = {
 	h3CombinedMediaMessage,
 	wanIntentWarning,
 	wanClipLimits,
-	omniLink:
-		"Public HTTP or HTTPS video URL. Siluet sends it to Poyo.ai exactly as entered and never opens it.",
-	/** The page reads each model's clip limits here, so the browser ships no copy. */
-	omni: {
-		"gemini-omni-1.1-flash": {
+	/** The page reads each operation's limits here, so the browser ships no copy. */
+	lists: {
+		"gemini-omni-1.1-flash reference-to-video": {
+			...omni,
 			...omniClipLimits["gemini-omni-1.1-flash"],
 			guide:
 				"You can add one public clip lasting 3–10 seconds. With a clip, Poyo.ai chooses the length, from 4 to 10 seconds. It asks for HTTPS links and does not list accepted formats or file sizes.",
 		},
-		"gemini-omni-1.2-flash": {
+		"gemini-omni-1.2-flash reference-to-video": {
+			...omni,
 			...omniClipLimits["gemini-omni-1.2-flash"],
 			guide:
 				"You can add up to three public clips, each up to 15 seconds. Poyo.ai does not list accepted formats or file sizes.",
 		},
-	} satisfies Record<string, OmniClips & { guide: string }> as Partial<
-		Record<string, OmniClips & { guide: string }>
-	>,
+		"seedance-2.5-ext multimodal-reference-to-video": {
+			...extMixedRules,
+			legend: "Reference images, videos and audio",
+			links: [
+				`${seedanceReferenceHint("video")} Siluet never opens it.`,
+				"Public HTTP or HTTPS audio URL, up to 2,048 UTF-8 bytes. Siluet never opens it.",
+			],
+			guide:
+				"Name them “image 1”, “video 1” or “audio 1” in your prompt. ToAPIs states no length, size or format for videos and audio.",
+		},
+	} satisfies Record<string, ReferenceLists> as Partial<Record<string, ReferenceLists>>,
 };
