@@ -4,7 +4,12 @@ import { continuationNotice } from "../../../shared/image-studio/continued";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
-import { accessLine, accessQueues, isFresh } from "../../../shared/providers/inventory";
+import {
+	accessLine,
+	accessQueues,
+	isFresh,
+	modelAccessAt,
+} from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
@@ -90,13 +95,14 @@ async function resolve(
 	const revision = parent.job.revision;
 	const credential = await context.credential("toapis", revision, "toapis-image", "job", tx);
 	if (credential?.origin !== toapisOrigin || credential.revision !== revision) return;
-	const now = context.now();
-	const access = await inventoryAccess(
+	const snapshot = await inventoryAccess(
 		tx,
 		{ origin: toapisOrigin, scope: "image", key, readable: revision },
-		now,
+		context.now(),
 	);
+	const now = context.now();
 	if (now >= parent.cutoff) return;
+	const access = modelAccessAt(snapshot, now);
 	const resolved = resolveDerived(live, context.rows, context.contracts);
 	if (!resolved) return;
 	const { request, row } = resolved;
@@ -318,5 +324,6 @@ export async function nanoGrantIn(
 		AND accepted_unknown=${Number(live.acceptUnknown)} AND state='submitting' AND submission_recorded_at IS NULL AND task_id IS NULL`))
 	)
 		return;
-	return { ...offer, listedAt: offer.listedAt };
+	const { parent, credential, request, listedAt } = offer;
+	return { parent, credential, request, listedAt };
 }
