@@ -113,7 +113,7 @@ $effect(() => {
 			<p class={[setting.row, setting.para]} role="status">{data.report}</p>
 		{:else if data.report}
 			{#key data.report}
-				<ReportDialog report={data.report} />
+				<ReportDialog report={data.report} copy={data.copy.report} />
 			{/key}
 		{/if}
 		{#if data.state !== "unavailable"}

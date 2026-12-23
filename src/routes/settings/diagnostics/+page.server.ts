@@ -1,5 +1,6 @@
 import { fail } from "@sveltejs/kit";
 import { readLog } from "#lib/server/services/diagnostics/log.ts";
+import { reportWarning } from "#lib/shared/diagnostics/report.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 const reportStatus = {
@@ -29,6 +30,10 @@ const notices = {
 } as const;
 
 const copy = {
+	report: {
+		warning: `${reportWarning} Read this before you send it.`,
+		promptHelp: "ToAPIs says “Do not send API Keys, signed URLs, full prompts, or private media.”",
+	},
 	events:
 		"Siluet records redacted events about uploads and requests on this computer, so a failure can be explained. API keys, prompts, links, file names and paths are left out. Siluet never sends them anywhere.",
 	kept: "Events are kept for 30 days, within 16 MiB. Signing out keeps them.",
