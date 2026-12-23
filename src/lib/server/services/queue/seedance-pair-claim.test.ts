@@ -11,6 +11,7 @@ import { validPairClaim } from "./contracts/happywan-pair-claim";
 import { pendingSeedancePair, validSeedancePairAgreement } from "./contracts/seedance-pair-claim";
 import { sharedClosed } from "./contracts/shared-video-binding";
 import { sealSharedJob } from "./contracts/shared-video-claim";
+import { parseDerivedVideoRequest } from "./derived-video/request";
 import { derivedVideoRows } from "./derived-video/rows";
 import { claimOfflineSeedancePair } from "./derived-video/seedance-pair-lock";
 import {
