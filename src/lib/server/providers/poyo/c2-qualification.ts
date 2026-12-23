@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { sameQueueKey, type VideoQueueRow } from "../../../shared/media-catalog/queue-row";
+import type { RowSchemas } from "../../../shared/media-catalog/schema";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import december14 from "./seedance-2.5-c2.2026-12-14.json";
 import december18 from "./seedance-2.5-c2.2026-12-18.json";
@@ -36,6 +37,11 @@ export const c2Admission: C2Issuer = {
 	digest: reissue.admissionRowSha256,
 	profile: c2Profile,
 };
+export const c2AutoAdmission = {
+	digest: "d4bf2a2215a6eb18ccb57f43755c2fd3c8ee42d9b80b4df03c2db4e26fdbbb3d",
+	heldDigest: "5824c497e9aa1d96618bb7005fca717cda4440a2a72bca67b9e9d6c5895c3328",
+	profile: c2Profile,
+} as const;
 /** Append only. Save does not depend on the current catalog or fresh admission. */
 export const c2Issuers: readonly C2Issuer[] = [
 	originalAdmission,
@@ -45,6 +51,7 @@ export const c2Issuers: readonly C2Issuer[] = [
 	{ digest: december21.admissionRowSha256, profile: c2Profile },
 	{ digest: december21Examples.admissionRowSha256, profile: c2Profile },
 	c2Admission,
+	c2AutoAdmission,
 ];
 export type C2Qualification = {
 	readonly pins: C2Pins;
@@ -55,6 +62,14 @@ export type C2Qualification = {
 };
 
 const sha256 = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
+
+export const c2Input = "a111be3789d0bad2c0c918fc59ff626db35f64e5aae6af68c670cbe5f8c3c921";
+export function c2AutoSchemas(schemas: RowSchemas) {
+	return [schemas.catalog, schemas.rest].every(
+		(entry) => !!entry?.schema && entry.sha256 === c2Input && sha256(entry.schema) === c2Input,
+	);
+}
+
 // The literal sampled body in SPEC-first-saved-video, distinct from the settings-level scope.
 const sample = "5b1d8667bf9a1346c3fcb0246bba0c2b5cba74a86c08a691717a87d30c3bbb92";
 

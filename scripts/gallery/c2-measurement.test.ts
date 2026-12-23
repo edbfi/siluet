@@ -1,7 +1,8 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { c2Admission } from "../../src/lib/server/providers/poyo/c2-qualification";
+import { c2AutoBudgets } from "../../src/lib/server/providers/poyo/c2-calibration";
+import { c2Admission, c2AutoAdmission } from "../../src/lib/server/providers/poyo/c2-qualification";
 import { createOwnerDirectory } from "../../tests/fixtures/owner-directory";
 import { writeC2Measurement } from "../../tests/fixtures/video/c2-measurement";
 import { c2QualificationFixture } from "../../tests/fixtures/video/c2-qualification";
@@ -63,35 +64,43 @@ test("C2 refuses an absent or invalid observed peak", async () => {
 		await expect(reportC2("verifier", maxima, peak, {})).rejects.toThrow(/maxRSS/);
 });
 
-test("C2 reports and enforces each calibrated ceiling down to the byte", async () => {
-	const summary = process.env.GITHUB_STEP_SUMMARY;
-	delete process.env.GITHUB_STEP_SUMMARY;
-	const log = spyOn(console, "log").mockImplementation(() => {});
-	try {
-		const budgets = c2Budgets(c2Calibration);
-		for (const scenario of [
-			"verifier",
-			"automaticSave",
-			"videoDelivery",
-			"mixedDelivery",
-		] as const) {
-			const budgetBytes = budgets[scenario];
-			await reportC2(scenario, maxima, budgetBytes, {});
-			const line = log.mock.calls.at(-1)?.[0];
-			expect(JSON.parse(line.slice("GALLERY-C2 ".length))).toMatchObject({
-				scenario,
-				calibrated: true,
-				admissionDigest: c2Admission.digest,
-				budgetBytes,
-				peakBytes: budgetBytes,
-			});
-			await expect(reportC2(scenario, maxima, budgetBytes + 1, {})).rejects.toThrow(/exceeded/);
+test.each(["fixed", "auto"])(
+	"C2 %s reports and enforces each calibrated ceiling down to the byte",
+	async (row) => {
+		const build = process.env.SILUET_C2_FIXED_BUILD;
+		if (row === "fixed") process.env.SILUET_C2_FIXED_BUILD = "fixture";
+		else delete process.env.SILUET_C2_FIXED_BUILD;
+		const summary = process.env.GITHUB_STEP_SUMMARY;
+		delete process.env.GITHUB_STEP_SUMMARY;
+		const log = spyOn(console, "log").mockImplementation(() => {});
+		try {
+			const budgets = row === "fixed" ? c2Budgets(c2Calibration) : c2AutoBudgets();
+			for (const scenario of [
+				"verifier",
+				"automaticSave",
+				"videoDelivery",
+				"mixedDelivery",
+			] as const) {
+				const budgetBytes = budgets[scenario];
+				await reportC2(scenario, maxima, budgetBytes, {});
+				const line = log.mock.calls.at(-1)?.[0];
+				expect(JSON.parse(line.slice("GALLERY-C2 ".length))).toMatchObject({
+					scenario,
+					calibrated: true,
+					admissionDigest: row === "fixed" ? c2Admission.digest : c2AutoAdmission.digest,
+					budgetBytes,
+					peakBytes: budgetBytes,
+				});
+				await expect(reportC2(scenario, maxima, budgetBytes + 1, {})).rejects.toThrow(/exceeded/);
+			}
+		} finally {
+			log.mockRestore();
+			if (build !== undefined) process.env.SILUET_C2_FIXED_BUILD = build;
+			else delete process.env.SILUET_C2_FIXED_BUILD;
+			if (summary !== undefined) process.env.GITHUB_STEP_SUMMARY = summary;
 		}
-	} finally {
-		log.mockRestore();
-		if (summary !== undefined) process.env.GITHUB_STEP_SUMMARY = summary;
-	}
-});
+	},
+);
 
 test("every runner must finish every C2 measurement, including all controls", () => {
 	const complete = [

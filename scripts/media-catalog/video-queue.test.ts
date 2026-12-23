@@ -305,11 +305,39 @@ test.each([
 	},
 );
 
+test("Seedance 2.5 Auto binds the actual input schemas and preserves shared source holds", () => {
+	const model = "seedance-2.5";
+	const { input } = pinned.models[model];
+	const entry = catalogSource.entries.find((entry) => entry.model_id === model);
+	if (!entry) throw Error("Missing Seedance 2.5");
+	const newCatalog = deriveRow(
+		ledger.providers.poyo.rows.find(({ ids }) => ids.includes(model)) as LedgerRow,
+		model,
+		{ ...entry, input_schema: { ...entry.input_schema, title: "changed" } } as never,
+		pinned,
+	);
+	const changed = derive(model, {
+		schemas: { ...pinned.schemas, [input]: { ...pinned.schemas[input], title: "changed" } },
+	});
+	const lost = (url: string) => {
+		const { [url]: _, ...pages } = pinned.pages ?? {};
+		return derive(model, { pages });
+	};
+	for (const source of [newCatalog, changed, lost(bytePlusGrid)]) {
+		const result = queueRow(source, "text-to-video");
+		if (typeof result === "string") throw Error(result);
+		expect(result.cells?.offered.some((cell) => cell.aspect_ratio === "auto")).toBeFalse();
+	}
+	expect(queueRow(lost(modelPageUrl("seedance-2-5")), "text-to-video")).toBe(
+		"no evidence of one output",
+	);
+	expect(() => lost(manualUrl("seedance-2.5"))).toThrow(/aspect_ratio override/);
+});
+
 test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {
 	const media = ["reference-to-video"];
 	for (const [model, operations] of [
 		["seedance-2", ["text-to-video", "reference-to-video"]],
-		["seedance-2.5", ["text-to-video"]],
 		["kling-4.5-preview", ["text-to-video"]],
 		["seedance-2-fast", media],
 		["seedance-2-mini", media],

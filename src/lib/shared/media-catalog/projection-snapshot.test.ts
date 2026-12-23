@@ -41,6 +41,7 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	// Seedance 2 Fast and Mini text offer Auto and still start at 1:1 (0d788f02… before).
 	// All six Seedance 2 frame rows offer Auto at 480p and 720p. Their defaults stay fixed.
+	// Seedance 2.5 text adds Auto at 480p and 720p. Its 1080p default stays fixed.
 	const { publishedAt } = videoProjection;
 	// Kling 3.0 Standard pairs alone offer named subjects. Without that flag every row is unchanged.
 	const withSubjects = videoQueueRows.filter((row) => row.subjects);
@@ -49,9 +50,9 @@ test("the video composer rows keep today's values and property order", () => {
 	]);
 	const rows = videoQueueRows.map(({ subjects: _subjects, ...row }) => row);
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows })).toBe(
-		"d1bbc9117a64a14d2689010d0bdf2b5aabd83fdfa1820b3b464c5c7211810da7",
+		"44e7a8689c3041461ba4d02f1a619a1505ae38b04975cb782b148b4e291825f1",
 	);
-	expect(order(rows)).toBe("79c4667f7e5739a67d4c9c7a9543c8a01cf25f5ee101a919b9826acec68cd465");
+	expect(order(rows)).toBe("4c93d2dce05de76d687920082bb9cbacc49b1fc8a8a331148523fcf152be6ddb");
 	const added = [
 		"seedance-2.6 text-to-video",
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
@@ -102,9 +103,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"02386d02639970899d5743b776ba2668a6b3f4316a1c9d5e7ba2fd209694f5ca",
+		"bfb88e610db18c616af8c5cfb4e5940dfc01402e07a350c1ef83ad9488ad0988",
 	);
-	expect(order(kept)).toBe("e0e2e2273dd02ee0874df8cf12cefb93036c36c9c95672ee45a9ea68e0eaedea");
+	expect(order(kept)).toBe("fa40a990f4c07f083535705c5bc7b316979413a6f0aef4f126316dc242a5056a");
 });
 
 test("the image queue rows keep today's values and property order", () => {

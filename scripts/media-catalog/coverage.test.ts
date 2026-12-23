@@ -2594,11 +2594,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1493,
 		envelope: 277,
-		withoutPath: 792,
-		total: 2562,
+		withoutPath: 790,
+		total: 2560,
 	});
-	expect(result.tagBlocking).toBe(656);
-	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 109, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(655);
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 108, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2710,8 +2710,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
 		pending: 1499,
-		withoutPath: 792,
-		total: 2568,
+		withoutPath: 790,
+		total: 2566,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4508,7 +4508,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3983 (Poyo.ai 2363, ToAPIs 1620); verified 389, contract-covered 1467, pending 1409, unsupported 0, unknown 718.",
+		"3981 (Poyo.ai 2361, ToAPIs 1620); verified 389, contract-covered 1467, pending 1409, unsupported 0, unknown 716.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

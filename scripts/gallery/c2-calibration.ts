@@ -1,7 +1,5 @@
-import {
-	type TextFramePeaks,
-	textFrameBudget,
-} from "../../src/lib/server/providers/poyo/text-frame-calibrations";
+import { c2WorkloadBudgets } from "../../src/lib/server/providers/poyo/c2-calibration";
+import type { TextFramePeaks } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
 import type { C2Case } from "../../tests/fixtures/video/c2-measurement";
 import { c2QualificationFixture } from "../../tests/fixtures/video/c2-qualification";
 import type { Scenario } from "./text-frame-measurement";
@@ -36,12 +34,5 @@ export function c2Budgets(calibration: Calibration) {
 	const { held, qualified } = c2QualificationFixture();
 	if (calibration.heldDigest !== held.contract || calibration.fixtureDigest !== qualified.contract)
 		throw new Error("C2 calibration does not match the measured candidate.");
-	const verifier = textFrameBudget(calibration.verifier);
-	if (verifier > 128 * 1024 * 1024) throw new Error("C2 verifier exceeds 128 MiB.");
-	return {
-		verifier,
-		automaticSave: textFrameBudget(calibration.automaticSave),
-		videoDelivery: textFrameBudget(calibration.videoDelivery),
-		mixedDelivery: textFrameBudget(calibration.mixedDelivery),
-	};
+	return c2WorkloadBudgets(calibration);
 }

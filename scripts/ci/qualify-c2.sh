@@ -24,12 +24,10 @@ measure_c2() {
   fi
 }
 
-# Retain the calibrated ordinary build and qualify Auto independently on both Linux runners.
-unset SILUET_C2_AUTO_BUILD
-measure_c2 "$1" "$2" c2
-if [[ "$2" == linux/* ]]; then
-  export SILUET_C2_AUTO_BUILD="$scratch/auto"
-  mkdir "$SILUET_C2_AUTO_BUILD"
-  bun tests/browser/prepare-c2-build.ts "$SILUET_C2_AUTO_BUILD" --auto
-  measure_c2 "$1" "$2" c2-auto
-fi
+# Measure the packaged Auto row, then the independently calibrated #259 fallback.
+unset SILUET_C2_FIXED_BUILD
+measure_c2 "$1" "$2" c2-auto
+export SILUET_C2_FIXED_BUILD="$scratch/fixed"
+mkdir "$SILUET_C2_FIXED_BUILD"
+bun tests/browser/prepare-c2-build.ts "$SILUET_C2_FIXED_BUILD" --fixed
+measure_c2 "$1" "$2" c2-fixed

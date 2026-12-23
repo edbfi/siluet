@@ -422,7 +422,8 @@ export async function createDerivedVideoQueue(
 			if (
 				((klingStandardFrameTier(row.key) || isSeedance26Text(row.key) || isPoyoHailuo(row.key)) &&
 					reviewManualProblem(row.key, manualPins)) ||
-				((isDerivedSeedanceText(row.key) ||
+				((sameQueueKey(row.key, c2Key) ||
+					isDerivedSeedanceText(row.key) ||
 					isExtMedia(row.key) ||
 					isKlingOmniReference(row.key) ||
 					resolved.trial ||
@@ -841,7 +842,8 @@ export async function createDerivedVideoQueue(
 					key: unsent ? "" : context.saved.key,
 					proof: issued?.proof,
 					standalone: !!resolved.trial,
-					...((isDerivedSeedanceText(row.key) ||
+					...((sameQueueKey(row.key, c2Key) ||
+						isDerivedSeedanceText(row.key) ||
 						isExtMedia(row.key) ||
 						isKlingOmniReference(row.key) ||
 						resolved.trial ||

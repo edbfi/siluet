@@ -22,5 +22,5 @@ export const flashTextBounds: readonly FrameBound[] = [
 	sources: [flashGrid],
 }));
 
-// Same BytePlus column as Flash. Only the isolated C2 candidate offers these cells.
+// Same BytePlus column as Flash. Apply only to the independently measured C2 Auto row.
 export const c2TextBounds = flashTextBounds.map((bound) => ({ ...bound, model: "seedance-2.5" }));
