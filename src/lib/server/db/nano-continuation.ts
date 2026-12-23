@@ -20,7 +20,7 @@ type Parent = ImageJob & {
 };
 type History = { cutoff: number; seal: string; reservation: string | null };
 
-export function nanoImage(job: ImageJob) {
+export function isNanoContinuationModel(job: ImageJob) {
 	return (
 		job.provider === "toapis" &&
 		job.model === nanoOfficial &&
@@ -30,7 +30,7 @@ export function nanoImage(job: ImageJob) {
 
 function issued(job: ImageJob): job is Parent {
 	if (
-		!nanoImage(job) ||
+		!isNanoContinuationModel(job) ||
 		!isTaskId(job.task_id) ||
 		!job.binding ||
 		!job.contract ||

@@ -194,6 +194,7 @@ export const nanoOfficial = "gemini-nano-banana-2.1-official";
 
 export type ContinuationCheck = Pick<TaskObservation, "retryAfter" | "limited" | "queryAfter"> & {
 	kind: "available" | "refused" | "unconfirmed";
+	readable?: true;
 	expiresAt: number | null;
 };
 
@@ -328,6 +329,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 				return result;
 			const available = body.result.continuation_available;
 			if (typeof available === "boolean") result.kind = available ? "available" : "refused";
+			else result.readable = true;
 			return result;
 		},
 		// https://docs.toapis.com/docs/en/api-reference/tasks/image-status

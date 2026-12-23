@@ -48,8 +48,8 @@ import { recordRefusal } from "./model-refusal";
 import {
 	beginNanoHistory,
 	changeNanoHistory,
+	isNanoContinuationModel,
 	nanoBindingPrefix,
-	nanoImage,
 } from "./nano-continuation";
 import { type PairDispatch, pairAllowed, pairReceipt, validPairTime } from "./pair-dispatch";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
@@ -752,7 +752,8 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					WHERE id=${id} AND dispatch_started_at IS NOT NULL AND submission_recorded_at IS NULL
 						AND ${handoff}
 						AND state IN ('submitting','unknown') AND task_id IS NULL RETURNING *`);
-						if (recorded && taskId && nanoImage(recorded)) await beginNanoHistory(tx, recorded);
+						if (recorded && taskId && isNanoContinuationModel(recorded))
+							await beginNanoHistory(tx, recorded);
 						// A Poyo.ai image permission refusal is kept for the job's key revision.
 						if (
 							recorded &&
@@ -1010,7 +1011,8 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							firstCompletion: false,
 							expiresAt: update.expiresAt,
 						});
-					if (nanoImage(current)) await changeNanoHistory(tx, current, update.expiresAt);
+					if (isNanoContinuationModel(current))
+						await changeNanoHistory(tx, current, update.expiresAt);
 					return { job: current, armed: false, pending: false, resumed: false, stoppedSet: false };
 				}
 				const recoveredContract =
@@ -1152,7 +1154,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						expiresAt: job.expires_at,
 					});
 				}
-				if (nanoImage(saved)) await changeNanoHistory(tx, saved, update.expiresAt);
+				if (isNanoContinuationModel(saved)) await changeNanoHistory(tx, saved, update.expiresAt);
 				return {
 					job: saved,
 					armed,

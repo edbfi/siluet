@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isFresh } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { imageJobStore, skipImageSend } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction } from "../../db/installation";
@@ -43,7 +44,8 @@ async function reserve(
 	if (!grant) return unconfirmed;
 	const { job, cutoff, reservation } = grant.parent;
 	const now = context.now();
-	if (runtime.signal.aborted || now >= Math.min(cutoff, deadline)) return unconfirmed;
+	if (runtime.signal.aborted || !isFresh(grant.listedAt, now) || now >= Math.min(cutoff, deadline))
+		return unconfirmed;
 	const gate = await tx.get<{ until: number }>(
 		sql`SELECT query_after AS until FROM provider_gate WHERE provider='toapis'`,
 	);
@@ -64,6 +66,8 @@ async function reserve(
 		job,
 		token,
 		started: now,
+		listedAt: grant.listedAt,
+		cutoff,
 		credential: { key: grant.credential.key, origin: toapisOrigin },
 	} as const;
 }
@@ -87,11 +91,32 @@ export async function checkNanoParent(
 		}
 		if (reserved.kind !== "read") return reserved;
 		const { job, token, credential, started } = reserved;
+		// The reservation must commit before the GET. If the listing expired during
+		// that write, release our unused reservation without recording a failed read.
+		const sent = context.now();
+		if (
+			runtime.signal.aborted ||
+			!isFresh(reserved.listedAt, sent) ||
+			sent >= Math.min(reserved.cutoff, deadline)
+		) {
+			await installation.use((db) =>
+				db.transaction(
+					async (tx) => {
+						if (await changeNanoHistory(tx, job, null, { from: token, to: null }))
+							await tx.run(
+								sql`UPDATE image_job SET read_token=NULL,next_read_at=${job.next_read_at} WHERE id=${job.id} AND read_token=${token}`,
+							);
+					},
+					{ behavior: "immediate" },
+				),
+			);
+			return unconfirmed;
+		}
 		const reply = await runtime.api.continuation(credential, job.task_id);
 		const now = context.now();
 		const interval = readInterval(job, runtime.random);
 		const observation = {
-			kind: reply.kind === "unconfirmed" ? "temporary" : "paused",
+			kind: reply.kind === "unconfirmed" && !reply.readable ? "temporary" : "paused",
 			reason: "unknown-status",
 			retryAfter: reply.retryAfter,
 			limited: reply.limited,
@@ -177,6 +202,7 @@ export async function dispatchNano(
 						!grant ||
 						grant.parent.reservation ||
 						runtime.signal.aborted ||
+						!isFresh(grant.listedAt, time) ||
 						time >= Math.min(deadline, grant.parent.cutoff)
 					)
 						return null;

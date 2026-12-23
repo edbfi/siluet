@@ -489,3 +489,42 @@ test("after restart ambiguous child status pauses without accepting billing, lin
 		await h.close();
 	}
 });
+
+test.each(["rates", "listing"] as const)(
+	"refreshing %s invalidates only an unused Review",
+	async (refresh) => {
+		const { h, review, claim, queue, posts } = await setup();
+		try {
+			const unused = await review();
+			if (!unused) throw Error("Missing offer");
+			const child = await queue();
+			h.advance(2);
+			if (refresh === "rates") h.feeds.toapis = decodeToapisPricingFeed(toapisFeed(toapisSnapshot));
+			else
+				await h.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=checked_at+1`));
+			expect(await claim(unused.token)).toBeUndefined();
+			await child.run();
+			expect(posts).toHaveLength(1);
+		} finally {
+			await h.close();
+		}
+	},
+);
+
+test("a readable task without a continuation flag resets the parent's transport backoff", async () => {
+	const { h, parent, job, queue, controls, query, posts } = await setup();
+	try {
+		controls.status = async () => new Response(null, { status: 503 });
+		await (await queue()).run();
+		expect((await job(parent))?.read_failures).toBe(1);
+		controls.status = async () =>
+			Response.json({ ...query, result: { ...query.result, continuation_available: undefined } });
+		const child = await queue();
+		await child.run();
+		expect((await job(child.id))?.skipped).toBe("continuation-unconfirmed");
+		expect(posts).toHaveLength(0);
+		expect((await job(parent))?.read_failures).toBe(0);
+	} finally {
+		await h.close();
+	}
+});

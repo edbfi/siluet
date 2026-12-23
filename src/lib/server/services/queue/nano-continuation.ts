@@ -3,7 +3,7 @@ import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
-import { accessQueues } from "../../../shared/providers/inventory";
+import { accessQueues, isFresh } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
@@ -96,7 +96,7 @@ async function resolve(
 		{ origin: toapisOrigin, scope: "image", key, readable: revision },
 		now,
 	);
-	if (!accessQueues(access) || now >= parent.cutoff) return;
+	if (!accessQueues(access) || access.checkedAt === null || now >= parent.cutoff) return;
 	const resolved = resolveDerived(live);
 	if (!resolved) return;
 	const { request, row } = resolved;
@@ -143,7 +143,18 @@ async function resolve(
 		continues,
 		parentDigest: parent.digest,
 	});
-	return { notice, terms, reviewed, request, row, parent, credential, contract, revision };
+	return {
+		notice,
+		terms,
+		reviewed,
+		request,
+		row,
+		parent,
+		credential,
+		contract,
+		revision,
+		listedAt: access.checkedAt,
+	};
 }
 
 /** Internal only. The public draft parser and both admission paths still hold previous_task_id. */
@@ -169,7 +180,14 @@ export async function reviewNanoIn(
 	};
 }
 
+// Price and listing timestamps bind an unused Review. Once claimed, check current
+// eligibility and the exact ordered request independently of those timestamps.
+function handoff(sign: Sign, id: string, contract: string, body: unknown) {
+	return sign("nano-continuation-handoff-v1", id, contract, JSON.stringify(body));
+}
+
 export type NanoClaim = {
+	handoff: string;
 	id: string;
 	binding: string;
 	continues: string;
@@ -209,9 +227,22 @@ export async function claimNanoIn(
 		return;
 	const { revision, contract } = offer;
 	const created = context.now();
+	if (!isFresh(offer.listedAt, created) || created >= offer.parent.cutoff) return;
 	await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 		VALUES(${id},${binding},'toapis',${revision},${JSON.stringify(offer.reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${created},${nanoOfficial},${live.key.operation},${created + imagePollWindowMs.toapis},${contract})`);
-	return { id, dispatch: { id, binding, continues, contract, live, terms, created } };
+	return {
+		id,
+		dispatch: {
+			id,
+			binding,
+			continues,
+			contract,
+			live,
+			terms,
+			created,
+			handoff: handoff(sign, id, contract, offer.request.body),
+		},
+	};
 }
 
 export async function nanoGrantIn(
@@ -229,7 +260,12 @@ export async function nanoGrantIn(
 	)
 		return;
 	const offer = await resolve(tx, context, live, continues, sign);
-	if (!offer || offer.terms !== terms || offer.contract !== contract) return;
+	if (
+		!offer ||
+		offer.contract !== contract ||
+		claim.handoff !== handoff(sign, id, contract, offer.request.body)
+	)
+		return;
 	if (
 		!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND binding=${binding} AND contract=${contract} AND created_at=${created}
 		AND provider='toapis' AND revision=${offer.revision} AND model=${nanoOfficial} AND operation=${live.key.operation}
