@@ -8,12 +8,16 @@ import {
 	retimeClip,
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
+import { stagePairIntent } from "../../db/pair-intent.fixture";
+import { stageOrdinary } from "../../db/pair-staging.fixture";
 import { providerStore } from "../../db/provider-store";
-import { completed } from "../../db/seedance-pair-staging.fixture";
+import { saveIntentStore, seedancePairWriters } from "../../db/save-intent";
+import { bytes, completed } from "../../db/seedance-pair-staging.fixture";
 import { png } from "../media-cleanup/original.fixture";
 import { models } from "../queue/seedance-pair.fixture";
 import { type DeliveryFixture, now, openDelivery } from "./original-delivery.fixture";
-import { originalStorage } from "./original-storage";
+import { deliveryRevision, originalStorage } from "./original-storage";
 import { pairVerification, seedancePairVerification } from "./pair-verification";
 import { captured, frame, shortClip } from "./pair-verification.fixture";
 import { createSlots } from "./slots";
@@ -29,7 +33,7 @@ const states = (f: DeliveryFixture) =>
 			JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position ORDER BY m.position`),
 	);
 
-async function setup(f: DeliveryFixture, model = models[0]) {
+async function setup(f: DeliveryFixture, model = models[0], linked = true) {
 	const h = await completed(f, model);
 	const imageWriter = await h.take(h.pending[0]);
 	const videoWriter = await h.take(h.pending[1]);
@@ -47,14 +51,16 @@ async function setup(f: DeliveryFixture, model = models[0]) {
 	};
 	const slots = createSlots(1);
 	const enabled = () => h.controls.enabled;
-	const verify = seedancePairVerification(f.db, enabled, h.clock, slots);
+	const verify = linked
+		? h.tracker.verification(slots)
+		: seedancePairVerification(f.db, enabled, h.clock, slots);
 	const happyWan = pairVerification(f.db, enabled, h.clock, slots);
 	const finish = async (position: 1 | 2) => {
 		const row = (await verify.pending()).find((m) => m.position === position);
 		if (!row) throw Error("Missing pending Seedance original");
 		await verify.finish(row, signal);
 	};
-	return { h, calls, save, verify, happyWan, slots, finish };
+	return { h, calls, save, verify, happyWan, slots, finish, videoWriter };
 }
 
 test.each(models)(
@@ -167,13 +173,310 @@ test.each([
 		const originals = await originalStorage(f.db).list(h.row.id);
 		expect(await fs.readFile(originals[position - 1].path)).toEqual(body);
 		expect(await h.slots()).toBeEmpty();
+		expect(h.timers.size).toBe(0);
 	},
 );
+
+test.each(models)(
+	"%s queues damage at the global tail while its sibling finishes",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, calls, save, finish } = await setup(f, model);
+		const first = model === models[0] ? 2 : 1;
+		const sibling = first === 1 ? 2 : 1;
+		const body = first === 1 ? clip.subarray(0, -1) : frame.subarray(0, -2);
+		await save(first, body);
+		const [prior] = await originalStorage(f.db).list(h.row.id);
+		await stageOrdinary(f);
+		const tail = await f.db.use((db) =>
+			db.get<{ rank: number }>(sql`SELECT MAX(position) AS rank FROM gallery_staging`),
+		);
+		if (!tail) throw Error("No global rank");
+		h.controls.time += 1000;
+		await finish(first);
+		expect(await states(f)).toMatchObject([
+			{
+				position: first,
+				outcome: "damaged",
+				classification: "damaged",
+				available: 1,
+				tries: 1,
+				hold: null,
+			},
+		]);
+		const retry = {
+			position: first,
+			generation: 1,
+			cause: "completion",
+			tries: 1,
+			due: h.clock() + 30_000,
+			rank: tail.rank + 1,
+		} as const;
+		const details = JSON.stringify({ retryUntil: now + 300_000, previousRevision: prior.revision });
+		expect(
+			await f.db.use((db) =>
+				db.get(
+					sql`SELECT m.details,s.bytes,s.attempt FROM gallery_pair_member m JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position WHERE m.position=${first}`,
+				),
+			),
+		).toEqual({ details, bytes: 0, attempt: null });
+		await save(sibling);
+		await finish(sibling);
+		expect((await states(f))[sibling - 1]).toMatchObject({ outcome: "saved" });
+		expect(await h.slots()).toEqual([retry]);
+		expect(await fs.readFile(prior.path)).toEqual(body);
+		const slot = { ...retry, previousRevision: prior.revision };
+		h.controls.time = retry.due;
+		for (const change of [
+			{ position: sibling },
+			{ rank: slot.rank + 1 },
+			{ due: slot.due + 1 },
+			{ tries: 2 },
+			{ previousRevision: "other" },
+			{ generation: 2 },
+			{ cause: "retry" },
+		] as const)
+			expect(h.tracker.ready(h.row, { ...slot, ...change }, h.clock())).toBeFalse();
+		expect(h.tracker.ready({ ...h.row, task_id: "other" }, slot, h.clock())).toBeFalse();
+		expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+		const unconditional = seedancePairWriters(
+			f.db,
+			() => true,
+			() => true,
+		);
+		expect(await h.reserve(slot, undefined, unconditional.claimPairStaged)).toBeUndefined();
+		const ordinary = saveIntentStore(f.db, () => true);
+		expect(await h.reserve(slot, undefined, ordinary.claimPairStaged)).toBeUndefined();
+		expect(await ordinary.stagedPairs(h.clock(), h.clock)).toBeEmpty();
+		expect(h.permits.size).toBe(0);
+		expect(await h.slots()).toEqual([retry]);
+		h.controls.time = now + 300_000;
+		expect(h.tracker.ready(h.row, slot, h.clock())).toBeFalse();
+		expect(h.timers.size).toBe(0);
+		expect(calls).toEqual(first === 1 ? ["/clip", "/frame"] : ["/frame", "/clip"]);
+		expect(h.controls.posts).toBe(1);
+		expect(h.controls.reads).toHaveLength(1);
+	},
+);
+
+test.each([
+	["missing key", sql`DELETE FROM provider_credential WHERE provider='toapis'`],
+	[
+		"unreadable key",
+		sql`UPDATE provider_credential SET ciphertext=substr(ciphertext,1,length(ciphertext)-2) WHERE provider='toapis'`,
+	],
+	["stale listing", sql`UPDATE provider_inventory SET checked_at=${now - inventoryFreshMs}`],
+	["wrong model", sql`UPDATE provider_inventory SET models='["seedance-2-mini"]'`],
+	["pause", sql`UPDATE image_job SET pause_reason='authorization'`],
+	["due at result expiry", sql`UPDATE image_job SET expires_at=${now + 35_000}`],
+	[
+		"due at member cutoff",
+		sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retryUntil',${now + 35_000}) WHERE position=2`,
+	],
+	[
+		"shortened expiry during publication",
+		sql`CREATE TRIGGER shorten AFTER UPDATE OF outcome ON gallery_pair_member
+		WHEN NEW.due IS NOT NULL BEGIN UPDATE image_job SET expires_at=NEW.due; END`,
+	],
+	[
+		"lost listing during publication",
+		sql`CREATE TRIGGER unlist AFTER INSERT ON gallery_staging
+		BEGIN DELETE FROM provider_inventory; END`,
+	],
+] as const)("damage stays local after %s", async (_, change) => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await setup(f);
+	await save(2, frame.subarray(0, -2));
+	await save(1);
+	await finish(1);
+	await f.db.use((db) => db.run(change));
+	await finish(2);
+	expect((await states(f))[1]).toMatchObject({
+		outcome: "damaged",
+		available: 1,
+		tries: 1,
+		hold: "failed",
+	});
+	expect(await h.slots()).toBeEmpty();
+	expect(h.timers.size).toBe(0);
+});
+
+test.each([
+	"lost primary",
+	"clock behind capture only at classification",
+	"invalid clock",
+	"due at private cutoff",
+	"queue overflow",
+	"local loss",
+])("no damage retry after %s", async (mode) => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await setup(f);
+	await save(2, frame.subarray(0, -2));
+	const [prior] = await originalStorage(f.db).list(h.row.id);
+	if (mode === "lost primary") h.tracker.clear();
+	if (mode === "clock behind capture only at classification") {
+		let time = h.clock() - 1;
+		Object.defineProperty(h.controls, "time", { get: () => time++ });
+	}
+	if (mode === "invalid clock") h.controls.time = NaN;
+	if (mode === "local loss") await fs.rm(prior.path);
+	if (mode === "queue overflow") {
+		await stageOrdinary(f);
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE gallery_staging SET position=${Number.MAX_SAFE_INTEGER} WHERE media_position=0`,
+			),
+		);
+	}
+	if (mode === "due at private cutoff") {
+		await f.db.use(async (db) => {
+			await db.run(sql`UPDATE image_job SET expires_at=${now + 400_000}`);
+			await db.run(
+				sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retryUntil',${now + 400_000}) WHERE position=2`,
+			);
+		});
+		h.controls.time = now + 270_000;
+	}
+	await finish(2);
+	expect(await states(f)).toMatchObject([
+		mode === "local loss"
+			? { outcome: "unavailable", available: 0, tries: 0, hold: null }
+			: { outcome: "damaged", available: 1, tries: 1, hold: "failed" },
+	]);
+	expect(await h.slots()).toEqual([h.pending[1]]);
+});
+
+test.each([1, 2])(
+	"damage and earlier transfer failures share three tries (%i earlier failures)",
+	async (failures) => {
+		await using f = await openDelivery();
+		const h = await completed(f);
+		const resolve = async () => "93.184.216.34";
+		let writer = await h.take(h.pending[0]);
+		const sibling = await h.take(h.pending[1]);
+		for (let i = 0; i < failures; i++) {
+			expect(
+				await h.tracker.capture(writer, {
+					resolve,
+					request: async () =>
+						new Response(frame, { headers: { "content-length": String(frame.length + 1) } }),
+				}),
+			).toBe("failed");
+			const [slot] = await h.slots();
+			h.controls.time = slot.due;
+			writer = await h.take(slot);
+		}
+		expect(
+			await h.tracker.capture(writer, {
+				resolve,
+				request: async () => new Response(frame.subarray(0, -2)),
+			}),
+		).toBe("saved");
+		const verify = h.tracker.verification(createSlots(1));
+		const [row] = await verify.pending();
+		await verify.finish(row, signal);
+		expect(await states(f)).toMatchObject([
+			{ outcome: "damaged", tries: failures + 1, hold: failures === 1 ? null : "failed" },
+		]);
+		const slots = await h.slots();
+		if (failures === 1) {
+			expect(slots[1]).toMatchObject({ position: 2, tries: 2, due: h.clock() + 120_000 });
+			expect(
+				h.tracker.ready(h.row, { ...slots[1], previousRevision: row.revision }, h.clock()),
+			).toBeTrue();
+		} else expect(slots).toEqual([h.pending[1]]);
+		expect(await h.check(sibling)).toBeTrue();
+		sibling.releaseWriter();
+		expect(await h.release(sibling)).toBeTrue();
+		const next = await h.take(h.pending[1]);
+		expect(await h.tracker.capture(next, { resolve, request: async () => Response.error() })).toBe(
+			"failed",
+		);
+		expect((await h.slots())[0]).toMatchObject({ position: 1, tries: 1, due: h.clock() + 30_000 });
+	},
+);
+
+test("a failed retry insert keeps the primary for local reinspection", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish, verify } = await setup(f);
+	await save(2, frame.subarray(0, -2));
+	const pending = await verify.pending();
+	await f.db.use((db) =>
+		db.run(
+			sql`CREATE TRIGGER skip_retry BEFORE INSERT ON gallery_staging BEGIN SELECT RAISE(IGNORE); END`,
+		),
+	);
+	await expect(finish(2)).rejects.toThrow("Pair retry was not staged");
+	expect(await verify.pending()).toEqual(pending);
+	expect(await h.slots()).toEqual([h.pending[1]]);
+	await f.db.use((db) => db.run(sql`DROP TRIGGER skip_retry`));
+	await finish(2);
+	const [, retry] = await h.slots();
+	expect(
+		h.tracker.ready(h.row, { ...retry, previousRevision: pending[0].revision }, h.clock()),
+	).toBeTrue();
+	await save(1);
+	h.controls.time = now + 300_000;
+	await finish(1);
+	expect((await states(f))[0]).toMatchObject({ outcome: "saved" });
+	expect(await h.store.expirePairStaged(h.row.id, h.clock())).toBe(1);
+	expect(await h.slots()).toBeEmpty();
+	expect((await states(f))[1]).toMatchObject({ outcome: "damaged", tries: 1, hold: "failed" });
+});
+
+test("a charged candidate cannot replace a waiting Seedance rank", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish, verify, videoWriter } = await setup(f);
+	await save(2, frame.subarray(0, -2));
+	await finish(2);
+	const [prior] = await originalStorage(f.db).list(h.row.id);
+	const token = crypto.randomUUID();
+	const revision = deliveryRevision(h.row, token, 2, prior.digest);
+	await f.db.use(async (db) => {
+		await db.run(sql`UPDATE gallery_pair_member SET due=NULL WHERE position=2`);
+		await db.run(
+			sql`UPDATE gallery_staging SET bytes=${bytes},attempt=${token} WHERE media_position=2`,
+		);
+		await db.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+			SELECT job_id,position,${revision},${token},kind,size,file_identity,digest,'pending',1,1 FROM gallery_original WHERE position=2`);
+	});
+	expect(await verify.pending()).toBeEmpty();
+	expect(await h.check(videoWriter)).toBeFalse();
+	videoWriter.releaseWriter();
+	expect(await h.release(videoWriter)).toBeFalse();
+});
+
+test("a crossed prior, ordinary owner or later intent freezes a waiting pair", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish, videoWriter } = await setup(f);
+	await save(2, frame.subarray(0, -2));
+	await finish(2);
+	const [prior] = await originalStorage(f.db).list(h.row.id);
+	await f.db.use((db) =>
+		db.run(
+			sql`UPDATE gallery_pair_member SET details=json_set(details,'$.previousRevision','other') WHERE position=2`,
+		),
+	);
+	expect(await h.check(videoWriter)).toBeFalse();
+	await f.db.use(async (db) => {
+		await db.run(
+			sql`UPDATE gallery_pair_member SET details=json_set(details,'$.previousRevision',${prior.revision}) WHERE position=2`,
+		);
+		await db.run(sql`INSERT INTO gallery_staging(job_id) SELECT id FROM image_job`);
+	});
+	expect(await h.check(videoWriter)).toBeFalse();
+	await f.db.use((db) => db.run(sql`DELETE FROM gallery_staging WHERE media_position=0`));
+	expect(await h.check(videoWriter)).toBeTrue();
+	await f.db.use((db) => db.transaction((tx) => stagePairIntent(tx, h.row.id, { 1: 1, 2: 2 })));
+	expect(await h.check(videoWriter)).toBeFalse();
+	videoWriter.releaseWriter();
+	expect(await h.release(videoWriter)).toBeFalse();
+});
 
 test("a truncated delivery spends one try and a missing local frame spends none", async () => {
 	await using f = await openDelivery();
 	const truncated = clip.subarray(0, -1);
-	const { h, save, finish, verify } = await setup(f, models[1]);
+	const { h, save, finish, verify } = await setup(f, models[1], false);
 	await save(1, truncated);
 	await save(2);
 	const [video, still] = await originalStorage(f.db).list(h.row.id);

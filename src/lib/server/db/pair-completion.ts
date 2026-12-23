@@ -264,7 +264,6 @@ async function readPairWork(
 		pairMembers(sql`m.job_id=${id}`, job.submission_recorded_at, now),
 	);
 	if (members.length !== 2) return;
-	if (profile === "seedance" && members.some((m) => m.rank !== null && m.original !== null)) return;
 	const candidates = await tx.all<OriginalRow>(
 		sql`SELECT * FROM gallery_original WHERE job_id=${id} AND candidate=1`,
 	);
@@ -272,7 +271,28 @@ async function readPairWork(
 		sql`SELECT revision FROM gallery_original_removal WHERE job_id=${id}`,
 	);
 	const tombstones = new Set(removed.map((r) => r.revision));
-	return validatePairMembers(tx, job, members, candidates, tombstones, sign);
+	const work = await validatePairMembers(tx, job, members, candidates, tombstones, sign);
+	// A Seedance replacement may wait beside a first writer. The shared checks
+	// above authenticate its damaged prior, exact previousRevision and delay.
+	if (
+		profile === "seedance" &&
+		work?.members.some(
+			(m) =>
+				m.rank !== null &&
+				m.original !== null &&
+				(m.available !== 1 ||
+					m.due === null ||
+					(m.tries !== 1 && m.tries !== 2) ||
+					m.bytes !== 0 ||
+					m.staging_token !== null ||
+					m.attempt !== null ||
+					m.cleanup ||
+					m.candidate ||
+					m.retirement),
+		)
+	)
+		return;
+	return work;
 }
 
 export async function validatePairMembers(

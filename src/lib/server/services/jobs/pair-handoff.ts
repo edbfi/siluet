@@ -19,6 +19,7 @@ import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { observedSeedancePair } from "../../providers/toapis/video/pair-result";
 import { pairCaptures, seedancePairCaptures } from "../gallery/pair-capture";
+import { seedancePairVerification } from "../gallery/pair-verification";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
 
@@ -58,14 +59,37 @@ export function seedancePairHandoffs(
 ) {
 	let closed = false;
 	const enabled = () => !closed && fixtureEnabled();
-	const { ready, clear, committed, captureStart } = handoffs(enabled, now, schedule, wake, {
-		installation,
-		family: "seedance",
-	});
+	const { ready, clear, committed, captureStart, available, bind, dropCaptured } = handoffs(
+		enabled,
+		now,
+		schedule,
+		wake,
+		{
+			installation,
+			family: "seedance",
+		},
+	);
 	return {
 		ready,
 		committed,
 		capture: seedancePairCaptures(installation, enabled, now, ready, captureStart),
+		verification(slots: Parameters<typeof seedancePairVerification>[3]) {
+			const { pending, finish } = seedancePairVerification(
+				installation,
+				fixtureEnabled,
+				now,
+				slots,
+				{ available, bind },
+			);
+			return {
+				pending,
+				async finish(row: Parameters<typeof finish>[0], signal: AbortSignal) {
+					const { job_id, position, revision } = row;
+					await finish(row, signal);
+					dropCaptured(job_id, position, revision);
+				},
+			};
+		},
 		clear() {
 			closed = true;
 			clear();
@@ -82,17 +106,20 @@ export function pairHandoffs(
 	schedule: typeof scheduleReadTimer,
 	wake?: (id: string) => void,
 ) {
-	const { captureStart, ...tracker } = handoffs(
-		() => !closed() && fixtureEnabled(),
-		now,
-		schedule,
-		wake,
-		{ installation, readable, family: "happywan" },
-	);
+	const {
+		captureStart,
+		dropCaptured: _,
+		...tracker
+	} = handoffs(() => !closed() && fixtureEnabled(), now, schedule, wake, {
+		installation,
+		readable,
+		family: "happywan",
+	});
 	// Closing aborts a transfer. Local cleanup can still record the outcome
 	// while the fixture itself remains enabled.
 	return {
 		...tracker,
+		available: async (...args: Parameters<typeof tracker.available>) => tracker.available(...args),
 		capture: pairCaptures(installation, fixtureEnabled, now, readable, captureStart),
 	};
 }
@@ -327,7 +354,6 @@ function handoffs(
 				if (reading !== undefined) eligible.set(id, Math.max(reading, floor));
 				if (entry.urls.get(position) !== cached) return;
 				if (
-					access.family === "happywan" &&
 					revision &&
 					snapshot.tries + 1 < saveTryLimit &&
 					current(entry, position, entry.latest)
@@ -382,13 +408,21 @@ function handoffs(
 		reopened: eligible,
 		resume,
 		take,
-		async available(
+		dropCaptured(id: string, position: 1 | 2, revision: string) {
+			const entry = pending.get(id);
+			// A successful retry already rebound this position to the committed rank.
+			if (entry?.urls.get(position)?.captured?.revision !== revision) return;
+			entry.urls.delete(position);
+			arm(entry);
+		},
+		available(
 			job: ImageJob,
 			position: 1 | 2,
 			revision: string,
 			time: number,
 			generation: number,
 			cause: PairSlot["cause"],
+			due?: number,
 		) {
 			if (!enabled()) return false;
 			// Recovery reserves and consumes this snapshot in one installation.use.
@@ -397,17 +431,25 @@ function handoffs(
 			if (row?.revision === revision && row.generation === generation && row.cause === cause)
 				return time >= (eligible.get(job.id) ?? 0);
 			const entry = pending.get(job.id);
-			const captured = entry?.urls.get(position)?.captured;
+			const source = entry?.urls.get(position);
+			if (!entry || !source) return false;
+			if (access.family === "seedance" && (due === undefined || due >= source.cutoff)) return false;
+			const captured = source.captured;
 			return (
-				!!entry &&
-				current(entry, position, time) &&
 				captured?.revision === revision &&
 				captured.generation === generation &&
 				captured.cause === cause &&
-				isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
+				isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job)) &&
+				current(entry, position, time)
 			);
 		},
-		bind(id: string, revision: string, slot: PairSlot, floor: number) {
+		bind(
+			id: string,
+			revision: string,
+			slot: PairSlot,
+			floor: number,
+			deadline?: { member: number; shared: number },
+		) {
 			const entry = pending.get(id);
 			const row = unlinked.get(id)?.get(slot.position);
 			if (
@@ -434,10 +476,11 @@ function handoffs(
 				entry.latest = Math.max(entry.latest, floor);
 				entry.urls.set(slot.position, {
 					url: source.url,
-					cutoff: source.cutoff,
+					cutoff: Math.min(source.cutoff, deadline?.member ?? Infinity),
 					due: slot.due,
 					retry: slot,
 				});
+				if (deadline) arm(entry, deadline.shared);
 			}
 		},
 		clear,

@@ -5,7 +5,13 @@ import { currentCredential, type ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
 import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
-import { damageRetry, type PairRetry } from "./pair-retry";
+import {
+	damageRetry,
+	type PairRetry,
+	type PairRetrySource,
+	type SeedanceRetry,
+} from "./pair-retry";
+import { providerStore } from "./provider-store";
 
 type Work = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
 type Member = Work["members"][number];
@@ -121,9 +127,14 @@ export function pairOriginals(
 	return originalsFor(firstPairWork, installation, enabled, readable, retry);
 }
 
-// Only first captures qualify. This fixture has no replacement or retry authority.
-export function seedancePairOriginals(installation: Installation, enabled: () => boolean) {
-	return originalsFor(seedanceCompletionWork, installation, enabled);
+// Only first captures qualify. The listing check also reads the original credential.
+export function seedancePairOriginals(
+	installation: Installation,
+	enabled: () => boolean,
+	source?: PairRetrySource,
+) {
+	const retry = source && { ...source, seedance: providerStore(installation) };
+	return originalsFor(seedanceCompletionWork, installation, enabled, undefined, retry);
 }
 
 function originalsFor(
@@ -131,7 +142,7 @@ function originalsFor(
 	installation: Installation,
 	enabled: (job?: ImageJob) => boolean,
 	readable?: Readable,
-	retry?: PairRetry,
+	retry?: PairRetry | SeedanceRetry,
 ) {
 	// Local verification has no retrieval authority. Provider expiry and
 	// credential access cannot decide whether captured bytes are intact.
@@ -383,6 +394,7 @@ function originalsFor(
 							if (!enabled()) throw Error("Pair verification stopped");
 							if (!valid) throw withdrawn;
 							await check();
+							if (!grant.current()) throw withdrawn;
 							signal?.throwIfAborted();
 						}
 						return {

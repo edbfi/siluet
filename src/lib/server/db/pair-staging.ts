@@ -83,6 +83,7 @@ async function candidate(
 	if (
 		!work ||
 		!member ||
+		(profile !== "happywan" && member.original !== null) ||
 		member.cleanup ||
 		member.attempt !== attempt ||
 		member.due === null ||
@@ -127,7 +128,18 @@ function onlyWriterChanged(
 	);
 }
 
-export const pairAuthority = authority.bind(null, "happywan");
+// Damage retries need fresh retrieval authority even before there is a rank.
+export async function pairAuthority(
+	tx: InstallationTransaction,
+	job: ImageJob,
+	time: number,
+	credentials: "happywan" | ReturnType<typeof providerStore>,
+) {
+	const profile: Access =
+		credentials === "happywan" ? "happywan" : { credentials, ready: "consumed" };
+	const work = await workReader(profile)(tx, job.id, time);
+	return work && authority(profile, tx, work, time, "retrieve", job);
+}
 
 async function authority(
 	profile: Access,
