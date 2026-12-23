@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, TransactionRollbackError } from "drizzle-orm";
 import type { buildToapisDerivedTemplate } from "../../../shared/image-studio/toapis-derived";
 import { isFresh } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
@@ -19,6 +19,10 @@ import { readInterval } from "../jobs/polling";
 import { pollCadence } from "../jobs/providers/cadence";
 import type { queryHolds } from "../jobs/query-holds";
 import { type NanoClaim, type NanoContext, nanoGrantIn } from "./nano-continuation";
+import { type NanoReadWait, pendingNanoRead, trackNanoRead } from "./nano-reads";
+
+export { type NanoReadWait, pendingNanoRead } from "./nano-reads";
+
 import { createSubmitGate } from "./submit-gate";
 
 type Runtime = {
@@ -47,36 +51,6 @@ const cooldown = (until: number) => ({ kind: "cooldown", until }) as const;
 const cadence = pollCadence.toapis;
 // Leave time for a timed-out reader to commit its outcome and wake its siblings.
 export const nanoReadWindow = statusTimeoutMs + cadence.initial + cadence.jitter;
-
-// Only a live reader can wake another claim. A lost or orphaned reservation
-// remains sealed and cannot be bypassed, even after its predicted read time.
-const readers = new Map<
-	string,
-	{ installation: Installation; parent: string; settled: AbortSignal }
->();
-export type NanoReadWait = { reason: "parent-read"; settled: AbortSignal; until: number };
-export function pendingNanoRead(
-	installation: Installation,
-	now: number,
-	parent: NonNullable<Awaited<ReturnType<NanoGrant>>>["parent"],
-	until = Infinity,
-): NanoReadWait | undefined {
-	const { job, reservation, cutoff } = parent;
-	const reader = reservation && reservation === job.read_token && readers.get(reservation);
-	if (
-		reader &&
-		reader.installation === installation &&
-		reader.parent === job.id &&
-		!reader.settled.aborted &&
-		job.next_read_at !== null &&
-		now < Math.min(cutoff, job.next_read_at, until)
-	)
-		return {
-			reason: "parent-read",
-			settled: reader.settled,
-			until: Math.min(until, cutoff, job.next_read_at),
-		};
-}
 
 /** Always re-enter the original transaction and check its gates after waking. */
 export async function awaitNanoRead(
@@ -126,11 +100,14 @@ async function reserve(
 	if (at > now) return { kind: "wait", ms: at - now } as const;
 	const until = now + nanoReadWindow;
 	if (!(await changeNanoHistory(tx, job, null, { from: null, to: token }))) return unconfirmed;
-	await tx.run(
-		sql`UPDATE image_job SET read_token=${token},next_read_at=${until} WHERE id=${job.id}`,
-	);
+	if (
+		!(await tx.get(
+			sql`UPDATE image_job SET read_token=${token},next_read_at=${until} WHERE id=${job.id} RETURNING id`,
+		))
+	)
+		tx.rollback();
 	await recordProviderStart(tx, "toapis", "query", now);
-	readers.set(token, { installation, parent: job.id, settled });
+	trackNanoRead(token, installation, job.id, settled);
 	return {
 		kind: "read",
 		job,
@@ -182,10 +159,13 @@ export async function checkNanoParent(
 				await installation.use((db) =>
 					db.transaction(
 						async (tx) => {
-							if (await changeNanoHistory(tx, job, null, { from: token, to: null }))
-								await tx.run(
-									sql`UPDATE image_job SET read_token=NULL,next_read_at=${job.next_read_at} WHERE id=${job.id} AND read_token=${token}`,
-								);
+							if (
+								(await changeNanoHistory(tx, job, null, { from: token, to: null })) &&
+								!(await tx.get(
+									sql`UPDATE image_job SET read_token=NULL,next_read_at=${job.next_read_at} WHERE id=${job.id} AND read_token=${token} RETURNING id`,
+								))
+							)
+								tx.rollback();
 						},
 						{ behavior: "immediate" },
 					),
@@ -211,8 +191,13 @@ export async function checkNanoParent(
 					async (tx) => {
 						if (!(await changeNanoHistory(tx, job, reply.expiresAt, { from: token, to: null })))
 							return false;
-						return !!(await tx.get(sql`UPDATE image_job SET read_token=NULL,next_read_at=${Math.max(hold, update.nextReadAt)},read_failures=${update.failures}
-				WHERE id=${job.id} AND read_token=${token} RETURNING id`));
+						// Keep the signed reservation if the matching token cannot be released.
+						if (
+							!(await tx.get(sql`UPDATE image_job SET read_token=NULL,next_read_at=${Math.max(hold, update.nextReadAt)},read_failures=${update.failures}
+						WHERE id=${job.id} AND read_token=${token} RETURNING id`))
+						)
+							tx.rollback();
+						return true;
 					},
 					{ behavior: "immediate" },
 				),
@@ -226,8 +211,10 @@ export async function checkNanoParent(
 				? ({ kind: "available" } as const)
 				: unconfirmed;
 		}
+	} catch (error) {
+		if (error instanceof TransactionRollbackError) return unconfirmed;
+		throw error;
 	} finally {
-		readers.delete(token);
 		settled.abort();
 	}
 }
@@ -276,51 +263,79 @@ export async function dispatchNano(
 	if (answer.kind !== "available")
 		return stop(answer.kind, answer.kind === "cooldown" ? answer.until : null);
 	const gate = createSubmitGate(installation, context.now, runtime.random);
-	const outcome = await gate(
-		"toapis",
-		deadline,
-		1,
-		() => {
-			throw new Error("Missing continuation handoff");
-		},
-		{
-			job: claim.id,
-			allowed: async (tx) => {
-				const grant = await nanoGrantIn(tx, context, claim);
-				return !!grant && !grant.parent.reservation && !runtime.signal.aborted;
+	// Only allowed can request a wait, before any submit reservation or handoff.
+	const wait = Symbol();
+	const send = async () => {
+		let reader: NanoReadWait | undefined;
+		return gate(
+			"toapis",
+			deadline,
+			1,
+			() => {
+				throw new Error("Missing continuation handoff");
 			},
-			blocked: (tx, reason, until) =>
-				skipImageSend(
-					tx,
-					claim.id,
-					reason === "cooldown" ? reason : "continuation-unconfirmed",
-					context.now(),
-					until,
-					started,
-				),
-			offlineHandoff: {
-				async verified(db) {
-					const grant = await db.transaction((tx) => nanoGrantIn(tx, context, claim));
+			{
+				job: claim.id,
+				allowed: async (tx) => {
+					const grant = await nanoGrantIn(tx, context, claim);
 					const time = context.now();
 					if (
 						!grant ||
-						grant.parent.reservation ||
 						runtime.signal.aborted ||
 						!isFresh(grant.listedAt, time) ||
 						time >= Math.min(deadline, grant.parent.cutoff)
 					)
-						return null;
-					const request = continuedRequest(grant.request, grant.parent.job.task_id);
-					runtime.sent?.();
-					return {
-						time,
-						receipt: runtime.api.submit(grant.credential.key, request),
-					};
+						return false;
+					if (!grant.parent.reservation) return true;
+					reader = pendingNanoRead(installation, time, grant.parent, deadline);
+					if (reader) throw wait;
+					return false;
 				},
-				finish: (time) => time,
+				blocked: (tx, reason, until) =>
+					skipImageSend(
+						tx,
+						claim.id,
+						reason === "cooldown" ? reason : "continuation-unconfirmed",
+						context.now(),
+						until,
+						started,
+					),
+				offlineHandoff: {
+					async verified(db) {
+						const grant = await db.transaction((tx) => nanoGrantIn(tx, context, claim));
+						const time = context.now();
+						if (
+							!grant ||
+							grant.parent.reservation ||
+							runtime.signal.aborted ||
+							!isFresh(grant.listedAt, time) ||
+							time >= Math.min(deadline, grant.parent.cutoff)
+						)
+							return null;
+						const request = continuedRequest(grant.request, grant.parent.job.task_id);
+						runtime.sent?.();
+						return {
+							time,
+							receipt: runtime.api.submit(grant.credential.key, request),
+						};
+					},
+					finish: (time) => time,
+				},
 			},
-		},
-	);
+		).catch((error: unknown) => {
+			if (error === wait && reader) return reader;
+			throw error;
+		});
+	};
+	let outcome = await send();
+	while ("reason" in outcome) {
+		if (
+			!(await awaitNanoRead(outcome, context.now, runtime.signal)) ||
+			context.now() >= outcome.until
+		)
+			return stop("continuation-unconfirmed");
+		outcome = await send();
+	}
 	if ("blocked" in outcome) return;
 	return store.recordSubmission(
 		claim.id,

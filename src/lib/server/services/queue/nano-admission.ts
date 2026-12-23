@@ -18,7 +18,7 @@ const invalid = { error: "invalid" } as const;
 export function nanoAdmission(
 	installation: Installation,
 	members: ReturnType<typeof createQueueDrafts>,
-	base: Omit<NanoContext, "owner" | "feeds" | "verify">,
+	base: Omit<NanoContext, "installation" | "owner" | "feeds" | "verify">,
 	loadFeeds: (now: number) => Promise<PricingFeeds>,
 	prompts?: PromptClaims,
 	dispatch?: NanoDispatch,
@@ -30,7 +30,7 @@ export function nanoAdmission(
 		editor?: Editor,
 	) {
 		if (!dispatch) return invalid;
-		const context = { ...base, owner, feeds: await loadFeeds(base.now()) };
+		const context = { ...base, installation, owner, feeds: await loadFeeds(base.now()) };
 		let draft: RequestDraft;
 		return members.issue(
 			owner,
@@ -62,7 +62,7 @@ export function nanoAdmission(
 		const replay = () => ({ jobId: id });
 		if (accepted.replay) return replay();
 		if (!dispatch) return invalid;
-		const context = { ...base, owner, verify, feeds: await loadFeeds(base.now()) };
+		const context = { ...base, installation, owner, verify, feeds: await loadFeeds(base.now()) };
 		const ticket = prompts?.enter();
 		if (ticket === null) return { error: "closing" } as const;
 		let draft: RequestDraft;
@@ -83,7 +83,8 @@ export function nanoAdmission(
 						key: id,
 						claim: result.dispatch,
 						listedAt: result.listedAt,
-						currentEvidence: () => base.now() < result.cutoff && !!base.pins(),
+						currentEvidence: () =>
+							base.now() < result.cutoff && !result.reader?.aborted && !!base.pins(),
 						storage: prompts && (await readPromptStorageIn(tx)),
 						snapshot: result.snapshot,
 					};
