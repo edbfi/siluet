@@ -12,6 +12,7 @@ import { startStudio } from "./built-studio";
 import { busyStaging } from "./busy-staging-fixture";
 import { withEditStudio } from "./edit-studio-fixture";
 import { claimOwner } from "./owner-session";
+import { readProgress } from "./progress";
 import { test } from "./studio-test";
 
 const stagingPath = /^\/image\/files\/[^/]+$/;
@@ -171,8 +172,15 @@ test("a throttled attachment shows rising bytes, waits for Siluet and shows a re
 				const bytes = page.getByRole("progressbar", {
 					name: "Sending to Siluet · Reference image 1",
 				});
+				await expect(bytes).toHaveAttribute("aria-valuemin", "0");
 				await expect(bytes).toHaveAttribute("aria-valuemax", String(maxLocalImageBytes));
-				const first = Number(await bytes.getAttribute("aria-valuenow"));
+				const { value, text, fraction } = await readProgress(bytes);
+				expect(value).not.toBeNull();
+				const first = Number(value);
+				expect(text).toBe(
+					`${first.toLocaleString("en-US")} of ${maxLocalImageBytes.toLocaleString("en-US")} bytes sent`,
+				);
+				expect(fraction).toBeCloseTo(first / maxLocalImageBytes);
 				expect(first).toBeLessThan(maxLocalImageBytes);
 				await expect
 					.poll(async () => Number(await bytes.getAttribute("aria-valuenow", { timeout: 500 })))
@@ -184,13 +192,15 @@ test("a throttled attachment shows rising bytes, waits for Siluet and shows a re
 					name: "Waiting for Siluet · Reference image 1",
 				});
 				await expect(awaiting).toBeVisible();
+				await expect(awaiting).toHaveAttribute("aria-valuemax", "100");
 				await expect(awaiting).not.toHaveAttribute("aria-valuenow");
-				await expect(awaiting.locator('[data-part="range"]')).toHaveCSS("animation-name", "none");
-				await page.emulateMedia({ reducedMotion: "no-preference" });
-				await expect(awaiting.locator('[data-part="range"]')).toHaveCSS(
-					"animation-name",
-					"localCopyWaiting",
-				);
+				await expect(awaiting).not.toHaveAttribute("aria-valuetext");
+				const sweep = awaiting.locator("div");
+				await expect(sweep).toHaveCSS("animation-name", "none");
+				expect((await readProgress(awaiting)).fraction).toBeCloseTo(1 / 3);
+				await page.emulateMedia({ reducedMotion: "no-preference", forcedColors: "active" });
+				await expect(awaiting).toHaveCSS("outline-style", "solid");
+				await expect(sweep).toHaveCSS("animation-name", "localCopyWaiting");
 				await expect(bytes).toHaveCount(0);
 				expect(await proxy.received).toEqual({
 					bytes: maxLocalImageBytes,

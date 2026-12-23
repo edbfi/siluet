@@ -173,7 +173,7 @@ An explicit Seedream multi-request dispatch remains one separately labelled grou
 
 **Studio activity strip.** It sits in `StudioShell` and is visible on every studio page. Show one item per active batch or standalone job, plus this tab's Queue-when-ready intents. Show one shared Upload segment for batches with files, then a marker per visible member filled only by its own provider-reported generation progress or measured Save bytes. Use counts when space is limited and leave unavailable figures empty. Past 20 items, "and N more" links to Jobs. The strip is a region labelled "Activity".
 
-- The Activity strip uses Ark UI’s linear progress component.
+- **Progress bars, 2026-12-23.** The composers, Activity strip and Jobs use labelled, non-interactive `role="progressbar"` tracks styled with Panda. Set the minimum to zero. Leg A reports bytes sent against a positive file size. Activity and Jobs use percentages. Keep the value within the range and match the fill to it. Give uploads the displayed byte figure as `aria-valuetext`. Use a maximum of 100 for percentages and indeterminate bars. Without a positive total on Leg A, show indeterminate progress. Indeterminate bars omit `aria-valuenow` and `aria-valuetext`. In forced colors, outline tracks and stage markers with `CanvasText` and use `Highlight` for fills and completed markers.
 - A polite live region announces phase changes once, identifying the batch and the affected member or shared file. It announces neither percentages nor countdowns.
 - An indeterminate bar does not animate under `prefers-reduced-motion`.
 
@@ -181,7 +181,7 @@ An explicit Seedream multi-request dispatch remains one separately labelled grou
 
 A one-job batch looks like a standalone job and links to `/jobs/<id>`. Multi-job items link to `/jobs/batch/<id>`. Both pages require the owner's bearer. The batch page lists jobs in claim order with per-member outcomes and costs, then both legs of each shared upload, its attempts, copy numbers, jobs using each copy and the reason for replacement. Read member, copy and copy-use lists by indexed cursor in pages of 20, with totals across the full batch. All history stays reachable. The job page links back to the batch and to previous and next members by position. Its Upload section shows the outcome for its assigned copy and links to the shared attempts. Waiting jobs offer **Leave the line** ([§4](#4-waiting-in-line)). Existing Refresh and Retry download act on the original task. [Run again](SPEC-stored-prompts.md#run-again) only prefills a new draft for Review. Jobs keeps its 2 s history reload and reads `/activity` through the shared poller. A persistent polite live region announces changes the strip cannot describe, such as a download expiring or a set still missing images. Unchanged history reads stay silent.
 
-**Design.** Follow the owner-selected D2 mockup in light and dark down to 320 px. Style with Panda tokens and Ark UI, check the generated states on the built pages and keep links, filters and progress accessible by keyboard and screen reader.
+**Design.** Follow the owner-selected D2 mockup in light and dark down to 320 px. Style with Panda tokens. Keep the existing interactive Ark controls. Verify the states on built pages and keep links, filters and progress accessible by keyboard and screen reader.
 
 ## 4. Waiting in line
 
@@ -415,7 +415,7 @@ Each slice ships on its own, with fixture providers only and no live upload. A B
    - Visible on every studio page.
    - Polls at 1 s, 15 s and not at all when hidden.
    - Announces phase changes once, including terminal ones from `recent`, and no percentages.
-   - Keyboard reaches every link. The built pages show Ark `data-state` styles.
+   - Keyboard reaches every link. On built pages check progress names, ranges, byte text, fill widths and the transition to indeterminate with and without reduced motion.
    - Verify the selected D2 layout, mixed-state filters and navigation in light and dark at desktop and 320 px.
 3. **Robustness.** Ships after the diagnostics store, or notes the gap ([§6](#6-failure-records)).
    - Each row of the retry table, in order, behaves as listed, with the stated delay or stop.

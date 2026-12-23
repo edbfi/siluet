@@ -73,6 +73,13 @@ export function activityStatus(item: ActivityItem, includeDetails = true) {
 	return `${phase}${file}${attempt}`;
 }
 
+export function progressRange(value: number | null, max = 100) {
+	if (value === null || !Number.isFinite(value) || !Number.isFinite(max) || max <= 0)
+		return { value: undefined, max: 100, width: undefined };
+	const clamped = Math.max(0, Math.min(value, max));
+	return { value: clamped, max, width: `${(100 * clamped) / max}%` };
+}
+
 export function activityFigure(item: ActivityItem) {
 	if ("dispatch" in item) return null;
 	if (item.phase === "tracking" && "progress" in item) return item.progress ?? null;

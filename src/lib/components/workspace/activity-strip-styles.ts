@@ -3,7 +3,16 @@ import { css } from "#styled-system/css";
 const narrow = "@media (max-width: 760px)";
 const divider = "1px solid {colors.line}";
 const clipped = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-const track = { height: "0.3125rem", borderRadius: "full", background: "line" };
+const track = {
+	height: "0.3125rem",
+	borderRadius: "full",
+	background: "line",
+	"@media (forced-colors: active)": { outline: "1px solid CanvasText" },
+};
+const fill = {
+	background: "accent",
+	"@media (forced-colors: active)": { background: "Highlight", forcedColorAdjust: "none" },
+} as const;
 const attentionStyle = {
 	"&[data-phase=failed], &[data-phase=stopped]": { color: "danger" },
 	"&[data-phase=uncertain]": { color: "warning" },
@@ -117,7 +126,7 @@ export const stages = css({
 	"& [data-transfer-figure]": { width: "100%", position: "absolute" },
 	"&:has([data-transfer-figure])": { paddingBlockEnd: "1lh" },
 });
-export const marker = css({ ...track, "&[data-done]": { background: "accent" } });
+export const marker = css({ ...track, "&[data-done]": fill });
 export const attention = css(attentionStyle);
 export const all = css({
 	flex: "none",
@@ -134,8 +143,8 @@ export const all = css({
 export const progress = {
 	track: css({ ...track, overflow: "hidden" }),
 	range: css({
+		...fill,
 		height: "100%",
-		background: "accent",
 		borderRadius: "full",
 		"&[data-state=indeterminate]": {
 			width: "35%",

@@ -5,6 +5,7 @@ import {
 	activityBytes,
 	activityFigure,
 	activityStatus,
+	progressRange,
 } from "./presentation";
 
 const file = {
@@ -119,6 +120,14 @@ test("announces a dispatch stopped before its first request only once", () => {
 	};
 	expect(announce(activity, 1200)).toBe("Seedream dispatch dispatch. Dispatch stopped.");
 	expect(announce(activity, 1250)).toBe("");
+});
+
+test("progress uses one bounded value for the fill and accessible range", () => {
+	expect(progressRange(-1)).toEqual({ value: 0, max: 100, width: "0%" });
+	expect(progressRange(501, 500)).toEqual({ value: 500, max: 500, width: "100%" });
+	expect(progressRange(12, 32)).toEqual({ value: 12, max: 32, width: "37.5%" });
+	expect(progressRange(0, 0)).toEqual({ value: undefined, max: 100, width: undefined });
+	expect(progressRange(null)).toEqual({ value: undefined, max: 100, width: undefined });
 });
 
 test("a measured figure belongs to its current transfer, with none during a hold or confirmation", () => {
