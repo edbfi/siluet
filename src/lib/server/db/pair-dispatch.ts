@@ -107,7 +107,7 @@ export async function pairReceipt(
 			pair.started !== job.created_at ||
 			pair.latest < pair.started ||
 			!Number.isSafeInteger(pair.latest) ||
-			!pendingSeedancePair(job, sign) ||
+			!pendingSeedancePair(job, sign, "receipt") ||
 			typeof pair.seedanceProof !== "string" ||
 			!sameContract(
 				pair.seedanceProof,

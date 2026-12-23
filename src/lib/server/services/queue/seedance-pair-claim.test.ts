@@ -550,6 +550,82 @@ test("A disabled sender leaves Review unused until a fresh claim meets the ToAPI
 	expect(await f.db.use((db) => db.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
 });
 
+test.each([
+	[models[0], "match"],
+	[models[1], "match"],
+	[models[1], "wrong model"],
+	[models[1], "crossed refusal"],
+])("%s receives a late acknowledgement after local recovery: %s", async (model, mode) => {
+	await using f = await openDelivery();
+	const { id, fixture, click, job } = await storedReview(f, model);
+	const store = imageJobStore(f.db);
+	const sign = await f.db.use(reviewSignerIn);
+	const handedOff = Promise.withResolvers<void>();
+	const reply = Promise.withResolvers<Response>();
+	let time = now;
+	let posts = 0;
+	const claim = () =>
+		claimOfflineSeedancePair(f.db, owner, click, {
+			...fixture,
+			now: () => time,
+			send: {
+				enabled: () => true,
+				respond() {
+					posts++;
+					handedOff.resolve();
+					return reply.promise;
+				},
+			},
+		});
+	const winner = claim();
+	await handedOff.promise;
+	await store.recover(++time);
+	const pending = await job();
+	if (!pending?.contract) throw Error("Missing recovered pair");
+	expect(pending).toMatchObject({
+		state: "unknown",
+		task_id: null,
+		submission_recorded_at: null,
+	});
+	expect(pendingSeedancePair(pending, sign)).toBeFalse();
+	expect(await claim()).toEqual({ jobId: id, replay: true });
+	const record = (taskId: string, seedanceProof: string) =>
+		store.recordSubmission(id, { kind: "accepted", taskId }, ++time, 0, 0, undefined, undefined, {
+			started: now,
+			latest: now,
+			seedanceProof,
+		});
+	await record("forged", "0".repeat(64));
+	expect(await job()).toEqual(pending);
+	if (mode === "crossed refusal")
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET rejection='validation' WHERE id=${id}`));
+	time += 100;
+	reply.resolve(
+		Response.json({
+			object: "generation.task",
+			model: mode === "wrong model" ? models[0] : model,
+			id: "late_task",
+			client_business_id: `siluet-${id}`,
+		}),
+	);
+	expect(await winner).toEqual({ jobId: id, replay: false });
+	const after = await job();
+	const accepted = mode === "match";
+	expect(after).toMatchObject({
+		state: accepted ? "waiting" : "unknown",
+		task_id: accepted ? "late_task" : null,
+		video_poll_deadline: accepted ? time + 600_000 : null,
+		submission_recorded_at: mode === "crossed refusal" ? null : time,
+	});
+	const proof = sign("seedance-pair-handoff-v1", id, pending.contract, now);
+	await record("late_task", proof);
+	await record("conflict", proof);
+	expect(await job()).toEqual(after);
+	if (mode === "crossed refusal") expect(await claim()).toBeNull();
+	else expect(await claim()).toEqual({ jobId: id, replay: true });
+	expect(posts).toBe(1);
+});
+
 const withdrawal: Partial<Record<string, string>> = {
 	listing: "UPDATE provider_inventory SET models='[]';",
 	key: "UPDATE provider_credential SET ciphertext='damaged' WHERE provider='toapis';",
