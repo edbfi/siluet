@@ -50,6 +50,33 @@ function validTime(now: number) {
 	return Number.isInteger(now) && now >= 0 && now <= 0xffffffffffff;
 }
 
+function signature(
+	sign: Sign,
+	id: string,
+	digest: string,
+	owner: string,
+	live: DerivedVideoRequest,
+) {
+	return sign("shared-pair-review-v1", id, digest, owner, live.key, live.draft, 1, 0);
+}
+
+// A replay authenticates the original click without a current listing, credential or catalog row.
+export function seedancePairAcceptance(sign: Sign, owner: string, live: DerivedVideoRequest) {
+	if (
+		!owner ||
+		live.acceptUnknown !== true ||
+		live.acceptTerms !== true ||
+		typeof live.token !== "string"
+	)
+		return null;
+	const match = sharedToken.exec(live.token);
+	if (!match) return null;
+	const [, id, digest, signed] = match;
+	if (!sameContract(signed, signature(sign, id, digest, owner, live))) return null;
+	const accepted = acceptedBinding(sign, signed, true, live.acknowledgeD4);
+	return { id, token: live.token, binding: pairBinding(sign("accepted-terms-v1", accepted, true)) };
+}
+
 // Pure offline qualification. The archive must supply fresh evidence and the original
 // credential under its claim lock. Never retain the prompt or raw credential.
 function terms(
@@ -129,13 +156,12 @@ function terms(
 		wording,
 		stored,
 	);
-	const signed = sign("shared-pair-review-v1", id, digest, owner, live.key, live.draft, 1, 0);
+	const signed = signature(sign, id, digest, owner, live);
 	return {
 		profile,
 		stored,
 		revision: listing.revision,
 		wording,
-		signed,
 		token: [id, digest, signed].join("."),
 	};
 }
@@ -162,28 +188,21 @@ export function reviewSeedanceTextPair(live: DerivedVideoRequest, context: Conte
 }
 
 export function issueSeedanceTextPair(live: DerivedVideoRequest, context: Context) {
-	if (
-		!validTime(context.now) ||
-		live.acceptUnknown !== true ||
-		live.acceptTerms !== true ||
-		typeof live.token !== "string"
-	)
-		return null;
-	const match = sharedToken.exec(live.token);
-	if (!match) return null;
-	const id = match[1];
-	const current = terms(id, live, context);
-	if (!current || !sameContract(live.token, current.token)) return null;
+	if (!validTime(context.now)) return null;
 	const { sign, now } = context;
-	const { profile, stored, revision, wording, signed } = current;
-	const accepted = acceptedBinding(sign, signed, true, live.acknowledgeD4);
+	const click = seedancePairAcceptance(sign, context.owner, live);
+	if (!click) return null;
+	const { id, binding } = click;
+	const current = terms(id, live, context);
+	if (!current || !sameContract(click.token, current.token)) return null;
+	const { profile, stored, revision, wording } = current;
 	const agreement = {
 		id,
 		provider: profile.operationKey.provider,
 		model: profile.operationKey.model,
 		operation: profile.operationKey.operation,
 		revision,
-		binding: pairBinding(sign("accepted-terms-v1", accepted, true)),
+		binding,
 		quote: JSON.stringify(pairQuote),
 		accepted_unknown: 1,
 		video_terms: JSON.stringify(statements(wording)),

@@ -42,12 +42,11 @@ export type SharedAgreement = Pick<
 	| "business_id"
 >;
 
-export function sharedJobShape(job: ImageJob, seconds: 45 | 10 = 45) {
+export function standaloneSharedJob(job: ImageJob) {
 	return !(
 		job.batch_id !== null ||
 		job.slot !== null ||
 		job.attempt !== null ||
-		job.business_id !== null ||
 		job.file_phase !== null ||
 		job.file_references !== null ||
 		job.file_owner !== null ||
@@ -58,12 +57,15 @@ export function sharedJobShape(job: ImageJob, seconds: 45 | 10 = 45) {
 		job.uncertain_until !== null ||
 		job.retry_state !== null ||
 		job.transient_failure !== null ||
-		job.save_seconds !== seconds ||
 		!job.video_terms ||
 		!Number.isSafeInteger(job.created_at) ||
 		job.created_at < 0 ||
 		(job.accepted_unknown !== 0 && job.accepted_unknown !== 1)
 	);
+}
+
+export function sharedJobShape(job: ImageJob, seconds: 45 | 10 = 45) {
+	return job.business_id === null && job.save_seconds === seconds && standaloneSharedJob(job);
 }
 
 export function sealSharedJob(
