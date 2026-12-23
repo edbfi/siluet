@@ -81,6 +81,7 @@ test("ambiguous, failed or malformed results never authorize a follow-up", async
 		{ data: [{ url: "https://example.net", status: "failed" }] },
 		{ data: [{ url: "https:invalid" }] },
 		{ failed_images: [{ image_index: 0 }] },
+		{ failed_images: { image_index: 0 } },
 		{ data: [] },
 		{ data: [...task.result.data, ...task.result.data] },
 		{ data: [{ url: "http://example.net" }] },
@@ -99,6 +100,8 @@ test("strict checks cover every duplicate and contradicting identity before bill
 		JSON.stringify({ ...task, object: undefined }),
 		JSON.stringify({ ...task, metadata: { echo: [{ model: "other" }] } }),
 		JSON.stringify({ ...task, model: undefined }),
+		JSON.stringify({ ...task, status: "failed" }),
+		JSON.stringify({ ...task, result: { type: "image", data: [], failed_images: [{}] } }),
 		JSON.stringify({ ...task, result: { ...task.result, success: false } }),
 	]) {
 		const api = createToapisImage(async () => new Response(raw));
@@ -127,6 +130,24 @@ test("strict checks cover every duplicate and contradicting identity before bill
 	expect(
 		JSON.stringify(await api.status(credential, "tsk_child", undefined, model, "continued")),
 	).not.toContain("private instructions");
+});
+
+test("a failed follow-up with no delivery keeps its refund and discards error details", async () => {
+	const error = { message: "private instructions" };
+	const billing = { status: "refunded", credits: "0", cost_usd: "0" };
+	for (const result of [undefined, { error }, { data: [], failed_images: [error] }]) {
+		const api = createToapisImage(async () =>
+			Response.json({ ...task, id: "tsk_child", status: "failed", error, result, billing }),
+		);
+		const observed = await api.status(credential, "tsk_child", undefined, model, "continued");
+		expect(observed).toMatchObject({
+			kind: "observed",
+			state: "failed",
+			billing: { status: "refunded", credits: "0", usd: "0" },
+			resultUrl: null,
+		});
+		expect(JSON.stringify(observed)).not.toContain(error.message);
+	}
 });
 
 test("an unreadable or discarded reply still carries the full query hold", async () => {

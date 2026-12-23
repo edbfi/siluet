@@ -14,7 +14,7 @@ import {
 	type ImageJob,
 	type StatusNote,
 } from "../../db/image-job-store";
-import { nanoImage } from "../../db/nano-continuation";
+import { nanoBindingPrefix } from "../../db/nano-continuation";
 import type { Rejection } from "../../providers/image-job";
 import { isProductionOriginal, isSharedOriginal } from "../queue/review-signature";
 import type { FileSlotSummary, JobMedia, MediaKind } from "./media";
@@ -285,7 +285,8 @@ export function jobMessage(
 		if (slots.some((slot) => slot.outcome !== "unsent"))
 			message += " Uploads may still cost credits.";
 	} else if (
-		(job.file_stop === "cooldown" || (job.skipped === "cooldown" && nanoImage(job))) &&
+		(job.file_stop === "cooldown" ||
+			(job.skipped === "cooldown" && job.binding?.startsWith(nanoBindingPrefix))) &&
 		job.retry_at !== null
 	)
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;

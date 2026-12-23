@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
+import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
 import { imageJobStore } from "../../db/image-job-store";
 import { nanoParentIn } from "../../db/nano-continuation";
 import { providerStore } from "../../db/provider-store";
@@ -151,6 +153,32 @@ test("only the winning claim can read and send, with replay after restart and lo
 	}
 });
 
+test("a fresh image rate cannot price earlier turns or remove the need for consent", async () => {
+	const { h, live, review, claim } = await setup();
+	try {
+		const { model } = live.key;
+		h.feeds.toapis = decodeToapisPricingFeed(
+			toapisFeed({
+				...toapisSnapshot,
+				models: {
+					...toapisSnapshot.models,
+					[model]: { ...toapisSnapshot.models["doubao-seedream-5-5"], source: "nano-official" },
+				},
+				rates: [...toapisSnapshot.rates, { model, tier: { resolution: "4K" }, usd: "0.04" }],
+			}),
+		);
+		expect(await (await h.queue()).review(h.scope.owner, live)).toMatchObject({
+			quote: { status: "known" },
+		});
+		const offer = await review();
+		if (!offer) throw new Error("Missing offer");
+		expect(offer).toMatchObject({ requiresConsent: true, quote: { status: "unknown" } });
+		expect(await claim(offer.token, false)).toBeUndefined();
+	} finally {
+		await h.close();
+	}
+});
+
 test("an overlapping child cannot outlive an earlier expiry on a refused read", async () => {
 	const { h, queue, history, controls, query, job, posts, calls, parent } = await setup();
 	try {
@@ -254,6 +282,64 @@ test.each([
 	}
 });
 
+test.each([
+	[true, { state: "waiting", task_id: "tsk_child" }],
+	[false, { skipped: "continuation-refused" }],
+	[undefined, { skipped: "continuation-unconfirmed" }],
+] as const)(
+	"the final query in a window keeps its answer (%s) and blocks the next check",
+	async (continuation_available, expected) => {
+		const { h, queue, controls, query, calls, posts, job } = await setup();
+		try {
+			const first = await queue();
+			const next = await queue();
+			const until = h.clock() + 60_000;
+			controls.status = async () =>
+				Response.json(
+					{ ...query, result: { ...query.result, continuation_available } },
+					{
+						headers: {
+							"X-RateLimit-Category": "async_query",
+							"X-RateLimit-Remaining": "0",
+							"X-RateLimit-Reset": String(until / 1000),
+						},
+					},
+				);
+			await first.run();
+			await next.run();
+			expect(await job(first.id)).toMatchObject(expected);
+			expect(await job(next.id)).toMatchObject({ skipped: "cooldown", retry_at: until });
+			expect(posts).toHaveLength(continuation_available ? 1 : 0);
+			expect(calls).toHaveLength(1 + posts.length);
+		} finally {
+			await h.close();
+		}
+	},
+);
+
+test("losing a parent read across restart leaves the child uncertain and prevents a new check", async () => {
+	const { h, queue, controls, query, claim, job, review, history, calls, get } = await setup();
+	try {
+		const item = await queue();
+		controls.status = async () => {
+			await h.restart();
+			return Response.json(query);
+		};
+		// The old dispatch can no longer record its reply on the closed connection.
+		await expect(item.run()).rejects.toThrow(/connection is not open|closed/i);
+		expect(await job(item.id)).toMatchObject({ state: "unknown", task_id: null });
+		expect((await h.summaries()).find((j) => j.id === item.id)?.message).toContain(
+			"may still cost",
+		);
+		expect(await claim(item.token)).toEqual({ id: item.id });
+		expect((await history())?.reservation).toBeTruthy();
+		expect(await review()).toBeUndefined();
+		expect(calls).toEqual([get]);
+	} finally {
+		await h.close();
+	}
+});
+
 test("a discarded 429 blocks the next child and persists the whole Retry-After", async () => {
 	const { h, queue, controls, calls, job } = await setup();
 	try {
@@ -273,14 +359,16 @@ test("a discarded 429 blocks the next child and persists the whole Retry-After",
 	}
 });
 
-test.each(["parent", "sibling", "late"] as const)(
+test.each(["parent", "sibling", "duplicate", "late"] as const)(
 	"an acknowledgement after handoff handles %s identity",
 	async (mode) => {
-		const { h, queue, controls, ack, query, job, posts } = await setup();
+		const { h, queue, claim, controls, ack, query, job, posts } = await setup();
 		try {
 			if (mode === "sibling") await (await queue()).run();
 			const item = await queue();
 			controls.post = async () => {
+				if (mode === "duplicate")
+					return new Response(JSON.stringify(ack).replace('"id":', '"id":"private","id":'));
 				if (mode === "late")
 					await h.db.use((db) =>
 						db.run(
@@ -290,6 +378,10 @@ test.each(["parent", "sibling", "late"] as const)(
 				return Response.json(mode === "parent" ? query : ack);
 			};
 			await item.run();
+			if (mode === "duplicate") {
+				await h.restart();
+				expect(await claim(item.token)).toEqual({ id: item.id });
+			}
 			await item.run();
 			expect(posts).toHaveLength(mode === "sibling" ? 2 : 1);
 			expect(await job(item.id)).toMatchObject(
@@ -393,23 +485,6 @@ test("after restart ambiguous child status pauses without accepting billing, lin
 		h.advance(10_000);
 		await h.finish(item.id);
 		expect(await job(item.id)).toMatchObject({ state: "completed", task_id: "tsk_child" });
-	} finally {
-		await h.close();
-	}
-});
-
-test("a conflicting POST envelope cannot be resubmitted or attach its purported child ID", async () => {
-	const { h, queue, claim, controls, ack, posts, job } = await setup();
-	try {
-		const item = await queue();
-		controls.post = async () =>
-			new Response(JSON.stringify(ack).replace('"id":', '"id":"private","id":'));
-		await item.run();
-		await h.restart();
-		expect(await claim(item.token)).toEqual({ id: item.id });
-		await item.run();
-		expect(posts).toHaveLength(1);
-		expect(await job(item.id)).toMatchObject({ state: "unknown", task_id: null });
 	} finally {
 		await h.close();
 	}

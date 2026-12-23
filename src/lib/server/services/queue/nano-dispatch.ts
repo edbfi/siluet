@@ -97,10 +97,8 @@ export async function checkNanoParent(
 			limited: reply.limited,
 			queryAfter: reply.queryAfter,
 		} as const;
-		const hold = Math.max(
-			runtime.holdQuery("toapis", observation, now, interval),
-			retryTime(reply.retryAfter, now),
-		);
+		const retryAt = retryTime(reply.retryAfter, now);
+		const hold = Math.max(runtime.holdQuery("toapis", observation, now, interval), retryAt);
 		if (hold > now) await installation.use((db) => recordQueryHold(db, "toapis", hold));
 		const { update } = statusUpdate(job, observation, now, interval);
 		const current = await installation.use((db) =>
@@ -114,7 +112,9 @@ export async function checkNanoParent(
 				{ behavior: "immediate" },
 			),
 		);
-		if (hold > now) return cooldown(hold);
+		// Exhausting the query window only delays later reads. Submissions have a separate gate.
+		if (reply.kind === "unconfirmed" && (reply.limited || retryAt > now) && hold > now)
+			return cooldown(hold);
 		if (!current || runtime.signal.aborted || now >= deadline || now - started >= statusTimeoutMs)
 			return unconfirmed;
 		if (reply.kind === "refused") return { kind: "continuation-refused" } as const;
@@ -156,7 +156,10 @@ export async function dispatchNano(
 			throw new Error("Missing continuation handoff");
 		},
 		{
-			allowed: async (tx) => !runtime.signal.aborted && !!(await nanoGrantIn(tx, context, claim)),
+			allowed: async (tx) => {
+				const grant = await nanoGrantIn(tx, context, claim);
+				return !!grant && !grant.parent.reservation && !runtime.signal.aborted;
+			},
 			blocked: (tx, reason, until) =>
 				skipImageSend(
 					tx,

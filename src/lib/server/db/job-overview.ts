@@ -253,7 +253,7 @@ async function refreshFilters(tx: Tx, state: HistoryState) {
 		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_attention
  SET refresh=0 WHERE attention=1 AND refresh IS NULL`);
 	}
-	// Layout v15 has no trigger for staging. Invalidate only the owning groups
+	// Staging has no trigger. Invalidate only the owning groups
 	// from the live staging queue, including drafts and dispatches.
 	const orphaned = await tx.all<{ job_id: string }>(sql`SELECT s.job_id FROM gallery_staging s
  WHERE (s.media_position>0)<>EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=s.job_id)`);

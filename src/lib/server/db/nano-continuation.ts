@@ -5,7 +5,7 @@ import { nanoOfficial } from "../providers/toapis/image";
 import { resultWindowMs } from "../services/jobs/result-window";
 import { contractReader } from "../services/queue/contract";
 import type { Sign } from "../services/queue/contracts/sealed-input";
-import type { ImageJob } from "./image-job-store";
+import { type ImageJob, isVideoJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { availableReviewSignerIn } from "./review-signature";
 
@@ -34,7 +34,7 @@ function issued(job: ImageJob): job is Parent {
 		!isTaskId(job.task_id) ||
 		!job.binding ||
 		!job.contract ||
-		job.business_id !== null ||
+		isVideoJob(job) ||
 		contractReader(job.contract, "image", "toapis", job) !== "current"
 	)
 		return false;
@@ -123,8 +123,9 @@ export async function nanoParentIn(db: Reader, id: string, now: number) {
 }
 
 /**
- * Seal a pending GET before it starts. A failed write or lost signer leaves a pending reservation,
- * so a later check can never proceed with a deadline the lost reply may have shortened.
+ * Seal a pending GET before it starts. A failed write, lost signer or restart leaves the
+ * reservation in place because a lost reply may have shortened the cutoff. Ordinary recovery
+ * treats an interrupted child as uncertain and never sends it again.
  */
 export async function changeNanoHistory(
 	tx: InstallationTransaction,

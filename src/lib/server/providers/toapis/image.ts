@@ -198,6 +198,8 @@ export type ContinuationCheck = Pick<TaskObservation, "retryAfter" | "limited" |
 };
 
 // Muse and Nano continuations bind the whole envelope, including discarded metadata.
+// The status guide's failed task (229–247) has no top-level success flag. A separate
+// success: false may mean a request error, so it cannot settle a child's refund.
 function strictTask(body: Record<string, unknown>, model: string) {
 	const envelope = generationTask(body, null, model);
 	return (
@@ -213,9 +215,18 @@ function strictTask(body: Record<string, unknown>, model: string) {
 function conflictingNanoOutput(body: Record<string, unknown>) {
 	const { result } = body;
 	if (!isRecord(result)) return false;
+	// A failed task can carry failure details, never a delivery. The status guide
+	// (333–337, 467) defines completed as success, so failed_images conflicts there.
+	if (body.status === "failed")
+		return (
+			result.success === true ||
+			result.status === "completed" ||
+			(result.data != null && (!Array.isArray(result.data) || result.data.length > 0))
+		);
 	return (
 		conflictingResult(result) ||
-		(Array.isArray(result.failed_images) && result.failed_images.length > 0) ||
+		(result.failed_images != null &&
+			(!Array.isArray(result.failed_images) || result.failed_images.length > 0)) ||
 		(Array.isArray(result.data) &&
 			result.data.some((item) => isRecord(item) && conflictingResult(item)))
 	);

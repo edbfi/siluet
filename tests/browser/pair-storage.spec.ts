@@ -73,20 +73,21 @@ for (const version of ["p16", "v16"])
 			const original = await storage(own);
 			const foreign = await storage(other);
 			const id = marker.slice(-36);
-			const ordinary = await storage(single);
-			const guarded = await storage(pair);
 			await expectMarkersRefused(
 				directory,
-				[
-					[id, guarded],
-					[`v9\n${id}`, guarded],
-					[`v15\n${id}`, guarded],
-					[`v15\n${id}`, ordinary, "old development schema"],
-					[`p15\n${id}`, guarded],
-					[`p15\n${id}`, ordinary],
-					[`q16\n${id}`, guarded],
-					[`s16\n${id}`, guarded],
-				],
+				version === "p16"
+					? [
+							[id, original],
+							[`v9\n${id}`, original],
+							[`v15\n${id}`, original],
+							[`p15\n${id}`, original],
+							[`q16\n${id}`, original],
+							[`s16\n${id}`, original],
+						]
+					: [
+							[`v15\n${id}`, original, "old development schema"],
+							[`p15\n${id}`, original],
+						],
 				[marker, original],
 			);
 			const recovery = await original.openInstallation(directory, "recovery");

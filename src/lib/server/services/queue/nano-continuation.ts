@@ -108,7 +108,7 @@ async function resolve(
 		return;
 	const wording = derivedWording(row, draft.options, draft.references?.length ?? 0);
 	if (d4Blocked(row.d4, wording.d4, "toapis")) return;
-	const reviewed = reviewBinding(sign, editDisclosure).derivedTerms(
+	const ordinary = reviewBinding(sign, editDisclosure).derivedTerms(
 		{ ...live, row },
 		request,
 		wording,
@@ -117,10 +117,21 @@ async function resolve(
 		now,
 		access,
 	);
+	// Even a fresh rate for one image cannot price the earlier conversation.
+	const reviewed = {
+		...ordinary,
+		quote:
+			ordinary.quote.status === "unknown"
+				? ordinary.quote
+				: ({ status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const),
+		requiresConsent: true,
+	};
 	const notice = `Continues job ${continues}. After Queue, Siluet checks whether ToAPIs still allows a follow-up. ToAPIs uses earlier conversation context even if you removed local copies. Earlier settings may carry over. This request may incur a new charge. How ToAPIs bills earlier turns is unknown.`;
 	const terms = sign(
 		"nano-continuation-terms-v1",
 		reviewed.terms,
+		reviewed.quote,
+		reviewed.requiresConsent,
 		continues,
 		parent.digest,
 		notice,

@@ -17,6 +17,7 @@ test("the completed parent authenticates the earliest deadline, task, contract a
 		for (const patch of [
 			sql`UPDATE image_job SET task_id='swapped'`,
 			sql`UPDATE image_job SET contract='{}'`,
+			sql`UPDATE image_job SET video_terms='{}'`,
 			sql`UPDATE image_review_key SET secret=${"ab".repeat(32)}`,
 			sql`UPDATE nano_continuation SET cutoff=cutoff+10000`,
 			sql`DELETE FROM nano_continuation`,
@@ -54,7 +55,7 @@ test("Jobs retains refusal, inability to confirm and the cooldown time across re
 				await h.db.use((db) =>
 					db.transaction(async (tx) => {
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,operation,file_phase,file_owner,file_references)
-					SELECT ${id},binding,provider,revision,quote,'submitting',created_at,model,${local ? "reference-image-edit" : "text-to-image"},${local ? "claimed" : null},${local ? owner : null},${local ? 1 : null} FROM image_job WHERE id=${parent}`);
+					SELECT ${id},'nano-continuation-v1:'||binding,provider,revision,quote,'submitting',created_at,model,${local ? "reference-image-edit" : "text-to-image"},${local ? "claimed" : null},${local ? owner : null},${local ? 1 : null} FROM image_job WHERE id=${parent}`);
 						if (!local) await skipImageSend(tx, id, reason, now, until);
 					}),
 				);
@@ -65,8 +66,16 @@ test("Jobs retains refusal, inability to confirm and the cooldown time across re
 						now,
 					);
 			}
+		await h.db.use((db) =>
+			db.transaction(async (tx) => {
+				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,operation)
+					SELECT 'ordinary',binding,provider,revision,quote,'submitting',created_at,model,operation FROM image_job WHERE id=${parent}`);
+				await skipImageSend(tx, "ordinary", "cooldown", now, now + 30_000);
+			}),
+		);
 		await h.restart();
 		const jobs = await h.summaries();
+		expect(jobs.find((j) => j.id === "ordinary")?.message).toContain("Not submitted.");
 		for (const reason of reasons)
 			for (const local of [false, true]) {
 				const id = reason + local;
