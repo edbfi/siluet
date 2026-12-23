@@ -35,8 +35,8 @@ export function happyWanPairProfile(settings: Readonly<Record<string, unknown>>)
 	} as const);
 }
 
-export type CurrentPairProfile = NonNullable<ReturnType<typeof happyWanPairProfile>>;
-export type HappyWanPairProfile = PriorPairProfile | CurrentPairProfile;
+export type HappyWanPairProfile =
+	PriorPairProfile | NonNullable<ReturnType<typeof happyWanPairProfile>>;
 
 export function matchesHappyWanPair(value: unknown): value is HappyWanPairProfile {
 	if (!isRecord(value)) return false;
