@@ -51,7 +51,7 @@ export const load: PageServerLoad = async ({ locals, params, url, request, paren
 		jobId: params.jobId,
 		kind,
 		description: `This deletes ${files} from this device and stops saving. You can still find the job and any provider links in Jobs.`,
-		linksExpired:
+		expiredNote:
 			(layers || !!image.members) &&
 			(await autoSave.linksExpired(params.jobId)) &&
 			"The provider's links for this set have expired. After removal, Download again cannot recover it.",

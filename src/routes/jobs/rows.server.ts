@@ -1,4 +1,5 @@
 import type { ResultMetadata } from "#lib/server/db/job-result-links.ts";
+import { exportNote } from "#lib/server/services/gallery/export-note.ts";
 import {
 	capturedPositions,
 	type Original,
@@ -365,8 +366,7 @@ function readCooldown(job: Job, now: number) {
 
 /** The fixed words beside a job's originals and provider links. */
 export const fileCopy = {
-	warning:
-		"Unverified or damaged files may be unsafe to open. Export only files you trust. Exports go to the Siluet machine. Remove leaves exported copies alone.",
+	warning: `Unverified or damaged files may be unsafe to open. Export only files you trust. ${exportNote}`,
 	removal:
 		"This deletes every original and preview for this job and stops saving. The job and any provider links remain. You may not be able to download the files again.",
 	link: "Anyone with this link may get the file. Paste it into a browser to view it. The destination sees your visit. Your clipboard and browser history may keep the link.",

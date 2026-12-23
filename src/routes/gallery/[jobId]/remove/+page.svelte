@@ -26,9 +26,9 @@ const selected = $derived(data.selected);
 		{/if}
 	</div>
 	<p>{data.description}</p>
-	{#if data.linksExpired}
+	{#if data.expiredNote}
 		<p role="note">
-			{data.linksExpired}
+			{data.expiredNote}
 		</p>
 	{/if}
 	{#if form?.message}
