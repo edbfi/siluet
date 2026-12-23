@@ -465,7 +465,7 @@ function handoffs(
 			// Check the exact correlated observation before touching an existing
 			// entry or waking a worker. It cannot fall back to a HappyWan task.
 			const seedance =
-				access === "seedance" && job.task_id && job.business_id
+				access === "seedance" && job.task_id && job.business_id !== null
 					? observedSeedancePair(reply, {
 							model: job.model,
 							business: job.business_id,
