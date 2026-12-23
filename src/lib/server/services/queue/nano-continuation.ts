@@ -1,49 +1,51 @@
 import { sql } from "drizzle-orm";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
+import { continuationNotice } from "../../../shared/image-studio/continued";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
-import { accessQueues, isFresh } from "../../../shared/providers/inventory";
+import { accessLine, accessQueues, isFresh } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { nanoBindingPrefix, nanoParentIn } from "../../db/nano-continuation";
 import { imagePollWindowMs } from "../../db/poll-windows";
+import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { nanoOfficial } from "../../providers/toapis/image";
+import {
+	isNanoContinuationKey,
+	type NanoPins,
+	nanoEvidence,
+	nanoEvidenceCurrent,
+} from "../../providers/toapis/nano-evidence";
+import { fieldSnapshot } from "../prompts/snapshot";
 import { acceptedBinding, acknowledgementMatches, d4Blocked } from "./acknowledgement";
 import { derivedImageOutput, imageJobTerms } from "./contract";
 import type { Sign } from "./contracts/sealed-input";
-import { type DerivedLiveRequest, resolveDerived } from "./derived";
+import {
+	type DerivedLiveRequest,
+	type DerivedRows,
+	type ImageContracts,
+	resolveDerived,
+} from "./derived";
 import { reviewBinding } from "./review-binding";
 import { reviewIdV4, sameContract, tokenFormat } from "./review-signature";
 
-// Reviewed 2026-12-23. Generation 74–101 and 341–357, image status 317–385,
-// 447–455 and 518–530, catalog 149. Earlier-turn pricing and lifetime are unknown.
-// Keep these independent of ordinary contracts so withdrawing one pin only holds new follow-ups.
-export const nanoEvidence = {
-	generation: "0c3ea44e12d130484c9970d174178580fc6354153af44f074d663b47a3b0657f",
-	imageStatus: "6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f",
-	catalog: "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111",
-} as const;
+type Reader = Pick<InstallationTransaction, "get">;
 
 export type NanoContext = {
+	rows?: DerivedRows;
+	contracts?: ImageContracts;
+	verify?: (signed: string, expected: string, accepted: string) => string | null;
+
 	owner: string;
 	now: () => number;
 	credential: ReturnType<typeof providerStore>["credential"];
 	feeds: PricingFeeds;
-	pins: () => Record<keyof typeof nanoEvidence, string> | null;
+	pins: () => NanoPins | null;
 };
-
-function evidenceCurrent({ pins }: NanoContext) {
-	const current = pins();
-	return (
-		current?.generation === nanoEvidence.generation &&
-		current.catalog === nanoEvidence.catalog &&
-		current.imageStatus === nanoEvidence.imageStatus
-	);
-}
 
 function signature(
 	sign: Sign,
@@ -67,7 +69,7 @@ function signature(
 }
 
 async function resolve(
-	tx: InstallationTransaction,
+	tx: Reader,
 	context: NanoContext,
 	live: DerivedLiveRequest,
 	continues: string,
@@ -76,13 +78,11 @@ async function resolve(
 	const { key, draft } = live;
 	if (
 		!reviewIdV4.test(continues) ||
-		key.provider !== "toapis" ||
-		key.model !== nanoOfficial ||
-		(key.operation !== "text-to-image" && key.operation !== "reference-image-edit") ||
+		!isNanoContinuationKey(key) ||
 		live.count !== 1 ||
 		live.retryLimit !== 0 ||
 		draft.references?.some((r) => r.kind !== "url") ||
-		!evidenceCurrent(context)
+		!nanoEvidenceCurrent(context.pins())
 	)
 		return;
 	const parent = await nanoParentIn(tx, continues, context.now());
@@ -96,8 +96,8 @@ async function resolve(
 		{ origin: toapisOrigin, scope: "image", key, readable: revision },
 		now,
 	);
-	if (!accessQueues(access) || access.checkedAt === null || now >= parent.cutoff) return;
-	const resolved = resolveDerived(live);
+	if (now >= parent.cutoff) return;
+	const resolved = resolveDerived(live, context.rows, context.contracts);
 	if (!resolved) return;
 	const { request, row } = resolved;
 	if (
@@ -126,7 +126,7 @@ async function resolve(
 				: ({ status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const),
 		requiresConsent: true,
 	};
-	const notice = `Continues job ${continues}. After Queue, Siluet checks whether ToAPIs still allows a follow-up. ToAPIs uses earlier conversation context even if you removed local copies. Earlier settings may carry over. This request may incur a new charge. How ToAPIs bills earlier turns is unknown.`;
+	const notice = continuationNotice(continues);
 	const terms = sign(
 		"nano-continuation-terms-v1",
 		reviewed.terms,
@@ -143,6 +143,8 @@ async function resolve(
 		continues,
 		parentDigest: parent.digest,
 	});
+	// Include the sealed parent relationship in editor identity without disclosing its task.
+	const batchDraft = { ...row.key, contract, credentialRevision: revision, body: request.body };
 	return {
 		notice,
 		terms,
@@ -153,13 +155,16 @@ async function resolve(
 		credential,
 		contract,
 		revision,
-		listedAt: access.checkedAt,
+		batchDraft,
+		access,
+		listedAt: accessQueues(access) ? access.checkedAt : null,
+		snapshot: () => fieldSnapshot("image", row.key, request.body, resolved.options, row.fields),
 	};
 }
 
-/** Internal only. The public draft parser and both admission paths still hold previous_task_id. */
+/** This local check reads the current listing without refreshing it. */
 export async function reviewNanoIn(
-	tx: InstallationTransaction,
+	tx: Reader,
 	context: NanoContext,
 	live: DerivedLiveRequest,
 	continues: string,
@@ -169,10 +174,16 @@ export async function reviewNanoIn(
 	const offer = await resolve(tx, context, live, continues, sign);
 	if (!offer || offer.parent.reservation) return;
 	const { terms, notice, reviewed } = offer;
+	const line = accessLine(offer.access, nanoOfficial);
 	const id = crypto.randomUUID();
 	const token = [id, terms, signature(sign, id, terms, context.owner, live, continues)].join(".");
 	return {
 		token,
+		batchDraft: offer.batchDraft,
+		access: { state: line.state, text: line.text },
+		blockers: line.queues ? [] : [line.text],
+		requiresAcknowledgement: false,
+		acceptUnknown: false,
 		notice,
 		quote: reviewed.quote,
 		requiresConsent: reviewed.requiresConsent,
@@ -197,28 +208,59 @@ export type NanoClaim = {
 	created: number;
 };
 
+// Only the accepted editor (or standalone click) can replay or hand off this exact child.
+function bindingFor(
+	sign: Sign,
+	context: Pick<NanoContext, "owner" | "verify">,
+	live: DerivedLiveRequest,
+	continues: string,
+) {
+	const match = typeof live.token === "string" && tokenFormat.exec(live.token);
+	if (!match) return;
+	const [, id, terms, signed] = match;
+	const expected = signature(sign, id, terms, context.owner, live, continues);
+	const accepted = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
+	const binding = context.verify
+		? context.verify(signed, expected, accepted)
+		: sameContract(expected, signed) && accepted;
+	if (binding) return { binding: nanoBindingPrefix + binding, id, terms };
+}
+
+/** Authenticate before loading today’s prices, checking authority or admitting a new claim. */
+export async function nanoAcceptanceIn(
+	tx: Reader,
+	context: Pick<NanoContext, "owner" | "verify">,
+	live: DerivedLiveRequest,
+	continues: string,
+) {
+	const sign = await availableReviewSignerIn(tx);
+	if (!sign) return;
+	const verified = bindingFor(sign, context, live, continues);
+	if (!verified) return;
+	const { id, binding, terms } = verified;
+	const prior = await tx.get<{ binding: string }>(
+		sql`SELECT binding FROM image_job WHERE id=${id}`,
+	);
+	if (prior && prior.binding !== binding) return;
+	return { id, binding, terms, sign, replay: !!prior };
+}
+
 /** Called under the first claim's immediate transaction. A replay grants no dispatch rights. */
 export async function claimNanoIn(
 	tx: InstallationTransaction,
 	context: NanoContext,
 	input: DerivedLiveRequest,
 	continues: string,
-): Promise<{ id: string; dispatch?: NanoClaim } | undefined> {
+) {
 	const live = structuredClone(input);
-	const match = typeof live.token === "string" && tokenFormat.exec(live.token);
-	if (!match) return;
-	const [, id, terms, signed] = match;
-	const sign = await availableReviewSignerIn(tx);
-	if (!sign || !sameContract(signature(sign, id, terms, context.owner, live, continues), signed))
-		return;
-	const binding = `${nanoBindingPrefix}${acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4)}`;
-	const prior = await tx.get<{ binding: string }>(
-		sql`SELECT binding FROM image_job WHERE id=${id}`,
-	);
-	if (prior) return prior.binding === binding ? { id } : undefined;
+	const accepted = await nanoAcceptanceIn(tx, context, live, continues);
+	if (!accepted) return;
+	const { id, binding, terms, sign, replay } = accepted;
+	if (replay) return { id };
 	const offer = await resolve(tx, context, live, continues, sign);
 	if (
 		!offer ||
+		offer.listedAt === null ||
 		offer.parent.reservation ||
 		offer.terms !== terms ||
 		(offer.reviewed.requiresConsent && !live.acceptUnknown) ||
@@ -228,6 +270,8 @@ export async function claimNanoIn(
 	const { revision, contract } = offer;
 	const created = context.now();
 	if (!isFresh(offer.listedAt, created) || created >= offer.parent.cutoff) return;
+	const until = await nextProviderStart(tx, "toapis", "submit", created);
+	if (until > created) return { id, until };
 	await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 		VALUES(${id},${binding},'toapis',${revision},${JSON.stringify(offer.reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${created},${nanoOfficial},${live.key.operation},${created + imagePollWindowMs.toapis},${contract})`);
 	return {
@@ -242,6 +286,10 @@ export async function claimNanoIn(
 			created,
 			handoff: handoff(sign, id, contract, offer.request.body),
 		},
+		batchDraft: offer.batchDraft,
+		snapshot: offer.snapshot,
+		listedAt: offer.listedAt,
+		cutoff: offer.parent.cutoff,
 	};
 }
 
@@ -253,15 +301,13 @@ export async function nanoGrantIn(
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign) return;
 	const { id, binding, continues, contract, live, terms, created } = claim;
-	const signed = signature(sign, id, terms, context.owner, live, continues);
-	if (
-		binding !==
-		`${nanoBindingPrefix}${acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4)}`
-	)
+	const verified = bindingFor(sign, context, live, continues);
+	if (!verified || verified.binding !== binding || verified.id !== id || verified.terms !== terms)
 		return;
 	const offer = await resolve(tx, context, live, continues, sign);
 	if (
 		!offer ||
+		offer.listedAt === null ||
 		offer.contract !== contract ||
 		claim.handoff !== handoff(sign, id, contract, offer.request.body)
 	)
@@ -272,5 +318,5 @@ export async function nanoGrantIn(
 		AND accepted_unknown=${Number(live.acceptUnknown)} AND state='submitting' AND submission_recorded_at IS NULL AND task_id IS NULL`))
 	)
 		return;
-	return offer;
+	return { ...offer, listedAt: offer.listedAt };
 }

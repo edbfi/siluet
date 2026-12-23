@@ -42,6 +42,7 @@ export function imagePrefill(
 	defaultProvider: ProviderId | null,
 	/** Whether the job's stored contract has elements. */
 	elements = false,
+	continued = false,
 ): { composer: ComposerDraft; message: string; held?: ReviewOnlyRow } {
 	const shipped = releasedImageOperations.find(sameModel(saved));
 	if (shipped) {
@@ -92,6 +93,7 @@ export function imagePrefill(
 			},
 			message: [
 				prefillMessage(changed, attach),
+				continued && "Run again leaves out the earlier conversation.",
 				// A changed source can withdraw the offer and leave the rest of the model.
 				elements &&
 					!row.references?.elements &&

@@ -343,6 +343,19 @@ function submit(id: string, action: Action): SubmitFunction {
 				{/if}
 				{@render runAgain(id, `job-${id}-title`, view.canRunAgain)}
 			{/if}
+			{#if view.continuation === "available"}
+				<a
+					class={styles.link}
+					aria-describedby={`job-${id}-title`}
+					href={`/image?continue=${encodeURIComponent(id)}`}
+					data-sveltekit-preload-data="off"
+					>Continue</a
+				>
+			{:else if view.continuation === "pending"}
+				<p class={styles.note}>
+					A follow-up check is pending or was interrupted. Continue is unavailable.
+				</p>
+			{/if}
 			{#each view.inputLines as line}
 				<p class={styles.meta}>{line}</p>
 			{/each}

@@ -15,8 +15,21 @@ export function hostedPreview<T extends Body>(
 	body: T | undefined,
 	hosted: ReadonlySet<number> | null,
 	sources?: SlotSources,
-): T | undefined {
+	continues?: string,
+) {
 	if (!body) return body;
+	const preview = hostedSlots(body, hosted, sources);
+	if (!continues) return preview;
+	// Only the server can substitute a provider task ID into the actual request.
+	const { metadata, ...request } = preview;
+	return { ...request, previous_task_id: `[job ${continues}]`, metadata };
+}
+
+function hostedSlots<T extends Body>(
+	body: T,
+	hosted: ReadonlySet<number> | null,
+	sources?: SlotSources,
+): T {
 	const fields: Fields = body.input ?? body;
 	if (!hosted && fields.mask_url === undefined) return body;
 	const name = (position: number) =>

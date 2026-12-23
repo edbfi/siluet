@@ -14,13 +14,13 @@ import {
 	type KlingOperationEvidence,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { nanoEvidence } from "../../src/lib/server/providers/toapis/nano-evidence";
 import { klingFrameCandidates } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { h3FrameCandidates } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { seedance2FrameCandidates } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
 import { seedancePairGuides } from "../../src/lib/server/providers/toapis/video/seedance-2-pair";
 import { seedance2TextCandidates } from "../../src/lib/server/providers/toapis/video/seedance-2-text";
 import { viduFrameCandidates } from "../../src/lib/server/providers/toapis/video/vidu-frames";
-import { nanoEvidence } from "../../src/lib/server/services/queue/nano-continuation";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {

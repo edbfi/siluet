@@ -9,7 +9,7 @@ import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
 import { LocalCopies } from "#lib/components/studio/local-copy.svelte.ts";
-import { requestHelp, setAside } from "#lib/components/studio/request-styles.ts";
+import { referenceAction, requestHelp, setAside } from "#lib/components/studio/request-styles.ts";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
 import {
 	type ComposerDraft,
@@ -78,6 +78,7 @@ import {
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { hasRunAgain } from "#lib/shared/prompts/run-again.ts";
 import { capitalised } from "#lib/shared/text.ts";
+import { css } from "#styled-system/css";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
 
@@ -104,7 +105,9 @@ $effect(() => {
 });
 const memory = getImageDraftContext();
 // A history navigation starts a new draft before local-file preparation can observe it.
-let rememberDraft = $state(untrack(() => !hasRunAgain(page.shallow?.url ?? page.url)));
+const initialUrl = untrack(() => page.shallow?.url ?? page.url);
+let rememberDraft = $state(!hasRunAgain(initialUrl));
+let continuationBlocked = $state(initialUrl.searchParams.has("continue"));
 const initialMemory = untrack(() => (rememberDraft ? memory : {}));
 const headingId = "studio-review-title";
 const reviewOnlyHeadingId = "studio-review-only-title";
@@ -114,6 +117,7 @@ const freshComposer = (): ComposerDraft => ({
 	references: createReferenceDraft(),
 });
 let composer = $state<ComposerDraft>(untrack(() => initialMemory.draft ?? freshComposer()));
+const parentJob = $derived(composer.model === "derived" ? composer.request.continues : undefined);
 // Keep each group's filled slots in exactly the same order as its media.
 const elements = $derived(composer.model === "derived" ? composer.references.elements : undefined);
 const editSources = (): readonly SeedreamReference[] | null => {
@@ -142,7 +146,7 @@ const qwenWebp = () => !!derivedRow && isQwenWebpKey(derivedRow.key);
 const localCopies = new LocalCopies(
 	() => {
 		const sources = editSources();
-		if (!catalog || composer.model === "z-image" || !sources) return null;
+		if (!catalog || parentJob || composer.model === "z-image" || !sources) return null;
 		const bria = !!derivedRow && isBriaWebpKey(derivedRow.key);
 		if (!stageableReferences(sources, bria || (qwenWebp() && sources.length === 1), stageGif))
 			return null;
@@ -166,15 +170,20 @@ let previewIndex = $state(0);
 let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
 let pending = $state<"review" | "queue" | null>(null);
 let prefillNotice = $state("");
+let prefillStatus = $state<HTMLParagraphElement>();
 let heldPrefill = $state(false);
 let keepProvider = $state(false);
 let draftVersion = $state(0);
 const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 	() => data.prefill ?? null,
-	(prefill, message) => {
+	(prefill, message, continuation) => {
 		const saved = prefill && "composer" in prefill ? prefill.composer : null;
+		continuationBlocked = continuation && !(saved?.model === "derived" && saved.request.continues);
 		composer = saved ?? freshComposer();
-		prefillNotice = message;
+		prefillNotice =
+			continuation && !prefill && message
+				? "Couldn’t open this follow-up. Try again from Jobs."
+				: message;
 		keepProvider = saved?.model === "seedream-5.5";
 		// In ToAPIs Seedream a missing or rejected history ratio still follows reference 1.
 		const seedreamRatio =
@@ -193,6 +202,18 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 function editDraft() {
 	cancelPrefill();
 	rememberDraft = true;
+}
+function startFresh(event?: Event) {
+	editDraft();
+	if (continuationBlocked && memory.draft) {
+		composer = memory.draft;
+		ratioSource = restoredRatioSource(memory);
+	}
+	if (composer.model === "derived") delete composer.request.continues;
+	continuationBlocked = false;
+	prefillNotice = "Starting fresh. This request excludes the earlier conversation.";
+	// Only the disappearing button moves focus. A model change keeps focus on its picker.
+	if (event) void tick().then(() => prefillStatus?.focus());
 }
 function editField({ target }: Event) {
 	// A candidate URL or file becomes part of the draft only when attachment succeeds.
@@ -240,6 +261,7 @@ function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: 
 }
 function switchModel(id: string) {
 	reviewOnly = data.reviewOnlyImageRows.find((row) => pickerToken(row) === id) ?? null;
+	if (parentJob && id !== composerModel) startFresh();
 	if (heldPrefill && !reviewOnly) {
 		heldPrefill = false;
 		prefillNotice = "";
@@ -290,8 +312,14 @@ function switchOperation(operation: ImageQueueOperation) {
 	const row = queueRow(composer.provider, composer.request.model, operation);
 	if (!row || row.key.operation === composer.request.operation) return;
 	editDraft();
-	composer = derivedComposer(row, composer.request.prompt);
-	ratioSource = "default";
+	const next = derivedComposer(row, composer.request.prompt);
+	if (parentJob) {
+		next.request.continues = parentJob;
+		// Both operations share these options. A missing size or tier still needs a choice.
+		next.request.options = composer.request.options;
+	}
+	composer = next;
+	ratioSource = parentJob ? "chosen" : "default";
 	previewIndex = 0;
 }
 // An operation switch remounts the fields; only this switch returns focus to Operation.
@@ -480,11 +508,15 @@ $effect(() => {
 });
 </script>
 <svelte:head><title>Image Studio · Siluet</title></svelte:head>
-{#if catalog}
+{#if continuationBlocked}
+	<h1>Image Studio</h1>
+	<p class={requestHelp} role="status">{prefillNotice || "Checking the earlier job…"}</p>
+	<button type="button" class={referenceAction} onclick={startFresh}>Start fresh</button>
+{:else if catalog}
 	{@const reviewCatalog = catalog}
 	<ImageComposer
 		bind:this={shell}
-		{linksOnly}
+		linksOnly={linksOnly || !!parentJob}
 		{stageGif}
 		previewCopy={reviewCatalog.review.sourcePreview}
 		modelId={reviewOnly ? pickerToken(reviewOnly) : composerModel}
@@ -506,8 +538,20 @@ $effect(() => {
 		previewName={preview.name}
 	>
 		{#snippet fields()}
-			{#if prefillNotice}
-				<p class={requestHelp} role="status">{prefillNotice}</p>
+			{#if parentJob || prefillNotice}
+				<p
+					bind:this={prefillStatus}
+					class={[requestHelp, css({ overflowWrap: "anywhere" })]}
+					role="status"
+					tabindex="-1"
+				>
+					{parentJob ? `Continuing job ${parentJob}` : prefillNotice}
+				</p>
+			{/if}
+			{#if parentJob}
+				<button type="button" class={referenceAction} onclick={startFresh} disabled={!!pending}>
+					Start fresh
+				</button>
 			{/if}
 			{#if heldPrefill && composer.model === "seedream-5.5"}
 				<!-- A prompt edit alone must not remember the fallback model as a selection. -->

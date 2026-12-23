@@ -27,8 +27,17 @@ async function readPromptSetting(init: SessionInit) {
 
 /** Apply a navigation's result once, or let the composer cancel it on interaction. */
 export function consumePrefill<
-	Prefill extends { message: string; revision?: number; sessionId?: string; startupId?: string },
->(read: () => Prefill | null, apply: (prefill: Prefill | null, message: string) => void) {
+	Prefill extends {
+		message: string;
+		revision?: number;
+		sessionId?: string;
+		startupId?: string;
+		blankSettings?: boolean;
+	},
+>(
+	read: () => Prefill | null,
+	apply: (prefill: Prefill | null, message: string, continuation: boolean) => void,
+) {
 	let pending: AbortController | undefined;
 	const cancel = () => {
 		pending?.abort();
@@ -44,6 +53,7 @@ export function consumePrefill<
 		cancel();
 		const url = new URL(location.href);
 		if (!hasRunAgain(url)) return;
+		const continuation = url.pathname === "/image" && url.searchParams.has("continue");
 		const prefill = read();
 		const client = sessionClient();
 		const { installation, remountKey } = client;
@@ -63,7 +73,7 @@ export function consumePrefill<
 		if (!current()) return;
 		if (!prefill || prefill.revision === undefined) {
 			pending = undefined;
-			apply(prefill, prefill?.message ?? promptsUnavailable);
+			apply(prefill, prefill?.message ?? promptsUnavailable, continuation);
 			return;
 		}
 
@@ -74,12 +84,12 @@ export function consumePrefill<
 			client.bound()?.sessionId === sessionId;
 		if (!installation || !sessionId || !sameSession()) {
 			pending = undefined;
-			apply(null, promptsUnavailable);
+			apply(null, promptsUnavailable, continuation);
 			return;
 		}
 		const liveSession = () => current() && sameSession();
 		const sessionUnchanged = client.watchSession();
-		apply(null, "");
+		apply(null, "", continuation);
 
 		const init: SessionInit = { cache: "no-store", signal: check.signal, siluetSession: sessionId };
 		let message = promptsUnavailable;
@@ -91,7 +101,12 @@ export function consumePrefill<
 			const live = await readPromptSetting(init);
 			if (!liveSession()) return;
 			if (!live) break;
-			if (!live.enabled || live.revision !== revision || live.startupId !== startupId) {
+			// A blank continuation contains no saved fields and works with Save prompts off.
+			if (
+				(!live.enabled && !(continuation && prefill.blankSettings)) ||
+				live.revision !== revision ||
+				live.startupId !== startupId
+			) {
 				message = promptMissing;
 				break;
 			}
@@ -100,7 +115,7 @@ export function consumePrefill<
 						applyIfUnchanged(() => {
 							if (!liveSession() || !sessionUnchanged()) return false;
 							pending = undefined;
-							apply(prefill, prefill.message);
+							apply(prefill, prefill.message, continuation);
 							return true;
 						}),
 					)
@@ -113,7 +128,7 @@ export function consumePrefill<
 			if (!sessionUnchanged()) break;
 		}
 		pending = undefined;
-		apply(null, message);
+		apply(null, message, continuation);
 	});
 
 	return cancel;

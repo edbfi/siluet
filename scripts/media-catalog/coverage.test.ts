@@ -2592,13 +2592,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1493,
+		pending: 1492,
 		envelope: 277,
 		withoutPath: 787,
-		total: 2557,
+		total: 2556,
 	});
-	expect(result.tagBlocking).toBe(654);
-	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 107, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(653);
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 106, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2709,9 +2709,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1499,
+		pending: 1498,
 		withoutPath: 787,
-		total: 2563,
+		total: 2562,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3318,16 +3318,35 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 					]);
 			}
 		}
-		const nano = "gemini-nano-banana-2.1-official";
-		expect(ofToapis(nano, "previous_task_id").map((item) => item.state)).toEqual([
-			"pending",
-			"pending",
+	});
+
+	test("Nano continuation verifies only 2.1 Official text and loses coverage with its evidence", () => {
+		const model = "gemini-nano-banana-2.1-official";
+		const wire = "previous_task_id";
+		expect(ofToapis(model, wire)).toMatchObject([
+			{ operation: "text-to-image", state: "verified" },
+			{
+				operation: "reference-image-edit",
+				state: "pending",
+				reason: expect.stringContaining("local"),
+			},
 		]);
-		expect(
-			result.tag.filter(
-				({ kind, key }) => kind === "C" && key?.provider === "toapis" && key.model === nano,
-			),
-		).toHaveLength(2);
+		const held = (report: typeof result) =>
+			report.tag
+				.filter(
+					({ kind, key }) => kind === "C" && key?.provider === "toapis" && key.model === model,
+				)
+				.map(({ key }) => key?.operation);
+		expect(held(result)).toEqual(["reference-image-edit"]);
+		const withdrawn = coverage({
+			rows,
+			toapis: [
+				...toapis.map((row) => (row.model === model ? { ...row, catalog: "0".repeat(64) } : row)),
+				...toapisVideoCoverageRows(),
+			],
+		});
+		expect(held(withdrawn)).toEqual(["text-to-image", "reference-image-edit"]);
+		expect(withdrawn.tagBlocking).toBe(result.tagBlocking + 1);
 	});
 
 	// Change the same control on verified text and contract-covered edits.
@@ -3493,29 +3512,16 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		}
 	});
 
-	test("only offered Official instructions retain the unknown limit, with continuation still pending", () => {
+	test("only offered Official instructions retain the unknown limit", () => {
 		const wire = "metadata.systemInstruction";
 		const older = "gemini-nano-banana-2.1-official";
 		const newer = "gemini-nano-banana-3-official";
-		const reason = "Phase 3: multi-turn continuation requires a completed parent task";
 		for (const model of [older, newer]) {
 			expect(ofToapis(model, wire).map(({ state, question }) => [state, question])).toEqual([
 				["unknown", model === newer ? 6 : 10],
 				["unknown", model === newer ? 6 : 10],
 			]);
-			expect(ofToapis(model, "previous_task_id").map((item) => item.state)).toEqual([
-				"pending",
-				"pending",
-			]);
 		}
-		expect(
-			beforeNested()
-				.tag.filter((item) => item.kind === "C" && item.reason === reason)
-				.map(({ key }) => [key?.model, key?.operation]),
-		).toEqual([
-			[older, "text-to-image"],
-			[older, "reference-image-edit"],
-		]);
 		// Withdrawing the control or narrowing the local cap restores the omission.
 		const contract = contractOptions(rows).map((entry) => {
 			if (entry.key.provider !== "toapis" || entry.key.model !== older) return entry;
@@ -4051,7 +4057,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
 		// Muse Image 2 documents pixel sizes on both keys (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(63);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(62);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4496,7 +4502,6 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// nine frame-held keys: 29 option items more (contract-covered +25, pending +8, unknown −4).
 	// ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
 	// G14c qualifies five Poyo.ai text cells (pending −5).
-	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Flash frames add five verified options on paired, five contract-covered on starting and five gaps each.
 	// Seedance 2 adds six verified, eighteen contract-covered, ten pending and twelve unknown options.
 	// Hailuo adds five verified paired options, twelve single-frame options and one held cell.
@@ -4508,7 +4513,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3978 (Poyo.ai 2361, ToAPIs 1617); verified 389, contract-covered 1467, pending 1409, unsupported 0, unknown 713.",
+		"3978 (Poyo.ai 2361, ToAPIs 1617); verified 390, contract-covered 1467, pending 1408, unsupported 0, unknown 713.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

@@ -1,3 +1,7 @@
+import {
+	currentNanoEvidence,
+	isNanoContinuationKey,
+} from "../../../../src/lib/server/providers/toapis/nano-evidence";
 import { qualifiedClasses } from "../../../../src/lib/shared/media-catalog/eligibility";
 import { geminiOutput } from "../../../../src/lib/shared/media-catalog/gemini-output";
 import {
@@ -10,6 +14,22 @@ import { gemini31FlashOfficialPage } from "../../../../src/lib/shared/media-cata
 import type { Key } from "../../assignment";
 import type { DerivedOption, DerivedRow } from "../../derive";
 import type { Offered } from "../../verified";
+
+// Jobs offers this choice outside the derived fields. Only the server supplies the wire ID.
+export function nanoContinuationCoverage(key: Key, row: DerivedRow, option: DerivedOption) {
+	if (
+		option.field !== "previous_task_id" ||
+		option.kind !== "construct" ||
+		!isNanoContinuationKey(key)
+	)
+		return;
+	const pins = currentNanoEvidence();
+	if (!pins || row.catalog !== pins.generation)
+		return { state: "pending", reason: "continuation evidence is stale" } as const;
+	return key.operation === "text-to-image"
+		? ({ state: "verified", reason: "Continue from a completed job" } as const)
+		: ({ state: "pending", reason: "continuation with local reference files is pending" } as const);
+}
 
 // The general list and the model-specific note disagree on the same line of one guide.
 export function flashLevelDispute(key: Key, field: string) {

@@ -26,6 +26,7 @@ import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import type { ReviewManualPins } from "../../providers/poyo/review-manuals";
+import { currentNanoEvidence } from "../../providers/toapis/nano-evidence";
 import type { RecordEvent } from "../diagnostics/recorder";
 import type { CaptureBudget } from "../gallery/capture";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -61,6 +62,7 @@ import {
 	resolveDerived,
 } from "./derived";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
+import { type NanoDispatch, nanoAdmission } from "./nano-admission";
 import { positionedContractFor } from "./positioned-contract";
 import type { LiveRequest } from "./request";
 import { batchDisclosureVersion, reviewBinding } from "./review-binding";
@@ -115,7 +117,11 @@ export async function createSubmissionQueue(
 	credential: ReturnType<typeof providerStore>["credential"],
 	dispatcher:
 		| SingleDispatch
-		| { dispatch: SingleDispatch; dispatchBatch: (auth: BatchAuthorization) => Promise<void> },
+		| {
+				dispatch: SingleDispatch;
+				dispatchNano?: NanoDispatch;
+				dispatchBatch: (auth: BatchAuthorization) => Promise<void>;
+		  },
 	loadFeeds: (now: number) => Promise<PricingFeeds> = loadStudioPricingFeeds,
 	now = Date.now,
 	discloseEdit = editDisclosure,
@@ -142,6 +148,14 @@ export async function createSubmissionQueue(
 		await reviewSigner(installation),
 	);
 	const members = createQueueDrafts(installation, digest, drafts, now);
+	const nano = nanoAdmission(
+		installation,
+		members,
+		{ now, credential, rows, contracts, pins: currentNanoEvidence },
+		loadFeeds,
+		prompts,
+		typeof dispatcher === "function" ? undefined : dispatcher.dispatchNano,
+	);
 	const listingUnavailable = (access: ModelAccess | null) =>
 		access && !accessQueues(modelAccessAt(access, now()));
 	const shippedDraft = (live: LiveRequest, credentialRevision: number) => ({
@@ -251,6 +265,7 @@ export async function createSubmissionQueue(
 		editor?: Editor,
 		automatic = true,
 	) {
+		if (live.continues !== undefined) return nano.review(owner, live, live.continues, editor);
 		const resolved = resolveDerived(live, rows, contracts, manualPins);
 		if (!resolved) return invalid;
 		const bound = reviewWording(resolved.row, live);
@@ -295,6 +310,7 @@ export async function createSubmissionQueue(
 	 */
 	async function submitDerived(owner: string, input: DerivedLiveRequest, editor?: Editor) {
 		const live = structuredClone(input);
+		if (live.continues !== undefined) return nano.submit(owner, live, live.continues, editor);
 		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
 		if (!match) return invalid;
 		const [, id, terms, signed] = match;

@@ -83,3 +83,21 @@ test("without roles, one hosted file reads as before, and several name their pos
 	});
 	expect(hostedPreview(undefined, new Set([1]))).toBeUndefined();
 });
+
+test("the Nano preview labels the local parent between links and metadata", () => {
+	const body = {
+		model: "gemini-nano-banana-2.1-official",
+		image_urls: ["[remote URL hidden]"],
+		metadata: { resolution: "2K" },
+	};
+	const parent = "c9422ff4-4f15-4222-816a-20b492244e4a";
+	expect(JSON.stringify(hostedPreview(body, null, undefined, parent))).toBe(
+		JSON.stringify({
+			model: body.model,
+			image_urls: body.image_urls,
+			previous_task_id: `[job ${parent}]`,
+			metadata: body.metadata,
+		}),
+	);
+	expect(hostedPreview(body, null)).not.toHaveProperty("previous_task_id");
+});

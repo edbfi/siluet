@@ -653,6 +653,7 @@ export function jobView(
 	{ inputs, retryRemoval, update, captured, published, ...details }: ReturnType<typeof jobDetails>,
 	now: number,
 	retrying: boolean,
+	continuation?: "available" | "pending",
 ) {
 	const { batchId, file } = job;
 	const inputLines = inputs ? [inputs] : [];
@@ -663,6 +664,7 @@ export function jobView(
 		batchId,
 		jobState: job.state,
 		canRunAgain: !job.extensionClosed && canRunAgain(job.state),
+		...(continuation && { continuation }),
 		libraryState: job.library,
 		file,
 		provider: job.provider,

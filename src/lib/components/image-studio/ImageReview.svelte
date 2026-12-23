@@ -3,6 +3,7 @@ import { onDestroy, tick, untrack } from "svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { isKlingSet } from "#lib/shared/gallery/kling-image-set.ts";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
+import { continuationNotice } from "#lib/shared/image-studio/continued.ts";
 import {
 	type DerivedDraft,
 	referenceFileByteLimit,
@@ -151,6 +152,7 @@ const bound = $derived(
 );
 // How many references Queue takes: the derived row's own range, or Seedream 5.5's 1–10.
 const referenceRange = $derived(catalogRow?.references ?? { min: 1, max: referenceCap });
+const continues = $derived("continues" in draft ? draft.continues : undefined);
 const references = $derived(("references" in draft ? draft.references : undefined) ?? []);
 // A second-role edit's guides follow the references in one position space (G6b).
 const guides = $derived(("guides" in draft ? draft.guides : undefined) ?? []);
@@ -231,6 +233,7 @@ const fileCount = $derived(localFiles?.length ?? 0);
 const filtering = $derived(entry && catalog.filteringFor(entry.key));
 const unavailable = $derived.by(() => {
 	// More local files than one request uploads: no Review, no Queue, whatever else holds.
+	if (continues && localFileTotal) return "Follow-ups take public image links only.";
 	if (tooManyLocalFiles)
 		return uploadLimitMessageFor(uploadProvider, localFileTotal - localLimit, localLimit);
 	if (!connected && (modelId === zImageModel.id || catalogRow))
@@ -354,16 +357,18 @@ const terms = $derived(
 const reviewOnly = $derived(!!terms?.provisional && !!terms.unresolved.length);
 // A derived row quotes only from a feed the server paired with its price basis.
 const offlineQuote = $derived(
-	review &&
-		(catalogRow && derivedTemplate
-			? derivedOfflineQuote(
-					feeds,
-					catalogRow as ImageQueueRow,
-					derivedTemplate,
-					browserNow ?? nowMs,
-					guidance?.imageCount,
-				)
-			: estimateDecodedImageReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
+	continues
+		? ({ status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const)
+		: review &&
+				(catalogRow && derivedTemplate
+					? derivedOfflineQuote(
+							feeds,
+							catalogRow as ImageQueueRow,
+							derivedTemplate,
+							browserNow ?? nowMs,
+							guidance?.imageCount,
+						)
+					: estimateDecodedImageReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
 );
 const expiry = $derived(reviewExpiry(terms, terms?.quote ?? offlineQuote));
 const expired = $derived(expiry !== undefined && (browserNow ?? nowMs) >= expiry);
@@ -421,6 +426,7 @@ const outgoingBody = $derived(
 		review?.outgoing.body,
 		request?.files && localFiles ? new Set(localFiles.map(({ position }) => position)) : null,
 		sources,
+		continues,
 	),
 );
 
@@ -514,15 +520,17 @@ async function inspect() {
 		}
 		if (!response.ok) {
 			const message =
-				response.status === 503
-					? fileUnavailableMessage(result, "Review")
-					: input.files
-						? fileAnswerMessage(response.status, result, {
-								fileWord,
-								alternatives: !catalogRow,
-								sources,
-							})
-						: null;
+				continues && response.status === 400
+					? "This job is unavailable for a follow-up. Start fresh or check Jobs."
+					: response.status === 503
+						? fileUnavailableMessage(result, "Review")
+						: input.files
+							? fileAnswerMessage(response.status, result, {
+									fileWord,
+									alternatives: !catalogRow,
+									sources,
+								})
+							: null;
 			if (!message) throw new Error();
 			feedback = { request: request ?? input, message };
 			return false;
@@ -863,6 +871,15 @@ $effect(() => {
 					{/if}
 				</dd>
 			</div>
+			{#if continues}
+				{@render fact("Follow-up", current?.notice ?? continuationNotice(continues))}
+				{@const choices = draft.options as DerivedDraft["options"]}
+				{@render fact("Size", String(choices.size ?? "Choose a size"))}
+				{@render fact(
+					"Resolution",
+					String(choices["metadata.resolution"] ?? "Choose a resolution"),
+				)}
+			{/if}
 			{#if positioned}
 				{@render fact("Separation", draft.prompt.trim() || "Automatic")}
 				{@render fact(
