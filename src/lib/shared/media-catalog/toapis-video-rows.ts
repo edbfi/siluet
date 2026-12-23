@@ -153,15 +153,15 @@ const flashResolutions = ["480p", "720p"] as const;
 
 /**
  * Seedance 2.5 flash text-to-video (G11a admission review): the Seedance wire, both tiers, the six
- * explicit ratios and 4–30 seconds. Only text offers Smart. The page's default duration is
- * 5 s and audio is on (58, 98); the watermark is always sent from its documented default `false`.
+ * fixed ratios and Adaptive. Only text offers Smart alongside 4–30 seconds. The page defaults to
+ * 5 s with audio on (58, 98). Always send the watermark flag, which defaults to `false`.
  */
 const flash = {
 	key: textKey("seedance-2-5-flash"),
 	prompt: envelopePrompt,
 	fields: [
 		{ wire: "resolution", kind: "enum", values: flashResolutions, preselect: "720p" },
-		{ ...miniFields[2] },
+		{ ...miniFields[2], values: [...seedance2Ratios, "adaptive"] },
 		{ wire: "generate_audio", kind: "boolean", preselect: true },
 		{ wire: "seed", kind: "integer", optional: true, ...miniSeedLimits },
 		{ wire: "watermark", kind: "boolean", preselect: false },

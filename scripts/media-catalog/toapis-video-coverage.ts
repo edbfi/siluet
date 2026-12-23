@@ -422,9 +422,8 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 		{
 			field: "aspect_ratio",
 			kind: "enum",
-			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] },
+			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"] },
 			default: sentAlways,
-			unlisted: adaptive,
 		},
 		{
 			field: "generate_audio",

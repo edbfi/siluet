@@ -82,6 +82,7 @@ import {
 	seedance2FrameEvidenceProblem,
 } from "./video/seedance-2-frames";
 import {
+	flashAdaptiveLimits,
 	flashSmartDuration,
 	isDerivedSeedanceText,
 	seedance2TextDescriptorFor,
@@ -135,7 +136,10 @@ const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 		descriptor = {
 			...composer,
 			...contract,
-			...(sameQueueKey(composer.key, flashTextKey) && { smartDuration: flashSmartDuration }),
+			...(sameQueueKey(composer.key, flashTextKey) && {
+				smartDuration: flashSmartDuration,
+				adaptiveLimits: flashAdaptiveLimits,
+			}),
 		};
 	}
 	return {

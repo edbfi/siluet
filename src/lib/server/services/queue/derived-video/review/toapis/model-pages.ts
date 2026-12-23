@@ -1,3 +1,5 @@
+import { grouped } from "../../../../../../shared/text";
+import { flashAdaptiveLimits } from "../../../../../providers/toapis/video/seedance-2-text";
 import { toapisVideoPage, uncorrelatedDisclosure } from "./disclosures";
 
 const nestedSettingsRepresentative =
@@ -66,6 +68,13 @@ export const admittedText: Readonly<
 	"seedance-2-5-flash": {
 		page: `${toapisVideoPage}/seedance-2-5-flash/generation`,
 		title: "Seedance 2.5 flash API reference",
+		framing(input) {
+			if (input?.aspect_ratio !== "adaptive") return;
+			const tier = input.resolution;
+			if (tier !== "480p" && tier !== "720p") return;
+			const { edge, area } = flashAdaptiveLimits[tier];
+			return `Adaptive. Siluet infers from BytePlus that the model chooses the framing from your prompt. At ${tier}, Siluet estimates a maximum edge of ${grouped(edge)} px and a maximum area of ${grouped(area)} pixels from the same guide. ToAPIs guarantees neither.`;
+		},
 		representative: "Seedance 2 Mini",
 	},
 	// The Ext wire's verified representative.

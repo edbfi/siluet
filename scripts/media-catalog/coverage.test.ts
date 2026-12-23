@@ -2593,11 +2593,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1490,
 		envelope: 277,
-		withoutPath: 793,
-		total: 2560,
+		withoutPath: 792,
+		total: 2559,
 	});
-	expect(result.tagBlocking).toBe(651);
-	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 110, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(650);
+	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 109, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2709,8 +2709,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
 		pending: 1496,
-		withoutPath: 793,
-		total: 2566,
+		withoutPath: 792,
+		total: 2565,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4055,9 +4055,8 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 	});
 
 	test("C: an operation that can queue but leaves out a documented value counts once", () => {
-		// The G11a admission review adds 2.5 flash's held Auto duration and adaptive ratio (+1), and
-		// the Wan 3.0 amendment each Wan text key's smart duration and adaptive cells (+2). T2 qualifies
-		// ToAPIs' more than one output, so each held `n` is C (+8; see the T2 test below). Rule 3 adds
+		// Flash text offers Smart and Adaptive. Both Wan 3.0 text keys still hold those choices.
+		// T2 qualifies multiple outputs, so each held ToAPIs `n` is C. Rule 3 adds
 		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2). T3 pins Seedream 4.0's,
 		// 4.5's and 5.0's `n` to 1 (−6).
 		// Rule 7 adds Kling 4.0's and 4.0 Flash's `auto` (+2).
@@ -4069,11 +4068,10 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Gemini Omni Flash keeps every explicit duration and lists omission as gap 3 (−1).
 		// Hailuo 02 keeps the refused 512P at 6 s setting (+1). The Flash edit holds public links (+1).
 		// Five legacy Kling keys omit camera control with no documented values (question 11).
-		// Five Seedance keys still omit the documented web search tool.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
 		// Muse Image 2 documents auto and pixel sizes on both keys and 20 references (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(65);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(64);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4530,7 +4528,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3987 (Poyo.ai 2363, ToAPIs 1624); verified 389, contract-covered 1467, pending 1412, unsupported 0, unknown 719.",
+		"3986 (Poyo.ai 2363, ToAPIs 1623); verified 389, contract-covered 1467, pending 1412, unsupported 0, unknown 718.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4782,23 +4780,27 @@ describe("G11a admission review", () => {
 		}
 	});
 
-	test("each admitted key's transition: 2.5 flash to C and D, both Ext rows out of the tag", () => {
-		// Smart closes only the text duration gap. Adaptive still counts under C.
-		const durations = result.items.filter(
+	test("2.5 Flash text has only delivery gaps and both Ext text keys are complete", () => {
+		const flashText = result.items.filter(
 			(item) =>
 				item.provider === "toapis" &&
 				item.model === "seedance-2-5-flash" &&
-				item.operation === "text-to-video" &&
-				item.option === "duration",
+				item.operation === "text-to-video",
 		);
-		expect(durations).toMatchObject([
+		expect(flashText.filter((item) => item.option === "duration")).toMatchObject([
 			{
 				state: "contract-covered",
 				values: [-1, ...Array.from({ length: 27 }, (_, i) => i + 4)].join(", "),
 			},
 		]);
 		expect(keyItem("seedance-2-5-flash", "text-to-video")?.state).toBe("contract-covered");
-		expect(tagKinds("seedance-2-5-flash", "text-to-video")).toEqual(["C", "D"]);
+		expect(flashText.filter((item) => item.option === "aspect_ratio")).toMatchObject([
+			{
+				state: "contract-covered",
+				values: '"21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"',
+			},
+		]);
+		expect(tagKinds("seedance-2-5-flash", "text-to-video")).toEqual(["D"]);
 		// Both Ext rows leave A with complete composers and saveable cells: −1 each.
 		expect(keyItem("seedance-2-ext", "text-to-video")?.state).toBe("verified");
 		expect(keyItem("seedance-2.5-ext", "text-to-video")?.state).toBe("contract-covered");
@@ -6148,7 +6150,7 @@ test("Seedance web search inherits Hailuo's nested object coverage on all five t
 				)
 				.map(({ kind }) => kind)
 				.sort(),
-		).toEqual(["C", "D"]);
+		).toEqual(model === "seedance-2-5-flash" ? ["D"] : ["C", "D"]);
 	}
 });
 
