@@ -28,8 +28,7 @@ const selected = $derived(data.selected);
 	<p>{data.description}</p>
 	{#if data.linksExpired}
 		<p role="note">
-			The provider's links for this set have expired. After removal, Download again cannot recover
-			it.
+			{data.linksExpired}
 		</p>
 	{/if}
 	{#if form?.message}

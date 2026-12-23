@@ -18,7 +18,7 @@ import SavedVideo from "#lib/components/gallery/SavedVideo.svelte";
 import PrivateExport from "#lib/components/media/PrivateExport.svelte";
 import { privateSource } from "#lib/components/media/private-media.ts";
 import { layerFileName, mediaFileName } from "#lib/shared/gallery/file-name.ts";
-import { memberReasonText, setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
+import { setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
 import { galleryImageLimits } from "#lib/shared/gallery/limits.ts";
 import { layerCountText } from "#lib/shared/gallery/positioned-layers.ts";
 import { shortJobId } from "#lib/shared/jobs/short-id.ts";
@@ -129,7 +129,7 @@ function unavailable(permanent = true) {
 				{:else}
 					<span class={positions.gap}
 						>{member.label} ·
-						{data.captured?.[member.position] ?? memberReasonText[member.reason]}</span
+						{data.captured?.[member.position] ?? data.copy.reasons[member.reason]}</span
 					>
 				{/if}
 			</li>
@@ -165,7 +165,7 @@ function unavailable(permanent = true) {
 			/>
 			{#if available && !pair}
 				<p class={download.status}>
-					Exports go to the Siluet machine. Remove leaves exported copies alone.
+					{data.copy.exports}
 				</p>
 			{/if}
 		</div>
@@ -233,6 +233,7 @@ function unavailable(permanent = true) {
 			{...details}
 			large={details.width * details.height > galleryImageLimits.pixels ||
 				details.size > galleryImageLimits.bytes}
+			largeNote={data.copy.large}
 			alt={position ? `Saved ${label}` : `Saved image from job ${shortJobId(image.jobId)}`}
 			{unavailable}
 		/>

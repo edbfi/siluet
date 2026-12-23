@@ -1,6 +1,7 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import { parsePairReference } from "#lib/server/services/gallery/media-route.ts";
-import { removalWords, setWords } from "#lib/shared/gallery/image-set.ts";
+import { removalWords } from "#lib/shared/gallery/image-set.ts";
+import { savedTitle } from "#lib/shared/gallery/saved-title.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 function pairQuery(url: URL) {
@@ -36,13 +37,7 @@ export const load: PageServerLoad = async ({ locals, params, url, request, paren
 	if (!image) error(404, "This item is no longer in Gallery.");
 	const layers = image.layerCount !== undefined;
 	const video = image.mime === "video/mp4";
-	const kind = layers
-		? "Image decomposition"
-		: image.members
-			? setWords(image.series).title
-			: video
-				? "Video"
-				: "Image";
+	const kind = savedTitle(image);
 	const files = layers
 		? "the base image, layers and layer details"
 		: image.members
@@ -56,7 +51,10 @@ export const load: PageServerLoad = async ({ locals, params, url, request, paren
 		jobId: params.jobId,
 		kind,
 		description: `This deletes ${files} from this device and stops saving. You can still find the job and any provider links in Jobs.`,
-		linksExpired: (layers || !!image.members) && (await autoSave.linksExpired(params.jobId)),
+		linksExpired:
+			(layers || !!image.members) &&
+			(await autoSave.linksExpired(params.jobId)) &&
+			"The provider's links for this set have expired. After removal, Download again cannot recover it.",
 	};
 };
 

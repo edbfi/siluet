@@ -345,8 +345,8 @@ import type { Plugin } from "vite";
  * by 1,024 bytes.
  *
  * On 26c0f68c a second trim shares the composers' repeated blocks and serves fixed page and
- * preview wording as page data. Files on disk fall from 721,469 to 719,564 bytes
- * (5,428 free). Opening Image loads 518,415 bytes, down from 519,745, and Video 435,807,
+ * preview wording as page data. Files on disk fall from 721,469 to 718,514 bytes
+ * (6,478 free). Opening Image loads 517,872 bytes, down from 519,745, and Video 435,670,
  * down from 436,135.
  *
  * This hook measures the bundle before SvelteKit fills in its entry files and builds the service
