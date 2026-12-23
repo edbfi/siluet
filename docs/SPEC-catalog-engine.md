@@ -757,7 +757,7 @@ On both shapes, a fixture returns a completed result with two `result.data` item
 
 **Tag arithmetic.** At `6ffe30d`, `catalog:coverage` reports 552: A 401, B 13, B-local 6, C 74, D 58 and E 0. Each text-to-video key moves as follows:
 
-- `seedance-2-5-flash` left A for C (`adaptive`, originally also `-1`) and D (`mov`, last frame), raising the count by one.
+- `seedance-2-5-flash` left A for C (originally `adaptive` and `-1`, both now offered) and D (`mov`, last frame), raising the count by one.
 - `seedance-2-ext` and `seedance-2.5-ext` leave A with complete composers and saveable cells, so each lowers it by one.
 - `sora-2-vvip`'s three keys (text-to-video, first-frame-to-video and the Phase 3 character reference) become provider unsupported with evidence, so they lower it by three.
 - The 37 held keys stay in A.
