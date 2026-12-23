@@ -30,6 +30,7 @@ import { expiry, type ToapisJobCredential } from "./image";
 import { submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisOutput } from "./result-links";
 import { decodeHappyWanPair } from "./video/happywan-pair";
+import { decodePair, type SeedancePairRead, validSeedancePairRead } from "./video/pair-result";
 import { fixedSeedancePair, isSeedancePairModel } from "./video/seedance-2-pair";
 import { isViduFrameBody } from "./video/vidu-frames";
 
@@ -42,6 +43,7 @@ import {
 	task,
 	taskObject,
 	videoBilling,
+	videoProgress,
 	videoQueryStatus,
 } from "./video-task";
 
@@ -295,6 +297,24 @@ export async function readOfflineHappyWanPair(
 		"fixture",
 	);
 	return decodeHappyWanPair(reply, taskId, () => true);
+}
+
+// Seedance Fast and Mini text only. The caller verifies the issued claim
+// and original credential before asking the fixture to perform a bounded GET.
+export async function readOfflineSeedancePair(
+	{ model, business, taskId }: SeedancePairRead,
+	respond: (id: string) => Response | Promise<Response>,
+) {
+	const expected = { model, business, taskId };
+	if (!validSeedancePairRead(expected))
+		return { kind: "paused", reason: "unknown-status", retryAfter: null } as const;
+	const id = taskId ?? business;
+	const reply = await requestImageJson(
+		offlineTransport(id, () => respond(id)),
+		`${toapisVideoSubmitUrl}/${encodeURIComponent(id)}`,
+		"fixture",
+	);
+	return decodePair(reply, expected, () => true);
 }
 
 function videoTransport(read: CheckFetch, pair: boolean) {
@@ -665,7 +685,6 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput || rejectedEcho;
 			const returnedInput =
 				(guarded || signedMedia) && !!candidate && !!submittedFile?.(candidate.url);
-			const billing = videoBilling(result.billing);
 			const tokens =
 				(extReference || strictEdit || extension || seedanceFrame || seedanceText) &&
 				!response.ambiguousFields?.has("usage") &&
@@ -682,17 +701,8 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 					candidate &&
 					submittedFile?.(candidate.fallback_url) && { returnedBackup: true as const }),
 				state,
-				progress:
-					typeof result.progress === "number" &&
-					Number.isInteger(result.progress) &&
-					result.progress >= 0 &&
-					result.progress <= 100
-						? result.progress
-						: null,
-				billing:
-					typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 0
-						? { ...billing, totalTokens: tokens }
-						: billing,
+				progress: videoProgress(result.progress),
+				billing: videoBilling(result.billing, tokens),
 				// Only reviewed Seedance source paths map the provider reason.
 				failureReason:
 					(expectedModel === seedanceOperation.key.model || strictEdit || extension) &&

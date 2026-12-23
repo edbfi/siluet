@@ -116,7 +116,20 @@ export function heldFormat(item: unknown, key: "format" | "output_format" = "for
 	return format != null && (typeof format !== "string" || format.toLowerCase() !== "mp4");
 }
 
-export function videoBilling(value: unknown): TaskBilling {
+export function videoProgress(value: unknown) {
+	return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100
+		? value
+		: null;
+}
+
+export function videoBilling(value: unknown, tokens?: unknown): TaskBilling {
+	const billing = charge(value);
+	return typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 0
+		? { ...billing, totalTokens: tokens }
+		: billing;
+}
+
+function charge(value: unknown): TaskBilling {
 	if (isRecord(value) && value.status === "pending") return { status: "pending" };
 	if (!isRecord(value) || (value.status !== "settled" && value.status !== "refunded"))
 		return { status: "unknown" };
