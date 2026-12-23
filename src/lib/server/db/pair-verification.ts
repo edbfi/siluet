@@ -4,7 +4,7 @@ import { type Classification, removeOriginals } from "./gallery-original";
 import { currentCredential, type ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { firstPairWork } from "./pair-completion";
+import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
 import { damageRetry, type PairRetry } from "./pair-retry";
 
 type Work = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
@@ -27,10 +27,6 @@ type Change =
 	| { kind: "restored"; signature: string }
 	| { kind: "classify"; signature: string; result: PairClassification; now: () => number };
 
-// Local verification has no retrieval authority. Neither the provider clock
-// nor access to the original credential determines whether bytes are intact.
-const local = (tx: InstallationTransaction, id: string) =>
-	firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
 export function pairFile(work: Work, member: Member, replacement = false): PairFile | undefined {
 	const { position, original, file_identity, size, digest, available } = member;
 	if (replacement) {
@@ -122,6 +118,25 @@ export function pairOriginals(
 	readable?: Readable,
 	retry?: PairRetry,
 ) {
+	return originalsFor(firstPairWork, installation, enabled, readable, retry);
+}
+
+// Only first captures qualify. This fixture has no replacement or retry authority.
+export function seedancePairOriginals(installation: Installation, enabled: () => boolean) {
+	return originalsFor(seedanceCompletionWork, installation, enabled);
+}
+
+function originalsFor(
+	read: typeof firstPairWork,
+	installation: Installation,
+	enabled: (job?: ImageJob) => boolean,
+	readable?: Readable,
+	retry?: PairRetry,
+) {
+	// Local verification has no retrieval authority. Provider expiry and
+	// credential access cannot decide whether captured bytes are intact.
+	const local = (tx: InstallationTransaction, id: string) =>
+		read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
 	async function current(tx: InstallationTransaction, row: PairFile) {
 		const work = await local(tx, row.job_id);
 		const target = work?.members.find((m) => m.position === row.position);
@@ -386,7 +401,7 @@ export function pairOriginals(
 				// Withdrawal rolls back the rank. Omit retry on the second pass
 				// so reauthentication can only record the local finding.
 				if (error !== withdrawn) throw error;
-				return pairOriginals(installation, enabled, readable).change(
+				return originalsFor(read, installation, enabled, readable).change(
 					row,
 					change,
 					unchanged,

@@ -2,9 +2,19 @@ import { join } from "node:path";
 import { galleryImageLimits } from "../../../shared/gallery/limits";
 import { originalName } from "../../db/gallery-original";
 import type { Installation } from "../../db/installation";
-import { type PairClassification, type PairFile, pairOriginals } from "../../db/pair-verification";
+import {
+	type PairClassification,
+	type PairFile,
+	pairOriginals,
+	seedancePairOriginals,
+} from "../../db/pair-verification";
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
-import { happyWanPreviewTrial, videoByteLimit } from "../video-media/limits";
+import {
+	happyWanPreviewTrial,
+	saveProfile,
+	type VideoProfile,
+	videoByteLimit,
+} from "../video-media/limits";
 import { readVideoFile } from "../video-media/verify-video";
 import {
 	checkMember,
@@ -96,6 +106,36 @@ export function pairVerification(
 	retry?: Parameters<typeof pairOriginals>[3],
 ) {
 	const records = pairOriginals(installation, enabled, readable, retry);
+	return verifier(installation, enabled, now, verification, records, happyWanPreviewTrial);
+}
+
+/** Direct offline fixture only. The signed Seedance agreement requires ordinary D6 at 15 seconds. */
+export function seedancePairVerification(
+	installation: Installation,
+	enabled: () => boolean,
+	now: () => number,
+	verification: ReturnType<typeof createSlots>,
+) {
+	const records = seedancePairOriginals(installation, enabled);
+	const { pending, finish } = verifier(
+		installation,
+		enabled,
+		now,
+		verification,
+		records,
+		saveProfile(15),
+	);
+	return { pending, finish };
+}
+
+function verifier(
+	installation: Installation,
+	enabled: () => boolean,
+	now: () => number,
+	verification: ReturnType<typeof createSlots>,
+	records: Records,
+	profile: VideoProfile,
+) {
 	async function classify(snapshot: PairFile, signal: AbortSignal) {
 		const check = () => {
 			signal.throwIfAborted();
@@ -118,11 +158,7 @@ export function pairVerification(
 				? async (file) => {
 						check();
 						try {
-							const { info, presentedMilliseconds } = await readVideoFile(
-								file,
-								happyWanPreviewTrial,
-								check,
-							);
+							const { info, presentedMilliseconds } = await readVideoFile(file, profile, check);
 							return {
 								classification: "verified",
 								width: info.width,
