@@ -73,11 +73,11 @@ export function activityStatus(item: ActivityItem, includeDetails = true) {
 	return `${phase}${file}${attempt}`;
 }
 
-export function progressRange(sent: number | null, max = 100) {
-	if (sent === null || !Number.isFinite(sent) || !Number.isFinite(max) || max <= 0)
+export function progressRange(value: number | null, max = 100) {
+	if (value === null || !Number.isFinite(value) || !Number.isFinite(max) || max <= 0)
 		return { value: undefined, max: 100, width: undefined };
-	const value = Math.max(0, Math.min(sent, max));
-	return { value, max, width: `${(100 * value) / max}%` };
+	const clamped = Math.max(0, Math.min(value, max));
+	return { value: clamped, max, width: `${(100 * clamped) / max}%` };
 }
 
 export function activityFigure(item: ActivityItem) {
