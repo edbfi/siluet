@@ -412,6 +412,14 @@ test("A replaced credential invalidates an unused paired Review even if its mode
 	expect(await job()).toBeUndefined();
 });
 
+function refusedPair(throttle: boolean) {
+	if (!throttle) return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
+	return Response.json(
+		{ error: { code: "rate_limit_exceeded" } },
+		{ status: 429, headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" } },
+	);
+}
+
 test.each([
 	[models[0], "accepted", "waiting"],
 	[models[1], "accepted", "waiting"],
@@ -443,16 +451,7 @@ test.each([
 						db.run(sql`UPDATE image_job SET rejection='validation' WHERE id=${id}`),
 					);
 				if (mode === "lost reply") throw Error("offline reply lost");
-				if (mode === "refused")
-					return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
-				if (throttle)
-					return Response.json(
-						{ error: { code: "rate_limit_exceeded" } },
-						{
-							status: 429,
-							headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" },
-						},
-					);
+				if (mode === "refused" || throttle) return refusedPair(throttle);
 				return Response.json({
 					object: "generation.task",
 					model,
@@ -548,6 +547,90 @@ test("A disabled sender leaves Review unused until a fresh claim meets the ToAPI
 	expect(await claim(() => true)).toEqual({ jobId: id, replay: true });
 	expect(posts).toBeEmpty();
 	expect(await f.db.use((db) => db.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
+});
+
+test.each([
+	[models[0], "match"],
+	[models[1], "match"],
+	[models[1], "wrong model"],
+	[models[0], "refused"],
+	[models[1], "throttled"],
+	[models[1], "crossed refusal"],
+])("%s receives a late reply after local recovery: %s", async (model, mode) => {
+	await using f = await openDelivery();
+	const { id, fixture, click, job } = await storedReview(f, model);
+	const store = imageJobStore(f.db);
+	const sign = await f.db.use(reviewSignerIn);
+	const handedOff = Promise.withResolvers<void>();
+	const reply = Promise.withResolvers<Response>();
+	let time = now;
+	let posts = 0;
+	const claim = () =>
+		claimOfflineSeedancePair(f.db, owner, click, {
+			...fixture,
+			now: () => time,
+			send: {
+				enabled: () => true,
+				respond() {
+					posts++;
+					handedOff.resolve();
+					return reply.promise;
+				},
+			},
+		});
+	const winner = claim();
+	await handedOff.promise;
+	await store.recover(++time);
+	const pending = await job();
+	if (!pending?.contract) throw Error("Missing recovered pair");
+	expect(pending).toMatchObject({
+		state: "unknown",
+		task_id: null,
+		submission_recorded_at: null,
+	});
+	expect(pendingSeedancePair(pending, sign)).toBeFalse();
+	expect(await claim()).toEqual({ jobId: id, replay: true });
+	const record = (taskId: string, seedanceProof: string) =>
+		store.recordSubmission(id, { kind: "accepted", taskId }, ++time, 0, 0, undefined, undefined, {
+			started: now,
+			latest: now,
+			seedanceProof,
+		});
+	await record("forged", "0".repeat(64));
+	expect(await job()).toEqual(pending);
+	if (mode === "crossed refusal")
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET rejection='validation' WHERE id=${id}`));
+	time += 100;
+	const throttle = mode === "throttled";
+	reply.resolve(
+		mode === "refused" || throttle
+			? refusedPair(throttle)
+			: Response.json({
+					object: "generation.task",
+					model: mode === "wrong model" ? models[0] : model,
+					id: "late_task",
+					client_business_id: `siluet-${id}`,
+				}),
+	);
+	expect(await winner).toEqual({ jobId: id, replay: false });
+	const after = await job();
+	const accepted = mode === "match";
+	expect(after).toMatchObject({
+		state: accepted ? "waiting" : mode === "refused" ? "rejected" : "unknown",
+		rejection: mode === "refused" || mode === "crossed refusal" ? "validation" : null,
+		throttle: throttle ? 1 : 0,
+		retry_at: throttle ? time + 30_000 : null,
+		task_id: accepted ? "late_task" : null,
+		video_poll_deadline: accepted ? time + 600_000 : null,
+		submission_recorded_at: mode === "crossed refusal" ? null : time,
+	});
+	const proof = sign("seedance-pair-handoff-v1", id, pending.contract, now);
+	await record("late_task", proof);
+	await record("conflict", proof);
+	expect(await job()).toEqual(after);
+	if (mode === "crossed refusal") expect(await claim()).toBeNull();
+	else expect(await claim()).toEqual({ jobId: id, replay: true });
+	expect(posts).toBe(1);
 });
 
 const withdrawal: Partial<Record<string, string>> = {

@@ -173,10 +173,14 @@ export function validSeedancePairAgreement(
 	}
 }
 
-/** Shared by the handoff and receipt checks. A contradictory outcome cannot accept a task. */
-export function pendingSeedancePair(job: ImageJob, sign: Sign) {
+/** Recovery can mark a live send unknown. Only its receipt may finish it. */
+export function pendingSeedancePair(
+	job: ImageJob,
+	sign: Sign,
+	purpose: "handoff" | "receipt" = "handoff",
+) {
 	return (
-		job.state === "submitting" &&
+		(job.state === "submitting" || (purpose === "receipt" && job.state === "unknown")) &&
 		job.task_id === null &&
 		job.submission_recorded_at === null &&
 		job.rejection === null &&
