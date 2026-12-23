@@ -25,7 +25,7 @@ const values = (ids: readonly string[]) =>
 			)
 		: sql`NULL`;
 
-// On v15 neither writing_attempt nor save_attempt is indexed. Aggregate their
+// Neither writing_attempt nor save_attempt is indexed. Aggregate their
 // global ownership once for this batch, including conflicts outside these jobs.
 async function ownership(db: Reader, ids: readonly string[], originals: OriginalRow[]) {
 	const tokens = new Set(

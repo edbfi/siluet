@@ -27,30 +27,35 @@ export const storage = async (archive: string): Promise<Storage> =>
  */
 export async function expectMarkersRefused(
 	directory: string,
-	cases: readonly (readonly [marker: string, build: Storage])[],
+	cases: readonly (readonly [marker: string, build: Storage, message?: string])[],
 	accepted?: readonly [marker: string, build: Storage],
 ) {
 	const path = join(directory, "installation.id");
 	const original = await readFile(path, "utf8");
-	// If startup or recovery tries the lock, it will report "in use" instead.
+	// If startup or recovery tries the lock, it will report a lock error instead.
 	const lock = new Database(join(directory, "owner-recovery.sqlite"), {
 		readwrite: true,
 		create: false,
 	});
 	try {
 		lock.exec("BEGIN EXCLUSIVE");
-		for (const [marker, build] of cases) {
+		for (const [marker, build, message] of cases) {
 			await writeFile(path, marker);
 			const before = await snapshot(directory);
 			for (const mode of ["startup", "recovery"] as const)
 				await expect(build.openInstallation(directory, mode)).rejects.toThrow(
-					"Studio storage could not be verified",
+					message ?? "Studio storage could not be verified",
 				);
 			expect(await snapshot(directory)).toEqual(before);
 		}
 		if (accepted) {
 			await writeFile(path, accepted[0]);
-			await expect(accepted[1].openInstallation(directory)).rejects.toThrow("in use");
+			await expect(accepted[1].openInstallation(directory, "startup")).rejects.toThrow(
+				"Studio installation is in use.",
+			);
+			await expect(accepted[1].openInstallation(directory, "recovery")).rejects.toThrow(
+				"Studio recovery lock unavailable.",
+			);
 		}
 	} finally {
 		lock.close();

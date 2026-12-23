@@ -34,6 +34,8 @@ export type SlotOutcome =
 	"unsent" | "uploading" | "retrying" | "stored" | "unusable" | "unknown" | "rejected";
 /** Why a file job stopped before its edit, when no slot outcome says it. */
 export type FileStop =
+	| "continuation-refused"
+	| "continuation-unconfirmed"
 	| "stage-changed"
 	| "duplicate"
 	| "expired-link"

@@ -23,7 +23,7 @@ test.each([true, false])("a direct handoff keeps its start only when sent: %p", 
 				blocked.push([reason, until]);
 			},
 			offlineHandoff: {
-				pro: async () =>
+				verified: async () =>
 					sent ? { time: now + 700, receipt: Promise.resolve({ kind: "unknown" }) } : null,
 				finish: (time) => time + 900,
 			},

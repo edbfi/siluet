@@ -75,7 +75,7 @@ async function queue(page: Page, origin: string) {
 async function savedPair(archive: string, directory: string, id: string, digests: string[]) {
 	const { openInstallation, markerVersion }: typeof import("../../src/lib/server/db/installation") =
 		await import(resolve(archive, "src/lib/server/db/installation.ts"));
-	expect(markerVersion).toBe("p15");
+	expect(markerVersion).toBe("p16");
 	const installation = await openInstallation(directory);
 	try {
 		return await installation.use(async (db) => {

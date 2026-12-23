@@ -50,12 +50,12 @@ test("pair storage never creates the studio or resumes first setup from a stale 
 	}
 });
 
-for (const version of ["p15", "v15"])
+for (const version of ["p16", "v16"])
 	test(`claimed ${version} refuses the opposite build before the recovery lock`, async ({
 		page,
 	}) => {
 		const { single, pair } = await pairBuild();
-		const [own, other] = version === "p15" ? [pair, single] : [single, pair];
+		const [own, other] = version === "p16" ? [pair, single] : [single, pair];
 		const home = await createOwnerDirectory("siluet-pair-");
 		const directory = join(home, "studio");
 		const provider = startProviderFixtures();
@@ -72,6 +72,24 @@ for (const version of ["p15", "v15"])
 			expect(marker).toMatch(new RegExp(`^${version}\\n`));
 			const original = await storage(own);
 			const foreign = await storage(other);
+			const id = marker.slice(-36);
+			await expectMarkersRefused(
+				directory,
+				version === "p16"
+					? [
+							[id, original],
+							[`v9\n${id}`, original],
+							[`v15\n${id}`, original],
+							[`p15\n${id}`, original],
+							[`q16\n${id}`, original],
+							[`s16\n${id}`, original],
+						]
+					: [
+							[`v15\n${id}`, original, "old development schema"],
+							[`p15\n${id}`, original],
+						],
+				[marker, original],
+			);
 			const recovery = await original.openInstallation(directory, "recovery");
 			try {
 				expect(recovery.id).toBe(marker.slice(4));
@@ -143,15 +161,21 @@ test("the polling archive requires its own preload and marker", async ({ page })
 		}
 		const marker = await readFile(join(directory, "installation.id"), "utf8");
 		const stamp = await readFile(join(poll, "wide-source"), "utf8");
-		expect(marker.slice(0, -36)).toBe(`q15 ${stamp}\n`);
+		expect(marker.slice(0, -36)).toBe(`q16 ${stamp}\n`);
 		const own = await storage(poll);
-		const altered = marker.replace(/^q15 ./, marker[4] === "0" ? "q15 1" : "q15 0");
+		const altered = marker.replace(/^q16 ./, marker[4] === "0" ? "q16 1" : "q16 0");
 		await expectMarkersRefused(directory, [
 			[marker, await storage(pair)],
 			[marker, await storage(single)],
 			[altered, own],
-			[`p15\n${marker.slice(-36)}`, own],
-			[`v15\n${marker.slice(-36)}`, own],
+			[marker.replace(/^q16 /, "q15 "), own],
+			[
+				marker.replace(/^q16 /, "s16 ").replace("pair-poll-candidate", "seedance-pro-candidate"),
+				own,
+			],
+			[`q16\n${marker.slice(-36)}`, own],
+			[`p16\n${marker.slice(-36)}`, own],
+			[`v16\n${marker.slice(-36)}`, own],
 		]);
 		const reopened = await own.openInstallation(directory, "recovery");
 		expect(reopened.id).toBe(marker.slice(-36));

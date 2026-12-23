@@ -16,7 +16,7 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
-import { recordResultLinks } from "../result-links";
+import { conflictingResult, recordResultLinks, resultLinkUrl } from "../result-links";
 import { queryLimit, submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisImageFiles } from "./result-links";
 
@@ -190,8 +190,18 @@ function conflictingSeedreamModel(
 	);
 }
 
-// Bind Muse acknowledgements and status reads to the same task envelope (G10a and G10b).
-function museTask(body: Record<string, unknown>, model: string) {
+export const nanoOfficial = "gemini-nano-banana-2.1-official";
+
+export type ContinuationCheck = Pick<TaskObservation, "retryAfter" | "limited" | "queryAfter"> & {
+	kind: "available" | "refused" | "unconfirmed";
+	readable?: true;
+	expiresAt: number | null;
+};
+
+// Muse and Nano continuations bind the whole envelope, including discarded metadata.
+// The status guide's failed task (229–247) has no top-level success flag. A separate
+// success: false may mean a request error, so it cannot settle a child's refund.
+function strictTask(body: Record<string, unknown>, model: string) {
 	const envelope = generationTask(body, null, model);
 	return (
 		envelope !== null &&
@@ -200,6 +210,26 @@ function museTask(body: Record<string, unknown>, model: string) {
 			checkMetadata: true,
 			ignoreBusiness: true,
 		})
+	);
+}
+
+function conflictingNanoOutput(body: Record<string, unknown>) {
+	const { result } = body;
+	if (!isRecord(result)) return false;
+	// A failed task can carry failure details, never a delivery. The status guide
+	// (333–337, 467) defines completed as success, so failed_images conflicts there.
+	if (body.status === "failed")
+		return (
+			result.success === true ||
+			result.status === "completed" ||
+			(result.data != null && (!Array.isArray(result.data) || result.data.length > 0))
+		);
+	return (
+		conflictingResult(result) ||
+		(result.failed_images != null &&
+			(!Array.isArray(result.failed_images) || result.failed_images.length > 0)) ||
+		(Array.isArray(result.data) &&
+			result.data.some((item) => isRecord(item) && conflictingResult(item)))
 	);
 }
 
@@ -226,18 +256,22 @@ export function createToapisImage(read: CheckFetch = fetch) {
 		async submit(key: string, request: ReviewedImageRequest): Promise<Submission> {
 			if (request.url !== endpoint) return { kind: "unknown" };
 			const model = request.body.model;
-			const muse = isToapisMuseImage(model);
+			const continued = "previous_task_id" in request.body;
+			if (continued && (model !== nanoOfficial || !isTaskId(request.body.previous_task_id)))
+				return { kind: "unknown" };
+			const strict = continued || isToapisMuseImage(model);
 			const { ok, status, body, unreadable, retryAfter, category, ambiguousFields } =
 				await requestImageJson(read, endpoint, key, {
 					...request,
-					checkMembers: muse || checkSeedream(model),
+					checkMembers: strict || checkSeedream(model),
 				});
-			if (muse && ambiguousFields) return { kind: "unknown" };
+			if (strict && ambiguousFields) return { kind: "unknown" };
 			if (isRecord(body)) {
 				if (Object.hasOwn(body, "id")) {
 					return ok &&
 						isTaskId(body.id) &&
-						(!muse || museTask(body, model)) &&
+						(!strict || strictTask(body, model)) &&
+						(!continued || !conflictingNanoOutput(body)) &&
 						!conflictingSeedreamModel(body, model, ambiguousFields) &&
 						body.error == null &&
 						(body.success === undefined || body.success === true)
@@ -251,10 +285,52 @@ export function createToapisImage(read: CheckFetch = fetch) {
 				)
 					return { kind: "unknown" };
 			}
-			if (muse && (unreadable || !requestErrorOnly(body))) return { kind: "unknown" };
+			if (strict && (unreadable || !requestErrorOnly(body))) return { kind: "unknown" };
 			if (submitThrottled(status, category, body)) return { kind: "throttled", retryAfter };
 			const reason = rejection(status, body);
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
+		},
+		// generation.md 341–357 and tasks/image-status.md 317–385, checked 2026-12-23.
+		// Read capability only. Never return the parent's text, link, errors or billing.
+		async continuation(
+			{ key, origin }: ToapisJobCredential,
+			taskId: string,
+		): Promise<ContinuationCheck> {
+			const unconfirmed = { kind: "unconfirmed", expiresAt: null, retryAfter: null } as const;
+			if (origin !== toapisOrigin || !isTaskId(taskId)) return unconfirmed;
+			const { ok, status, body, ambiguous, retryAfter, category, remaining, reset } =
+				await requestImageJson(read, `${origin}${path}/${taskId}`, key);
+			const result: ContinuationCheck = {
+				...unconfirmed,
+				retryAfter,
+				...queryLimit(category, remaining, reset),
+				...(status === 429 && { limited: true }),
+			};
+			// A matching task can shorten retention even if it explicitly refuses the request.
+			if (
+				ambiguous ||
+				!isRecord(body) ||
+				body.id !== taskId ||
+				!strictTask({ ...body, success: true }, nanoOfficial)
+			)
+				return result;
+			result.expiresAt = expiry(body.expires_at);
+			if (
+				!ok ||
+				body.error != null ||
+				body.status !== "completed" ||
+				(body.success !== undefined && body.success !== true) ||
+				conflictingNanoOutput(body) ||
+				("expires_at" in body && result.expiresAt === null) ||
+				!isRecord(body.result) ||
+				body.result.type !== "image" ||
+				!resultLinkUrl(oneImage(body.result))
+			)
+				return result;
+			const available = body.result.continuation_available;
+			if (typeof available === "boolean") result.kind = available ? "available" : "refused";
+			else result.readable = true;
+			return result;
 		},
 		// https://docs.toapis.com/docs/en/api-reference/tasks/image-status
 		async status(
@@ -262,6 +338,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			taskId: string,
 			set?: ToapisSetResult,
 			model?: string,
+			mode?: "continued",
 		): Promise<TaskObservation> {
 			if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
 			const response = await requestImageJson(read, `${origin}${path}/${taskId}`, key);
@@ -271,9 +348,10 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			const task = isRecord(body) ? body : null;
 			if (ok && task && model && conflictingSeedreamModel(task, model, response.ambiguousFields))
 				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
-			const responseModel = isToapisMuseImage(model) ? model : undefined;
+			const responseModel =
+				mode === "continued" ? nanoOfficial : isToapisMuseImage(model) ? model : undefined;
 			const invalidEnvelope =
-				ok && responseModel && (!task || task.id !== taskId || !museTask(task, responseModel));
+				ok && responseModel && (!task || task.id !== taskId || !strictTask(task, responseModel));
 			const state = task?.id === taskId ? states.get(task.status) : undefined;
 			const error = isRecord(task?.error) ? task.error : null;
 			const httpAuth = status === 401 || status === 403;
@@ -308,7 +386,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 						error?.code === "task_not_exist"))
 			)
 				return { kind: "paused", reason: "missing-task", retryAfter, ...quota };
-			if (invalidEnvelope)
+			if (invalidEnvelope || (mode === "continued" && task && conflictingNanoOutput(task)))
 				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
 			if (status === 429) return { kind: "temporary", retryAfter, limited: true, ...quota };
 			if (!ok || !task) return { kind: "temporary", retryAfter, ...quota };

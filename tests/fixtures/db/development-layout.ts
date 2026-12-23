@@ -87,6 +87,12 @@ export const developmentLayouts = [
 		omitted: [],
 		fingerprint: "d2823616d46c57828b1def20128af295adb94b4964b7b83c6b109d5abd7b14a1",
 	},
+	{
+		name: "paired Gallery originals",
+		version: 15,
+		omitted: [],
+		fingerprint: "5c8392094544efde75ce93f265cf9e337f20f119db6184258b9b4df66dbe6b72",
+	},
 ];
 
 // Before v15 a staging row belonged to the whole job.
@@ -104,9 +110,13 @@ const missingRetry = `CREATE TABLE gallery_missing_retry (
 )`;
 
 export function developmentDdl(name: string, ddl: string, version: number) {
-	if (name === "gallery_staging") return staging;
-	if (name === "gallery_missing_retry") return missingRetry;
-	let statement = ddl.replace("version=15", `version=${version}`);
+	if (version < 15 && name === "gallery_staging") return staging;
+	if (version < 15 && name === "gallery_missing_retry") return missingRetry;
+	let statement = ddl.replace("version=16", `version=${version}`);
+	if (name === "image_job")
+		statement = statement
+			.replace(/skipped TEXT CHECK \(skipped IN \([^)]+\)\)/, "skipped TEXT")
+			.replace(",'continuation-refused','continuation-unconfirmed'", "");
 	if (version >= 13) return statement;
 	if (name === "image_job") statement = statement.replace(" link_expires_at INTEGER,", "");
 	if (version === 12) return statement;
@@ -141,8 +151,10 @@ export async function createDevelopmentLayout(
 		const db = drizzle({ client });
 		for (const entry of ddl) {
 			if (
-				entry.name.startsWith("gallery_pair_") ||
-				entry.name.startsWith("draft_overview_gallery_pair_") ||
+				entry.name === "nano_continuation" ||
+				(layout.version < 15 &&
+					(entry.name.startsWith("gallery_pair_") ||
+						entry.name.startsWith("draft_overview_gallery_pair_"))) ||
 				(layout.version < 13 && entry.name.startsWith("job_result_")) ||
 				(layout.version < 11 &&
 					(entry.name.startsWith("gallery_original") ||

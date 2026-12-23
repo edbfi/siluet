@@ -12,8 +12,8 @@ export const guardedJourneys: Readonly<Record<string, readonly string[]>> = {
 	"happywan-polling.spec.ts": ["a pair is checked and saved after restarts without Refresh"],
 	"pair-storage.spec.ts": [
 		"pair storage never creates the studio or resumes first setup from a stale lock",
-		"claimed p15 refuses the opposite build before the recovery lock",
-		"claimed v15 refuses the opposite build before the recovery lock",
+		"claimed p16 refuses the opposite build before the recovery lock",
+		"claimed v16 refuses the opposite build before the recovery lock",
 		"the polling archive requires its own preload and marker",
 	],
 	"seedance-pro.spec.ts": [

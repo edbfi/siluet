@@ -109,7 +109,7 @@ export async function submitSeedanceTrial(
 			allowed: current,
 			blocked: (tx, reason, until) => skipImageSend(tx, id, reason, latest, until),
 			offlineHandoff: {
-				async pro(db) {
+				async verified(db) {
 					if (!fixture || !(await current(db))) return null;
 					const sent = fixture.request(
 						(read) =>

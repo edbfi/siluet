@@ -53,27 +53,25 @@ async function stampedMarker() {
 		const archived = await Bun.file(join(root, "tests/browser", file)).bytes();
 		if (!Buffer.from(source).equals(archived)) throw new Error(`Mismatched ${trial} builder.`);
 	}
-	return `${polling ? "q15" : "s15"} ${wideSource}`;
+	return `${polling ? "q16" : "s16"} ${wideSource}`;
 }
 
 // Isolate each candidate before setup, including recovery and restarts.
 async function isolateStorage(candidate: "pair" | "seedance") {
 	const pair = candidate === "pair";
 	const installation = "src/lib/server/db/installation.ts";
-	const version = pair && !polling ? "p15" : await stampedMarker();
-	if (version !== "p15") {
-		// ASCII version, newline and installation UUID. Refuse older markers before recovery.
-		const bytes = version.length + 37;
-		await replaceOnce(
-			installation,
-			"(info.size !== 36 && info.size !== 39 && info.size !== 40)",
-			`info.size !== ${bytes}`,
-		);
-		await replaceOnce(installation, "Buffer.alloc(40)", `Buffer.alloc(${bytes})`);
-	}
+	const version = pair && !polling ? "p16" : await stampedMarker();
+	// ASCII version, newline and installation UUID. Refuse older markers before recovery.
+	const bytes = version.length + 37;
 	await replaceOnce(
 		installation,
-		'export const markerVersion = "v15";',
+		"(info.size !== 36 && info.size !== 39 && info.size !== 40)",
+		`info.size !== ${bytes}`,
+	);
+	if (bytes !== 40) await replaceOnce(installation, "Buffer.alloc(40)", `Buffer.alloc(${bytes})`);
+	await replaceOnce(
+		installation,
+		'export const markerVersion = "v16";',
 		`export const markerVersion = ${JSON.stringify(version)};`,
 	);
 	await replaceOnce(
