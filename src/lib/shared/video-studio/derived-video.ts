@@ -55,7 +55,7 @@ import { klingStandardFrameTier } from "./kling-standard";
 import { kling21StartTier } from "./kling21";
 import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
-import { type OmniClips, omniClips } from "./omni-clips";
+import { omniClips, type ReferenceLimits } from "./omni-clips";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { isPoyoHailuo } from "./poyo-hailuo";
@@ -350,7 +350,7 @@ export function checkVideoFields(
 	row: VideoComposerRow,
 	value: DerivedVideoDraft,
 	/** Gemini Omni's or Seedance 2.5 Ext's limits, from the page in the browser. */
-	omni?: OmniClips,
+	limits?: ReferenceLimits,
 ) {
 	const { options } = value;
 	const errors: Errors = {};
@@ -380,7 +380,7 @@ export function checkVideoFields(
 	const wan = isWan26Generation(row.key);
 	const scalarStart = kling21StartTier(row.key);
 	const checkUnicode =
-		!!omni?.mixed ||
+		!!limits?.mixed ||
 		isKlingOmniReference(row.key) ||
 		wan ||
 		klingStandardFrameTier(row.key) ||
@@ -477,7 +477,8 @@ export function checkVideoFields(
 	let referenceVideo: string | undefined;
 	let referenceVideos: string[] | undefined;
 	let referenceAudio: string | undefined;
-	if (omni?.mixed) Object.assign(errors, extMixedErrors(value, chosen.seconds, omni, omni.mixed));
+	if (limits?.mixed)
+		Object.assign(errors, extMixedErrors(value, chosen.seconds, limits, limits.mixed));
 	else if (wan && Object.hasOwn(value, "referenceAudio")) {
 		if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
 		const issue = wanAudioProblem(referenceAudio, frames?.[0]);
@@ -490,9 +491,9 @@ export function checkVideoFields(
 		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
 		references = value.references.map((entry) => entry.trim());
 		let { min, max } = row.references;
-		if (omni && value.referenceVideos) {
+		if (limits && value.referenceVideos) {
 			min = 0;
-			max = omni.images;
+			max = limits.images;
 			referenceVideos = value.referenceVideos.map((entry) => entry.trim());
 			for (const [index, link] of referenceVideos.entries())
 				if (!parseReferenceUrl(link))

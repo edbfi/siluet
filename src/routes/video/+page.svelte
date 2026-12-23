@@ -172,7 +172,7 @@ let referenceAudio = $state("");
 // which start at none. Ext's sounds follow its clips.
 const clipsOf = (row?: VideoComposerRow | null) =>
 	row ? data.referenceHints.lists[`${row.key.model} ${row.key.operation}`] : undefined;
-let audioCount = $state(untrack(() => (clipsOf(initialDerived) ? 0 : 1)));
+let tailCount = $state(untrack(() => (clipsOf(initialDerived) ? 0 : 1)));
 let soundCount = $state(0);
 // The first list holds the optional start. Each subsequent list holds one subject's ordered views.
 let groups = $state<string[][]>([[]]);
@@ -454,9 +454,9 @@ const derivedErrors = $derived.by(() => {
 		delete template.references;
 		template.referenceVideo = referenceVideo;
 	} else if (clips)
-		Object.assign(template, splitReferences(derivedReferences, audioCount, soundCount));
+		Object.assign(template, splitReferences(derivedReferences, tailCount, soundCount));
 	else if (referenceAudio) template.referenceAudio = referenceAudio;
-	else if (localWav && audioCount > 1) template.audioCount = audioCount;
+	else if (localWav && tailCount > 1) template.audioCount = tailCount;
 	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions }, clips);
 	if (!draft.prompt && isPixverseV7(derivedRow.key)) delete errors.prompt;
 	if (extra) {
@@ -606,7 +606,7 @@ function resetDerivedMedia() {
 	referenceType = "image";
 	referenceVideo = "";
 	referenceAudio = "";
-	audioCount = clipsOf(derivedRow) ? 0 : 1;
+	tailCount = clipsOf(derivedRow) ? 0 : 1;
 	soundCount = 0;
 	groups = [[]];
 	derivedReferences = derivedRow?.references
@@ -705,7 +705,7 @@ const composer = studioComposer(
 			derivedFrames,
 			separateClosingLink,
 			derivedReferences,
-			audioCount,
+			tailCount,
 			soundCount,
 			referenceType,
 			extra,
@@ -919,8 +919,8 @@ async function act(
 						separateClosingLink,
 						frameFiles,
 						references: derivedReferences,
-						audioCount,
-						clipCount: clips && audioCount,
+						audioCount: tailCount,
+						clipCount: clips && tailCount,
 						soundCount,
 						extra,
 						referenceFiles: localReferenceFiles ? referenceFiles : [],
@@ -1345,7 +1345,7 @@ const frame = css({
 									references={derivedRow.references}
 									kind={seedanceReferences}
 									bind:values={derivedReferences}
-									bind:tailCount={audioCount}
+									bind:tailCount
 									bind:soundCount
 									bind:groups
 									kling={!!extra}
@@ -1384,7 +1384,7 @@ const frame = css({
 							{guidance}
 							excluded={clips?.mixed && 15}
 							onchange={edit}
-							row={clips?.ignores && audioCount
+							row={clips?.ignores && tailCount
 								? {
 										...derivedRow,
 										fields: derivedRow.fields.filter(({ wire }) => wire !== clips.ignores),
@@ -1648,7 +1648,7 @@ const frame = css({
 					{videoFiles}
 					{editing}
 					{guidance}
-					clips={audioCount || soundCount ? clips?.legend : undefined}
+					clips={tailCount || soundCount ? clips?.legend : undefined}
 					listRates={queueNotes.listRates}
 					priceCopy={queueNotes.price}
 					{seedanceReferences}

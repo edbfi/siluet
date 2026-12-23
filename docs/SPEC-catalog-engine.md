@@ -2330,8 +2330,6 @@ Require a clip or sound, and an image or clip beside any sound (80). Offer 4–3
 1. Request, claim and result check, with the key held. The count stays at 660.
 2. Composer, picker, the Run again hold message and admission, with one Chromium journey. The count falls to 659 (A −1). It needs the separate client trim first and must leave 2,048 bytes free.
 
-**Built (2026-12-23, council).** Admission takes the count from 653 to 652, because other work had already lowered it. The composer calls the operation “Guide with images, videos and audio” and starts with three empty lists. It disables 15 seconds, because every valid request includes a video or audio, and Run again resets a saved 15 to the default. When the HappyWan evidence lapses, the page and Run again say: “Seedance 2.5 Ext requests with videos or audio are on hold.” Run again adds that the prompt is filled in.
-
 Slice 1 covers these files under `src/lib/server`, with the shared `seedance-ext.ts`, `ext-mixed.ts`, `ext-body.ts`, `derived-video.ts` and `derived-estimate.ts`:
 
 - `providers/`: `image-job.ts`, `toapis/video.ts`, `toapis/video-rows.ts`, `toapis/video/seedance-ext.ts`
@@ -2347,6 +2345,8 @@ Test beyond the usual tier 1 checks:
 - A renewed clip link and a renewed sound link when recording, when showing links and at a Save redirect, also after a restart. Then Refresh and Retry download after a redirect led to an input, with a new signature, the message and the charge kept.
 - The digest, revision and each role count changed or missing, and either last-frame field.
 - Unchanged checks and stored proofs for every other operation.
+
+**Built (2026-12-23, council).** Admission takes the count from 653 to 652, because other work had already lowered it. The composer calls the operation “Guide with images, videos and audio” and starts with three empty lists. It disables 15 seconds, because every valid request includes a video or audio, and Run again resets a saved 15 to the default. When the HappyWan evidence lapses, the page and Run again say: “Seedance 2.5 Ext requests with videos or audio are on hold.” Run again adds that the prompt is filled in.
 
 **H3 waits.** MiniMax H3 Lite and Highspeed stay held. Their [guide](https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation.md) (`82b777cdef26`) states no output container, and rule 4 excludes mixed references that accept video. A paid check would need the owner’s approval, and admission would still only move both from A to C: Siluet cannot measure the 15-second totals for clips and for sounds on links, and Highspeed’s `adaptive` ratio has no stated frame.
 

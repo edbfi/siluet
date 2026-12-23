@@ -110,8 +110,9 @@ test("ToAPIs seedance-2.5-ext queues an image, two videos and a sound once and r
 		await expect(review).toBeDisabled();
 		await field("Reference image 1").fill(image);
 		await field("Reference video 1").fill(clips[1]);
-		// Beside an image, the last audio or video field still hands focus to its own Add button.
+		// The last field of a kind hands focus to its own Add button, beside the other kinds.
 		for (const [kind, add, link] of [
+			["image", "Add a reference image", image],
 			["audio", "Add an audio reference", sound],
 			["video", "Add a reference video", clips[1]],
 		]) {

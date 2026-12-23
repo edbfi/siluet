@@ -1,5 +1,5 @@
 import { extMixedLimits } from "../media-catalog/seedance-ext";
-import { clipLabel, type MixedRules, type OmniClips } from "./omni-clips";
+import { clipLabel, type MixedRules, type ReferenceLimits } from "./omni-clips";
 import { poyoReferenceLabel, referenceErrorKey } from "./poyo-references";
 import { seedanceReferenceProblem } from "./seedance-references";
 
@@ -17,7 +17,7 @@ export const extMixedRules = {
 		seconds: "15 seconds is unavailable with videos or audio. Choose another duration.",
 		repeated: "Use a different link for each kind of reference.",
 	},
-} satisfies OmniClips;
+} satisfies ReferenceLimits;
 
 type Links = {
 	references?: readonly string[];
@@ -32,7 +32,7 @@ type Links = {
 export function extMixedErrors(
 	links: Links,
 	seconds: unknown,
-	limits: OmniClips,
+	limits: ReferenceLimits,
 	messages: MixedRules,
 ) {
 	const [images, clips, sounds] = [

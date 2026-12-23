@@ -10,7 +10,7 @@ import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-box
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { validateDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import { type OmniClips, omniClipLimits } from "../../../shared/video-studio/omni-clips";
+import { omniClipLimits, type ReferenceLimits } from "../../../shared/video-studio/omni-clips";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
@@ -444,7 +444,7 @@ describe("Claims and Save", () => {
 			});
 			const unused = tap(value, (await reviewed(value)).token);
 			const { id, click } = await queued(value);
-			const offers: Partial<Record<string, OmniClips>> = omniClipLimits;
+			const offers: Partial<Record<string, ReferenceLimits>> = omniClipLimits;
 			const issued = offers[flash12];
 			try {
 				if (change === "lowered") offers[flash12] = { max: 2, images: 4 };
