@@ -84,7 +84,9 @@ async function authority(
 		AND ${history}
 		AND ${settling ? sql`1` : availableForPair}`);
 	if (
-		!job?.business_id ||
+		!job ||
+		job.business_id === null ||
+		job.business_id === "" ||
 		!job.contract ||
 		(!automatic && (job.task_id === null ? !canLookupSubmission(job) : !settling)) ||
 		!Number.isSafeInteger(now) ||
