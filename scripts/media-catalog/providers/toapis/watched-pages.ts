@@ -87,7 +87,7 @@ export function toapisWatchedPages() {
 		{
 			kind: "toapis-guide",
 			...extensionFramingGuide,
-			note: "Measured Seedance 2.5 and Flash extension source and adaptive framing",
+			note: "Seedance 2.5 and Flash measured extensions, Flash text Smart duration and Adaptive framing",
 		},
 		// 2026-12-21, lines 145–149 and 186. Only the local limit draws on Kling.
 		{

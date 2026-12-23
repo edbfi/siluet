@@ -1188,7 +1188,7 @@ test("seedance-2 text-to-video Run again clears both approvals after refusal", a
 	await checkRefusedVideo(page, "seedance-2", true);
 });
 
-test("Seedance 2.5 Flash text Smart restores without approval and stays out of frames", async ({
+test("Seedance 2.5 Flash text Smart and Adaptive restore without approval and stay out of frames", async ({
 	page,
 }) => {
 	await checkRefusedVideo(page, "seedance-2-5-flash", true);
@@ -1263,7 +1263,10 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await ratio.check();
 		}
 		const review = page.getByRole("button", { name: "Review request" });
+		const adaptive = page.getByRole("radio", { name: /^adaptive$/i });
 		if (smart) {
+			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+			await adaptive.check();
 			await expect(duration).toHaveValue("5");
 			await duration.selectOption({ label: "Smart" });
 		}
@@ -1278,6 +1281,11 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 		if (smart) {
 			const panel = page.getByRole("region", { name: "Review", exact: true });
 			await expect(panel.getByText(/Smart.*BytePlus.*30 seconds.*10%.*actual token/)).toBeVisible();
+			await expect(
+				panel.getByText(
+					/Siluet infers from BytePlus.*prompt.*480p.*992 px.*428,544 pixels.*ToAPIs.*guarantee/,
+				),
+			).toBeVisible();
 			await expect(
 				panel.locator("details").filter({ hasText: "Outgoing request" }),
 			).toHaveJSProperty("open", false);
@@ -1335,18 +1343,28 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 		await expect(queue).toBeDisabled();
 		if (smart) {
 			await expect(duration).toHaveValue("-1");
-			expect(posts[0]).toMatchObject({ duration: -1 });
+			await expect(adaptive).toBeChecked();
+			expect(posts[0]).toMatchObject({ duration: -1, aspect_ratio: "adaptive" });
+			await consent.check();
+			await ratio.check();
+			await expect(consent).toHaveCount(0);
+			await adaptive.check();
+			await review.click();
+			await expect(consent).not.toBeChecked();
 			await consent.check();
 			await duration.selectOption("5");
 			await expect(consent).toHaveCount(0);
 			await duration.selectOption("-1");
 			await picker.selectOption("toapis:seedance-2");
+			await expect(adaptive).toHaveCount(0);
 			await expect(duration).toHaveValue("5");
 			await picker.selectOption("toapis:seedance-2-5-flash");
+			await adaptive.check();
 			await duration.selectOption("-1");
 			await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
 			await expect(duration).toHaveValue("5");
 			await expect(duration.locator("option[value='-1']")).toHaveCount(0);
+			await expect(adaptive).toHaveCount(0);
 		}
 		if (h3) {
 			await picker.selectOption("toapis:MiniMax-H3");

@@ -91,12 +91,20 @@ export const flashSmartDuration = {
 	pricing: seedancePricingGuide.sha256,
 };
 
+// Flash generation 60–64, 86–88. Infer prompt selection and limits from
+// the same BytePlus guide as Smart (524, 532–542, 551–564, 2.5 column).
+// At 720p, 21:9 is widest and 4:3 and 3:4 have the largest area.
+export const flashAdaptiveLimits = {
+	"480p": { edge: 992, area: 428_544 },
+	"720p": { edge: 1470, area: 927_408 },
+} as const;
+
 // Generation guides rechecked 2026-12-21. Seedance 2 lines 220–232 and 2.5
 // Flash lines 118–122 allow [{type:"web_search"}] on text only. Neither
 // specifies a default or a search rate. The entire text descriptor is pinned.
 const pins: Readonly<Record<string, string>> = {
 	"seedance-2-mini": "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
-	"seedance-2-5-flash": "fcf710eb89ae2db72d090fca7600b30a57a9264f2ec0210609399c864b540396",
+	"seedance-2-5-flash": "b78d81f4a20acaf35b5a760ec5d88e7b06e4223664506f9c45981d60db3db0be",
 	"seedance-2": "415971dedcaa96e28123f449d02b3d94d4152292a42fc7c33e0da963c47a1a7e",
 	"seedance-2-fast": "660f5fafdbdc93d5e1e48dcfd130551126abd81a5be0d7883522096d77d74aee",
 };

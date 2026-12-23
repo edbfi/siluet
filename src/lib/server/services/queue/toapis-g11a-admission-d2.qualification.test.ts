@@ -26,6 +26,7 @@ import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { countNoteBlocker } from "../../providers/toapis/count-notes";
+import { contractDigest } from "../../providers/toapis/video/frame-evidence";
 import * as seedanceText from "../../providers/toapis/video/seedance-2-text";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import inventory from "../../providers/toapis/video-rows-inventory.json";
@@ -1253,53 +1254,72 @@ test("Flash text accepts exact Smart duration but refuses fractions rounded to i
 	expect(await parse("-1.00000000000000001")).toBeNull();
 });
 
-test("Flash text Smart binds its deposit at both tiers with or without search", async () => {
-	runtime = await open(derivedVideoRows, pricedFrames);
-	const expected: string[] = [];
-	for (const resolution of ["480p", "720p"]) {
-		for (const search of [false, true]) {
-			const draft = textRequest(flash, {
-				...flashRequest.draft.options,
-				resolution,
-				duration: -1,
-				...(search && { tools: "web_search" }),
-			});
-			const { reviewed, click } = await review(runtime, draft);
-			expect(reviewed).toMatchObject({
-				requiresConsent: true,
-				acceptUnknown: false,
-				quote: { status: "unknown" },
-				preview: { duration: -1 },
-			});
-			expect(reviewed.quote).not.toHaveProperty("advertisedUnitRate");
-			expect(reviewed.wording.price).toMatch(
-				/Smart.*BytePlus.*4–30.*30 seconds.*10%.*actual token/,
-			);
-			expect(reviewed.wording.price?.includes("No web search rate")).toBe(search);
-			const claim = await runtime.queue.submit("owner", click);
-			if (!("jobId" in claim) || !claim.jobId) throw Error(JSON.stringify(claim));
-			expect((await jobRow(db, claim.jobId))?.save_seconds).toBe(30);
-			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
-			expected.push(
-				JSON.stringify({
-					duration: -1,
+test.each([
+	["16:9", -1],
+	["adaptive", 5],
+	["adaptive", -1],
+] as const)(
+	"Flash text %s at duration %i binds both tiers with or without search",
+	async (aspect_ratio, duration) => {
+		runtime = await open(derivedVideoRows, pricedFrames);
+		const expected: string[] = [];
+		for (const resolution of ["480p", "720p"]) {
+			for (const search of [false, true]) {
+				const draft = textRequest(flash, {
+					...flashRequest.draft.options,
 					resolution,
-					aspect_ratio: "16:9",
-					generate_audio: true,
-					watermark: false,
-					...(search && { tools: [{ type: "web_search" }] }),
-					output_format: "mp4",
-					return_last_frame: false,
-					disable_nsfw: false,
-					model: flash,
-					prompt,
-					client_business_id: `siluet-${claim.jobId}`,
-				}),
-			);
+					duration,
+					aspect_ratio,
+					...(search && { tools: "web_search" }),
+				});
+				const { reviewed, click } = await review(runtime, draft);
+				expect(reviewed).toMatchObject({
+					requiresConsent: true,
+					acceptUnknown: false,
+					quote: { status: "unknown" },
+					preview: { duration, aspect_ratio },
+				});
+				expect(reviewed.quote).not.toHaveProperty("advertisedUnitRate");
+				if (aspect_ratio === "adaptive") {
+					expect(reviewed.wording.framing).toMatch(
+						/Siluet infers from BytePlus.*prompt.*ToAPIs.*guarantee/,
+					);
+					expect(reviewed.wording.framing).toMatch(
+						resolution === "480p"
+							? /480p.*992 px.*428,544 pixels/
+							: /720p.*1,470 px.*927,408 pixels/,
+					);
+				} else expect(reviewed.wording.framing).toBeNull();
+				if (duration === -1)
+					expect(reviewed.wording.price).toMatch(
+						/Smart.*BytePlus.*4–30.*30 seconds.*10%.*actual token/,
+					);
+				expect(reviewed.wording.price?.includes("No web search rate") ?? false).toBe(search);
+				const claim = await runtime.queue.submit("owner", click);
+				if (!("jobId" in claim) || !claim.jobId) throw Error(JSON.stringify(claim));
+				expect((await jobRow(db, claim.jobId))?.save_seconds).toBe(30);
+				expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+				expected.push(
+					JSON.stringify({
+						duration,
+						resolution,
+						aspect_ratio,
+						generate_audio: true,
+						watermark: false,
+						...(search && { tools: [{ type: "web_search" }] }),
+						output_format: "mp4",
+						return_last_frame: false,
+						disable_nsfw: false,
+						model: flash,
+						prompt,
+						client_business_id: `siluet-${claim.jobId}`,
+					}),
+				);
+			}
 		}
-	}
-	expect(rawPosts).toEqual(expected);
-});
+		expect(rawPosts).toEqual(expected);
+	},
+);
 
 test("Flash text Smart cannot reuse fixed-duration consent or queue after access withdrawal", async () => {
 	runtime = await open();
@@ -1318,51 +1338,112 @@ test("Flash text Smart cannot reuse fixed-duration consent or queue after access
 	expect(requests).toEqual([]);
 });
 
-test("Flash text reconciles a claim from the prior pin and refreshes unused Reviews", async () => {
+test("Flash text Adaptive rejects changed terms and survives withdrawal only for claimed replay", async () => {
 	const current = derivedVideoRows.row(key(flash));
-	if (!current?.countNote || !("smartDuration" in current))
-		throw new Error("Missing current Flash text evidence.");
-	const { smartDuration: _, ...legacy } = current;
-	// The text descriptor and count note at 6377c93, before the December 11 re-pin.
-	const sha256 = "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55";
-	const previous = {
-		...legacy,
-		fields: [
-			{ wire: "duration", kind: "integer", min: 4, max: 30, preselect: 5 } as const,
-			...current.fields.filter(({ wire }) => wire !== "tools" && wire !== "duration"),
-		],
-		page: { accessed: "2026-12-09", sha256 },
-		basis: sha256,
-		countNote: { ...current.countNote, page: sha256 },
-		contract: "9e7e4cd19f8370c3f5ea2cbe325f3450e3dbacc767a3e724736dbe9cd6832156",
-	};
-	// Simulate the former approval only while issuing its historical claim.
-	using priorPin = spyOn(seedanceText, "seedance2TextEvidenceProblem").mockReturnValue(null);
-	runtime = await open({ ...derivedVideoRows, row: () => previous });
-	const { click } = await review(runtime, flashRequest);
-	const unused = await review(runtime, flashRequest);
-	const claim = await runtime.queue.submit("owner", click);
-	if (!("jobId" in claim) || !claim.jobId) throw new Error("Missing prior Flash text claim.");
-	const id = claim.jobId;
-	priorPin.mockRestore();
-	expect(seedanceText.seedance2TextEvidenceProblem(previous)).toBeTruthy();
-	now += 10_000;
+	if (!current) throw Error("Missing Flash text");
+	const rows = { ...derivedVideoRows };
+	runtime = await open(rows);
+	const draft = textRequest(flash, { ...flashRequest.draft.options, aspect_ratio: "adaptive" });
+	const { click } = await review(runtime, draft);
+	const fixed = await review(runtime, flashRequest);
+	for (const invalid of [
+		{ ...click, token: fixed.click.token },
+		{ ...click, draft: fixed.click.draft },
+	])
+		expect(await runtime.queue.submit("owner", invalid)).toEqual({ error: "invalid" });
+	const claimed = await runtime.queue.submit("owner", click);
+	expect(claimed).toHaveProperty("jobId");
+	const unused = await review(runtime, draft);
+	for (const patch of [
+		{ adaptiveLimits: undefined },
+		{ adaptiveLimits: { "720p": { edge: 992, area: 428_544 } } },
+		{ smartDuration: undefined },
+	]) {
+		rows.row = () => ({ ...current, ...patch });
+		expect(await runtime.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+	}
 	const reopened = await restart();
-	expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({
-		error: "stale",
-		review: { blockers: [], wording: { output: unstatedCountDisclosure } },
-	});
-	status = () => finished();
-	await reopened.jobs.refresh(id);
-	await settle(reopened);
-	expect((await reopened.jobs.list()).find((job) => job.id === id)).toMatchObject({
-		state: "completed",
-		library: "saved",
-	});
+	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+	expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+	expect(await reopened.queue.submit("owner", click)).toEqual(claimed);
 	expect(posts).toHaveLength(1);
-	expect(transfers).toBe(1);
 });
+
+test.each(["December 9", "Smart"] as const)(
+	"Flash text reconciles a claim from the %s pin and refreshes unused Reviews",
+	async (version) => {
+		const current = derivedVideoRows.row(key(flash));
+		if (!current?.countNote || !("smartDuration" in current) || !("adaptiveLimits" in current))
+			throw new Error("Missing current Flash text evidence.");
+		const { adaptiveLimits: _, ...smart } = current;
+		const fields = current.fields.map((field) =>
+			field.wire === "aspect_ratio"
+				? { ...field, values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] }
+				: field,
+		);
+		const { smartDuration: _duration, ...legacy } = smart;
+		// The text descriptor and count note at 6377c93, before the December 11 re-pin.
+		const sha256 = "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55";
+		const previous =
+			version === "Smart"
+				? {
+						...smart,
+						fields,
+						contract: "fcf710eb89ae2db72d090fca7600b30a57a9264f2ec0210609399c864b540396",
+					}
+				: {
+						...legacy,
+						fields: [
+							{ wire: "duration", kind: "integer", min: 4, max: 30, preselect: 5 } as const,
+							...fields.filter(({ wire }) => wire !== "tools" && wire !== "duration"),
+						],
+						recorded: current.recorded?.toSpliced(5, 0, {
+							wire: "tools",
+							type: "array",
+							values: [[{ type: "web_search" }]],
+							reason: "held",
+							line: 120,
+							quote: 'The supported value is `[{ "type": "web_search" }]`.',
+						}),
+						page: { accessed: "2026-12-09", sha256 },
+						basis: sha256,
+						countNote: { ...current.countNote, page: sha256 },
+						contract: "9e7e4cd19f8370c3f5ea2cbe325f3450e3dbacc767a3e724736dbe9cd6832156",
+					};
+		const { contract, ...definition } = previous;
+		expect(contractDigest(definition)).toBe(contract);
+		// Simulate the former approval only while issuing its historical claim.
+		using priorPin = spyOn(seedanceText, "seedance2TextEvidenceProblem").mockReturnValue(null);
+		runtime = await open({ ...derivedVideoRows, row: () => previous });
+		const request =
+			version === "Smart"
+				? textRequest(flash, { ...flashRequest.draft.options, duration: -1 })
+				: flashRequest;
+		const { click } = await review(runtime, request);
+		const unused = await review(runtime, request);
+		const claim = await runtime.queue.submit("owner", click);
+		if (!("jobId" in claim) || !claim.jobId) throw new Error("Missing prior Flash text claim.");
+		const id = claim.jobId;
+		priorPin.mockRestore();
+		expect(seedanceText.seedance2TextEvidenceProblem(previous)).toBeTruthy();
+		now += 10_000;
+		const reopened = await restart();
+		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({
+			error: "stale",
+			review: { blockers: [], wording: { output: unstatedCountDisclosure } },
+		});
+		status = () => finished();
+		await reopened.jobs.refresh(id);
+		await settle(reopened);
+		expect((await reopened.jobs.list()).find((job) => job.id === id)).toMatchObject({
+			state: "completed",
+			library: "saved",
+		});
+		expect(posts).toHaveLength(1);
+		expect(transfers).toBe(1);
+	},
+);
 
 test("2.5 flash accepts only its own model in the acknowledgement", async () => {
 	submit = () => Response.json({ ...envelope(), model: "seedance-2-5", status: "queued" });
@@ -1372,7 +1453,9 @@ test("2.5 flash accepts only its own model in the acknowledgement", async () => 
 });
 
 test.each([
-	["adaptive", { aspect_ratio: "adaptive" }],
+	["Auto", { aspect_ratio: "auto" }],
+	["unknown ratio", { aspect_ratio: "2:1" }],
+	["missing ratio", { aspect_ratio: undefined }],
 	["zero seconds", { duration: 0 }],
 	["string Smart", { duration: "-1" }],
 	["fractional seconds", { duration: 4.5 }],
