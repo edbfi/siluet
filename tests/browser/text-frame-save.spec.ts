@@ -5,11 +5,11 @@ import { reportTextFrame, rssUnit } from "../../scripts/gallery/text-frame-measu
 import { imageJobStore } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { candidateFor, measurementModels } from "../fixtures/video/text-frame-candidate";
 import {
 	allMaxima,
 	type TextFrameScenario,
 	textFrameCases,
-	textFrameModels,
 } from "../fixtures/video/text-frame-cases";
 import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
@@ -24,14 +24,7 @@ import {
 } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { originalVideo } from "./text-frame-original";
-import {
-	buildRoot,
-	candidateFor,
-	clipProvider,
-	connectVideo,
-	queueClip,
-	readPeak,
-} from "./text-frame-studio";
+import { buildRoot, clipProvider, connectVideo, queueClip, readPeak } from "./text-frame-studio";
 
 test.skip(!process.env.SILUET_G14C_BUILD, "Runs in the dedicated G14c qualification build.");
 const fallback = process.env.SILUET_G14C_FALLBACK === "1";
@@ -45,9 +38,9 @@ if (fallback)
 			},
 		},
 	});
-const budgeted = textFrameModels.flatMap((model) => [allMaxima(model), allMaxima(model, true)]);
+const budgeted = measurementModels.flatMap((model) => [allMaxima(model), allMaxima(model, true)]);
 const scenarios: TextFrameScenario[] = [
-	...textFrameCases,
+	...textFrameCases.filter(({ model }) => measurementModels.includes(model)),
 	...(process.env.SILUET_G14C_SAVE_BUDGET === "1" ? budgeted : []),
 ];
 
@@ -115,7 +108,9 @@ for (const scenario of scenarios) {
 				expect(job.id).toBe(jobId);
 				expect(job.save_seconds).toBe(candidateFor(model).save?.seconds as number);
 				expect(JSON.parse(job.billing ?? "{}")).toMatchObject({ credits: "7", status: "reported" });
-				expect(JSON.parse(job.contract ?? "{}").frameAllowance).toBe(allowance);
+				const contract = JSON.parse(job.contract ?? "{}");
+				expect(contract.rowDigest).toBe(candidateFor(model).contract);
+				expect(contract.frameAllowance).toBe(allowance);
 			} finally {
 				await db.close();
 			}

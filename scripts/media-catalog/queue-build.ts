@@ -972,14 +972,14 @@ function buildTextFrameCandidate(
 	};
 }
 
-export function textFrameCandidate(row: DerivedRow) {
+export function textFrameCandidate(row: DerivedRow, records?: FrameRecords) {
 	const model = textFrameModel({
 		provider: "poyo",
 		model: row.model,
 		route: row.route,
 		operation: "text-to-video",
 	});
-	return model && buildTextFrameCandidate(row, model, undefined, videoQualifiedClasses(), true);
+	return model && buildTextFrameCandidate(row, model, records, videoQualifiedClasses(), true);
 }
 
 function buildQueueRow(

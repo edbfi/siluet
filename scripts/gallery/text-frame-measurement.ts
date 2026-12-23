@@ -38,6 +38,23 @@ export async function rssUnit() {
 	return unit;
 }
 
+export function textFrameMeasurementLimits(
+	model: TextFrameModel,
+	digest: string,
+	scenario: Scenario,
+) {
+	const matching = textFrameCalibrations.find(
+		(entry) => entry.model === model && entry.digest === digest,
+	);
+	const budget = matching ? textFrameBudgets(matching)[scenario] : null;
+	// D6's upper bound still applies while gathering a candidate's verifier figures.
+	const cap = 128 * 1024 * 1024;
+	return {
+		calibrated: !!matching,
+		budgetBytes: scenario === "verifier" ? Math.min(budget ?? cap, cap) : budget,
+	};
+}
+
 export async function reportTextFrame(
 	model: TextFrameModel,
 	digest: string,
@@ -47,13 +64,12 @@ export async function reportTextFrame(
 	record: object,
 ) {
 	if (!Number.isSafeInteger(peakBytes) || peakBytes <= 0) throw new Error("Missing maxRSS.");
-	const matching = textFrameCalibrations.find(
-		(entry) => entry.model === model && entry.digest === digest,
-	);
-	const budgetBytes = matching ? textFrameBudgets(matching)[scenario] : null;
+	const { calibrated, budgetBytes } = textFrameMeasurementLimits(model, digest, scenario);
 	await report(
 		`GALLERY-G14C ${JSON.stringify({
 			runner: runner(),
+			commit: process.env.GITHUB_SHA ?? null,
+			calibrated,
 			model,
 			digest,
 			scenario,
@@ -64,8 +80,5 @@ export async function reportTextFrame(
 		})}`,
 	);
 	if (budgetBytes !== null && peakBytes > budgetBytes)
-		throw new Error(`${model} ${scenario} exceeded the calibrated ${budgetBytes}-byte ceiling.`);
-	// D6's upper bound still applies while gathering the candidate's verifier figures.
-	if (scenario === "verifier" && peakBytes > 128 * 1024 * 1024)
-		throw new Error(`${model} ${scenario} exceeded the 128 MiB verifier ceiling.`);
+		throw new Error(`${model} ${scenario} exceeded the ${budgetBytes}-byte ceiling.`);
 }

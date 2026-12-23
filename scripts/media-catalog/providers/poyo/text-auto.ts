@@ -22,6 +22,19 @@ const modelPage = (slug: string, digest: string) => ({
 	sha256: digest,
 });
 
+// Standard (read 2026-12-23) shares Fast’s input schema, manual (38–65,
+// 298–309) and model page (20–25, 82–88). Each has its own bounds and issuance.
+export const seedance2TextSources = {
+	input: "ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+	guides: [
+		// Read 2026-12-22 as published. An older watch pins the same Markdown without
+		// its eight leading lines of search metadata (video-markdown-publications.ts).
+		manual("seedance-2", "05af18dcab3574a43e54e58e5bba434dd6d0578acf0a246f171b3139c233f465"),
+		modelPage("seedance-2", "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"),
+		flashGrid,
+	],
+};
+
 /** Each text key's Auto: the input both its schemas share, its guides and its limits. */
 const autos = new Map([
 	[
@@ -45,14 +58,7 @@ const autos = new Map([
 	[
 		"seedance-2-fast",
 		{
-			input: "ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
-			guides: [
-				// Read 2026-12-22 as published. An older watch pins the same Markdown without
-				// its eight leading lines of search metadata (video-markdown-publications.ts).
-				manual("seedance-2", "05af18dcab3574a43e54e58e5bba434dd6d0578acf0a246f171b3139c233f465"),
-				modelPage("seedance-2", "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"),
-				flashGrid,
-			],
+			...seedance2TextSources,
 			bounds: seedance2TextBounds.filter(({ model }) => model === "seedance-2-fast"),
 		},
 	],

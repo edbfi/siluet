@@ -1,14 +1,18 @@
-import { appendFile, readdir, stat, symlink } from "node:fs/promises";
+import { appendFile, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { clientBudgetBytes } from "../../scripts/bundle-budget";
 import { deriveRows } from "../../scripts/media-catalog/derive";
-import { composerRow } from "../../scripts/media-catalog/queue";
+import { composerRow, renderVideoComposerProjection } from "../../scripts/media-catalog/queue";
 import { queueRow, shippedRow, textFrameCandidate } from "../../scripts/media-catalog/queue-build";
 import { g14cTextFrameIssuers } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import type { VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
-import { videoQueueRowFor as composerRowFor } from "../../src/lib/shared/media-catalog/video-queue";
+import { sameQueueKey, type VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
+import {
+	videoQueueRowFor as composerRowFor,
+	type VideoProjection,
+} from "../../src/lib/shared/media-catalog/video-queue";
+import { measureAuto, standardAutoFixture } from "../fixtures/video/text-frame-candidate";
 import { textFrameKey, textFrameModels } from "../fixtures/video/text-frame-cases";
 
 const [destination, ...extra] = Bun.argv.slice(2);
@@ -49,6 +53,27 @@ if (archived || extracted) throw new Error("Cannot extract qualification checkou
 
 await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
 const steps: string[][] = [];
+if (measureAuto) {
+	if (missing.length) throw Error("G14c Auto requires the original calibrated rows.");
+	const { row, issuer } = standardAutoFixture();
+	const server = join(root, "src/lib/server/providers/poyo/video-queue.json");
+	const client = join(root, "src/lib/shared/media-catalog/poyo-video-queue.json");
+	const projection: VideoProjection<VideoQueueRow> = JSON.parse(await readFile(server, "utf8"));
+	const matches = projection.rows.filter(({ key }) => sameQueueKey(key, row.key));
+	if (
+		matches.length !== 1 ||
+		canonicalJson(matches[0]) !== canonicalJson(videoQueueRowFor(row.key) ?? null) ||
+		renderVideoComposerProjection(projection) !== (await readFile(client, "utf8"))
+	)
+		throw Error("Unexpected G14c production projection.");
+	const expanded = {
+		...projection,
+		rows: projection.rows.map((original) => (original === matches[0] ? row : original)),
+	};
+	await writeFile(server, `${canonicalJson(expanded)}\n`);
+	await writeFile(client, renderVideoComposerProjection(expanded));
+	missing.push({ model: issuer.model, digest: issuer.digest });
+}
 if (missing.length) {
 	// Issue held candidates in this isolated build only, without supplying calibration data.
 	await appendFile(
@@ -61,7 +86,8 @@ for (const {model, digest} of ${JSON.stringify(missing)} as const) {
 }
 `,
 	);
-	steps.push(["scripts/media-catalog/derive.ts"]);
+	// Deriving again would overwrite both projections and remove the Auto row installed above.
+	if (!measureAuto) steps.push(["scripts/media-catalog/derive.ts"]);
 }
 console.log(`G14c build uses ${missing.length ? "fixture" : "production"} projections.`);
 steps.push(["run", "--bun", "prepare"], ["run", "--bun", "build"]);
