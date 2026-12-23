@@ -163,11 +163,14 @@ export function framingStatement(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ) {
-	if (!row.following || row.key.provider !== "poyo") return null;
+	if (row.key.provider !== "poyo") return null;
+	const tier = typeof input?.resolution === "string" ? input.resolution : null;
+	if (tier && usesSeedance2FrameAuto(row.key, input))
+		return seedance2AutoFraming(row, tier, isPair(row) ? ["link", "link"] : ["link"]);
+	if (!row.following) return null;
 	const statement = startStatement(row, startingFrame(frame, true));
 	if (statement) return statement;
 	if (klingStandardPairTier(row.key)) return klingPairStatement(row, startingFrame(frame, true));
-	const tier = typeof input?.resolution === "string" ? input.resolution : null;
 	const { model, operation } = row.key;
 	const c1 = firstFrameFramingFor(model, operation);
 	const shape = tier ? firstFrameShape(c1, tier) : null;
@@ -188,8 +191,6 @@ export function framingStatement(
 			galleryLimits,
 			staysWithPoyo,
 		].join(" ");
-	if (usesSeedance2FrameAuto(row.key, input))
-		return seedance2AutoFraming(row, tier, isPair(row) ? ["link", "link"] : ["link"]);
 	return [
 		c1?.source ? firstFrameBasis(c1) : followingBasis(row, input?.aspect_ratio),
 		c1?.happyHorse

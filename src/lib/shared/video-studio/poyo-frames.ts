@@ -3,7 +3,7 @@
 
 import { parseReferenceUrl } from "../image-studio/references";
 import type { FrameRole, FrameSlot } from "../media-catalog/frame-roles";
-import type { QueueKey, QueueRow } from "../media-catalog/queue-row";
+import type { QueueKey, VideoComposerRow } from "../media-catalog/queue-row";
 import { grouped } from "../text";
 import { publicLinkProblem } from "./poyo-references";
 
@@ -27,9 +27,14 @@ export function seedancePairNote(key: QueueKey) {
 }
 
 /** The composer's framing note under a frame row's fields. */
-export function poyoFrameNote(row: Pick<QueueRow, "key" | "following" | "fields">) {
+export function poyoFrameNote(
+	row: Pick<VideoComposerRow, "key" | "following" | "fields" | "cells">,
+) {
 	const pair = seedancePairNote(row.key);
-	if (pair) return pair;
+	if (pair)
+		return row.cells?.offered.some((cell) => cell.aspect_ratio === "auto")
+			? `${pair} For Auto, Review explains how BytePlus and Runway differ.`
+			: pair;
 	if (!row.following) return "The chosen ratio sets this clip's shape.";
 	return row.fields.some(({ wire }) => wire === "aspect_ratio")
 		? "Review states what sets this clip's framing."

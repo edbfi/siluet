@@ -149,14 +149,20 @@ test("with match, the ratio re-ranks after another choice, as one change", () =>
 test("Seedance 2 frames never move to Auto, and a chosen Auto stays", () => {
 	for (const [model, operation] of [
 		["seedance-2", ff],
+		["seedance-2", flf],
 		["seedance-2-fast", ff],
 		["seedance-2-fast", flf],
 		["seedance-2-mini", ff],
 		["seedance-2-mini", flf],
 	] as const) {
 		const row = frameRow(model, operation);
-		const { options } = createDerivedVideoDraft(row);
-		expect(options).toMatchObject({ aspect_ratio: "1:1", resolution: "720p" });
+		const initial = createDerivedVideoDraft(row).options;
+		const standardPair = model === "seedance-2" && operation === flf;
+		expect(initial).toMatchObject({
+			aspect_ratio: "1:1",
+			resolution: standardPair ? "1080p" : "720p",
+		});
+		const options = chooseVideoOption(row, initial, "resolution", "720p").options;
 		expect(followsVideoInput(row, "auto")).toBe(false);
 		const shape = { width: 1920, height: 1080 };
 		expect(videoRatioFor(row, options, shape)).toBe("16:9");
@@ -177,7 +183,12 @@ test("Seedance 2 frames never move to Auto, and a chosen Auto stays", () => {
 	}
 	const pair = frameRow("seedance-2", flf);
 	const { options } = createDerivedVideoDraft(pair);
-	expect(selectableValue(pair, { ...options, resolution: "720p" }, "aspect_ratio", "auto")).toBe(
-		false,
+	const at720 = { ...options, resolution: "720p", aspect_ratio: "auto" };
+	expect(selectableValue(pair, at720, "aspect_ratio", "auto")).toBe(true);
+	const up = chooseVideoOption(pair, at720, "resolution", "1080p");
+	expect(up.options.resolution).toBe("1080p");
+	expect(up.options.aspect_ratio).not.toBe("auto");
+	expect(chooseVideoOption(pair, up.options, "resolution", "720p").options.aspect_ratio).toBe(
+		up.options.aspect_ratio,
 	);
 });

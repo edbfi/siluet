@@ -212,6 +212,7 @@ test("a changed catalog schema holds an operation instead of reopening its exclu
 
 test.each([
 	["seedance-2", "first-frame-to-video", "seedance-2"],
+	["seedance-2", "first-and-last-frame-to-video", "seedance-2"],
 	["seedance-2-fast", "first-frame-to-video", "seedance-2"],
 	["seedance-2-fast", "first-and-last-frame-to-video", "seedance-2"],
 	["seedance-2-mini", "first-frame-to-video", "seedance-2-mini"],
@@ -227,7 +228,25 @@ test.each([
 		const start = (item: typeof built) =>
 			Object.fromEntries(item.fields.map(({ wire, preselect }) => [wire, preselect]));
 		expect(cells(built, true)).toHaveLength(2);
-		expect(start(built)).toMatchObject({ aspect_ratio: "1:1", resolution: "720p" });
+		const standardPair = model === "seedance-2" && operation === "first-and-last-frame-to-video";
+		expect(cells(built, false)).toHaveLength(standardPair ? 15 : 12);
+		expect(start(built)).toMatchObject({
+			aspect_ratio: "1:1",
+			resolution: standardPair ? "1080p" : "720p",
+		});
+		if (standardPair) {
+			const changed = frameBounds.map((bound) =>
+				bound.model === model && bound.operations?.includes(operation)
+					? { ...bound, edge: bound.edge - 1 }
+					: bound,
+			);
+			for (const bounds of [[], changed]) {
+				const withdrawn = queueRow(source, operation, { records: { bounds } });
+				if (typeof withdrawn === "string") throw new Error(withdrawn);
+				expect(cells(withdrawn, true)).toEqual([]);
+				expect(cells(withdrawn, false)).toEqual(cells(built, false));
+			}
+		}
 		const stale = "0".repeat(64);
 		const sources = [
 			manualUrl(slug),
@@ -289,7 +308,7 @@ test.each([
 test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {
 	const media = ["reference-to-video"];
 	for (const [model, operations] of [
-		["seedance-2", ["text-to-video", "first-and-last-frame-to-video", "reference-to-video"]],
+		["seedance-2", ["text-to-video", "reference-to-video"]],
 		["seedance-2.5", ["text-to-video"]],
 		["kling-4.5-preview", ["text-to-video"]],
 		["seedance-2-fast", media],

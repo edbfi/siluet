@@ -17,7 +17,7 @@ test("the composer's framing note reflects each operation's evidence", () => {
 		[
 			"seedance-2",
 			"first-and-last-frame-to-video",
-			"Poyo.ai’s example sends a ratio with both frames. It does not say whether the ratio or the starting frame sets the clip’s shape.",
+			"Poyo.ai’s example sends a ratio with both frames. It does not say whether the ratio or the starting frame sets the clip’s shape. For Auto, Review explains how BytePlus and Runway differ.",
 		],
 		["seedance-2", "first-frame-to-video", "Review states what sets this clip's framing."],
 		["gemini-omni-1.1-flash", "first-frame-to-video", "The chosen ratio sets this clip's shape."],
@@ -28,6 +28,8 @@ test("the composer's framing note reflects each operation's evidence", () => {
 		);
 		if (!row) throw new Error(`Missing ${model} ${operation}`);
 		expect(poyoFrameNote(row)).toBe(note);
+		if (model === "seedance-2" && operation === "first-and-last-frame-to-video")
+			expect(poyoFrameNote({ ...row, cells: undefined })).not.toContain("Auto");
 	}
 });
 

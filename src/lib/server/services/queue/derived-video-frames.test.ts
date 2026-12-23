@@ -766,6 +766,7 @@ describe("Seedance 2 frame Auto", () => {
 	const settings = { duration: 4, generate_audio: false };
 	test.each([
 		["seedance-2", "first-frame-to-video"],
+		["seedance-2", "first-and-last-frame-to-video"],
 		["seedance-2-fast", "first-frame-to-video"],
 		["seedance-2-fast", "first-and-last-frame-to-video"],
 		["seedance-2-mini", "first-frame-to-video"],
@@ -779,7 +780,7 @@ describe("Seedance 2 frame Auto", () => {
 			["480p", "between 1:4 and 4:1"],
 			["720p", "between 3:8 and 8:3"],
 		]) {
-			const options = { ...settings, resolution, aspect_ratio: "auto" };
+			const options = { aspect_ratio: "auto", ...settings, resolution };
 			const reviewed = await review({ options, frames });
 			if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
 			const pair = mode === "first-and-last-frame-to-video";
@@ -809,21 +810,68 @@ describe("Seedance 2 frame Auto", () => {
 			const claim = await runtime.queue.submit("owner", click);
 			expect(claim).toHaveProperty("jobId");
 			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
-			expect(posts.slice(sent)).toEqual([
-				{
+			expect(postBytes.slice(sent)).toEqual([
+				JSON.stringify({
 					model,
 					input: { prompt, ...options, image_urls: frames, enable_safety_checker: false },
-				},
+				}),
 			]);
 			now += 60_000;
 		}
 	});
 
-	test("the Standard pair refuses Auto until the owner decides", async () => {
+	test("the Standard pair prices both Auto tiers and replays its earlier fixed claim", async () => {
+		model = "seedance-2";
+		operation = "first-and-last-frame-to-video";
+		const poyo = decodePoyoPricingFeed(bundledPoyo);
+		if (!poyo) throw new Error("Missing bundled pricing.");
+		now = Date.parse(poyo.confirmedAt) + 1000;
+		const feeds = async () => ({ poyo, poyoBasis: bundledPoyoBasis });
+		const current = row();
+		if (!current.cells) throw new Error("Missing paired cells.");
+		const earlier = {
+			...current,
+			contract: "d47c53aef68a240c7a1139376d66ff56af6e1cf9ff2e14da816a3af00ff13d7f",
+			cells: {
+				...current.cells,
+				offered: current.cells.offered.filter((cell) => cell.aspect_ratio !== "auto"),
+			},
+		};
+		runtime = await open({ feeds, rows: { ...derivedVideoRows, row: () => earlier } });
+		const options = { aspect_ratio: "1:1", ...settings, resolution: "1080p" };
+		const draft = { options, frames: [startUrl, endUrl] };
+		const unused = await review(draft);
+		if (!("token" in unused)) throw new Error("Missing earlier Review");
+		const oldClick = parseDerivedVideoRequest(request(unused.token, draft), "submit");
+		if (!oldClick) throw new Error("Missing earlier click");
+		const { id, click } = await queueOnce(draft);
+		await runtime.close();
+		now += 60_000;
+		runtime = await open({ feeds });
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ jobId: id });
+		expect(await runtime.queue.submit("owner", oldClick)).toMatchObject({ error: "stale" });
+		for (const [resolution, perRequest] of [
+			["480p", "80"],
+			["720p", "160"],
+		])
+			expect(
+				await review({ options: { ...settings, resolution, aspect_ratio: "auto" } }),
+			).toMatchObject({
+				quote: { status: "known", perRequest },
+			});
+		expect(postBytes).toEqual([
+			JSON.stringify({
+				model,
+				input: { prompt, ...options, image_urls: [startUrl, endUrl], enable_safety_checker: false },
+			}),
+		]);
+	});
+
+	test.each(["1080p", "4k"])("the Standard pair refuses Auto at %s", async (resolution) => {
 		model = "seedance-2";
 		operation = "first-and-last-frame-to-video";
 		runtime = await open();
-		const options = { ...settings, resolution: "720p", aspect_ratio: "auto" };
+		const options = { ...settings, resolution, aspect_ratio: "auto" };
 		expect(await review({ options, frames: [startUrl, endUrl] })).not.toHaveProperty("token");
 		expect(posts).toEqual([]);
 	});

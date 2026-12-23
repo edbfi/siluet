@@ -1,9 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
+import { frameBounds } from "../../../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import type { FrameRecords } from "../../../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import {
 	followingRecord,
 	inputFollowing,
 } from "../../../../src/lib/server/providers/poyo/catalog/frames/input-following";
-import { seedance2FrameSources } from "../../../../src/lib/server/providers/poyo/catalog/frames/seedance2-frames";
+import {
+	seedance2FrameSources,
+	seedance2PairBounds,
+} from "../../../../src/lib/server/providers/poyo/catalog/frames/seedance2-frames";
 import { canonicalJson } from "../../../../src/lib/shared/media-catalog/canonical";
 import { isSeedance2FrameAuto } from "../../../../src/lib/shared/video-studio/seedance2-auto";
 import type { DerivedRow } from "../../derived-row";
@@ -49,7 +54,9 @@ const autoFor = (model: string, operation: string) =>
 /** What a frame key's contract binds beside its cells. */
 export function frameAutoEvidence(model: string, operation: string) {
 	const auto = autoFor(model, operation);
-	return auto && { guides: auto.guides, following: followingRecord(model, operation) };
+	if (!auto) return;
+	const following = followingRecord(model, operation);
+	return { guides: auto.guides, ...(following ? { following } : { bounds: seedance2PairBounds }) };
 }
 
 export function frameAutoBound({ model, api, apiSchema, evidence, sources }: BoundSchemas) {
@@ -75,14 +82,22 @@ export function withFrameAuto(
 	pages?: readonly GuidePage[],
 ): FrameRecords | undefined {
 	const auto = autoFor(row.model, operation);
-	if (
-		!auto ||
-		(row.frameAuto &&
-			row.catalog === auto.input &&
-			row.rest === auto.input &&
-			(!pages || guidesMatch(auto.guides, pages)))
-	)
-		return records;
+	if (!auto) return records;
+	const bound =
+		row.frameAuto &&
+		row.catalog === auto.input &&
+		row.rest === auto.input &&
+		(!pages || guidesMatch(auto.guides, pages));
+	if (!followingRecord(row.model, operation)) {
+		const bounds = records?.bounds ?? frameBounds;
+		const own = bounds.filter(
+			(item) => item.model === row.model && item.operations?.includes(operation),
+		);
+		return bound && isDeepStrictEqual(own, seedance2PairBounds)
+			? records
+			: { ...records, bounds: bounds.filter((item) => !own.includes(item)) };
+	}
+	if (bound) return records;
 	return {
 		...records,
 		following: (records?.following ?? inputFollowing).map((record) => {

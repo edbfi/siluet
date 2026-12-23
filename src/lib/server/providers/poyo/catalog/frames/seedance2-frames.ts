@@ -1,4 +1,4 @@
-import type { InputFollowing, StatedSource } from "./evidence";
+import type { FrameBound, InputFollowing, StatedSource } from "./evidence";
 import { flashGrid } from "./flash-text";
 import { poyoDocsPage, runway } from "./sources";
 
@@ -33,6 +33,18 @@ export const seedance2FrameSources: readonly (StatedSource & { sha256: string })
 	),
 	runwayInputs,
 ];
+
+// The Standard pair keeps its explicit ratios. Only Auto takes the larger of the
+// BytePlus grid and a frame at the widest G8 shape, in either orientation.
+export const seedance2PairBounds: readonly FrameBound[] = [480, 720].map((height) => ({
+	model: "seedance-2",
+	operations: ["first-and-last-frame-to-video"],
+	ratios: ["auto"],
+	tier: `${height}p`,
+	edge: 1920,
+	area: 1920 * height,
+	sources: seedance2FrameSources,
+}));
 
 /** Added to the five records in `input-following.ts`. Poyo.ai lists `auto` and never explains it. */
 export const seedance2FrameAuto = (model: string) =>

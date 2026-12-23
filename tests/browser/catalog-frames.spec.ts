@@ -1346,10 +1346,13 @@ test("Kling 4.5 Preview checks a local end beside a public start and reopens the
 
 for (const [model, title, ratio] of [
 	["kling-4.5-preview", "Kling 4.5 Preview", null],
+	["seedance-2", "Seedance 2", "auto"],
 	["muse-video-2", "Muse Video 2", "Model default"],
 	["muse-video-2", "Muse Video 2", "21:9"],
 ] as const) {
-	test(`${title} Run again restores a failed ${ratio ? `start at ${ratio}` : "frame pair"} without media or consent`, async ({
+	const seedance = model === "seedance-2";
+	const paired = ratio === null || seedance;
+	test(`${title} Run again restores a failed ${paired ? "frame pair" : `start at ${ratio}`} without media or consent`, async ({
 		page,
 	}) => {
 		test.setTimeout(90_000);
@@ -1362,7 +1365,8 @@ for (const [model, title, ratio] of [
 			server = await startStudio(directory, "0", false, env);
 			await signInWithPoyo(page, server);
 			await page.goto(`${server.origin.origin}/video`);
-			const paired = ratio === null;
+			const seconds = seedance ? 15 : 17;
+			const resolution = ratio === null ? "480p" : "720p";
 			const prompt = "Follow the boat from dawn to dusk";
 			const picker = page.getByLabel("Video model and provider");
 			const mode = page.getByRole("radio", {
@@ -1384,13 +1388,15 @@ for (const [model, title, ratio] of [
 			};
 			await picker.selectOption(model);
 			await mode.press("Space");
-			if (ratio === "21:9")
+			if (seedance)
+				await page.getByRole("combobox", { name: "Resolution" }).selectOption(resolution);
+			if (ratio === "21:9" || ratio === "auto")
 				await page.getByRole("radio", { name: ratio, exact: true }).press("Space");
 			await editor.fill(prompt);
-			await duration.selectOption("17");
+			await duration.selectOption(String(seconds));
 			await reviewFrames();
 			await terms.check();
-			await filtering.check();
+			if (!seedance) await filtering.check();
 			await queue.press("Enter");
 			await viewQueuedJob(page);
 			await expect(page.getByRole("article")).toContainText("Job failed", { timeout: 25_000 });
@@ -1398,25 +1404,30 @@ for (const [model, title, ratio] of [
 			await expect(picker).toHaveValue(model);
 			await expect(mode).toBeChecked();
 			await expect(editor).toHaveValue(prompt);
-			await expect(duration).toHaveValue("17");
+			await expect(duration).toHaveValue(String(seconds));
 			if (paired)
-				await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("480p");
-			else await expect(page.getByRole("radio", { name: ratio, exact: true })).toBeChecked();
+				await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue(resolution);
+			if (ratio) await expect(page.getByRole("radio", { name: ratio, exact: true })).toBeChecked();
 			await expect(opening).toHaveValue("");
 			if (paired) await expect(ending).toHaveValue("");
 			await expect(inspect).toBeDisabled();
 			await expect(queue).toHaveCount(0);
 			await reviewFrames();
 			await expect(terms).not.toBeChecked();
-			await expect(filtering).not.toBeChecked();
+			if (!seedance) await expect(filtering).not.toBeChecked();
 			await expect(queue).toBeDisabled();
 			expect(sent).toEqual([
 				{
 					model,
 					input: {
 						prompt,
-						duration: 17,
-						resolution: paired ? "480p" : "720p",
+						duration: seconds,
+						resolution,
+						...(seedance && {
+							aspect_ratio: "auto",
+							generate_audio: false,
+							enable_safety_checker: false,
+						}),
 						image_urls: paired ? [start, end] : [start],
 						...(ratio === "21:9" && { aspect_ratio: ratio }),
 					},
