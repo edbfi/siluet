@@ -32,7 +32,7 @@ export async function expectMarkersRefused(
 ) {
 	const path = join(directory, "installation.id");
 	const original = await readFile(path, "utf8");
-	// If startup or recovery tries the lock, it will report "in use" instead.
+	// If startup or recovery tries the lock, it will report a lock error instead.
 	const lock = new Database(join(directory, "owner-recovery.sqlite"), {
 		readwrite: true,
 		create: false,
@@ -50,8 +50,12 @@ export async function expectMarkersRefused(
 		}
 		if (accepted) {
 			await writeFile(path, accepted[0]);
-			for (const mode of ["startup", "recovery"] as const)
-				await expect(accepted[1].openInstallation(directory, mode)).rejects.toThrow("in use");
+			await expect(accepted[1].openInstallation(directory, "startup")).rejects.toThrow(
+				"Studio installation is in use.",
+			);
+			await expect(accepted[1].openInstallation(directory, "recovery")).rejects.toThrow(
+				"Studio recovery lock unavailable.",
+			);
 		}
 	} finally {
 		lock.close();
