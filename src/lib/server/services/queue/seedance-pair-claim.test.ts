@@ -6,9 +6,10 @@ import { imageJobStore } from "../../db/image-job-store";
 import { recordSnapshot } from "../../db/inventory-store";
 import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
+import { submitTimeoutMs } from "../../providers/image-job";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { validPairClaim } from "./contracts/happywan-pair-claim";
-import { validSeedancePairAgreement } from "./contracts/seedance-pair-claim";
+import { pendingSeedancePair, validSeedancePairAgreement } from "./contracts/seedance-pair-claim";
 import { sharedClosed } from "./contracts/shared-video-binding";
 import { sealSharedJob } from "./contracts/shared-video-claim";
 import { parseDerivedVideoRequest } from "./derived-video/request";
@@ -33,6 +34,21 @@ const snapshot = {
 	models,
 } as const;
 const access = { revision: 2, snapshot };
+
+function wireSettings(model: string) {
+	return {
+		duration: 15,
+		resolution: "720p",
+		aspect_ratio: "21:9",
+		generate_audio: true,
+		seed: 0,
+		watermark: false,
+		tools: [{ type: "web_search" }],
+		disable_nsfw: false,
+		return_last_frame: true,
+		model,
+	};
+}
 
 function request(model: string) {
 	const live = parseDerivedVideoRequest({
@@ -125,18 +141,7 @@ test.each(models)(
 			expect(JSON.stringify(job)).not.toContain(marker);
 		expect(sharedClosed(job)).toBeTrue();
 		const { seal, ...stored } = JSON.parse(job.contract);
-		const settings = {
-			duration: 15,
-			resolution: "720p",
-			aspect_ratio: "21:9",
-			generate_audio: true,
-			seed: 0,
-			watermark: false,
-			tools: [{ type: "web_search" }],
-			disable_nsfw: false,
-			return_last_frame: true,
-			model,
-		};
+		const settings = wireSettings(model);
 		expect(stored).toMatchObject({
 			inputTags: [],
 			delivery: {
@@ -327,6 +332,18 @@ test("Fast v4 pairs replay after withdrawal but reject mixed versions and eviden
 		const seal = sealSharedJob(sign, current, agreement, "shared-pair-claim-v1");
 		return JSON.stringify({ ...agreement, seal });
 	};
+	expect(
+		pendingSeedancePair(
+			{
+				...current,
+				contract: sealed(prior),
+				state: "submitting",
+				skipped: null,
+				submission_recorded_at: null,
+			},
+			sign,
+		),
+	).toBeFalse();
 	for (const field of ["version", "rowDigest", "evidence"]) {
 		const contract = sealed({ ...prior, [field]: stored.delivery[field] });
 		expect(validSeedancePairAgreement({ ...current, contract }, sign)).toBeFalse();
@@ -393,4 +410,213 @@ test("A replaced credential invalidates an unused paired Review even if its mode
 	).toBeTrue();
 	expect(await claim()).toBeNull();
 	expect(await job()).toBeUndefined();
+});
+
+test.each([
+	[models[0], "accepted", "waiting"],
+	[models[1], "accepted", "waiting"],
+	[models[0], "refused", "rejected"],
+	[models[0], "lost reply", "unknown"],
+	[models[0], "throttled", "unknown"],
+	[models[0], "backward throttle", "unknown"],
+	[models[0], "crossed refusal", "unknown"],
+] as const)(
+	"Only the winning %s click reaches the correlated pair fixture: %s",
+	async (model, mode, state) => {
+		await using f = await openDelivery();
+		const { id, fixture, click, job } = await storedReview(f, model);
+		const posts: string[] = [];
+		const throttle = mode === "throttled" || mode === "backward throttle";
+		const withheld = mode === "backward throttle" || mode === "crossed refusal";
+		let open = true;
+		let time = now;
+		const send = {
+			enabled: () => open,
+			async respond(body: string) {
+				posts.push(body);
+				// The provider lock spans the reply, but the database connection must be free.
+				await providerStore(f.db).save("toapis", "replacement", now, false, 1);
+				open = false;
+				time += mode === "backward throttle" ? -1 : 100;
+				if (mode === "crossed refusal")
+					await f.db.use((db) =>
+						db.run(sql`UPDATE image_job SET rejection='validation' WHERE id=${id}`),
+					);
+				if (mode === "lost reply") throw Error("offline reply lost");
+				if (mode === "refused")
+					return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
+				if (throttle)
+					return Response.json(
+						{ error: { code: "rate_limit_exceeded" } },
+						{
+							status: 429,
+							headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" },
+						},
+					);
+				return Response.json({
+					object: "generation.task",
+					model,
+					id: "pair_task",
+					client_business_id: `siluet-${id}`,
+				});
+			},
+		};
+		const claim = () =>
+			claimOfflineSeedancePair(f.db, owner, click, { ...fixture, now: () => time, send });
+		expect(await Promise.all([claim(), claim()])).toEqual([
+			{ jobId: id, replay: false },
+			{ jobId: id, replay: true },
+		]);
+		expect(posts).toEqual([
+			JSON.stringify({
+				...wireSettings(model),
+				prompt,
+				client_business_id: `siluet-${id}`,
+			}),
+		]);
+		const accepted = mode === "accepted";
+		expect(await job()).toMatchObject({
+			state,
+			skipped: null,
+			rejection: mode === "refused" || mode === "crossed refusal" ? "validation" : null,
+			task_id: accepted ? "pair_task" : null,
+			video_poll_deadline: accepted ? time + 600_000 : null,
+			submission_recorded_at: withheld ? null : time,
+			retry_at: mode === "throttled" ? time + 30_000 : null,
+		});
+		expect(await f.db.use((db) => db.all(sql`SELECT provider,kind FROM provider_start`))).toEqual([
+			{ provider: "toapis", kind: "submit" },
+		]);
+		if (throttle)
+			expect(
+				await f.db.use((db) =>
+					db.get(sql`SELECT submit_after FROM provider_gate WHERE provider='toapis'`),
+				),
+			).toEqual({ submit_after: Math.max(time, now) + 30_000 });
+		if (mode === "crossed refusal") {
+			expect(await claim()).toBeNull();
+			return;
+		}
+		await f.reopenInstallation();
+		expect(await claim()).toEqual({ jobId: id, replay: true });
+		expect(posts).toHaveLength(1);
+		if (accepted) {
+			await f.db.use((db) => db.run(sql`UPDATE image_job SET task_id='swapped' WHERE id=${id}`));
+			expect(await claim()).toBeNull();
+		}
+	},
+);
+
+test("A disabled sender leaves Review unused until a fresh claim meets the ToAPIs cooldown", async () => {
+	await using f = await openDelivery();
+	const { id, fixture, click, job } = await storedReview(f, models[1]);
+	const posts: string[] = [];
+	const claim = (enabled: () => boolean) =>
+		claimOfflineSeedancePair(f.db, owner, click, {
+			...fixture,
+			send: {
+				enabled,
+				respond(body) {
+					posts.push(body);
+					return new Response();
+				},
+			},
+		});
+	let reads = 0;
+	fixture.now = () => {
+		reads++;
+		return now;
+	};
+	// Disable only at entry, then only after insertion on the second clock read.
+	expect(await claim(() => reads > 0)).toBeNull();
+	expect(await job()).toBeUndefined();
+	reads = 0;
+	expect(await claim(() => reads < 2)).toBeNull();
+	expect(await job()).toBeUndefined();
+	fixture.now = () => now;
+	const until = now + 30_000;
+	await f.db.use((db) =>
+		db.run(sql`UPDATE provider_gate SET submit_after=${until} WHERE provider='toapis'`),
+	);
+	expect(await claim(() => true)).toEqual({ jobId: id, replay: false });
+	expect(await job()).toMatchObject({
+		state: "rejected",
+		skipped: "cooldown",
+		rejection: null,
+		retry_at: until,
+	});
+	expect(await claim(() => true)).toEqual({ jobId: id, replay: true });
+	expect(posts).toBeEmpty();
+	expect(await f.db.use((db) => db.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
+});
+
+const withdrawal: Partial<Record<string, string>> = {
+	listing: "UPDATE provider_inventory SET models='[]';",
+	key: "UPDATE provider_credential SET ciphertext='damaged' WHERE provider='toapis';",
+	signer: "UPDATE image_review_key SET secret=lower(hex(randomblob(32)));",
+	agreement: "UPDATE image_job SET video_terms='[]';",
+};
+test.each([
+	"listing",
+	"key",
+	"signer",
+	"agreement",
+	"issuance",
+	"provider work",
+	"clock",
+	"expired deadline",
+	"evidence",
+] as const)("Mini withdraws its start at handoff (%s)", async (mode) => {
+	await using f = await openDelivery();
+	const { id, fixture, click, job } = await storedReview(f, models[1]);
+	await f.db.use(async (db) => {
+		await db.run(sql`CREATE TEMP TABLE starts(provider TEXT, kind TEXT)`);
+		await db.run(
+			sql.raw(`CREATE TEMP TRIGGER withdraw AFTER INSERT ON provider_start BEGIN
+				INSERT INTO starts VALUES (NEW.provider, NEW.kind);
+				${withdrawal[mode] ?? ""}
+			END`),
+		);
+	});
+	const posts: string[] = [];
+	let issuing = true;
+	let working = true;
+	let reads = 0;
+	const trial = {
+		...fixture,
+		enabled: () => issuing,
+		send: {
+			enabled: () => working,
+			respond(body: string) {
+				posts.push(body);
+				return new Response();
+			},
+		},
+		now: () => {
+			// Claim, claim commit, gate, handoff check, final clock before transport.
+			reads++;
+			if (mode === "clock" && reads === 4) return now + 1;
+			if (reads === 5) {
+				if (mode === "expired deadline") return now + submitTimeoutMs;
+				if (mode === "issuance") issuing = false;
+				if (mode === "provider work") working = false;
+				if (mode === "evidence") trial.rows = { ...derivedVideoRows, row: () => undefined };
+			}
+			return now;
+		},
+	};
+	const claim = () => claimOfflineSeedancePair(f.db, owner, click, trial);
+	expect(await claim()).toEqual({ jobId: id, replay: false });
+	expect(await f.db.use((db) => db.all(sql`SELECT * FROM starts`))).toEqual([
+		{ provider: "toapis", kind: "submit" },
+	]);
+	expect(posts).toBeEmpty();
+	expect(await job()).toMatchObject({
+		state: "rejected",
+		skipped: "interrupted",
+		dispatch_started_at: now,
+	});
+	expect(await f.db.use((db) => db.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
+	if (mode === "signer" || mode === "agreement") expect(await claim()).toBeNull();
+	else expect(await claim()).toEqual({ jobId: id, replay: true });
 });

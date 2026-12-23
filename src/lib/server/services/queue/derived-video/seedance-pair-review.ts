@@ -158,6 +158,7 @@ function terms(
 	);
 	const signed = signature(sign, id, digest, owner, live);
 	return {
+		body,
 		profile,
 		stored,
 		revision: listing.revision,
@@ -188,6 +189,11 @@ export function reviewSeedanceTextPair(live: DerivedVideoRequest, context: Conte
 }
 
 export function issueSeedanceTextPair(live: DerivedVideoRequest, context: Context) {
+	return prepareSeedanceTextPair(live, context)?.job ?? null;
+}
+
+// Keep the wire body in memory, separate from the durable agreement.
+export function prepareSeedanceTextPair(live: DerivedVideoRequest, context: Context) {
 	if (!validTime(context.now)) return null;
 	const { sign, now } = context;
 	const click = seedancePairAcceptance(sign, context.owner, live);
@@ -211,5 +217,8 @@ export function issueSeedanceTextPair(live: DerivedVideoRequest, context: Contex
 		created_at: now,
 	};
 	const seal = sealSharedJob(sign, agreement, stored, "shared-pair-claim-v1");
-	return { ...agreement, contract: JSON.stringify({ ...stored, seal }) };
+	return {
+		body: current.body,
+		job: { ...agreement, contract: JSON.stringify({ ...stored, seal }) },
+	};
 }
