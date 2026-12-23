@@ -82,6 +82,8 @@ test("two named subjects survive a removal, queue once with a video and reopen o
 		await page.getByRole("textbox", { name: "Ending frame", exact: true }).fill(frame("end"));
 		const review = page.getByRole("button", { name: "Review request" });
 		await expect(review).toBeEnabled();
+		await field.fill("A parcel changes hands");
+		await expect(missing).toHaveText("");
 
 		const addImage = page.getByRole("button", { name: "Add image subject" });
 		const addVideo = page.getByRole("button", { name: "Add video subject" });
@@ -101,7 +103,7 @@ test("two named subjects survive a removal, queue once with a video and reopen o
 		await addVideo.press("Enter");
 		await expect(video(3)).toBeFocused();
 		await expect(video(3)).toHaveAccessibleDescription(
-			/Add one public http:.* Kling limits video subjects to kling-video-o3 and later models.* Poyo\.ai's manual lists them for Kling 3\.0 Standard, and nobody has confirmed that it accepts them/,
+			/Add one public link starting with lowercase http:.* Kling limits video subjects to kling-video-o3 and later models.* Poyo\.ai's manual lists them for Kling 3\.0 Standard, and nobody has confirmed that it accepts them/,
 		);
 		await expect(addImage).toBeDisabled();
 		await expect(addVideo).toBeDisabled();
@@ -112,6 +114,9 @@ test("two named subjects survive a removal, queue once with a video and reopen o
 		await expect(status.filter({ hasText: "@element_1 removed." })).toBeVisible();
 		await page.getByRole("button", { name: "Remove @element_3" }).press("Enter");
 		await expect(addImage).toBeFocused();
+		// A tag may be written before the subject that will take it.
+		await field.fill(prompt);
+		await expect(missing).toContainText("@element_4: no subject has this tag.");
 		await addVideo.press("Enter");
 		await expect(video(4)).toBeFocused();
 		await expect(missing).toHaveText("");
@@ -246,12 +251,17 @@ test("two named subjects survive a removal, queue once with a video and reopen o
 	}
 });
 
-test("a frame link keeps its own rules, and a shipped model leaves the subjects behind", async ({
+test("links keep their rules, and neither a shipped model nor Run again rebinds a tag", async ({
 	page,
 }) => {
 	page.setDefaultTimeout(8_000);
+	test.setTimeout(60_000);
 	const directory = await createOwnerDirectory();
-	const provider = startProviderFixtures(async () => null);
+	const provider = startProviderFixtures(async (_, path) => {
+		if (path !== "/poyo/submit" && path !== `/poyo/status/${task}`) return null;
+		const status = path === "/poyo/submit" ? "not_started" : "failed";
+		return Response.json({ code: 200, data: { task_id: task, status } });
+	});
 	const studio = await startStudio(directory, "0", false, provider.env);
 	try {
 		const { origin } = studio.origin;
@@ -264,15 +274,37 @@ test("a frame link keeps its own rules, and a shipped model leaves the subjects 
 			await page.getByRole("radio", { name: "First and last frame" }).check();
 		};
 		await chooseKling();
-		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("@element_1 waves");
-		await page
-			.getByRole("textbox", { name: "Starting frame", exact: true })
-			.fill(frame("start").replace("https", "HTTPS"));
-		await page.getByRole("textbox", { name: "Ending frame", exact: true }).fill(frame("end"));
 		const addVideo = page.getByRole("button", { name: "Add video subject" });
 		await addVideo.press("Enter");
 		const video = page.getByRole("textbox", { name: "@element_1 video link" });
 		const review = page.getByRole("button", { name: "Review request" });
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("@element_1在跑步, @element_1 waves");
+		await expect(page.locator("#subjects-missing")).toHaveText("");
+		// Frames nobody filled in yet hold Review without an error.
+		const note = page.locator("#frames-error");
+		const colour = (locator: Locator) => locator.evaluate((node) => getComputedStyle(node).color);
+		const muted = await colour(page.locator("#subjects-help"));
+		await expect(note).toHaveText("Subjects need public links for both frames.");
+		expect(await colour(note)).toBe(muted);
+		await video.fill(cast("walk.mp4"));
+		await expect(review).toBeDisabled();
+		await page
+			.getByRole("textbox", { name: "Starting frame", exact: true })
+			.fill("ftp://frames.example.com/start.png");
+		await expect(note).toContainText("Replace any attached frame file.");
+		expect(await colour(note)).not.toBe(muted);
+		// Each wrong subject link says what to change.
+		await video.fill(cast("walk.mp4").replace("https", "HTTPS"));
+		await expect(video).toHaveAccessibleDescription(/starting with lowercase http:/);
+		await video.fill(cast("x".repeat(8200)));
+		await expect(video).toHaveAccessibleDescription(/Shorten each link to 8,192 characters/);
+		await video.fill("");
+		await page
+			.getByRole("textbox", { name: "Starting frame", exact: true })
+			.fill(frame("start").replace("https", "HTTPS"));
+		await page.getByRole("textbox", { name: "Ending frame", exact: true }).fill(frame("end"));
 		await expect(review).toHaveAttribute("aria-describedby", /element_1-error/);
 		await video.fill(cast("walk.mp4"));
 		await expect(page.locator("#frames-error")).toHaveText("");
@@ -290,7 +322,34 @@ test("a frame link keeps its own rules, and a shipped model leaves the subjects 
 		// The prompt kept its tag, so the numbers go on.
 		await chooseKling();
 		await addVideo.press("Enter");
-		await expect(page.getByRole("textbox", { name: "@element_2 video link" })).toBeFocused();
+		const second = page.getByRole("textbox", { name: "@element_2 video link" });
+		await expect(second).toBeFocused();
+		await second.fill(cast("walk.mp4"));
+		const field = page.getByRole("textbox", { name: "Prompt", exact: true });
+		await field.fill("@element_2 waves");
+		await page.getByRole("textbox", { name: "Starting frame", exact: true }).fill(frame("start"));
+		await page.getByRole("textbox", { name: "Ending frame", exact: true }).fill(frame("end"));
+		await review.press("Enter");
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeVisible();
+		for (const box of await page.locator("#queue-terms").getByRole("checkbox").all())
+			await box.press("Space");
+		await queue.press("Enter");
+		await viewQueuedJob(page);
+		// Run again restores the prompt without its subjects. The old tag never names a new one.
+		await page
+			.getByRole("link", { name: "Run again", exact: true })
+			.press("Enter", { timeout: 25_000 });
+		await expect(field).toHaveValue("@element_2 waves");
+		const missing = page.locator("#subjects-missing");
+		await expect(missing).toContainText("@element_2: no subject has this tag.");
+		for (const number of [3, 4]) {
+			await addVideo.press("Enter");
+			await expect(
+				page.getByRole("textbox", { name: `@element_${number} video link` }),
+			).toBeFocused();
+		}
+		await expect(missing).toContainText("@element_2: no subject has this tag.");
 	} finally {
 		await studio.stop();
 		await provider.stop();

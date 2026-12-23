@@ -1,5 +1,5 @@
 import { isPublicReferenceUrl } from "../image-studio/file-edit";
-import { klingLink } from "./kling-references";
+import { klingLinkProblem } from "./kling-references";
 import { maxLinkLength } from "./poyo-references";
 
 /** A Kling 3.0 Standard pair's subject: 2–4 image links or one video link, under a lasting name. */
@@ -15,34 +15,35 @@ export const maxDescription = 100;
 
 /**
  * The next number, after the last one used. It never goes back, so a removed subject's tag cannot
- * come to mean another one. `@element_1` also reads as the start of `@element_12`, so both are
- * never in use together.
+ * come to mean another one. The first subject also starts after every tag the prompt already has,
+ * such as one Run again restored. `@element_1` also reads as the start of `@element_12`, so both
+ * are never in use together.
  */
-export function nextSubject(last: number, subjects: readonly { name: string }[]) {
-	let next = last + 1;
+export function nextSubject(last: number, subjects: readonly { name: string }[], prompt: string) {
+	let next = last;
+	// Nine digits stay far below the longest name. No draft counts up to a longer tag.
+	if (!subjects[0])
+		for (const [, tag] of prompt.matchAll(/@element_(\d{1,9})/g)) next = Math.max(next, +tag);
 	// Every number in use is lower, so only its name can start the new one.
-	while (subjects.some(({ name }) => `element_${next}`.startsWith(name))) next++;
+	do next++;
+	while (subjects.some(({ name }) => `element_${next}`.startsWith(name)));
 	return next;
 }
 
-/** The prompt's whole tags that name no subject, so `@element_1foo` is not `@element_1`. */
+/**
+ * The prompt's whole tags that name no subject, so `@element_1foo` is not `@element_1`. Other
+ * scripts write no space after a tag, so it ends at the first character no name can have.
+ */
 export const missingSubjects = (prompt: string, subjects: readonly { name: string }[]) =>
-	[...new Set(prompt.match(/@element_[\p{L}\p{N}_]+/gu))].filter(
+	[...new Set(prompt.match(/@element_\w+/g))].filter(
 		(tag) => !subjects.some(({ name }) => tag === `@${name}`),
 	);
 
-// The same check as at Queue: public, never an upload's placeholder, and valid Unicode. A frame's
-// link keeps the rules it has without subjects, so only a placeholder is refused beside them.
-const publicLink = (url: string) =>
-	klingLink(url) && isPublicReferenceUrl(url) && url.isWellFormed();
-
 /**
  * Why each named subject's links cannot be sent yet, its description under `<name>-text`, and
- * `frames` when a frame is no public link.
+ * `frames` when a frame is no public link: `empty` while nothing wrong was entered.
  */
-export type SubjectProblems = Partial<
-	Record<string, "views" | "link" | "clip" | "repeat" | "description" | "frames">
->;
+export type SubjectProblems = Partial<Record<string, string>>;
 
 /**
  * Every problem at once, so each subject explains itself. The subjects are trimmed, and the two
@@ -51,13 +52,22 @@ export type SubjectProblems = Partial<
 export function subjectProblems(subjects: readonly NamedSubject[], frames: readonly string[]) {
 	const problems: SubjectProblems = {};
 	const links = frames.map((url) => url.trim());
-	if (subjects.length && !links.every(isPublicReferenceUrl)) problems.frames = "frames";
+	// A frame's link keeps the rules it has without subjects. Only a placeholder is refused as well.
+	if (subjects[0] && !links.every(isPublicReferenceUrl))
+		problems.frames = links.every((url) => !url || isPublicReferenceUrl(url)) ? "empty" : "frames";
 	const seen = new Set(links);
 	for (const { name, views, clip, description = "" } of subjects) {
 		const sent = views ?? [clip ?? ""];
+		// The same check as at Queue: public, never an upload's placeholder, and valid Unicode.
+		const form = views ? "link" : "clip";
+		const wrong = sent
+			.map((url) =>
+				isPublicReferenceUrl(url) && url.isWellFormed() ? klingLinkProblem(url, form) : form,
+			)
+			.find(Boolean);
 		const repeated = sent.some((url) => seen.size === seen.add(url).size);
 		if (views && (views.length < 2 || views.length > 4)) problems[name] = "views";
-		else if (!sent.every(publicLink)) problems[name] = views ? "link" : "clip";
+		else if (wrong) problems[name] = wrong;
 		else if (repeated) problems[name] = "repeat";
 		if ([...description].length > maxDescription || !description.isWellFormed())
 			problems[`${name}-text`] = "description";

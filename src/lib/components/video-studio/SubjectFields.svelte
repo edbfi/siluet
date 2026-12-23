@@ -11,6 +11,7 @@ import {
 } from "#lib/components/studio/request-styles.ts";
 import * as style from "#lib/components/studio/review-styles.ts";
 import {
+	maxSubjects,
 	missingSubjects,
 	type NamedSubject,
 	type SubjectProblems,
@@ -112,14 +113,19 @@ function remove(index: number) {
 			type="button"
 			id={`add-${kind}`}
 			class={referenceAction}
-			disabled={subjects.length > 2}
+			disabled={subjects.length >= maxSubjects}
 			onclick={() => add(kind === "image" ? { views: [] } : { clip: "" })}
 		>
 			Add {kind} subject
 		</button>
 	{/each}
 	<p class={style.note} role="status">{status}</p>
-	<p class={requestError} id="frames-error" role="status">
+	<!-- A frame nobody filled in yet is no error, though it holds Review. -->
+	<p
+		class={problems.frames === "empty" ? style.note : requestError}
+		id="frames-error"
+		role="status"
+	>
 		{explain("frames")}
 	</p>
 	<p class={style.note} id="subjects-missing" role="status">

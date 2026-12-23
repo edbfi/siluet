@@ -184,10 +184,10 @@ let soundCount = $state(0);
 // The first list holds the optional start. Each subsequent list holds one subject's ordered views.
 let groups = $state<string[][]>([[]]);
 let subjects = $state<NamedSubject[]>([]);
-// Another model keeps the prompt and its tags, so the numbers go on. Run again starts over.
+// Another model keeps the prompt and its tags, so the numbers go on.
 let lastSubject = 0;
 function nextName() {
-	lastSubject = nextSubject(lastSubject, subjects);
+	lastSubject = nextSubject(lastSubject, subjects, draft.prompt);
 	return `element_${lastSubject}`;
 }
 // A shipped model never clears them, so only a row that takes subjects reads them.
@@ -599,7 +599,6 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		reviewOnly = null;
 		extensionSelected = !!saved?.extension;
 		requestedTotal = saved?.extension?.duration;
-		lastSubject = 0;
 		const controls =
 			saved?.extension ?? (saved && "generation" in saved ? saved.generation : undefined);
 		seedText = controls?.seed?.toString() ?? "";
