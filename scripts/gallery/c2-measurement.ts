@@ -1,11 +1,11 @@
 import { appendFile, readFile } from "node:fs/promises";
+import {
+	c2AutoBudgets,
+	c2AutoCalibration,
+} from "../../src/lib/server/providers/poyo/c2-calibration";
 import { c2Key } from "../../src/lib/server/providers/poyo/c2-qualification";
 import type { C2Case, writeC2Measurement } from "../../tests/fixtures/video/c2-measurement";
-import {
-	c2AutoDigests,
-	c2AutoFixture,
-	c2ProductionRows,
-} from "../../tests/fixtures/video/c2-qualification";
+import { c2ProductionRows } from "../../tests/fixtures/video/c2-qualification";
 import { c2Budgets, c2Calibration, c2ClipDigests } from "./c2-calibration";
 import { report } from "./measure-video-save";
 import { runner, type Scenario } from "./text-frame-measurement";
@@ -32,22 +32,16 @@ if (import.meta.main) {
 	checkC2Measurements((await readFile(passed, "utf8")).split("\n"));
 }
 
-/** New measurements never borrow #259's peaks. The verifier still has its D6 cap. */
+/** Keep the fixed fallback on #259’s ceilings and the expanded row on its own measurements. */
 export function c2MeasurementLimits(scenario: Scenario, auto: boolean) {
-	if (auto) {
-		c2AutoFixture();
-		return {
-			...c2AutoDigests,
-			calibrated: false,
-			budgetBytes: scenario === "verifier" ? 128 * 1024 * 1024 : null,
-		};
-	}
+	const { fixed, qualified } = c2ProductionRows();
+	const calibration = auto ? c2AutoCalibration : c2Calibration;
 	return {
-		heldDigest: c2Calibration.heldDigest,
-		fixtureDigest: c2Calibration.fixtureDigest,
-		admissionDigest: c2ProductionRows().qualified.contract,
+		heldDigest: calibration.heldDigest,
+		fixtureDigest: calibration.fixtureDigest,
+		admissionDigest: (auto ? qualified : fixed).contract,
 		calibrated: true,
-		budgetBytes: c2Budgets(c2Calibration)[scenario],
+		budgetBytes: (auto ? c2AutoBudgets() : c2Budgets(c2Calibration))[scenario],
 	};
 }
 
@@ -74,7 +68,7 @@ export async function reportC2(
 		fixture.audioSamples !== Math.ceil((seconds * 48_000) / frameLength) + 17
 	)
 		throw new Error("C2 measurement fixture missed its required bounds.");
-	const limits = c2MeasurementLimits(scenario, !!process.env.SILUET_C2_AUTO_BUILD);
+	const limits = c2MeasurementLimits(scenario, !process.env.SILUET_C2_FIXED_BUILD);
 	const { budgetBytes } = limits;
 	await report(
 		`GALLERY-C2 ${JSON.stringify({
@@ -89,7 +83,7 @@ export async function reportC2(
 			peakBytes,
 		})}`,
 	);
-	if (budgetBytes !== null && peakBytes > budgetBytes)
+	if (peakBytes > budgetBytes)
 		throw new Error(`C2 ${scenario} exceeded the ${budgetBytes}-byte ceiling.`);
 	if (passed) await appendFile(passed, `${scenario}/${fixture.kind}\n`);
 }

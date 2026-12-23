@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
 	klingElementEvidence,
 	klingSchema as klingImageSchema,
@@ -7,7 +8,7 @@ import { namedEvidenceFor } from "../../src/lib/server/providers/poyo/catalog/im
 import { klingSubjectPins } from "../../src/lib/server/providers/poyo/catalog/video/kling30-subjects";
 import { frameAutoEvidence, withFrameAuto } from "./providers/poyo/frame-auto";
 import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
-import { guidesMatch, textAutoEvidence } from "./providers/poyo/text-auto";
+import { c2AutoEvidence, guidesMatch, textAutoEvidence } from "./providers/poyo/text-auto";
 
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
@@ -16,10 +17,14 @@ import { guidesMatch, textAutoEvidence } from "./providers/poyo/text-auto";
 import { c2Evidence } from "../../src/lib/server/providers/poyo/c2-evidence";
 import {
 	type C2Qualification,
+	c2AutoSchemas,
 	c2Key,
 	c2Projection,
 } from "../../src/lib/server/providers/poyo/c2-qualification";
-import type { FrameRecords } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
+import type {
+	FrameBound,
+	FrameRecords,
+} from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import { firstFrameFramingFor } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { fluxOrMuseImage } from "../../src/lib/server/providers/poyo/catalog/image/flux-muse";
@@ -767,11 +772,41 @@ function videoGuideEvidence(model: string, operation: string) {
 	if (operation === "reference-to-video") return [museSizes, ...museReferences];
 }
 
-const c2 = c2Evidence(
-	pageReviews.pages.find(
-		(page) => page.url === "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
-	)?.sha256 ?? "",
-);
+/** Derive both rows before C2 projection. Retain the fixed 720p control
+ * even though Auto comes first in the provider's ratio list. */
+export function c2AutoRow({
+	row,
+	pages = guidePages,
+	bounds = c2AutoEvidence.bounds,
+	classes = videoQualifiedClasses(),
+	fixed,
+}: {
+	row: DerivedRow | undefined;
+	pages?: readonly GuidePage[];
+	bounds?: readonly FrameBound[];
+	classes?: readonly string[];
+	fixed?: BuiltQueueRow;
+}) {
+	if (
+		!row?.textAuto ||
+		row.model !== c2Key.model ||
+		row.route !== c2Key.route ||
+		!row.catalog ||
+		!guidesMatch(c2AutoEvidence.guides, pages) ||
+		!isDeepStrictEqual(bounds, c2AutoEvidence.bounds)
+	)
+		return;
+	if (!c2AutoSchemas(rowSchemas(row))) return;
+	const base = fixed ?? buildQueueRow(row, c2Key.operation, undefined, classes, true);
+	const expanded = buildQueueRow(row, c2Key.operation, { bounds }, classes, true);
+	if (typeof base === "string" || typeof expanded === "string") return;
+	const { contract: _, ...descriptor } = expanded;
+	const contract = { ...descriptor, fields: base.fields };
+	return shippedRow({
+		...contract,
+		contract: sha256(canonicalJson({ contract, evidence: c2AutoEvidence })),
+	}) as VideoQueueRow;
+}
 
 type QueueRowOptions = {
 	readonly pages?: readonly GuidePage[];
@@ -800,7 +835,7 @@ export function queueRow(
 		largest = true,
 		seedanceDigests = seedanceFrameIssuanceDigests,
 		textFrameIssuers = g14cTextFrameIssuers,
-		qualification = c2,
+		qualification,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
 	if (
@@ -890,23 +925,32 @@ export function queueRow(
 		)
 			return candidate;
 	}
-	const base = buildQueueRow(row, operation, records, classes, largest);
-	if (
-		typeof base !== "string" &&
-		largest &&
-		qualification &&
-		row.model === c2Key.model &&
-		operation === c2Key.operation
-	) {
+	const c2 =
+		row.model === c2Key.model && row.route === c2Key.route && operation === c2Key.operation;
+	// Never let an Auto bound enter the original C2 control, even on withdrawal.
+	const base = buildQueueRow(
+		row,
+		operation,
+		c2 ? { ...records, bounds: [] } : records,
+		classes,
+		largest,
+	);
+	if (c2 && largest && qualification !== null && typeof base !== "string") {
+		const manual = pages.find((page) => page.url === c2AutoEvidence.guides[0].url)?.sha256;
+		if (!manual || (qualification && qualification.pins.provider !== manual)) return base;
+		const evidence = qualification ?? c2Evidence(manual);
 		const held = shippedRow(base) as VideoQueueRow;
-		const projected = c2Projection(held, qualification);
-		if (projected !== held)
-			return {
-				...base,
-				fields: projected.fields,
-				cells: projected.cells,
-				contract: projected.contract,
-			};
+		const fixed = c2Projection(held, evidence);
+		if (fixed === held) return base;
+		const expanded = c2AutoRow({ row, pages, classes, fixed: base, bounds: records?.bounds });
+		const candidate = expanded && c2Projection(expanded, evidence);
+		const projected = candidate && candidate !== expanded ? candidate : fixed;
+		return {
+			...base,
+			fields: projected.fields,
+			cells: projected.cells,
+			contract: projected.contract,
+		};
 	}
 	return base;
 }

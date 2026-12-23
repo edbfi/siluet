@@ -61,6 +61,7 @@ import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-
 import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
 import {
 	type C2Qualification,
+	c2AutoSchemas,
 	c2BodyMatches,
 	c2Key,
 	c2Selection,
@@ -138,9 +139,14 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const base = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
 	if (!base || !schemas || !sameQueueKey(base.key, live.key)) return null;
-	const selection = sameQueueKey(live.key, c2Key)
-		? c2Selection(base, rows.c2, live.draft.options.resolution)
-		: { row: base };
+	const c2 = sameQueueKey(live.key, c2Key);
+	if (
+		c2 &&
+		base.cells?.offered.some((cell) => cell.aspect_ratio === "auto") &&
+		!c2AutoSchemas(schemas)
+	)
+		return null;
+	const selection = c2 ? c2Selection(base, rows.c2, live.draft.options.resolution) : { row: base };
 	if (!selection) return null;
 	const { row, scope } = selection;
 	const validated = validateDerivedVideoDraft(row, live.draft);

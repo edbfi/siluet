@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
+import { c2Input } from "../../../../src/lib/server/providers/poyo/c2-qualification";
 import { frameBounds } from "../../../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import {
+	c2TextBounds,
 	flashGrid,
 	flashModel,
 	flashTextBounds,
@@ -21,6 +23,17 @@ const modelPage = (slug: string, digest: string) => ({
 	url: `https://poyo.ai/models/${slug}/llms.txt`,
 	sha256: digest,
 });
+
+// Read 2026-12-23. The manual (36–40, 170–189) and model page (20–25, 59–65)
+// list Auto. Infer prompt-based selection from BytePlus's 2.5 column (506–570).
+export const c2AutoEvidence = {
+	guides: [
+		manual("seedance-2.5", "33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946"),
+		modelPage("seedance-2-5", "de4e7d0415c404db21eb1753e1faee18a9aad8f4d22a9d886f363a3117f76a22"),
+		flashGrid,
+	],
+	bounds: c2TextBounds,
+};
 
 // Standard (read 2026-12-23) shares Fast’s input schema, manual (38–65,
 // 298–309) and model page (20–25, 82–88). Each has its own bounds and issuance.
@@ -97,7 +110,8 @@ export function textAutoEvidence(model: string, operation: string) {
 }
 
 export function textAutoBound({ model, api, apiSchema, evidence, sources }: BoundSchemas) {
-	const auto = autos.get(model);
+	// C2 also checks these inputs at projection. Its fixed issuer never binds Auto.
+	const auto = model === "seedance-2.5" ? { input: c2Input, ...c2AutoEvidence } : autos.get(model);
 	return (
 		auto !== undefined &&
 		api?.input === auto.input &&

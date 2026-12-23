@@ -308,6 +308,8 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 		}
 		expect(provider.requests).toHaveLength(outbound);
 		if (c2Build) {
+			await expect(editor.ratio("auto")).toBeDisabled();
+		} else {
 			await page.goto(`${origin}/video?model=poyo:seedance-2.5`);
 			await editor.settings("1080p");
 			await editor.ratio("auto").check();
@@ -335,6 +337,17 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 			await editor.blocked("auto");
 			await editor.ratio("16:9").check();
 			await expect(editor.tier).toBeEnabled();
+
+			// A saved Auto choice cannot restore a withdrawn setting.
+			await studio.stop();
+			studio = undefined;
+			studio = await startStudio(directory, port, false, env, heldBuild);
+			await page.goto(`${origin}/jobs/${jobId}`);
+			await page.locator(`#job-${jobId}`).getByRole("link", { name: "Run again" }).click();
+			await editor.settings("720p", "21:9");
+			await expect(editor.ratio("auto")).toBeDisabled();
+			await expect(page.getByText("Some options changed back to their defaults.")).toBeVisible();
+			expect(submissions).toHaveLength(drafts.length + 1);
 		}
 	} finally {
 		await studio?.stop();

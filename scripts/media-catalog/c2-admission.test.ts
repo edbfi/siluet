@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	c2AutoAdmission,
 	c2Candidate,
 	c2Issuers,
 	c2Key,
@@ -22,7 +23,7 @@ import {
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { videoQueueRowFor as composer } from "../../src/lib/shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
-import { c2ProductionRows } from "../../tests/fixtures/video/c2-qualification";
+import { c2AutoFixture, c2ProductionRows } from "../../tests/fixtures/video/c2-qualification";
 import { type CoverageItem, contractOptions, coverage, sameKey } from "./coverage";
 import { deriveRows } from "./derive";
 import { committedBaseline } from "./drift";
@@ -34,7 +35,7 @@ const refreshedPins = {
 };
 
 test("the Runware refresh preserves prior rows for Save and issues new claims on the latest digest", () => {
-	const { held, qualified } = c2ProductionRows();
+	const { held, fixed } = c2ProductionRows();
 	const current = derivedVideoRows.c2;
 	if (!current) throw Error("Missing live C2 evidence");
 	for (const issuance of [
@@ -56,14 +57,18 @@ test("the Runware refresh preserves prior rows for Save and issues new claims on
 	];
 	for (const { host, digest } of retired) {
 		const pins = { ...check.c2.pins, host };
-		expect(c2Candidate(held, pins)).toEqual({ ...qualified, contract: digest });
+		expect(c2Candidate(held, pins)).toEqual({ ...fixed, contract: digest });
 		expect(c2Projection(held, { ...current, pins })).toBe(held);
 	}
 	const issuer = (digest: string) => ({ digest, profile: c2Profile }) as const;
 	const refreshed = issuer(reissue.admissionRowSha256);
-	expect(qualified.contract).toBe(refreshed.digest);
-	expect(c2Issuers).toEqual([...retired.map(({ digest }) => issuer(digest)), refreshed]);
-	expect(current.issuers).toEqual([refreshed]);
+	expect(fixed.contract).toBe(refreshed.digest);
+	expect(c2Issuers).toEqual([
+		...retired.map(({ digest }) => issuer(digest)),
+		refreshed,
+		c2AutoAdmission,
+	]);
+	expect(current.issuers).toEqual([c2AutoAdmission, refreshed]);
 });
 
 test("the shipped C2 default and Queue use the exact sampled body and regenerated admission digest", () => {
@@ -94,7 +99,7 @@ test("the shipped C2 default and Queue use the exact sampled body and regenerate
 	expect(held.contract).toBe(check.samplingRowSha256);
 	const current = derivedVideoRows.c2;
 	if (!current) throw Error("Missing live C2 evidence");
-	expect(c2Candidate(held, current.pins)).toEqual(row);
+	expect(c2Candidate(c2AutoFixture().held, current.pins)).toEqual(row);
 	for (const source of Object.keys(current.pins)) {
 		const changed = { ...current, pins: { ...current.pins, [source]: "e".repeat(64) } };
 		expect(resolveDerivedVideo(live, { ...derivedVideoRows, c2: changed })).toBeNull();
@@ -132,7 +137,7 @@ test("C2 uses the drift-watched manual, status, BytePlus 1080p table and Runware
 test("the C2 offer splits just one D11 obligation into one covered setting and 53 pending", () => {
 	const rows = deriveRows();
 	const entries = contractOptions(rows);
-	const { held } = c2ProductionRows();
+	const { held } = c2AutoFixture();
 	const baseline = coverage({
 		rows,
 		contract: entries.map((entry) =>

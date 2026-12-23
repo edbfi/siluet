@@ -21,6 +21,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import {
 	type C2Qualification,
+	c2Admission,
 	c2Candidate,
 	c2Key,
 	c2Profile,
@@ -33,6 +34,7 @@ import december21 from "../../providers/poyo/seedance-2.5-c2.2026-12-21.json";
 import december21Examples from "../../providers/poyo/seedance-2.5-c2.2026-12-21-examples.json";
 import check from "../../providers/poyo/seedance-2.5-c2.check.json";
 import { currentC2 as qualification } from "../../providers/poyo/video-queue";
+import { inClaim } from "../file-edit/in-claim.fixture";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
@@ -46,7 +48,8 @@ import {
 } from "./derived-video";
 import { reviewSigner } from "./review-signature";
 
-const { held, qualified } = c2ProductionRows();
+const { held, fixed, qualified } = c2ProductionRows();
+const fallback = { ...qualification, issuers: [c2Admission] };
 let auto: ReturnType<typeof c2AutoFixture> | undefined;
 const literal = c2Candidate(held, qualification.pins, true);
 if (!literal) throw new Error("Missing C2 literal control.");
@@ -78,9 +81,10 @@ let responseData: Record<string, string>;
 let fileFields: { format?: string | null; content_type?: string | null };
 let downloads: number;
 let media: Uint8Array<ArrayBuffer>;
+let schemaOverride: ReturnType<typeof derivedVideoRows.schemas>;
 let duringPricing: (() => void) | undefined;
 
-async function open(production = false) {
+async function open(production = false, afterWrite?: () => void) {
 	const store = providerStore(db);
 	const jobs = createJobTracking(db, store, {
 		fetch: async (url, init) => {
@@ -120,7 +124,7 @@ async function open(production = false) {
 		},
 	});
 	const queue = await createDerivedVideoQueue(
-		db,
+		afterWrite ? inClaim("run", afterWrite)(db) : db,
 		createVideoAccess(db, store),
 		jobs.dispatchVideo,
 		{
@@ -133,6 +137,7 @@ async function open(production = false) {
 				? undefined
 				: {
 						...derivedVideoRows,
+						schemas: (key) => schemaOverride ?? derivedVideoRows.schemas(key),
 						row(key) {
 							if (removed) return;
 							if (current === qualification) return derivedVideoRows.row(key);
@@ -173,6 +178,7 @@ beforeEach(async () => {
 	media = addC2PrefixSei(c2Hevc());
 	current = qualification;
 	auto = undefined;
+	schemaOverride = undefined;
 	duringPricing = undefined;
 	removed = false;
 	await providerStore(db).save("poyo", "offline-c2-key", now, false, 0);
@@ -388,6 +394,25 @@ test("C2 allows ordinary AVC SDR under the original 30-second limit", async () =
 	expect(item).not.toHaveProperty("colour");
 });
 
+test("losing C2 while Review reads prices issues no token", async () => {
+	duringPricing = () => {
+		current = undefined;
+	};
+	expect(await runtime.queue.review("owner", request())).toMatchObject({ error: "invalid" });
+});
+
+test("losing Auto calibration after the job insert rolls back even a fixed choice on that row", async () => {
+	await runtime.close();
+	db = await openRuntimeInstallation(directory);
+	runtime = await open(false, () => {
+		current = fallback;
+	});
+	const { click } = await review();
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(posts).toBeEmpty();
+	expect(await imageJobStore(db).list()).toBeEmpty();
+});
+
 test("C2 checks current evidence again inside first claim and requires the original credential", async () => {
 	const { click } = await review();
 	duringPricing = () => {
@@ -514,12 +539,12 @@ test.each([
 	["480p", "112", "992 px per edge and 428,544 px"],
 	["720p", "252", "1,470 px per edge and 927,408 px"],
 ])(
-	"offline C2 Auto signs the inferred %s limits, price and D4 without a HEVC allowance",
+	"C2 Auto signs the inferred %s limits, price and D4 without a HEVC allowance",
 	async (resolution, price, limits) => {
-		auto = c2AutoFixture();
+		current = fallback;
 		const input = { ...draft, options: { ...draft.options, resolution, aspect_ratio: "auto" } };
 		expect(await runtime.queue.review("owner", request(input))).toEqual({ error: "invalid" });
-		current = auto.qualification;
+		current = qualification;
 		const { result, click } = await review(input);
 		expect(result.quote).toMatchObject({ status: "known", perRequest: price });
 		expect(result.wording.framing).toContain(
@@ -533,9 +558,9 @@ test.each([
 		expect(await runtime.queue.submit("owner", { ...click, acknowledgeD4: false })).toMatchObject({
 			error: "invalid",
 		});
-		current = qualification;
+		current = fallback;
 		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
-		current = auto.qualification;
+		current = qualification;
 		feeds = {};
 		const unknown = await review(input);
 		expect(unknown.result.requiresConsent).toBeTrue();
@@ -552,9 +577,7 @@ test.each([
 		]);
 		const [job] = await imageJobStore(db).list();
 		expect(job.save_seconds).toBe(30);
-		expect(
-			contractC2Colour(await reviewSigner(db), job, auto.qualification.issuers),
-		).toBeUndefined();
+		expect(contractC2Colour(await reviewSigner(db), job)).toBeUndefined();
 		expect(job.video_terms).toContain(limits);
 		removed = true;
 		await providerStore(db).remove("poyo");
@@ -563,20 +586,51 @@ test.each([
 	},
 );
 
+test("an expanded C2 claim still requires both exact input schemas", async () => {
+	const input = {
+		...draft,
+		options: { ...draft.options, resolution: "720p", aspect_ratio: "auto" },
+	};
+	const { click } = await review(input);
+	const original = derivedVideoRows.schemas(c2Key);
+	if (!original?.rest) throw Error("Missing C2 schemas");
+	for (const source of ["catalog", "rest"] as const) {
+		const entry = original[source];
+		if (!entry) throw Error("Missing C2 schema");
+		for (const changed of [
+			{ ...entry, sha256: "f".repeat(64) },
+			{ ...entry, schema: { ...entry.schema, title: "Changed input" } },
+		]) {
+			schemaOverride = { ...original, [source]: changed };
+			expect(await runtime.queue.review("owner", request(input))).toEqual({ error: "invalid" });
+		}
+	}
+	schemaOverride = undefined;
+	duringPricing = () => {
+		schemaOverride = { ...original, rest: null };
+	};
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(posts).toBeEmpty();
+	expect(await imageJobStore(db).list()).toBeEmpty();
+});
+
 test("C2 refuses an expanded approval after fallback and keeps the original fixed choice", async () => {
-	auto = c2AutoFixture();
+	current = fallback;
 	const original = await review();
-	current = auto.qualification;
+	current = qualification;
 	const candidate = await review();
 	expect(candidate.result.wording).toEqual(original.result.wording);
 	expect(candidate.result.preview).toEqual(original.result.preview);
 	expect(candidate.result.quote).toEqual(original.result.quote);
 	duringPricing = () => {
-		current = qualification;
+		current = fallback;
 	};
 	expect(await runtime.queue.submit("owner", candidate.click)).toMatchObject({ error: "stale" });
 	expect(posts).toBeEmpty();
 	expect(await runtime.queue.submit("owner", original.click)).toHaveProperty("jobId");
+	const [job] = await imageJobStore(db).list();
+	expect(JSON.parse(job.contract ?? "{}").rowDigest).toBe(fixed.contract);
+	expect(contractC2Colour(await reviewSigner(db), job)).toBe("bt709");
 	expect(posts).toEqual([
 		JSON.stringify({
 			model: "seedance-2.5",
