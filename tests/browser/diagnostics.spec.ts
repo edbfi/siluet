@@ -170,6 +170,9 @@ test("the built log pages older and newer, keeps filters in history and opens sa
 		}
 		await trigger.press("Enter");
 		await expect(details).toHaveCount(0);
+		await expect(trigger).toHaveAttribute("aria-expanded", "false");
+		await expect(trigger).toHaveAttribute("data-state", "closed");
+		await expect(trigger).toBeFocused();
 
 		await page.emulateMedia({ colorScheme: "light" });
 		await page.reload();
