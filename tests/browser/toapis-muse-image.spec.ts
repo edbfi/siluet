@@ -4,7 +4,7 @@ import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
 import { markedFile } from "../fixtures/local-image";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import { editedImagePath, editedPng, signedReference } from "../fixtures/reference-edit";
-import { chooseUrl, prompt, uploadConsent, withEditStudio } from "./edit-studio-fixture";
+import { chooseUrl, jpeg, prompt, uploadConsent, withEditStudio } from "./edit-studio-fixture";
 import { installMuseTask } from "./muse-fixture";
 import { ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
@@ -173,3 +173,90 @@ for (const operation of ["text-to-image", "reference-image-edit"] as const) {
 		);
 	});
 }
+
+test("ToAPIs Muse Image 2 signs Auto and restores it as an explicit choice after refusal", async ({
+	page,
+}) => {
+	await withEditStudio(
+		page,
+		"toapis",
+		"rejected",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${successor}`);
+			const size = page.getByLabel("Size", { exact: true });
+			const resolution = page.getByLabel("Resolution", { exact: true });
+			const field = page.getByRole("textbox", { name: "Prompt", exact: true });
+			const review = page.getByRole("region", { name: "Review request" });
+			const open = review.getByRole("button", { name: "Review request" });
+			const consent = review.getByLabel("I accept the unknown cost of this request.");
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			const note = review.getByText(/With Auto, ToAPIs may choose the shape even with references/);
+			await field.fill(prompt);
+			await size.selectOption("auto");
+			await open.click();
+			await expect(review.getByRole("tab", { name: "Outgoing request" })).toHaveAttribute(
+				"aria-selected",
+				"false",
+			);
+			await expect(note).toBeVisible();
+			await expect(review.getByText("Requested size Auto. Billing tier 2K.")).toBeVisible();
+			await consent.check();
+			await size.selectOption("1:1");
+			await open.click();
+			await expect(note).toHaveCount(0);
+			await expect(consent).not.toBeChecked();
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await field.fill(prompt);
+			await chooseUrl(page, 1, signedReference);
+			await size.selectOption("auto");
+			await resolution.selectOption("1K");
+			await expect(size).toHaveValue("auto");
+			await open.click();
+			await expect(note).toBeVisible();
+			await expect(review.getByText("Requested size Auto. Billing tier 1K.")).toBeVisible();
+			await consent.check();
+			await queue.click();
+			await viewQueuedJob(page);
+			await page.getByRole("link", { name: "Run again", exact: true }).click();
+			await expect(
+				page.getByText("Attach the files or links again.", { exact: false }),
+			).toBeVisible();
+			await expect(size).toHaveValue("auto");
+			await expect(resolution).toHaveValue("1K");
+			await page
+				.getByLabel("Reference image 1", { exact: true })
+				.setInputFiles(await jpeg(300, 400, true));
+			const match = page.getByRole("button", { name: /^Use 3:4, closest/ });
+			await expect(match).toBeVisible();
+			await expect(size).toHaveValue("auto");
+			await open.click();
+			await expect(consent).not.toBeChecked();
+			await expect(uploadConsent(page)).not.toBeChecked();
+			await consent.check();
+			await uploadConsent(page).check();
+			await match.click();
+			await expect(size).toHaveValue("3:4");
+			await expect(resolution).toHaveValue("1K");
+			await open.click();
+			await expect(consent).not.toBeChecked();
+			await expect(uploadConsent(page)).not.toBeChecked();
+			await expect(queue).toBeDisabled();
+			expect(fixtures.uploads).toEqual([]);
+			expect(fixtures.submissions).toEqual([
+				{
+					model: successor,
+					prompt,
+					resolution: "1K",
+					size: "auto",
+					n: 1,
+					disable_nsfw: false,
+					image_urls: [signedReference],
+				},
+			]);
+		},
+		undefined,
+		models,
+		{ provider: { taskModel: successor } },
+	);
+});

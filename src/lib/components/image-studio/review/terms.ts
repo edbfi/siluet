@@ -49,6 +49,7 @@ export function hasDisclosure(
 			JSON.stringify(wording) !== JSON.stringify(bound))
 	)
 		return false;
+	const muse = catalogRow.key.provider === "toapis" && catalogRow.key.model === "muse-image-2";
 	const search =
 		seedreamSearchWire in input.draft.options &&
 		input.draft.options[seedreamSearchWire] === "web_search";
@@ -58,7 +59,7 @@ export function hasDisclosure(
 		wording.thinking !== bound?.thinking ||
 		wording.safety !== bound?.safety ||
 		(bound?.safety && JSON.stringify(wording.d4) !== JSON.stringify(bound.d4)) ||
-		((bound?.output || bound?.thinking || bound?.safety || search) &&
+		((bound?.output || bound?.thinking || bound?.safety || search || muse) &&
 			wording.samePath !== bound?.samePath)
 	)
 		return false;
@@ -72,9 +73,14 @@ export function hasDisclosure(
 		return false;
 	if (
 		(bound?.priceConsent || search) &&
-		(terms.requiresConsent !== true ||
-			terms.quote?.status !== "unknown" ||
-			(search && (terms.quote.advertisedUnitRate || terms.quote.advertisedSecondRate)) ||
+		(terms.quote?.status !== "unknown" ||
+			(search && (terms.quote.advertisedUnitRate || terms.quote.advertisedSecondRate)))
+	)
+		return false;
+	if (
+		(bound?.priceConsent || search || muse) &&
+		(!terms.quote ||
+			terms.requiresConsent !== (!!input.files || terms.quote.status === "unknown") ||
 			wording.priceConsent !== bound?.priceConsent ||
 			!bound?.priceNotes?.length ||
 			JSON.stringify(wording.priceNotes) !== JSON.stringify(bound.priceNotes))

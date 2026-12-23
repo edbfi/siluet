@@ -346,9 +346,14 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			...(edit && { image_urls: links }),
 		};
 
-		test.each(["listed", "absent", "stale"])(
-			"requires consent and checks its own listing at claim (%s)",
-			async (access) => {
+		test.each([
+			["listed", "1K"],
+			["listed", "2K"],
+			["absent", "2K"],
+			["stale", "2K"],
+		] as const)(
+			"Auto requires consent and checks its own listing at claim (%s, %s)",
+			async (access, resolution) => {
 				const { service, snapshot, advance, calls, posts, summary, jobs, prior } = await setup();
 				const row = queueRowFor(operationKey);
 				if (!row) throw Error("Missing Muse Image 2 row");
@@ -356,6 +361,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 					operationKey,
 					draft: {
 						...createDerivedDraft(row, ` ${prompt} `),
+						options: { size: "auto", resolution },
 						...(edit && { references: links.map((url) => ({ kind: "url", url })) }),
 					},
 					count: 1,
@@ -374,6 +380,8 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 					wording: {
 						priceNotes: expect.arrayContaining([
 							expect.stringContaining("per generated image and resolution tier"),
+							`Requested size Auto. Billing tier ${resolution}.`,
+							expect.stringMatching(/Auto.*ToAPIs may choose the shape even with references/),
 						]),
 					},
 				});
@@ -386,6 +394,10 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 					error: "invalid",
 				});
 				expect(await service.submit("owner", { ...click, token: prior.click.token })).toEqual({
+					error: "invalid",
+				});
+				const changed = { ...click.draft, options: { ...click.draft.options, size: "1:1" } };
+				expect(await service.submit("owner", { ...click, draft: changed })).toEqual({
 					error: "invalid",
 				});
 				if (edit) {
@@ -406,7 +418,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				expect(await service.submit("owner", click)).toEqual(claim);
 				expect(await summary()).toMatchObject({ state: "waiting", taskId: task.id });
 				expect(calls).toEqual([`POST ${endpoint}`]);
-				expect(posts).toEqual([body]);
+				expect(posts).toEqual([{ ...body, size: "auto", resolution }]);
 			},
 		);
 
