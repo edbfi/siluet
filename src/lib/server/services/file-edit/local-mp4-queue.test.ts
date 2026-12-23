@@ -896,30 +896,27 @@ test("recovery after an MP4 upload but before submission sends no edit or lookup
 });
 
 test.each([
-	["Standard", undefined, true],
-	["Standard", undefined, false],
-	["Flash", "720P", true],
-	["Flash", "720P", false],
-] as const)(
-	"%s never saves the uploaded source clip as its own edit (%s, returned: %s)",
-	async (_, tier, returned) => {
-		const scheduled = Promise.withResolvers<ImageJob>();
-		const api = await queue(true, { flash: true, schedule: scheduled.resolve });
-		const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, !!tier), tier);
-		const submitted = request(click, "submit");
-		const queued = await api.submit(accepted, submitted);
-		const job = await scheduled.promise;
-		const url = returned
-			? source.replace("sig=private-upload", "sig=again")
-			: "https://files.example.org/edited.mp4";
-		expect(await completeFileJob(db, job, time, url)).toEqual(
-			returned
-				? { library: "unsupported", message: returnedMessage, downloads: 0 }
-				: { library: "saved", message: null, downloads: 1 },
-		);
-		expect(await api.submit(accepted, submitted)).toEqual(queued);
-	},
-);
+	["Standard refuses its uploaded source clip", undefined, true],
+	["Standard saves another clip", undefined, false],
+	["Flash refuses its uploaded source clip", "720P", true],
+	["Flash saves another clip", "720P", false],
+] as const)("%s as the result of an edit", async (_, tier, returned) => {
+	const scheduled = Promise.withResolvers<ImageJob>();
+	const api = await queue(true, { flash: true, schedule: scheduled.resolve });
+	const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, !!tier), tier);
+	const submitted = request(click, "submit");
+	const queued = await api.submit(accepted, submitted);
+	const job = await scheduled.promise;
+	const url = returned
+		? source.replace("sig=private-upload", "sig=again")
+		: "https://files.example.org/edited.mp4";
+	expect(await completeFileJob(db, job, time, url)).toEqual(
+		returned
+			? { library: "unsupported", message: returnedMessage, downloads: 0 }
+			: { library: "saved", message: null, downloads: 1 },
+	);
+	expect(await api.submit(accepted, submitted)).toEqual(queued);
+});
 
 test("a lookup after an uncertain edit refuses the uploaded source as the result", async () => {
 	const scheduled = Promise.withResolvers<ImageJob>();
