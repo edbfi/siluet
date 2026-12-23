@@ -132,7 +132,7 @@ test("after reopening every seeded job replays, with ordinary file claims throug
 	}
 }, 30_000);
 
-test("v15 enforces all six integer bounds and retains the draft copy relationship", async () => {
+test("v16 enforces all six integer bounds and retains the draft copy relationship", async () => {
 	const directory = await createOwnerDirectory();
 	const installation = await openInstallation(directory);
 	try {

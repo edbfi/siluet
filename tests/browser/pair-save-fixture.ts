@@ -188,7 +188,7 @@ export async function checkSave(
 	const paired = settings.return_last_frame;
 	const { openInstallation, markerVersion }: typeof import("../../src/lib/server/db/installation") =
 		await import(resolve(archive, "src/lib/server/db/installation.ts"));
-	expect(markerVersion).toBe(paired ? "p15" : "v15");
+	expect(markerVersion).toBe(paired ? "p16" : "v16");
 	const installation = await openInstallation(directory);
 	try {
 		const sign = await reviewSigner(installation);

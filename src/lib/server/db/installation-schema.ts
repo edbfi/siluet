@@ -12,7 +12,7 @@ import { jobResultSchema } from "./job-result-schema";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=15)
+	version INTEGER NOT NULL CHECK (version=16)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -148,7 +148,7 @@ const schema = [
 	batch_id TEXT,
 	slot INTEGER CHECK(slot BETWEEN 1 AND 5),
 	attempt INTEGER CHECK(attempt BETWEEN 1 AND 4),
-	skipped TEXT,
+	skipped TEXT CHECK(skipped IN ('retry-evidence','cooldown','expired','interrupted','continuation-refused','continuation-unconfirmed')),
 	retry_state TEXT,
 	completion_seen INTEGER NOT NULL DEFAULT 0 CHECK(completion_seen IN (0,1)),
 	transient_failure TEXT CHECK(transient_failure IN ('service_busy','request_rate_limited')),
@@ -168,7 +168,7 @@ const schema = [
 		OR (file_owner IS NOT NULL AND file_phase IN ('waiting','claimed','uploading','uploaded','editing','unsent','upload-unknown','stored','upload-rejected','edit-unknown','edit-recorded'))),
 	file_dispatch_place INTEGER NOT NULL DEFAULT 0 CHECK(file_dispatch_place=0 OR (file_dispatch_place=1 AND file_owner IS NOT NULL)),
 	file_stop TEXT CHECK(file_stop IN
-		('stage-changed','duplicate','expired-link','cooldown','interrupted','destination','unusable','key-changed','cancelled')),
+		('stage-changed','duplicate','expired-link','cooldown','interrupted','destination','unusable','key-changed','cancelled','continuation-refused','continuation-unconfirmed')),
 	save_seconds INTEGER CHECK(save_seconds IS NULL OR (typeof(save_seconds)='integer' AND save_seconds>0 AND (video_terms IS NOT NULL OR business_id IS NOT NULL))),
 	contract TEXT,
 	file_references INTEGER CHECK(typeof(file_references) IN ('integer','null') AND file_references BETWEEN 1 AND ${maxInputPositions}),
@@ -181,6 +181,12 @@ const schema = [
 	uncertain_from INTEGER,
 	uncertain_until INTEGER CHECK((uncertain_from IS NULL) = (uncertain_until IS NULL) AND (uncertain_until IS NULL OR uncertain_until>uncertain_from)),
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
+)`,
+	`CREATE TABLE nano_continuation (
+	job_id TEXT PRIMARY KEY NOT NULL REFERENCES image_job(id),
+	cutoff INTEGER NOT NULL CHECK(typeof(cutoff)='integer' AND cutoff BETWEEN 1 AND 8640000000000000),
+	seal TEXT NOT NULL CHECK(length(seal)=64 AND seal NOT GLOB '*[^0-9a-f]*'),
+	reservation TEXT CHECK(length(reservation)=36)
 )`,
 	...jobResultSchema,
 	galleryOriginalSchema,
@@ -320,7 +326,7 @@ const schema = [
 	`CREATE INDEX image_batch_recent ON image_batch (closed_at) WHERE closed_reason<>'finished'`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
 	`CREATE INDEX image_job_file_dispatch ON image_job (file_owner, provider, created_at) WHERE file_dispatch_place=1`,
-	`INSERT INTO installation_schema VALUES (1,15)`,
+	`INSERT INTO installation_schema VALUES (1,16)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

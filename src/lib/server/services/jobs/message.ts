@@ -14,6 +14,7 @@ import {
 	type ImageJob,
 	type StatusNote,
 } from "../../db/image-job-store";
+import { nanoImage } from "../../db/nano-continuation";
 import type { Rejection } from "../../providers/image-job";
 import { isProductionOriginal, isSharedOriginal } from "../queue/review-signature";
 import type { FileSlotSummary, JobMedia, MediaKind } from "./media";
@@ -274,7 +275,19 @@ export function jobMessage(
 			"This attempt may still cost credits. Check provider history before authorizing another request.";
 		message = message ? `${message} ${warning}` : warning;
 	}
-	if (job.file_stop === "cooldown" && job.retry_at !== null)
+	const reason = job.file_stop ?? job.skipped;
+	if (reason === "continuation-refused" || reason === "continuation-unconfirmed") {
+		message =
+			reason === "continuation-refused"
+				? "ToAPIs declined this follow-up."
+				: "Siluet could not confirm that ToAPIs allows this follow-up.";
+		message += " No generation request was sent.";
+		if (slots.some((slot) => slot.outcome !== "unsent"))
+			message += " Uploads may still cost credits.";
+	} else if (
+		(job.file_stop === "cooldown" || (job.skipped === "cooldown" && nanoImage(job))) &&
+		job.retry_at !== null
+	)
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
 	else if (job.file_stop) message = fileStopMessage(job, media) ?? message;
 	else if (job.skipped === "retry-evidence")

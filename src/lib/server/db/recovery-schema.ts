@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { StudioDatabase } from "./installation";
-export const currentSchema = "5c8392094544efde75ce93f265cf9e337f20f119db6184258b9b4df66dbe6b72";
+export const currentSchema = "bcc8eeb4a0e71b9bd64b1152908ae4e9958bdd42048f7baeef3a0b4cdaa4b8c8";
 
 /** SHA-256 of the installation's non-internal DDL. */
 export async function schemaFingerprint(db: StudioDatabase) {
@@ -20,7 +20,7 @@ export async function verifyInstallationSchema(db: StudioDatabase) {
 		sql`SELECT secret FROM image_review_key WHERE singleton=1`,
 	);
 	if (
-		version?.version !== 15 ||
+		version?.version !== 16 ||
 		typeof key?.secret !== "string" ||
 		key.secret.length !== 64 ||
 		/[^0-9a-f]/.test(key.secret)

@@ -45,6 +45,12 @@ import type { Installation, InstallationTransaction, StudioDatabase } from "./in
 import { sameDelivery } from "./job-delivery";
 import { type ResultObservation, resultLinkStore } from "./job-result-links";
 import { recordRefusal } from "./model-refusal";
+import {
+	beginNanoHistory,
+	changeNanoHistory,
+	nanoBindingPrefix,
+	nanoImage,
+} from "./nano-continuation";
 import { type PairDispatch, pairAllowed, pairReceipt, validPairTime } from "./pair-dispatch";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart, recordQueryHold } from "./provider-gate";
@@ -125,7 +131,14 @@ export type ImageJob = {
 	completion_seen: number;
 	retry_state: "ready" | "watch" | "settlement" | "done" | null;
 	retry_at: number | null;
-	skipped: "retry-evidence" | "cooldown" | "expired" | "interrupted" | null;
+	skipped:
+		| "continuation-refused"
+		| "continuation-unconfirmed"
+		| "retry-evidence"
+		| "cooldown"
+		| "expired"
+		| "interrupted"
+		| null;
 	throttle: number;
 	id: string;
 	provider: ProviderId;
@@ -660,16 +673,21 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						if (!job) return;
 						const closed = sharedClosed(job);
 						if (!closed && isExtensionClaim(job) && !extensionEnabled(installation)) return;
-						// A refused extension acknowledgement follows the same fenced write as
-						// a lost reply. Only an authenticated claim can later recover the task.
-						const result: Submission =
-							!closed &&
-							isExtensionClaim(job) &&
+						// A refused acknowledgement follows the same fenced write as a lost reply.
+						// Never attach an existing ToAPIs task to a continuation, including its parent.
+						const continued = job.binding.startsWith(nanoBindingPrefix);
+						const extension = !closed && isExtensionClaim(job);
+						const ambiguous =
 							submission.kind === "accepted" &&
+							(continued || extension) &&
 							(!isTaskId(submission.taskId) ||
-								!(await permitsExtension(tx, job, "ack", extensionEnabled(installation))))
-								? { kind: "unknown" }
-								: submission;
+								(continued &&
+									(await tx.get(
+										sql`SELECT 1 FROM image_job WHERE provider='toapis' AND task_id=${submission.taskId} AND id<>${id}`,
+									))) ||
+								(extension &&
+									!(await permitsExtension(tx, job, "ack", extensionEnabled(installation)))));
+						const result: Submission = ambiguous ? { kind: "unknown" } : submission;
 						const handoff = fileOwner
 							? sql`file_owner=${fileOwner} AND file_phase='editing'`
 							: sql`file_phase IS NULL`;
@@ -734,6 +752,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					WHERE id=${id} AND dispatch_started_at IS NOT NULL AND submission_recorded_at IS NULL
 						AND ${handoff}
 						AND state IN ('submitting','unknown') AND task_id IS NULL RETURNING *`);
+						if (recorded && taskId && nanoImage(recorded)) await beginNanoHistory(tx, recorded);
 						// A Poyo.ai image permission refusal is kept for the job's key revision.
 						if (
 							recorded &&
@@ -991,6 +1010,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							firstCompletion: false,
 							expiresAt: update.expiresAt,
 						});
+					if (nanoImage(current)) await changeNanoHistory(tx, current, update.expiresAt);
 					return { job: current, armed: false, pending: false, resumed: false, stoppedSet: false };
 				}
 				const recoveredContract =
@@ -1132,6 +1152,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						expiresAt: job.expires_at,
 					});
 				}
+				if (nanoImage(saved)) await changeNanoHistory(tx, saved, update.expiresAt);
 				return {
 					job: saved,
 					armed,

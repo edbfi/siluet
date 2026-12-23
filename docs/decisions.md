@@ -607,6 +607,16 @@ If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-d
 
 **HappyWan pair submissions, 2026-12-21 (council).** The disposable [pair fixture](SPEC-happywan-last-frame.md#contract-and-result) previously checked the submission limit without consuming it. Share starts and cooldowns with ordinary ToAPIs sends in that installation so an uncertain POST or a throttle limits the next request. Keep production dispatch disabled for pairs.
 
+### Nano continuation storage on layout v16
+
+**2026-12-23 (council).** [Continue](SPEC-catalog-engine.md#continue-a-finished-image-on-toapis-nano-banana-21-official) adds an authenticated cutoff per parent and separate unsent reasons for refusal and inability to confirm. All builds share fresh layout v16, including the two-position storage from v15, `original-shared-pair-v1`, Pro contracts and prompt schema v2.
+
+Ordinary installations use `v16`. Before switching, finish paid work in the earlier build, reconcile charges and retrieve results before links expire. Keep that build with its directory. Start in a new empty directory. Recreate disposable fixtures with their matching archive. Never migrate, relabel or clean an earlier directory.
+
+The [HappyWan archives](SPEC-happywan-last-frame.md#capture-and-recovery) use `p16` for manual Refresh and `q16 <commit> <tree> pair-poll-candidate` for polling. The [Seedance Pro archive](SPEC-gallery-sizes.md) uses `s16 <commit> <tree> seedance-pro-candidate`. These supersede the v15 markers. Retain path, permissions and source checks. Trials require the exact marker length and stamp.
+
+Startup and stopped-service recovery refuse incompatible markers before taking the recovery lock or opening the database. Only the ordinary build with a nonempty database and a valid bare UUID or v1 through v15 marker gives the old development schema guidance. Reject any trial marker in the ordinary build and any incompatible marker in a trial with “Studio storage could not be verified”.
+
 ### Image polling window (G13c)
 
 Agreed with the council on 2026-12-01. The initial automatic tracking window was 300 s for ToAPIs and 120 s for Poyo.ai. 300 s is twice Kling Image 4.0's "one 8K image about 2.5 minutes", the same 2× the 600 s video window gives Poyo.ai's "Videos: 90-300 seconds". The decision relied on the ToAPIs guide then describing image queries across models and channels as free. Poyo.ai's documentation was silent, so its window stayed at 120 s pending the owner's decision.
@@ -785,6 +795,10 @@ Decided on 2026-11-22 under the owner's delegation; lands at the start of the ca
 ### Gemini Official image safety settings
 
 **2026-12-20 (council).** The four [G10 image guides](SPEC-catalog-engine.md#deriving-and-validating-rows) give no exact defaults for category settings. Preserve existing requests by omitting the array until a threshold is chosen. Omit an unset method too. This exception to preselecting unresolved defaults avoids inventing provider choices. Siluet requires one category and threshold per entry, unique categories and guide order to give each selection a single signed representation. The guides explicitly make the method optional. Keep the existing D4 flag and disclosures regardless of these choices. How the provider combines them is undocumented.
+
+### Nano Banana 2.1 Official continuation on ToAPIs
+
+**2026-12-23 (council).** Limit [Continue](SPEC-catalog-engine.md#continue-a-finished-image-on-toapis-nano-banana-21-official) to completed jobs from this installation under the original, still-current key. A pasted task ID cannot establish the local job or its approved inputs. Key replacement ends reads even on the same account. Use the image deadline as a conservative local cutoff because ToAPIs gives no conversation lifetime. Check live availability only after claim so replay and refusal stay local. Start with blank prompt and references. Preserve the reviewed shape and tier or require a choice. Use [layout v16](#nano-continuation-storage-on-layout-v16) so concurrent children and restarts remember a tighter continuation deadline without shortening the parent’s access to its image. Keep distinct reasons for unsent requests.
 
 ## D6 · Verify downloaded video structure in TypeScript
 

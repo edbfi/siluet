@@ -26,7 +26,7 @@ export async function checkMixedClaims(
 	expect(jobs).toHaveLength(2);
 	const { openInstallation, markerVersion }: typeof import("../../src/lib/server/db/installation") =
 		await import(resolve(archive, "src/lib/server/db/installation.ts"));
-	expect(markerVersion).toBe("p15");
+	expect(markerVersion).toBe("p16");
 	const installation = await openInstallation(directory);
 	try {
 		// The prior clip and png67 are unrelated Poyo jobs.

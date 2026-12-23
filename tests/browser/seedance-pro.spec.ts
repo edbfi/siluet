@@ -104,20 +104,28 @@ test("the Pro archive requires its own preload, stamp and marker", async ({ page
 				await studio.stop();
 			}
 			const marker = await readFile(join(directory, "installation.id"), "utf8");
-			expect(marker.slice(0, -36)).toBe(`s15 ${stamp}\n`);
+			expect(marker.slice(0, -36)).toBe(`s16 ${stamp}\n`);
 			const own = await storage(archive);
-			const altered = marker.replace(/^s15 ./, marker[4] === "0" ? "s15 1" : "s15 0");
+			const altered = marker.replace(/^s16 ./, marker[4] === "0" ? "s16 1" : "s16 0");
 			const ordinary = await storage(process.cwd());
-			const v15 = `v15\n${marker.slice(-36)}`;
+			const v16 = `v16\n${marker.slice(-36)}`;
 			await expectMarkersRefused(
 				directory,
 				[
 					[marker, ordinary],
 					[altered, own],
-					[`p15\n${marker.slice(-36)}`, own],
-					[v15, own],
+					[marker.replace(/^s16 /, "s15 "), own],
+					[
+						marker
+							.replace(/^s16 /, "q16 ")
+							.replace("seedance-pro-candidate", "pair-poll-candidate"),
+						own,
+					],
+					[`s16\n${marker.slice(-36)}`, own],
+					[`p16\n${marker.slice(-36)}`, own],
+					[v16, own],
 				],
-				[v15, ordinary],
+				[v16, ordinary],
 			);
 			// The pair archive opens only its own directories, so give it a copy in one.
 			const home = await createOwnerDirectory("siluet-pair-");
@@ -126,7 +134,7 @@ test("the Pro archive requires its own preload, stamp and marker", async ({ page
 				await cp(directory, copy, { recursive: true });
 				await chmod(copy, 0o700);
 				const other = await storage(pair);
-				await expectMarkersRefused(copy, [[marker, other]], [`p15\n${marker.slice(-36)}`, other]);
+				await expectMarkersRefused(copy, [[marker, other]], [`p16\n${marker.slice(-36)}`, other]);
 			} finally {
 				await rm(home, { recursive: true, force: true });
 			}

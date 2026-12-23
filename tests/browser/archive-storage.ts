@@ -27,7 +27,7 @@ export const storage = async (archive: string): Promise<Storage> =>
  */
 export async function expectMarkersRefused(
 	directory: string,
-	cases: readonly (readonly [marker: string, build: Storage])[],
+	cases: readonly (readonly [marker: string, build: Storage, message?: string])[],
 	accepted?: readonly [marker: string, build: Storage],
 ) {
 	const path = join(directory, "installation.id");
@@ -39,18 +39,19 @@ export async function expectMarkersRefused(
 	});
 	try {
 		lock.exec("BEGIN EXCLUSIVE");
-		for (const [marker, build] of cases) {
+		for (const [marker, build, message] of cases) {
 			await writeFile(path, marker);
 			const before = await snapshot(directory);
 			for (const mode of ["startup", "recovery"] as const)
 				await expect(build.openInstallation(directory, mode)).rejects.toThrow(
-					"Studio storage could not be verified",
+					message ?? "Studio storage could not be verified",
 				);
 			expect(await snapshot(directory)).toEqual(before);
 		}
 		if (accepted) {
 			await writeFile(path, accepted[0]);
-			await expect(accepted[1].openInstallation(directory)).rejects.toThrow("in use");
+			for (const mode of ["startup", "recovery"] as const)
+				await expect(accepted[1].openInstallation(directory, mode)).rejects.toThrow("in use");
 		}
 	} finally {
 		lock.close();

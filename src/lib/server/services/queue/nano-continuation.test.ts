@@ -1,0 +1,416 @@
+import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { imageJobStore } from "../../db/image-job-store";
+import { nanoParentIn } from "../../db/nano-continuation";
+import { providerStore } from "../../db/provider-store";
+import { createToapisImage } from "../../providers/toapis/image";
+import { queryHolds } from "../jobs/query-holds";
+import { createJobTracking } from "../jobs/tracking";
+import { parseDerivedRequest } from "./derived";
+import { claimNanoIn, nanoEvidence, reviewNanoIn } from "./nano-continuation";
+import { completedNano } from "./nano-continuation.fixture";
+import { dispatchNano } from "./nano-dispatch";
+
+async function setup() {
+	const { h, live, parent } = await completedNano();
+	const get = "https://api.toapis.com/v1/images/generations/tsk_img_kite_1";
+	const calls: string[] = [];
+	const posts: unknown[] = [];
+	const query = {
+		object: "generation.task",
+		model: live.key.model,
+		id: "tsk_img_kite_1",
+		status: "completed",
+		result: {
+			continuation_available: true,
+			type: "image",
+			text: "earlier private prompt",
+			data: [{ url: "https://cdn.example.net/secret.png" }],
+		},
+	};
+	const ack = { object: "generation.task", model: live.key.model, id: "tsk_child" };
+	let pins: Record<keyof typeof nanoEvidence, string> | null = { ...nanoEvidence };
+	const controls = {
+		status: async () => Response.json(query),
+		post: async () => Response.json(ack),
+	};
+	const api = createToapisImage(async (url, init) => {
+		calls.push(String(url));
+		if (init.method === "GET") return controls.status();
+		posts.push(JSON.parse(String(init.body)));
+		return controls.post();
+	});
+	const stop = new AbortController();
+	const context = () => ({
+		owner: h.scope.owner,
+		now: h.clock,
+		credential: providerStore(h.db).credential,
+		feeds: h.feeds,
+		pins: () => pins,
+	});
+	const runtime = {
+		api,
+		holdQuery: queryHolds(),
+		random: () => 0,
+		signal: stop.signal,
+		wait: async (ms: number) => {
+			h.advance(ms);
+		},
+	};
+	const review = () =>
+		h.db.use((db) => db.transaction((tx) => reviewNanoIn(tx, context(), live, parent)));
+	const claim = (token: string, acceptUnknown = true) =>
+		h.db.use((db) =>
+			db.transaction(
+				(tx) => claimNanoIn(tx, context(), { ...live, token, acceptUnknown }, parent),
+				{ behavior: "immediate" },
+			),
+		);
+	const queue = async () => {
+		const offer = await review();
+		if (!offer) throw new Error("Missing offer");
+		const accepted = await claim(offer.token);
+		if (!accepted?.dispatch) throw new Error("Missing claim");
+		const { dispatch, id } = accepted;
+		return { id, token: offer.token, run: () => dispatchNano(h.db, context(), dispatch, runtime) };
+	};
+	const job = (id: string) => imageJobStore(h.db).get(id);
+	const history = () => h.db.use((db) => nanoParentIn(db, parent, h.clock()));
+	return {
+		h,
+		live,
+		parent,
+		review,
+		claim,
+		queue,
+		controls,
+		query,
+		ack,
+		calls,
+		posts,
+		get,
+		stop,
+		job,
+		history,
+		withdraw: (field?: keyof typeof nanoEvidence) => {
+			pins = field ? { ...nanoEvidence, [field]: "f".repeat(64) } : null;
+		},
+	};
+}
+
+test("only the winning claim can read and send, with replay after restart and loss of authority", async () => {
+	const { h, review, claim, calls, posts, queue, job, parent, get, withdraw } = await setup();
+	try {
+		const before = await job(parent);
+		if (!before) throw new Error("Missing parent");
+		const offer = await review();
+		if (!offer) throw new Error("Missing Review");
+		expect(JSON.stringify(offer)).not.toContain("tsk_img_kite_1");
+		expect(offer.notice).toContain(parent);
+		expect(await claim(offer.token, false)).toBeUndefined();
+		const item = await queue();
+		expect(await claim(item.token)).toEqual({ id: item.id });
+		expect(calls).toEqual([]);
+		await Promise.all([item.run(), item.run()]);
+		expect(calls).toEqual([get, "https://api.toapis.com/v1/images/generations"]);
+		expect(posts).toEqual([
+			{
+				model: "gemini-nano-banana-2.1-official",
+				prompt: "A turquoise kite",
+				size: "1:1",
+				n: 1,
+				disable_nsfw: false,
+				previous_task_id: "tsk_img_kite_1",
+				metadata: {
+					resolution: "4K",
+					grounding: "none",
+					imageOutputOptions: { mimeType: "image/png" },
+				},
+			},
+		]);
+		expect(Object.keys(posts[0] as object).slice(-2)).toEqual(["previous_task_id", "metadata"]);
+		const child = await job(item.id);
+		expect(child).toMatchObject({ state: "waiting", task_id: "tsk_child" });
+		expect(JSON.stringify(child)).not.toContain("tsk_img_kite_1");
+		expect(JSON.stringify(child)).not.toContain("earlier private prompt");
+		expect(await job(parent)).toEqual({ ...before, next_read_at: h.clock() + 5_000 });
+		withdraw();
+		await h.db.use((db) =>
+			db.run(
+				sql`UPDATE provider_credential SET ciphertext=NULL,verified_at=NULL,seedream=NULL WHERE provider='toapis'`,
+			),
+		);
+		await h.restart();
+		h.advance(31 * 86_400_000);
+		expect(await claim(item.token)).toEqual({ id: item.id });
+		expect(await claim(item.token, false)).toBeUndefined();
+		expect(await review()).toBeUndefined();
+		expect(calls).toHaveLength(2);
+	} finally {
+		await h.close();
+	}
+});
+
+test("an overlapping child cannot outlive an earlier expiry on a refused read", async () => {
+	const { h, queue, history, controls, query, job, posts, calls, parent } = await setup();
+	try {
+		const first = await queue();
+		const second = await queue();
+		const begun = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const early = h.clock() + 10_000;
+		controls.status = async () => {
+			begun.resolve();
+			await release.promise;
+			return Response.json({
+				...query,
+				expires_at: early / 1000,
+				result: { ...query.result, continuation_available: false },
+			});
+		};
+		const pending = first.run();
+		await begun.promise;
+		expect(
+			await imageJobStore(h.db).reserveRead(parent, crypto.randomUUID(), h.clock, 15_000, false),
+		).toBeUndefined();
+		const competing = second.run();
+		release.resolve();
+		await Promise.all([pending, competing]);
+		expect((await job(first.id))?.skipped).toBe("continuation-refused");
+		expect((await job(second.id))?.skipped).toBe("continuation-unconfirmed");
+		expect(posts).toEqual([]);
+		expect(calls).toHaveLength(1);
+		await h.restart();
+		h.advance(Math.max(0, early - h.clock()));
+		expect(await history()).toBeUndefined();
+	} finally {
+		await h.close();
+	}
+});
+
+test("a second or later check never extends an earlier observed deadline", async () => {
+	const { h, queue, history, controls, query } = await setup();
+	try {
+		const early = h.clock() + 60_000;
+		for (const expires_at of [early / 1000, early / 1000 + 120, undefined]) {
+			controls.status = async () =>
+				Response.json({
+					...query,
+					expires_at,
+					result: { ...query.result, continuation_available: false },
+				});
+			await (await queue()).run();
+			await h.restart();
+			expect((await history())?.cutoff).toBe(early);
+		}
+		h.advance(early - h.clock());
+		expect(await history()).toBeUndefined();
+	} finally {
+		await h.close();
+	}
+});
+
+test.each([
+	"pins",
+	"credential",
+	"signer",
+	"shutdown",
+	"timeout",
+	"write",
+	"listing",
+	"cutoff",
+	"replacement",
+] as const)("a %s boundary before handoff leaves the child unsent", async (loss) => {
+	const { h, queue, controls, query, withdraw, stop, posts, job, history } = await setup();
+	try {
+		const item = await queue();
+		controls.status = async () => {
+			if (loss === "pins") withdraw();
+			if (loss === "listing") await h.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
+			if (loss === "replacement")
+				await h.db.use((db) => db.run(sql`UPDATE image_review_key SET secret=${"ab".repeat(32)}`));
+			if (loss === "cutoff") return Response.json({ ...query, expires_at: h.clock() / 1000 });
+			if (loss === "credential")
+				await h.db.use((db) =>
+					db.run(sql`UPDATE provider_credential SET revision=revision+1 WHERE provider='toapis'`),
+				);
+			if (loss === "signer") await h.db.use((db) => db.run(sql`DELETE FROM image_review_key`));
+			if (loss === "shutdown") stop.abort();
+			if (loss === "timeout") h.advance(5_001);
+			if (loss === "write")
+				await h.db.use((db) =>
+					db.run(
+						sql`CREATE TRIGGER lost_cutoff BEFORE UPDATE ON nano_continuation BEGIN SELECT RAISE(FAIL,'offline failure'); END`,
+					),
+				);
+			return Response.json(query);
+		};
+		await item.run();
+		expect(posts).toEqual([]);
+		expect((await job(item.id))?.skipped).toBe("continuation-unconfirmed");
+		if (loss === "write") expect((await history())?.reservation).toBeTruthy();
+	} finally {
+		await h.close();
+	}
+});
+
+test("a discarded 429 blocks the next child and persists the whole Retry-After", async () => {
+	const { h, queue, controls, calls, job } = await setup();
+	try {
+		const item = await queue();
+		const second = await queue();
+		controls.status = async () =>
+			new Response("private prompt", { status: 429, headers: { "Retry-After": "90000" } });
+		await item.run();
+		const until = h.clock() + 90_000_000;
+		await second.run();
+		await h.restart();
+		for (const id of [item.id, second.id])
+			expect(await job(id)).toMatchObject({ skipped: "cooldown", retry_at: until });
+		expect(calls).toHaveLength(1);
+	} finally {
+		await h.close();
+	}
+});
+
+test.each(["parent", "sibling", "late"] as const)(
+	"an acknowledgement after handoff handles %s identity",
+	async (mode) => {
+		const { h, queue, controls, ack, query, job, posts } = await setup();
+		try {
+			if (mode === "sibling") await (await queue()).run();
+			const item = await queue();
+			controls.post = async () => {
+				if (mode === "late")
+					await h.db.use((db) =>
+						db.run(
+							sql`UPDATE provider_credential SET ciphertext=NULL,verified_at=NULL,seedream=NULL WHERE provider='toapis'`,
+						),
+					);
+				return Response.json(mode === "parent" ? query : ack);
+			};
+			await item.run();
+			await item.run();
+			expect(posts).toHaveLength(mode === "sibling" ? 2 : 1);
+			expect(await job(item.id)).toMatchObject(
+				mode === "late"
+					? { state: "waiting", task_id: "tsk_child" }
+					: { state: "unknown", task_id: null },
+			);
+		} finally {
+			await h.close();
+		}
+	},
+);
+
+test("the public draft parser still refuses local and provider continuations", async () => {
+	const { h, live, parent } = await setup();
+	try {
+		const input = {
+			operationKey: live.key,
+			draft: live.draft,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		};
+		expect(parseDerivedRequest(input)).toBeTruthy();
+		for (const field of [{ continues: parent }, { previous_task_id: "tsk_parent" }]) {
+			expect(parseDerivedRequest({ ...input, ...field })).toBeNull();
+			expect(parseDerivedRequest({ ...input, draft: { ...live.draft, ...field } })).toBeNull();
+		}
+		expect(
+			parseDerivedRequest({
+				...input,
+				draft: {
+					...live.draft,
+					options: { ...live.draft.options, previous_task_id: "tsk_parent" },
+				},
+			}),
+		).toBeNull();
+	} finally {
+		await h.close();
+	}
+});
+
+test.each(["generation", "imageStatus", "catalog"] as const)(
+	"withdrawing the %s pin holds a new claim and an unsent job",
+	async (field) => {
+		const { h, queue, claim, review, withdraw, job, calls } = await setup();
+		try {
+			const unused = await review();
+			if (!unused) throw new Error("Missing unused Review");
+			const claimed = await queue();
+			withdraw(field);
+			expect(await review()).toBeUndefined();
+			expect(await claim(unused.token)).toBeUndefined();
+			expect(await claim(claimed.token)).toEqual({ id: claimed.id });
+			await claimed.run();
+			expect((await job(claimed.id))?.skipped).toBe("continuation-unconfirmed");
+			expect(calls).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	},
+);
+
+test("after restart ambiguous child status pauses without accepting billing, links or private echoes", async () => {
+	const { h, queue, query, ack, job, withdraw } = await setup();
+	try {
+		const item = await queue();
+		await item.run();
+		withdraw();
+		await h.restart();
+		h.advance(10_000);
+		const calls: string[] = [];
+		const tracking = createJobTracking(h.db, providerStore(h.db), {
+			now: h.clock,
+			random: () => 0,
+			scheduleRead: () => () => {},
+			fetch: async (url) => {
+				calls.push(url);
+				return Response.json({
+					...query,
+					...ack,
+					billing: { status: "settled", credits: "15", cost_usd: "0.075" },
+					metadata: { task_id: query.id },
+					error: { message: "earlier private prompt" },
+				});
+			},
+		});
+		try {
+			await tracking.refresh(item.id);
+		} finally {
+			tracking.close();
+		}
+		expect(calls).toEqual(["https://api.toapis.com/v1/images/generations/tsk_child"]);
+		expect(await job(item.id)).toMatchObject({
+			state: "waiting",
+			pause_reason: "unknown-status",
+			task_id: "tsk_child",
+			billing: null,
+		});
+		expect(JSON.stringify(await h.summaries())).not.toContain("earlier private prompt");
+		h.advance(10_000);
+		await h.finish(item.id);
+		expect(await job(item.id)).toMatchObject({ state: "completed", task_id: "tsk_child" });
+	} finally {
+		await h.close();
+	}
+});
+
+test("a conflicting POST envelope cannot be resubmitted or attach its purported child ID", async () => {
+	const { h, queue, claim, controls, ack, posts, job } = await setup();
+	try {
+		const item = await queue();
+		controls.post = async () =>
+			new Response(JSON.stringify(ack).replace('"id":', '"id":"private","id":'));
+		await item.run();
+		await h.restart();
+		expect(await claim(item.token)).toEqual({ id: item.id });
+		await item.run();
+		expect(posts).toHaveLength(1);
+		expect(await job(item.id)).toMatchObject({ state: "unknown", task_id: null });
+	} finally {
+		await h.close();
+	}
+});

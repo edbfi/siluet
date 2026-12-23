@@ -20,6 +20,7 @@ import { seedance2FrameCandidates } from "../../src/lib/server/providers/toapis/
 import { seedancePairGuides } from "../../src/lib/server/providers/toapis/video/seedance-2-pair";
 import { seedance2TextCandidates } from "../../src/lib/server/providers/toapis/video/seedance-2-text";
 import { viduFrameCandidates } from "../../src/lib/server/providers/toapis/video/vidu-frames";
+import { nanoEvidence } from "../../src/lib/server/services/queue/nano-continuation";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
@@ -381,6 +382,18 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 		expect(result.findings[0].detail).toContain(
 			baseline.pages.find((page) => page.url === url)?.sha256?.slice(0, 12) as string,
 		);
+	}
+});
+
+test("drift watches all three Nano Banana 2.1 Official continuation pins", () => {
+	const pages = committedBaseline().pages;
+	for (const [path, pin] of [
+		["images/gemini-nano-banana-2.1-official/generation.md", nanoEvidence.generation],
+		["tasks/image-status.md", nanoEvidence.imageStatus],
+		["models.md", nanoEvidence.catalog],
+	] as const) {
+		const url = `https://docs.toapis.com/docs/en/api-reference/${path}`;
+		expect(pages.filter((page) => page.url === url).map((page) => page.sha256)).toEqual([pin]);
 	}
 });
 

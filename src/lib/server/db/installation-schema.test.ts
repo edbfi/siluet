@@ -99,7 +99,7 @@ test("fresh storage has a single schema, without the development history and sup
 		try {
 			await installation.use(async (db) => {
 				expect(await db.all(sql`SELECT singleton, version FROM installation_schema`)).toEqual([
-					{ singleton: 1, version: 15 },
+					{ singleton: 1, version: 16 },
 				]);
 				await expect(
 					db.run(sql`UPDATE installation_schema SET version=0`).execute(),
@@ -224,8 +224,8 @@ for (const [label, ...damage] of corruptions) {
 
 for (const [label, marker] of [
 	["wrong version", `v0\n${crypto.randomUUID()}`],
-	["trailing newline", `v15\n${crypto.randomUUID()}\n`],
-	["non-v4 UUID", "v15\n00000000-0000-0000-0000-000000000000"],
+	["trailing newline", `v16\n${crypto.randomUUID()}\n`],
+	["non-v4 UUID", "v16\n00000000-0000-0000-0000-000000000000"],
 ] as const) {
 	test(`startup refuses a marker with ${label}`, async () => {
 		const directory = await createOwnerDirectory();
@@ -274,7 +274,7 @@ test("a truncated marker with loose permissions gets the generic storage refusal
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		await writeFile(marker, "v15\n");
+		await writeFile(marker, "v16\n");
 		await chmod(marker, 0o644);
 		await expect(openInstallation(directory)).rejects.toThrow(
 			"Studio storage could not be verified.",
@@ -438,14 +438,14 @@ test("pending image reports can hold only bounded dimensions and a mismatch flag
 	}
 });
 
-test("v15 startup, restart and stopped-service recovery agree on the marker and schema", async () => {
+test("v16 startup, restart and stopped-service recovery agree on the marker and schema", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await expect(openInstallation(directory, "recovery")).rejects.toThrow();
 		expect(await readdir(directory)).toEqual([]);
 		const first = await openInstallation(directory);
 		try {
-			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v15\n${first.id}`);
+			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v16\n${first.id}`);
 			expect(await first.use(schemaFingerprint)).toBe(currentSchema);
 			await first.use(async (db) => {
 				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
@@ -479,6 +479,11 @@ test("v15 startup, restart and stopped-service recovery agree on the marker and 
 					sql`UPDATE gallery_image SET mime='image/png',video_codec='hevc-main10',video_colour='bt709'`,
 					sql`UPDATE image_job SET file_phase='waiting' WHERE id='upload'`,
 					sql`UPDATE image_job SET file_dispatch_place=1 WHERE id='upload'`,
+					sql`UPDATE image_job SET skipped='invalid'`,
+					sql`UPDATE image_job SET file_stop='invalid'`,
+					sql`INSERT INTO nano_continuation VALUES('save',-1,${"a".repeat(64)},NULL)`,
+					sql`INSERT INTO nano_continuation VALUES('save',1.5,${"a".repeat(64)},NULL)`,
+					sql`INSERT INTO nano_continuation VALUES('save',1,'x',NULL)`,
 				])
 					await expect(db.run(invalid).execute()).rejects.toThrow();
 				await db.run(sql`INSERT INTO gallery_image
@@ -525,19 +530,19 @@ test("v15 startup, restart and stopped-service recovery agree on the marker and 
 				await reopened.close();
 			}
 		}
-		expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v15\n${first.id}`);
+		expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v16\n${first.id}`);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test("a concurrent startup sees a busy initializer before the complete v15 marker becomes visible", async () => {
+test("a concurrent startup sees a busy initializer before the complete v16 marker becomes visible", async () => {
 	const directory = await createOwnerDirectory();
 	const ready = Promise.withResolvers<void>();
 	const finish = Promise.withResolvers<void>();
 	const write = fs.writeFile;
 	const pause = spyOn(fs, "writeFile").mockImplementation(async (path, data, options) => {
-		if (typeof data !== "string" || !data.startsWith("v15\n")) return write(path, data, options);
+		if (typeof data !== "string" || !data.startsWith("v16\n")) return write(path, data, options);
 		const file = await fs.open(path as string, "wx", 0o600);
 		try {
 			ready.resolve();
@@ -568,7 +573,7 @@ test("a concurrent startup sees a busy initializer before the complete v15 marke
 	}
 });
 
-test("startup recognizes a held initialization lock after the v15 marker is published", async () => {
+test("startup recognizes a held initialization lock after the v16 marker is published", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		const first = await openInstallation(directory);
@@ -594,7 +599,7 @@ test("failure to publish the complete marker removes the temporary file and keep
 			throw new Error("Marker rename failed");
 		});
 		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
-		expect(staged).toStartWith("v15\n");
+		expect(staged).toStartWith("v16\n");
 		const temporary = `${marker}.${staged.slice(4)}.tmp`;
 		expect(publish.mock.calls).toEqual([[temporary, marker]]);
 		await expect(lstat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
@@ -612,7 +617,7 @@ test("a marker changed after the first layout check keeps the database closed", 
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		const changed = `v15\n${crypto.randomUUID()}`;
+		const changed = `v16\n${crypto.randomUUID()}`;
 		const acquire = recoveryLock.acquireRecoveryLock;
 		using lock = spyOn(recoveryLock, "acquireRecoveryLock").mockImplementationOnce(
 			async (...args) => {
@@ -686,7 +691,7 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow(guidance);
 				expect(await readFile(marker, "utf8")).toBe(text);
 			}
-			for (const text of [`v0\n${id}`, `v15\n${id}\n`, "x".repeat(36)]) {
+			for (const text of [`v0\n${id}`, `v16\n${id}\n`, "x".repeat(36)]) {
 				await writeFile(marker, text);
 				for (const mode of ["startup", "recovery"] as const)
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow("storage");

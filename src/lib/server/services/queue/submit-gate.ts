@@ -46,7 +46,7 @@ export function createSubmitGate(
 			offlineHandoff?:
 				| { pair: PairDispatch; ready: (time: number) => boolean }
 				| {
-						pro: (
+						verified: (
 							db: StudioDatabase,
 						) => Promise<{ receipt: Promise<Submission>; time: number } | null>;
 						finish: (time: number) => number;
@@ -97,7 +97,8 @@ export function createSubmitGate(
 					const time = now();
 					return time < deadline && ready(time) ? { time, receipt: post() } : null;
 				};
-				const handoff = "pro" in offline ? await offline.pro(db) : sendPair(offline.ready);
+				const handoff =
+					"verified" in offline ? await offline.verified(db) : sendPair(offline.ready);
 				if (handoff) {
 					const { time, receipt } = handoff;
 					// Count from the actual send, even when the reservation took most
@@ -136,7 +137,7 @@ export function createSubmitGate(
 			}
 			// Wait for the reply outside the database connection, still under the provider lock.
 			const result = await ("receipt" in decision ? decision.receipt : post());
-			const finished = offline && "pro" in offline ? offline.finish(now()) : now();
+			const finished = offline && "verified" in offline ? offline.finish(now()) : now();
 			let retryAt = 0;
 			if (result.kind === "throttled") {
 				const base = pair && !validPairTime(pair, finished) ? pair.latest : finished;

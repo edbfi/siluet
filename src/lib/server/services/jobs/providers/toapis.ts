@@ -9,6 +9,7 @@ import { seedanceOperation } from "../../../../shared/media-catalog/registry";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { isVideoJob } from "../../../db/image-job-store";
 import type { Installation } from "../../../db/installation";
+import { nanoBindingPrefix } from "../../../db/nano-continuation";
 import { availableReviewSignerIn } from "../../../db/review-signature";
 import type { CheckFetch } from "../../../providers/connection-check";
 import { createToapisImage } from "../../../providers/toapis/image";
@@ -73,6 +74,7 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 					task_id ?? "",
 					set ? { count: set.count, indexed: imageCountFor(job)?.order === "position" } : undefined,
 					model,
+					job.binding?.startsWith(nanoBindingPrefix) ? "continued" : undefined,
 				);
 			}
 			// Without a business ID only acknowledged, explicitly uncorrelated jobs can resume.

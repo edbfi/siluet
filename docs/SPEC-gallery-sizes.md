@@ -75,7 +75,7 @@ The archive already routes every Jobs read through `seedanceRequest`. It accepts
 
 **Must stay impossible.** Break each guard once in a disposable copy.
 
-- *Work by another build.* Unstamped and foreign builds request and publish nothing. A foreign build may only do local cleanup: return a claim, free settled disk reservations, clear uncommitted or replaced files, mark lost files as unavailable and finish a removal (council). An unstamped build may also count a crash or refuse the Save locally. The `s15` marker keeps production out of the directory, so excluding v6 there would change its SQL for rows it cannot open.
+- *Work by another build.* Unstamped and foreign builds request and publish nothing. A foreign build may only do local cleanup: return a claim, free settled disk reservations, clear uncommitted or replaced files, mark lost files as unavailable and finish a removal (council). An unstamped build may also count a crash or refuse the Save locally. The [`s16` marker](decisions.md#nano-continuation-storage-on-layout-v16) keeps production out of the directory, so excluding v6 there would change its SQL for rows it cannot open.
 - *Reading an open trial.* Ordinary polling, Refresh and Retry send nothing while it waits or runs. The ordinary reader accepts completed tasks only. `jobStatusClosed` must keep waiting and running trials closed before a read is reserved, because a refused read still pauses the job and stops its own reader. Only `readSeedanceTrial` may check an open trial, on [its own timer](#stamped-archive-for-pro-trials) in the stamped archive (council).
 - *Crossed limits.* v6 refuses a HappyWan-only frame or length. Every other version keeps its own limits.
 - *Downloading an intact stored file again.* Restart after the commit and repeat the handoff. A damaged capture may be fetched again within its tries.
@@ -127,7 +127,7 @@ Each Review queues one trial. A second deliberate Review may queue another.
 
 `jobStatusClosed` keeps guarding ordinary reads. The page ignores it for an open trial that `isOpenProTrial` accepts. Lists use `originalWorkEnabled` in every build.
 
-**Stamp.** The builder writes `<commit> <tree> seedance-pro-candidate` into the constant, the preload record, the Queue option, the `wide-source` file and the `s15` marker.
+**Stamp.** The builder writes `<commit> <tree> seedance-pro-candidate` into the constant, the preload record, the Queue option, the `wide-source` file and the `s16` marker.
 
 - *Startup.* The server refuses a malformed constant or a preload with another stamp. Storage compares the marker before opening a database. Another archive, an ordinary build and an ordinary directory are all refused.
 - *Each claim.* Dispatch, checks and Save compare the row’s sealed stamp with the constant. A foreign row inside the directory follows [the rules above](#automatic-save-for-pro-trials).
