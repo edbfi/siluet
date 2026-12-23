@@ -4,7 +4,7 @@
 // intentional row changes. Each pin hashes named fields, never the whole projection.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { isKlingNamedEdit } from "../gallery/kling-image-set";
+import { isKlingNamed } from "../gallery/kling-image-set";
 import { canonicalJson } from "./canonical";
 import { queueRevision, poyoQueueRows as queueRows } from "./image-queue";
 import { poyoPickerRows } from "./picker";
@@ -123,12 +123,14 @@ test("the image queue rows keep today's values and property order", () => {
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	// Kling Image 4.0 records element availability on edit and ordered series inputs.
 	// 51e1b35 also moves the price basis of GPT Image 2.6 Fixed, whose catalog drops 2K and 4K.
-	// Kling O1 and O3 edits then offer elements. Without that one flag every row is as it was.
+	// Kling O1 and O3 then offer elements. Without that one offer every row is as it was.
 	const plain = queueRows.map((row) => {
-		if (!isKlingNamedEdit(row.key) || !row.references) return row;
+		if (!isKlingNamed(row.key) || !row.references) return row;
 		const { elements, ...references } = row.references;
 		expect(elements).toBe("named");
-		return Object.assign({}, row, { references });
+		if (references.max) return Object.assign({}, row, { references });
+		const { references: _alone, ...text } = row;
+		return text;
 	});
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: plain })).toBe(

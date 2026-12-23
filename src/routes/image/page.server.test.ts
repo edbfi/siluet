@@ -237,7 +237,13 @@ test("packed reference guidance keeps file formats, optional ranges and guide ro
 			expect(note?.guideHelp).toBeUndefined();
 			expect(note?.intro.includes("single-frame GIF")).toBe(key.model === "bria-rmbg-3.0");
 			expect(!!note?.webp).toBe(key.model === "qwen-image-3.0");
-			if (!references.min) {
+			if (!references.max) {
+				expect(note?.intro).toMatch(
+					/^Elements are optional\..* Queue takes element views as public image URLs/,
+				);
+				expect(note?.elementRules).toStartWith("Siluet infers that elements work here");
+				expect(note?.elementRules).not.toContain("images and elements combined");
+			} else if (!references.min) {
 				expect(note?.intro).toStartWith(
 					`Queue supports up to ${references.max} references in order`,
 				);

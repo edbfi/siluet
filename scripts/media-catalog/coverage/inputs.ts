@@ -1,6 +1,6 @@
 import {
 	isKlingImageEdit,
-	isKlingNamedEdit,
+	isKlingNamed,
 	isKlingSet,
 } from "../../../src/lib/shared/gallery/kling-image-set";
 import { isLocalizedKey, referenceCap } from "../../../src/lib/shared/image-studio/references";
@@ -130,13 +130,13 @@ export function inputObligations(
 			});
 			continue;
 		}
-		if (isKlingNamedEdit(key) && covered && qualified.includes("elements")) {
-			const edit = queueRow(row, "reference-image-edit");
-			if (typeof edit !== "string" && edit.references?.elements) {
+		if (isKlingNamed(key) && covered && qualified.includes("elements")) {
+			const named = queueRow(row, key.operation as "text-to-image" | "reference-image-edit");
+			if (typeof named !== "string" && named.references?.elements) {
 				items.push(
 					{
 						...base,
-						values: "1–7 elements, 1–4 views each, up to 10 with ordinary images",
+						values: `1–7 elements, 1–4 views each, ${named.references.max ? "up to 10 with" : "without"} ordinary images`,
 						state: "contract-covered",
 						reason: "Kling Image 4.0 edit elements, sent with named views",
 					},

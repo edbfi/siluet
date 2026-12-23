@@ -194,6 +194,9 @@ const fullGuides = $derived(
 	guideSources.length > 3 && operations.includes("localized-mask-image-edit"),
 );
 const kling = $derived(references?.elements);
+// O3 text takes elements alone, so its one group holds the rules, the elements and Add.
+const elementsOnly = $derived(references?.max === 0);
+const stack = $derived(elementsOnly ? css({ display: "grid", gap: "0.75rem" }) : undefined);
 // On a row with guides, each slot is named by its role: "Source image", "Reference image k".
 const sourceLabel = (index: number) =>
 	localized
@@ -409,6 +412,49 @@ async function change(index: number, by: number) {
 		gif={offersBriaGif(row.key)}
 	/>
 {/snippet}
+{#snippet elementEditor()}
+	{#each groups as group, index (group.key)}
+		<fieldset class={requestFieldset}>
+			<legend class={requestLegend}>@Element{index + 1}</legend>
+			<p class={requestHelp} id={`${id}-element-${group.key}-help`}>
+				{guidance.reference?.elementHelp}
+			</p>
+			{@render slots(
+				group.views,
+				4,
+				`element-${group.key}`,
+				group.slots,
+				offset(index),
+				(i) => `@Element${index + 1} ${i ? `angle ${i}` : "frontal view"}`,
+			)}
+			{#each [
+				["up", -1],
+				["down", 1],
+				["remove", 0],
+			] as const as [name, by] (name)}
+				<button
+					class={referenceAction}
+					type="button"
+					id={`${id}-${index}-${name}`}
+					disabled={!!by && !groups[index + by]}
+					onclick={() => change(index, by)}
+				>
+					{by ? "Move" : "Remove"} element {index + 1} {by ? name : ""}
+				</button>
+			{/each}
+		</fieldset>
+	{/each}
+	<button
+		class={referenceAction}
+		type="button"
+		id={`${id}-add`}
+		aria-describedby={elementsOnly ? `${id}-count` : undefined}
+		disabled={full}
+		onclick={add}
+	>
+		Add element
+	</button>
+{/snippet}
 <div class={requestFields}>
 	<div class={requestField}>
 		<span class={requestLabel}>API provider</span>
@@ -468,11 +514,17 @@ async function change(index: number, by: number) {
 	{@const group = guided ? "source" : "reference"}
 	{@const helpId = `${id}-${group}-help`}
 	<fieldset
-		class={requestFieldset}
+		class={[requestFieldset, stack]}
 		aria-describedby={kling ? `${helpId} ${elementRulesId}` : helpId}
 	>
 		<legend class={requestLegend}>
-			{localized ? "Source image and mask" : guided ? "Source image" : "Reference images"}
+			{localized
+				? "Source image and mask"
+				: guided
+					? "Source image"
+					: references.max
+						? "Reference images"
+						: "Elements"}
 		</legend>
 		<p class={requestHelp} id={helpId}>
 			{#if localized}
@@ -485,12 +537,12 @@ async function change(index: number, by: number) {
 			{/if}
 		</p>
 		{#if kling}
-			<div id={elementRulesId}>
+			<div id={elementRulesId} class={stack}>
 				<p class={requestHelp}>{help.elementRules}</p>
-				<p class={requestHelp}>
-					{sources.length + groups.length} of 10 images and elements · {offset(groups.length)} of
-					{maxInputPositions}
-					positions
+				<p class={requestHelp} id={`${id}-count`}>
+					{sources.length + groups.length} of {elementsOnly ? 7 : "10 images and"} elements ·
+					{offset(groups.length)}
+					of {elementsOnly ? 28 : maxInputPositions} positions
 				</p>
 			</div>
 		{/if}
@@ -499,54 +551,25 @@ async function change(index: number, by: number) {
 		{:else if errors.references}
 			<p class={requestError} role="status">{errors.references}</p>
 		{/if}
-		{@render slots(
-			sources,
-			references.max,
-			group,
-			referenceDraft.slots,
-			0,
-			guided
-				? sourceLabel
-				: kling === true
-					? (index) => `Reference image ${index + 1} · @Image${index + 1}`
-					: undefined,
-		)}
+		{#if references.max}
+			{@render slots(
+				sources,
+				references.max,
+				group,
+				referenceDraft.slots,
+				0,
+				guided
+					? sourceLabel
+					: kling === true
+						? (index) => `Reference image ${index + 1} · @Image${index + 1}`
+						: undefined,
+			)}
+		{:else}
+			{@render elementEditor()}
+		{/if}
 	</fieldset>
-	{#if kling}
-		{#each groups as group, index (group.key)}
-			<fieldset class={requestFieldset}>
-				<legend class={requestLegend}>@Element{index + 1}</legend>
-				<p class={requestHelp} id={`${id}-element-${group.key}-help`}>
-					{help.elementHelp}
-				</p>
-				{@render slots(
-					group.views,
-					4,
-					`element-${group.key}`,
-					group.slots,
-					offset(index),
-					(i) => `@Element${index + 1} ${i ? `angle ${i}` : "frontal view"}`,
-				)}
-				{#each [
-					["up", -1],
-					["down", 1],
-					["remove", 0],
-				] as const as [name, by] (name)}
-					<button
-						class={referenceAction}
-						type="button"
-						id={`${id}-${index}-${name}`}
-						disabled={!!by && !groups[index + by]}
-						onclick={() => change(index, by)}
-					>
-						{by ? "Move" : "Remove"} element {index + 1} {by ? name : ""}
-					</button>
-				{/each}
-			</fieldset>
-		{/each}
-		<button class={referenceAction} type="button" id={`${id}-add`} disabled={full} onclick={add}>
-			Add element
-		</button>
+	{#if kling && !elementsOnly}
+		{@render elementEditor()}
 	{/if}
 	{#if guides && referenceDraft.guides && (!localized || sources.length === 2)}
 		<fieldset class={requestFieldset} aria-describedby={`${id}-guide-help`}>

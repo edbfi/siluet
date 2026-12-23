@@ -50,6 +50,7 @@ import {
 	maskSources,
 	publicReferenceUrlError,
 	repeatMessage,
+	rowElementLimits,
 	slotLabel,
 	uploadLimitMessageFor,
 } from "./references";
@@ -176,7 +177,8 @@ export function createDerivedDraft(row: ComposerRow, prompt = ""): DerivedDraft 
 		operation: row.key.operation,
 		prompt: row.key.operation === "image-translation" ? "" : prompt,
 		options,
-		...(row.references && { references: [] }),
+		// O3 text takes elements alone, so a plain draft has no list.
+		...(row.references?.max && { references: [] }),
 		...(row.guides && { guides: [] }),
 	};
 }
@@ -255,6 +257,9 @@ type Checked =
 	| { ok: true; references: DerivedReference[]; guides?: DerivedReference[] }
 	| { ok: false; errors: Errors };
 
+const elementsOnlyError =
+	"Use 1–7 elements with 1–4 views each. This model takes no ordinary image.";
+
 /**
  * The draft's references and any guides, checked against the row's ranges, or the errors Review
  * shows: at most 10 local files across both (S:59), each slot a public URL or a file, and no URL
@@ -269,20 +274,23 @@ function referencesOf(
 	const range = row.references as NonNullable<ComposerRow["references"]>;
 	const guides = row.guides;
 	const localized = isLocalizedKey(row.key);
-	const count = localized
-		? "Add the source image and mask."
-		: guides
-			? range.min === 1 && range.max === 1
-				? "Add the source image."
-				: `Add ${range.min}–${range.max} source images.`
-			: range.min === range.max
-				? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
-				: range.min === 0
-					? `Add at most ${range.max} reference images.`
-					: `Add ${range.min}–${range.max} reference images.`;
+	const count = !range.max
+		? elementsOnlyError
+		: localized
+			? "Add the source image and mask."
+			: guides
+				? range.min === 1 && range.max === 1
+					? "Add the source image."
+					: `Add ${range.min}–${range.max} source images.`
+				: range.min === range.max
+					? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
+					: range.min === 0
+						? `Add at most ${range.max} reference images.`
+						: `Add ${range.min}–${range.max} reference images.`;
 	if (
 		!Array.isArray(value) ||
 		value.length < range.min ||
+		(!range.max && !elements) ||
 		(elements?.references ?? value.length) > range.max
 	)
 		return { ok: false, errors: { references: count } };
@@ -445,11 +453,12 @@ export function checkImageFields(
 		errors.prompt = `Use ${grouped(min)}–${grouped(max)} characters for this model.`;
 	let references: DerivedReference[] | undefined;
 	let guides: DerivedReference[] | undefined;
-	const minViews = row.references?.elements === "named" ? 1 : 2;
+	const [minViews, minImages] = rowElementLimits(row.references);
 	const elements = elementSources(
 		Array.isArray(value.references) ? value.references.length : 0,
 		value.elementViews,
 		minViews,
+		minImages,
 	);
 	if (Object.hasOwn(value, "elementViews") && !elements) {
 		const at = Array.isArray(value.elementViews)
@@ -460,7 +469,9 @@ export function checkImageFields(
 			errors: {
 				references:
 					at < 0
-						? `Add ${minViews < 2 ? "a reference image" : "@Image1"} and check the image, element and position limits.`
+						? minImages
+							? `Add ${minViews < 2 ? "a reference image" : "@Image1"} and check the image, element and position limits.`
+							: elementsOnlyError
 						: `@Element${at + 1} needs a frontal view and ${minViews < 2 ? "up to 3" : "1–3"} other angles.`,
 			},
 		};
@@ -716,7 +727,7 @@ function oneChange(
 
 /** The field the matcher sets on an edit: `aspect_ratio`, otherwise `size` (G15). */
 export function shapeField(row: ComposerRow) {
-	if (!row.references) return undefined;
+	if (!row.references?.max) return undefined;
 	const enums = row.fields.filter((field) => field.kind === "enum");
 	return (
 		enums.find((field) => field.wire === "aspect_ratio") ??

@@ -1164,6 +1164,22 @@
 			"elementSchema": "KlingImageO3ImageToImageInput"
 		},
 		{
+			"url": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o3/text-to-image",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "47c6ff4148af50e912ecb12a4c66c56069f54570531df9b2a40a34ab0088beba",
+			"watched": "Kling O3 elements without an ordinary image",
+			"elementSchema": "KlingImageO3TextToImageInput"
+		},
+		{
+			"url": "https://poyo.ai/models/kling-o3-image/llms.txt",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "73eda60b86bc92c6904100f56151bd1d47790b5e8817f6a5a7f873afcab10bb5",
+			"watched": "kling-o3-image elements beside its “Prompt-only” label",
+			"inventoryOnly": true
+		},
+		{
 			"url": "https://poyo.ai/models/flux-3-1-image/llms.txt",
 			"accessed": "2026-12-18",
 			"silent": {},

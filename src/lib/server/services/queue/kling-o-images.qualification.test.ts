@@ -321,19 +321,20 @@ describe.each(klingORows.map((each) => [each.label, each] as const))("%s", (_lab
 	});
 });
 
-test.each(klingORows.filter(({ key }) => key.operation === "reference-image-edit"))(
+test.each(klingORows)(
 	"$label sends linked elements once and names each view in Jobs without its link",
 	async (each) => {
 		row = each;
 		const links = ["front", "robot", "robot-side"].map(
 			(name) => `https://93.184.216.34/${name}.png`,
 		);
+		const bases = each.key.operation === "text-to-image" ? [] : [klingOSource];
 		const base = request(each, 1);
 		const body = {
 			...base,
 			draft: {
 				...base.draft,
-				references: [klingOSource, ...links].map((url) => ({ kind: "url", url })),
+				references: [...bases, ...links].map((url) => ({ kind: "url", url })),
 				elementViews: [1, 2],
 			},
 		};
@@ -349,7 +350,7 @@ test.each(klingORows.filter(({ key }) => key.operation === "reference-image-edit
 		expect(sent).toMatchObject([
 			{
 				input: {
-					image_urls: [klingOSource],
+					...(bases.length && { image_urls: bases }),
 					elements: [
 						{ frontal_image_url: links[0] },
 						{ frontal_image_url: links[1], reference_image_urls: [links[2]] },
@@ -357,12 +358,13 @@ test.each(klingORows.filter(({ key }) => key.operation === "reference-image-edit
 				},
 			},
 		]);
+		if (!bases.length) expect(sent).not.toHaveProperty("0.input.image_urls");
 		await restart();
 		expect(await studio().queue.submit(owner, click)).toEqual(accepted);
 		expect(sent).toHaveLength(1);
 		const [job] = await studio().jobs.list();
 		expect(job.references).toEqual([
-			"Reference image 1",
+			...bases.map(() => "Reference image 1"),
 			"@Element1 frontal view",
 			"@Element2 frontal view",
 			"@Element2 angle 1",

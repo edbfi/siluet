@@ -77,6 +77,7 @@ export function elementSources(
 	total: number,
 	views: unknown,
 	minViews = 2,
+	minImages = 1,
 ): ElementSources | undefined {
 	if (
 		!Number.isSafeInteger(total) ||
@@ -91,9 +92,18 @@ export function elementSources(
 		if (!Number.isInteger(n) || n < minViews || n > 4) return;
 		references -= n;
 	}
-	if (references >= 1 && references + views.length <= 10)
+	// A minimum of none means elements alone.
+	const enough = minImages ? references >= minImages : !references;
+	if (enough && references + views.length <= 10)
 		return { references, elementViews: views, ...(minViews < 2 && { named: true }) };
 }
+
+/** The same two limits as `elementLimits`, read from a composer row. */
+export const rowElementLimits = (references?: {
+	elements?: true | "named";
+	min: number;
+}): [views: number, images: number] =>
+	references?.elements === "named" ? [1, references.min] : [2, 1];
 
 export function elementLabel(position: number, value: unknown) {
 	if (

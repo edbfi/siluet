@@ -696,3 +696,20 @@ test("Run again restores only the exact Seedance 2.5 web search tool on its text
 		expect(restored.message).toContain(optionsChanged);
 	}
 });
+
+test("Run again on Kling O3 text asks for files when the job sent elements, whatever its prompt", () => {
+	const saved = {
+		v: 1 as const,
+		provider: "poyo",
+		model: "kling-o3-image",
+		operation: "text-to-image",
+		options: { output_format: "png", resolution: "4K", size: "16:9", n: 1 },
+		text: {},
+	};
+	const plain = imagePrefill(saved, "Put @Element1 at dusk", "poyo");
+	expect(plain.message).toBe("");
+	expect(plain.composer.request).not.toHaveProperty("references");
+	expect(imagePrefill(saved, "A crane at dusk", "poyo", true).message).toBe(
+		"Attach the files or links again. Siluet doesn't keep them.",
+	);
+});

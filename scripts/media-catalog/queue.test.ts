@@ -10,7 +10,7 @@ import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalo
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import {
 	isKlingImageEdit,
-	isKlingNamedEdit,
+	isKlingNamed,
 	isKlingSet,
 } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
@@ -691,16 +691,19 @@ test.each([edit, "sequential-image-set"] as const)(
 	},
 );
 
-test.each(["kling-o1-image-edit", "kling-o3-image-edit"] as const)(
+test.each(["kling-o1-image-edit", "kling-o3-image-edit", "kling-o3-image"] as const)(
 	"%s withdraws elements alone when any element source changes",
 	(model) => {
 		const entry = rows.find((row) => row.model === model) as DerivedRow;
-		const current = row(model, edit);
+		const operation = model === "kling-o3-image" ? "text-to-image" : edit;
+		const current = row(model, operation);
 		expect(current?.references?.elements).toBe("named");
 		const withdrawn = (changed: DerivedRow = entry) => {
-			const next = queueRow(changed, edit);
+			const next = queueRow(changed, operation);
 			if (typeof next === "string") throw new Error(next);
-			expect(next.references).toEqual({ ...entry.references, max: 10 } as typeof next.references);
+			if (operation === edit)
+				expect(next.references).toEqual({ ...entry.references, max: 10 } as typeof next.references);
+			else expect(next).not.toHaveProperty("references");
 			return next;
 		};
 		const pins = klingNamedEvidence[model];
@@ -708,7 +711,9 @@ test.each(["kling-o1-image-edit", "kling-o3-image-edit"] as const)(
 			openapi.manifest.find(({ path }) => path === pins.spec),
 			...Object.keys(pins.pages).map((url) => pageReviews.pages.find((page) => page.url === url)),
 		];
-		expect(sources).toHaveLength(model === "kling-o1-image-edit" ? 5 : 3);
+		expect(sources).toHaveLength(
+			{ "kling-o1-image-edit": 5, "kling-o3-image-edit": 3, "kling-o3-image": 4 }[model],
+		);
 		for (const source of sources) {
 			if (!source?.sha256) throw new Error("Missing Kling evidence.");
 			const original = source.sha256;
@@ -774,10 +779,11 @@ test("each row carries its prompt limits, formats, combinations, rate key and co
 		);
 		expect(entry.gallery).toBe(true);
 		const { contract, ...rest } = entry;
-		// O1 and O3 edits leave the element offer out of a plain request's digest.
-		if (isKlingNamedEdit(entry.key) && rest.references) {
+		// O1 and O3 leave the element offer out of a plain request's digest.
+		if (isKlingNamed(entry.key) && rest.references) {
 			const { elements: _elements, ...references } = rest.references;
-			rest.references = references;
+			if (references.max) rest.references = references;
+			else delete rest.references;
 		}
 		expect(contract).toBe(
 			sha256(

@@ -4,7 +4,12 @@
 import { describe, expect, test } from "bun:test";
 import { activityStatus } from "../../../shared/activity/presentation";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
-import { createDerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
+import {
+	checkImageFields,
+	createDerivedDraft,
+	shapeField,
+	validateDerivedDraft,
+} from "../../../shared/image-studio/derived";
 import { fillTemplate } from "../../../shared/image-studio/derived-request";
 import { buildPoyoDerivedTemplate } from "../../../shared/image-studio/poyo-derived";
 import { createImageReview } from "../../../shared/image-studio/review";
@@ -130,6 +135,9 @@ describe.each(["kling-o1-image-edit", "kling-o3-image-edit"] as const)("%s", (mo
 			expect([element, check({ elements: [element] })]).toEqual([element, false]);
 		expect(check({ elements: [] })).toBeFalse();
 		expect(check({ image_urls: [] })).toBeFalse();
+		// Poyo.ai's schemas for these models are open, unlike Kling Image 4.0's.
+		for (const patch of [{ seed: 1 }, { reference_image_urls: [url(8)] }, { mask_url: url(8) }])
+			expect([patch, check(patch)]).toEqual([patch, false]);
 		expect(check({ kling_elements: [{ element_input_urls: links(8, 9) }] })).toBeFalse();
 		for (const at of [
 			{ ...key, operation: "text-to-image" },
@@ -292,5 +300,153 @@ describe.each(["kling-o1-image-edit", "kling-o3-image-edit"] as const)("%s", (mo
 			expect(contractSources(bad, null)).toBeUndefined();
 			expect(contractReader(bad, "image", "poyo", key)).toBe("held");
 		}
+	});
+});
+
+describe("kling-o3-image text", () => {
+	const key = {
+		provider: "poyo",
+		model: "kling-o3-image",
+		route: "POST /api/generate/submit",
+		operation: "text-to-image",
+	} as const satisfies QueueKey;
+	const row = queueRowFor(key) as ImageQueueRow;
+	const schemas = queueSchemas(key);
+	if (!schemas) throw new Error("Missing schemas.");
+	const plain = createDerivedDraft(row, "A crane at dusk");
+	const draft = (total: number, elementViews: unknown) => ({
+		...plain,
+		references: links(1, total).map((url) => ({ kind: "url", url })),
+		elementViews,
+	});
+	const parse = (value: unknown) =>
+		parseDerivedRequest({
+			draft: value,
+			operationKey: key,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		});
+
+	const elementsOnly = "Use 1–7 elements with 1–4 views each. This model takes no ordinary image.";
+	test("a plain draft has no references list and refuses one", () => {
+		expect(plain).not.toHaveProperty("references");
+		expect(JSON.stringify(parse(plain)?.request?.body)).toBe(
+			'{"model":"kling-o3-image","input":{"prompt":"A crane at dusk","output_format":"png","resolution":"4K","size":"16:9","n":1,"enable_safety_checker":false}}',
+		);
+		// The browser and the server refuse a list without elements alike.
+		for (const references of [[], [{ kind: "url", url: url(1) }]]) {
+			expect(parse({ ...plain, references })).toBeNull();
+			for (const checked of [
+				validateDerivedDraft(row, { ...plain, references }),
+				checkImageFields(row, { ...plain, references }, undefined),
+			])
+				expect(checked).toEqual({
+					ok: false,
+					errors: { references: elementsOnly },
+				});
+		}
+		// No message asks for an image that has no place here.
+		const over = validateDerivedDraft(row, draft(8, [1, 1, 1, 1, 1, 1, 1, 1]));
+		expect(over).toEqual({
+			ok: false,
+			errors: { references: elementsOnly },
+		});
+		expect(validateDerivedDraft(row, draft(1, [1, 0]))).toEqual({
+			ok: false,
+			errors: { references: "@Element2 needs a frontal view and up to 3 other angles." },
+		});
+		// An element view never sets the ratio of a new image.
+		expect(shapeField(row)).toBeUndefined();
+	});
+
+	test("sends elements alone, without image_urls", () => {
+		expect(JSON.stringify(parse(draft(3, [2, 1]))?.request?.body)).toBe(
+			`{"model":"kling-o3-image","input":{"prompt":"A crane at dusk","output_format":"png","resolution":"4K","size":"16:9","elements":[{"frontal_image_url":"${url(1)}","reference_image_urls":["${url(2)}"]},{"frontal_image_url":"${url(3)}"}],"n":1,"enable_safety_checker":false}}`,
+		);
+		expect(parse(draft(28, [4, 4, 4, 4, 4, 4, 4]))?.request).toBeDefined();
+		for (const [total, views] of [
+			[2, [1]],
+			[8, [1, 1, 1, 1, 1, 1, 1, 1]],
+			[5, [5]],
+			[1, []],
+			[1, [0, 1]],
+		] as const)
+			expect([views, parse(draft(total, views))]).toEqual([views, null]);
+		const request = parse(draft(2, [2]))?.request;
+		if (!request || !("input" in request.body)) throw new Error("Expected a request.");
+		const check = (patch: object) =>
+			validDerivedBody(key, schemas, {
+				...request,
+				body: { ...request.body, input: { ...request.body.input, ...patch } },
+			} as typeof request);
+		expect(check({})).toBeTrue();
+		for (const patch of [
+			{ image_urls: [url(9)] },
+			{ image_urls: [] },
+			{ elements: [] },
+			{ reference_image_urls: [url(9)] },
+			{ seed: 1 },
+		])
+			expect([patch, check(patch)]).toEqual([patch, false]);
+		// A plain request never carries an image either.
+		const text = parse(plain)?.request;
+		if (!text || !("input" in text.body)) throw new Error("Expected a request.");
+		const { body } = text;
+		const plainCheck = (patch: object) =>
+			validDerivedBody(key, schemas, {
+				...text,
+				body: { ...body, input: { ...body.input, ...patch } },
+			} as typeof text);
+		expect(plainCheck({})).toBeTrue();
+		for (const image_urls of [[url(9)], []]) expect(plainCheck({ image_urls })).toBeFalse();
+	});
+
+	test("fills an uploaded view although the request has no image_urls", () => {
+		const checked = validateDerivedDraft(row, {
+			...draft(2, [2]),
+			references: [{ kind: "file" }, { kind: "url", url: url(2) }],
+		});
+		if (!checked.ok) throw new Error("Expected a draft.");
+		const template = buildPoyoDerivedTemplate(row, checked.draft);
+		const hosted = "https://files.example.org/front.png";
+		expect(fillTemplate(template, { 1: hosted })?.body.input).toMatchObject({
+			elements: [{ frontal_image_url: hosted, reference_image_urls: [url(2)] }],
+		});
+		for (const uploads of [{}, { 2: hosted }] as Record<number, string>[])
+			expect(fillTemplate(template, uploads)).toBeNull();
+	});
+
+	test("Review states the inference with elements alone", () => {
+		expect(derivedWording(row, {})).not.toHaveProperty("edit");
+		const { edit, samePath, priceNotes } = derivedWording(row, {}, 2, false, [2]);
+		expect(samePath).toStartWith("Kling Image 4.0 edits with elements were verified offline");
+		expect(priceNotes).toEqual(["Poyo.ai lists no extra charge for elements."]);
+		expect(edit?.limit).toBe(
+			"Siluet infers that elements work here without an ordinary image. Poyo.ai calls this model “Prompt-only”, so it could ignore them and still charge. Poyo.ai does not state how many elements or views this model accepts. Siluet allows up to 7 elements, 1–4 views each.",
+		);
+		expect(edit?.fileLimits?.[0]).toStartWith("fal.ai, another host of this model, limits");
+		expect(edit?.order).toBe(
+			"Siluet sends the views in this order. Poyo.ai does not say whether order matters for this model.",
+		);
+		const resolved = (value: unknown) =>
+			resolveDerived({ key, draft: value } as Parameters<typeof resolveDerived>[0])?.row.contract;
+		expect(resolved(draft(2, [2]))).not.toBe(resolved(plain) as string);
+	});
+
+	test("stores the views without an ordinary image", () => {
+		const sources = { references: 0, elementViews: [1, 2] };
+		const contract = imageJobContract(key, "d".repeat(64), "png", sources, 1, 3);
+		expect(contractSources(contract, 3)).toEqual({ ...sources, named: true });
+		expect(uploadRole(contract, 1, 3)).toEqual({ role: "@Element1 frontal view" });
+		const job = { provider: "poyo", model: key.model, operation: key.operation } as const;
+		expect(validFilePositions({ ...job, contract }, 3, 3)).toBeTrue();
+		// A text job never holds files without its grouping, or beside an ordinary image.
+		expect(validFilePositions({ ...job, contract: null }, 3, 3)).toBeFalse();
+		const beside = JSON.stringify({
+			...JSON.parse(contract),
+			sources: { references: 1, elementViews: [2] },
+		});
+		expect(contractSources(beside, 3)).toBeUndefined();
 	});
 });

@@ -11,6 +11,7 @@ import {
 	jobActionsClosed,
 	jobStatusClosed,
 } from "../../db/extension-trial";
+import { contractSources } from "../../db/file-positions";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
 	canLookupSubmission,
@@ -1271,6 +1272,7 @@ export function createJobTracking(
 		),
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,
+		/** Whether a job can run again, and whether it sent elements. Its saved prompt cannot tell. */
 		async runAgainTarget(studio: "image" | "video", id: string, slot?: number) {
 			if (slot !== undefined) {
 				if (studio !== "image") return false;
@@ -1280,16 +1282,20 @@ export function createJobTracking(
 					request.batch,
 					request.attempts.length ? await summarize({ jobs: request.attempts, slots: [] }) : [],
 				);
-				return canRunAgain(history.requests[slot - 1].outcome);
+				// Models with elements queue one request, so a batch never has any.
+				return canRunAgain(history.requests[slot - 1].outcome) && { elements: false };
 			}
 			const job = await store.get(id);
-			return (
-				!!job &&
-				!jobActionsClosed(job, extensionEnabled(installation)) &&
-				job.batch_id === null &&
-				isVideoJob(job) === (studio === "video") &&
-				canRunAgain(jobSummaryState(job))
-			);
+			if (
+				!job ||
+				jobActionsClosed(job, extensionEnabled(installation)) ||
+				job.batch_id !== null ||
+				isVideoJob(job) !== (studio === "video") ||
+				!canRunAgain(jobSummaryState(job))
+			)
+				return false;
+			const sources = contractSources(job.contract, job.file_references, job.operation);
+			return { elements: !!sources && "elementViews" in sources };
 		},
 		async history() {
 			const snapshot = await batches.history();

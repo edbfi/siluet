@@ -40,6 +40,7 @@ import {
 	klingSeriesPngs,
 	klingSeriesPrompt,
 	klingSeriesReferences,
+	klingSeriesRejected,
 	klingSeriesStart,
 	klingSeriesStatus,
 	klingSeriesTask,
@@ -50,7 +51,7 @@ import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
-import { derivedImageContract, derivedRows } from "../queue/derived";
+import { derivedImageContract, derivedRows, parseDerivedRequest } from "../queue/derived";
 import { createSubmissionQueue } from "../queue/submission";
 import { fileDispatcher } from "./dispatch";
 import { resolveImage } from "./image/resolution";
@@ -355,6 +356,7 @@ test.each([
 const editKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
 const o1Key = { ...editKey, model: "kling-o1-image-edit" } as const;
 const o3Key = { ...editKey, model: "kling-o3-image-edit" } as const;
+const o3TextKey = { ...editKey, model: "kling-o3-image", operation: "text-to-image" } as const;
 /** O1 and O3 disclose the filtering choice instead of asking for an acknowledgement (D4). */
 const d4 = (key: { model: string }) =>
 	key.model === klingSetKey.model ? { acknowledgeD4: true } : {};
@@ -617,11 +619,13 @@ test("Kling elements price expiring during the file slot write rolls back before
 	expect(posts).toEqual([]);
 });
 
+const [base, side] = ["https://example.org/base.png", "https://example.org/side.png"];
 describe.each([
-	[o1Key, { output_format: "png", resolution: "2K", size: "auto" }, "3.5"],
-	[o3Key, { output_format: "png", resolution: "4K", size: "16:9" }, "7"],
-] as const)("$model", (operationKey, options, credits) => {
-	const [base, side] = ["https://example.org/base.png", "https://example.org/side.png"];
+	[o1Key, { output_format: "png", resolution: "2K", size: "auto" }, "3.5", 1],
+	[o3Key, { output_format: "png", resolution: "4K", size: "16:9" }, "7", 1],
+	[o3TextKey, { output_format: "png", resolution: "4K", size: "16:9" }, "7", 0],
+] as const)("$model", (operationKey, options, credits, ordinary) => {
+	const bases = [base].slice(0, ordinary);
 	const input = (stage: StageDescriptor, elementViews = [1, 2], extra = {}) => ({
 		draft: {
 			model: operationKey.model,
@@ -629,7 +633,7 @@ describe.each([
 			prompt: "Put @Element2 beside the vase",
 			options: { ...options, n: 1 },
 			references: [
-				{ kind: "url", url: base },
+				...bases.map((url) => ({ kind: "url", url })),
 				{ kind: "url", url: "https://example.org/front.png" },
 				{ kind: "file", stage },
 				{ kind: "url", url: side },
@@ -675,7 +679,7 @@ describe.each([
 					input: {
 						prompt: "Put @Element2 beside the vase",
 						...options,
-						image_urls: [base],
+						...(ordinary && { image_urls: bases }),
 						elements: [
 							{ frontal_image_url: "https://example.org/front.png" },
 							{ frontal_image_url: uploaded(1), reference_image_urls: [side] },
@@ -686,7 +690,7 @@ describe.each([
 				},
 			]),
 		);
-		expect(contract).toMatchObject({ sources: { references: 1, elementViews: [1, 2] } });
+		expect(contract).toMatchObject({ sources: { references: ordinary, elementViews: [1, 2] } });
 		now += 20_000;
 		await runtime.jobs.refresh(id);
 		await Bun.sleep(5);
@@ -700,16 +704,72 @@ describe.each([
 		expect(await summary(id)).toMatchObject({
 			library: "saved",
 			file: {
-				sources: { references: 1, elementViews: [1, 2] },
-				slots: [{ position: 3, label: "@Element2 frontal view" }],
+				sources: { references: ordinary, elementViews: [1, 2] },
+				slots: [{ position: 2 + ordinary, label: "@Element2 frontal view" }],
 			},
 		});
 		expect(uploads).toBe(1);
 		expect(posts).toHaveLength(1);
 	});
 
+	test("Run again knows of elements from the stored contract, not from the prompt", async () => {
+		submit = klingSeriesRejected;
+		runtime = await open();
+		const { jobs, queue, files } = runtime;
+		const { draft } = input(await stagePng(conforming));
+		const link = (name: string) => ({ kind: "url", url: `https://example.org/${name}.png` });
+		const untagged = { ...draft, prompt: "A crane at dusk", elementViews: [2] };
+		const { references: _references, elementViews: _views, ...text } = draft;
+		const queued = async (value: object) => {
+			// Past the provider's pause between requests.
+			now += 60_000;
+			const request = { draft: value, operationKey, count: 1, retryLimit: 0, acceptUnknown: false };
+			const live = parseDerivedRequest(request);
+			const review = live && (await queue.review(scope.owner, live));
+			if (!review || !("token" in review)) throw new Error("No Review");
+			const click = parseDerivedRequest(
+				{ ...request, token: review.token, acceptUnknown: review.requiresConsent },
+				"submit",
+			);
+			const claim = click && (await queue.submit(scope.owner, click));
+			if (!claim || !("jobId" in claim)) throw new Error("No claim");
+			return claim.jobId as string;
+		};
+		// Links alone leave no file count on the job.
+		const linked = await queued({
+			...untagged,
+			references: [...bases.map(() => link("base")), link("front"), link("side")],
+		});
+		expect(await jobs.runAgainTarget("image", linked)).toEqual({ elements: true });
+		expect(await jobs.runAgainTarget("video", linked)).toBeFalse();
+		// The same tag in a request without elements asks for nothing.
+		const plain = await queued({
+			...text,
+			prompt: "A sign that says @Element1",
+			...(ordinary && { references: [link("base")] }),
+		});
+		expect(await jobs.runAgainTarget("image", plain)).toEqual({ elements: false });
+		now += 60_000;
+		const upload = input(await stagePng(conforming));
+		const review = await files.review(scope, parse(upload));
+		if (!("token" in review)) throw new Error("No Review");
+		const click = parse(
+			input(review.files[0].stage, undefined, {
+				token: review.token,
+				acceptUnknown: review.requiresConsent,
+			}),
+			"submit",
+		);
+		const uploadedJob = await files.submit(scope, click);
+		if (!("jobId" in uploadedJob)) throw new Error("No claim");
+		await runtime.edited;
+		const id = uploadedJob.jobId as string;
+		for (let i = 0; i < 200 && (await summary(id))?.state !== "rejected"; i++) await Bun.sleep(5);
+		expect(await jobs.runAgainTarget("image", id)).toEqual({ elements: true });
+	});
+
 	test("a pending request above 16 slots may hold a lone frontal view", () => {
-		const elementViews = [1, 4, 4, 4, 4];
+		const elementViews = [...(ordinary ? [] : [1]), 1, 4, 4, 4, 4];
 		const slot = { kind: "pending", draft: crypto.randomUUID(), generation: 1 };
 		const references = Array.from({ length: 18 }, (_, i) =>
 			i ? { kind: "url", url: `https://example.org/${i}.png` } : slot,

@@ -40,6 +40,8 @@ export function imagePrefill(
 	saved: PromptDraft,
 	prompt: string,
 	defaultProvider: ProviderId | null,
+	/** Whether the job's stored contract has elements. */
+	elements = false,
 ): { composer: ComposerDraft; message: string; held?: ReviewOnlyRow } {
 	const shipped = releasedImageOperations.find(sameModel(saved));
 	if (shipped) {
@@ -87,7 +89,7 @@ export function imagePrefill(
 				sources: [],
 				guideSources: [],
 			},
-			message: prefillMessage(changed, !!row.references),
+			message: prefillMessage(changed, !!row.references && (row.references.max > 0 || elements)),
 		};
 	}
 	const held =

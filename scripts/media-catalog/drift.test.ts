@@ -637,7 +637,8 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			.map((page: WatchedPage) => page.url),
 	);
 	const added = rest.filter((page) => inventory.has(page.url));
-	expect(added).toHaveLength(3);
+	// Kling O3 Image's page backs elements on text and has no output example to validate.
+	expect(added).toHaveLength(4);
 	expect(
 		added.filter((page) => page.quoted?.visibleHtml && page.quoted.sections?.length),
 	).toHaveLength(1);
@@ -914,6 +915,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o3/image-to-image",
 			sha256: "b6cea4c7406d0df3ef1bd0ab62ec4b44e91c38210c0638a674152d29555b245f",
 			note: "watched: Kling O3 inline element views and file limits",
+		},
+		{
+			url: "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o3/text-to-image",
+			sha256: "47c6ff4148af50e912ecb12a4c66c56069f54570531df9b2a40a34ab0088beba",
+			note: "watched: Kling O3 elements without an ordinary image",
 		},
 	]);
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at the

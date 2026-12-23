@@ -4,7 +4,7 @@ import type { DerivedDraft } from "./derived";
 import { namedElement } from "./element-fields";
 import { slotPlaceholder } from "./file-edit";
 import { colorInput } from "./recraft-colors";
-import { elementSources, isLocalizedKey } from "./references";
+import { elementSources, isLocalizedKey, rowElementLimits } from "./references";
 
 export const poyoImageUrl = "https://api.poyo.ai/api/generate/submit";
 
@@ -46,7 +46,11 @@ export function buildPoyoDerivedTemplate(row: ComposerRow, draft: DerivedDraft) 
 	);
 	const localized = isLocalizedKey(row.key);
 	const named = row.references?.elements === "named";
-	const roles = elementSources(references?.length ?? 0, draft.elementViews, named ? 1 : 2);
+	const roles = elementSources(
+		references?.length ?? 0,
+		draft.elementViews,
+		...rowElementLimits(row.references),
+	);
 	const offset = roles?.references ?? references?.length ?? 0;
 	let next = offset;
 	const elements = roles?.elementViews.map((n) => {
@@ -67,7 +71,8 @@ export function buildPoyoDerivedTemplate(row: ComposerRow, draft: DerivedDraft) 
 				...options,
 				...row.fixed,
 				// A series without references leaves `image_urls` out: text-to-image mode.
-				...(references?.length && { image_urls: references.slice(0, localized ? 1 : offset) }),
+				...(references?.length &&
+					offset && { image_urls: references.slice(0, localized ? 1 : offset) }),
 				...(localized && { mask_url: references?.[1] }),
 				...(elements &&
 					(named

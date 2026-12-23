@@ -672,7 +672,10 @@ const urls = (count: number) =>
 
 /** Each body a row can start from: one per text-to-image draft, and the fewest and most references of an edit. */
 function startingBodies(target: ImageQueueRow) {
-	const counts = target.references ? [target.references.min, target.references.max] : [undefined];
+	// O3 text takes a list only with elements, which kling-named.test.ts builds.
+	const counts = target.references?.max
+		? [target.references.min, target.references.max]
+		: [undefined];
 	return counts.map((count) => {
 		const value = {
 			...createDerivedDraft(target, prompt),

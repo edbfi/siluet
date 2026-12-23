@@ -1,4 +1,4 @@
-// Elements on Kling O1 and O3 edits in the built app, from the keyboard: a frontal view alone, a
+// Elements on Kling O1 and O3 in the built app, from the keyboard: a frontal view alone, a
 // second element with an uploaded view, Review's sources, one submission, Save and an offline
 // reopen after a restart.
 import { rm } from "node:fs/promises";
@@ -32,7 +32,7 @@ async function link(page: Page, group: string, index: number, url: string) {
 	await input.press("Enter");
 }
 
-for (const { model, options, credits, source } of [
+for (const { model, options, credits, source, alone } of [
 	{
 		model: "kling-o1-image-edit",
 		options: { output_format: "png", resolution: "2K", size: "auto" },
@@ -44,6 +44,14 @@ for (const { model, options, credits, source } of [
 		options: { output_format: "png", resolution: "4K", size: "16:9" },
 		credits: "7",
 		source: "fal.ai, another host of this model, limits each image to 10 MB",
+	},
+	{
+		model: "kling-o3-image",
+		options: { output_format: "png", resolution: "4K", size: "16:9" },
+		credits: "7",
+		source: "fal.ai, another host of this model, limits each image to 10 MB",
+		// O3 text takes elements without any ordinary image.
+		alone: true,
 	},
 ])
 	test(`${model}: two elements with one uploaded view save once and reopen offline`, async ({
@@ -93,14 +101,39 @@ for (const { model, options, credits, source } of [
 			await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
 			const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
 			await prompt.fill("Put @Element2 beside @Element1");
-			const references = page.getByRole("group", { name: "Reference images", exact: true });
-			await expect(references).toContainText("0 of 10 images and elements · 0 of 31 positions");
+			const references = page.getByRole("group", {
+				name: alone ? "Elements" : "Reference images",
+				exact: true,
+			});
+			await expect(references).toContainText(
+				alone
+					? "0 of 7 elements · 0 of 28 positions"
+					: "0 of 10 images and elements · 0 of 31 positions",
+			);
 			await expect(references).toContainText("Name one in the prompt as @Element1.");
-			// File inputs describe themselves by the first paragraph alone.
-			const file = references.locator('input[type="file"]').first();
-			await expect(file).toHaveAccessibleDescription(/Queue supports 1–10 references/);
-			await expect(file).not.toHaveAccessibleDescription(/Elements are optional|31 positions/);
-			await link(page, "Reference images", 0, image("base"));
+			if (alone) {
+				// A plain request is Reviewed as before, with nothing about elements.
+				await page.getByRole("button", { name: "Review request" }).click();
+				await expect(
+					page.getByText(`Estimated ${credits} Poyo.ai credits per request`),
+				).toBeVisible();
+				await expect(page.locator("[data-studio-reference-limit]")).toHaveCount(0);
+				await expect(page.getByText(/no extra charge for elements/)).toHaveCount(0);
+				// The rules come first, then the caveat, and only one control has the short limits.
+				await expect(references).toHaveAccessibleDescription(
+					/^Elements are optional\..*Siluet sends the views in this order\..*Siluet infers that elements work here.*0 of 28 positions$/,
+				);
+				await expect(references).not.toContainText("references");
+				await expect(
+					references.getByRole("button", { name: "Add element", exact: true }),
+				).toHaveAccessibleDescription("0 of 7 elements · 0 of 28 positions");
+			} else {
+				// File inputs describe themselves by the first paragraph alone.
+				const file = references.locator('input[type="file"]').first();
+				await expect(file).toHaveAccessibleDescription(/Queue supports 1–10 references/);
+				await expect(file).not.toHaveAccessibleDescription(/Elements are optional|31 positions/);
+				await link(page, "Reference images", 0, image("base"));
+			}
 
 			const add = page.getByRole("button", { name: "Add element", exact: true });
 			await add.press("Enter");
@@ -115,6 +148,15 @@ for (const { model, options, credits, source } of [
 			await expect(page.getByText(/@Element1 needs a frontal view/)).toHaveCount(0);
 
 			await add.press("Enter");
+			// A second element without a view is named in the fields and never hides Review.
+			await expect(
+				page.getByText("@Element2 needs a frontal view and up to 3 other angles.").first(),
+			).toBeVisible();
+			await expect(page.getByText(/Queue takes public image URLs/)).toHaveCount(0);
+			await expect(review).toHaveCount(1);
+			await expect(page.locator('input[type="file"]').last()).not.toHaveAccessibleDescription(
+				/Elements are optional|positions|Siluet infers/,
+			);
 			await link(page, "@Element2", 0, image("crane-side"));
 			const angle = page.getByLabel("@Element2 angle 1", { exact: true });
 			await angle.setInputFiles(await markedFile("png"));
@@ -123,7 +165,11 @@ for (const { model, options, credits, source } of [
 			await expect(
 				page.getByRole("button", { name: "Preview @element2 frontal view" }),
 			).toBeVisible();
-			await expect(references).toContainText("3 of 10 images and elements · 4 of 31 positions");
+			await expect(references).toContainText(
+				alone
+					? "2 of 7 elements · 3 of 28 positions"
+					: "3 of 10 images and elements · 4 of 31 positions",
+			);
 			await expect(prompt).toHaveValue("Put @Element2 beside @Element1");
 			await page.getByRole("button", { name: "Move element 2 up" }).press("Enter");
 			await expect(page.getByRole("button", { name: "Move element 1 down" })).toBeFocused();
@@ -142,12 +188,29 @@ for (const { model, options, credits, source } of [
 			).toBeVisible();
 			await expect(page.getByText("Poyo.ai lists no extra charge for elements.")).toBeVisible();
 			await expect(page.locator("[data-studio-reference-limit]")).toContainText(
-				"Siluet allows up to 7 elements, 1–4 views each, and 10 images and elements combined.",
+				`Siluet allows up to 7 elements, 1–4 views each${alone ? "." : ", and 10 images and elements combined."}`,
 			);
 			await expect(page.locator("[data-studio-reference-file-limit]")).toContainText(source);
+			await expect(page.getByText(/Siluet infers that elements work here/)).toHaveCount(
+				alone ? 2 : 0,
+			);
+			if (!alone)
+				await expect(
+					page.getByRole("listitem").filter({ hasText: /^\s*Reference image 1\s+\(A\)/ }),
+				).toBeVisible();
+			const media = page.getByRole("term").filter({ hasText: /^(Elements|Reference images)$/ });
+			await expect(media).toHaveText(alone ? "Elements" : "Reference images");
 			await expect(
-				page.getByRole("listitem").filter({ hasText: /^\s*Reference image 1\s+\(A\)/ }),
+				page.getByText(alone ? "Text to image" : "Reference-guided image edit", { exact: true }),
 			).toBeVisible();
+			await expect(
+				page.getByText(`1 upload, then one potentially billable ${alone ? "generation" : "edit"}.`),
+			).toBeVisible();
+			await page.getByRole("tab", { name: "Outgoing request" }).click();
+			await expect(
+				page.getByRole("tabpanel").getByText(alone ? "Generate" : "Edit", { exact: true }),
+			).toBeVisible();
+			await page.getByRole("tab", { name: "Review", exact: true }).click();
 			expect(posts).toEqual([]);
 			await page.getByRole("button", { name: "Queue 1 request" }).click();
 			await viewQueuedJob(page);
@@ -162,7 +225,7 @@ for (const { model, options, credits, source } of [
 						input: {
 							prompt: "Put @Element2 beside @Element1",
 							...options,
-							image_urls: [image("base")],
+							...(!alone && { image_urls: [image("base")] }),
 							elements: [
 								{ frontal_image_url: image("vase") },
 								{ frontal_image_url: hosted, reference_image_urls: [image("crane-side")] },

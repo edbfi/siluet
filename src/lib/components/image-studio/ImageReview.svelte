@@ -27,6 +27,7 @@ import {
 	localReferenceLimit,
 	maskSources,
 	referenceCap,
+	rowElementLimits,
 	type SlotSources,
 	slotLabel,
 	uploadLimitMessageFor,
@@ -163,7 +164,7 @@ const sources = $derived<SlotSources | undefined>(
 			: elementSources(
 					references.length,
 					"elementViews" in draft ? draft.elementViews : undefined,
-					catalogRow?.references?.elements === "named" ? 1 : 2,
+					...rowElementLimits(catalogRow?.references),
 				),
 );
 const nameOf = (position: number) => slotLabel(position, sources);
@@ -209,6 +210,8 @@ const maxAttempts = $derived(maximumReviewAttempts(batch));
 const selectedProvider = $derived(review?.pricing.provider ?? provider);
 const providerName = $derived(selectedProvider && providerNames[selectedProvider]);
 const isEdit = $derived((review?.pricing.operation ?? operation) === "edit");
+// O3 text sends element views but makes a new image. Its media are elements, never references.
+const elementsOnly = $derived(catalogRow?.references?.max === 0);
 // The Kling series saves PNG only, so its bound Gallery line is its one expected-type statement.
 // The derived row names the series before the draft validates and sets an entry.
 const seriesKey = $derived(entry?.key ?? catalogRow?.key);
@@ -250,7 +253,9 @@ const unavailable = $derived.by(() => {
 	if (
 		isEdit &&
 		(references.length < referenceRange.min ||
-			(sources && "elementViews" in sources ? sources.references : references.length) >
+			// Views are no references, even while an element still needs one. The fields say so.
+			references.length -
+				(("elementViews" in draft && draft.elementViews) || []).reduce((sum, n) => sum + n, 0) >
 				referenceRange.max ||
 			// A file that cannot be staged, in either role, never reaches the URL-only route.
 			slots.some((reference) => reference.kind !== "url"))
@@ -809,12 +814,14 @@ $effect(() => {
 							? "Image series"
 							: seriesKey?.operation === "image-translation"
 								? "Translate image"
-								: isEdit
+								: isEdit && !elementsOnly
 									? "Reference-guided image edit"
 									: "Text to image",
 			)}
 			<div class={styles.fact}>
-				<dt class={styles.term}>{isEdit ? "Reference images" : "Media on submission"}</dt>
+				<dt class={styles.term}>
+					{!isEdit ? "Media on submission" : elementsOnly ? "Elements" : "Reference images"}
+				</dt>
 				<dd class={styles.detail}>
 					{#if review?.sources.length}
 						<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
@@ -1044,7 +1051,7 @@ $effect(() => {
 							</p>
 						{/if}
 					{/each}
-					<p>Edit</p>
+					<p>{elementsOnly ? "Generate" : "Edit"}</p>
 				{/if}
 				<p><code>{review.outgoing.method} {review.outgoing.url}</code></p>
 				<p><code>Authorization: Bearer [API key hidden]</code></p>
@@ -1156,7 +1163,8 @@ $effect(() => {
 					Up to {uploadCount + 1} potentially billable requests: {uploadCount}
 					{uploadLabel} and one edit.
 				{:else}
-					{uploadCount} {uploadLabel}, then one potentially billable edit.
+					{uploadCount} {uploadLabel}, then one potentially billable
+					{elementsOnly ? "generation" : "edit"}.
 				{/if}
 			{:else}
 				Up to {maxAttempts} potentially billable {maxAttempts === 1 ? "submission" : "submissions"}.

@@ -40,12 +40,13 @@ test("a host schema's digest reads its element fields without examples or key or
 	expect(elementSchemaDigest("<html>", input)).not.toBe(base);
 });
 
-test("drift reads only the two reviewed host schemas and reports a changed field", () => {
+test("drift reads only the three reviewed host schemas and reports a changed field", () => {
 	const baseline = committedBaseline();
 	const pages = baseline.pages.filter((page) => page.elementSchema);
 	expect(pages.map(({ url }) => mirrorPath(url))).toEqual([
 		"pages/fal.ai/kling-image/o1.json",
 		"pages/fal.ai/kling-image/o3/image-to-image.json",
+		"pages/fal.ai/kling-image/o3/text-to-image.json",
 	]);
 	for (const url of [
 		"https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/o2",
