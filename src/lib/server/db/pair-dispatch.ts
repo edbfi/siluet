@@ -3,7 +3,11 @@ import { isFresh } from "../../shared/providers/inventory";
 import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import { isTaskId, type Submission } from "../providers/image-job";
 import { acknowledgePair, validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
-import { pendingSeedancePair } from "../services/queue/contracts/seedance-pair-claim";
+import {
+	pendingSeedancePair,
+	seedanceTaskContract,
+	validSeedancePairAgreement,
+} from "../services/queue/contracts/seedance-pair-claim";
 import { sameContract } from "../services/queue/review-signature";
 import type { VideoTarget } from "../services/queue/video";
 import type { ImageJob } from "./image-job-store";
@@ -76,13 +80,14 @@ export function listedAt(
 	job: Pick<ImageJob, "revision">,
 	now: number,
 	purpose: "retrieve" | "commit" = "retrieve",
+	model = "happywan",
 ) {
 	if (
 		!snapshot ||
 		snapshot.revision !== job.revision ||
 		snapshot.outcome !== "succeeded" ||
 		!Array.isArray(snapshot.models) ||
-		!snapshot.models.includes("happywan")
+		!snapshot.models.includes(model)
 	)
 		return null;
 	const { checkedAt } = snapshot;
@@ -100,26 +105,45 @@ export async function pairReceipt(
 	now: number,
 ) {
 	const sign = await availableReviewSignerIn(tx);
-	if (!sign || !validPairTime(pair, now) || job.dispatch_started_at !== pair.started) return null;
+	if (!sign || job.dispatch_started_at !== pair.started) return null;
+	// A clock rollback blocks recording a receipt, but cannot hide a verified conflict.
+	if (!validPairTime(pair, now) && !("seedanceProof" in pair && job.task_id !== null)) return null;
 	if ("seedanceProof" in pair) {
 		if (
 			!job.contract ||
 			pair.started !== job.created_at ||
 			pair.latest < pair.started ||
 			!Number.isSafeInteger(pair.latest) ||
-			!pendingSeedancePair(job, sign, "receipt") ||
-			typeof pair.seedanceProof !== "string" ||
-			!sameContract(
-				pair.seedanceProof,
-				sign("seedance-pair-handoff-v1", job.id, job.contract, pair.latest),
-			)
+			typeof pair.seedanceProof !== "string"
 		)
 			return null;
+		const handedOff = (contract: string) =>
+			sameContract(
+				pair.seedanceProof,
+				sign("seedance-pair-handoff-v1", job.id, contract, pair.latest),
+			);
+		// A lookup can win the race with this POST. Preserve its sealed task and
+		// settlement, but stop provider work if the authenticated receipt disagrees.
+		if (job.task_id !== null) {
+			if (
+				job.video_observation_id &&
+				(reply.kind === "rejected" ||
+					(reply.kind === "accepted" && isTaskId(reply.taskId) && reply.taskId !== job.task_id)) &&
+				validSeedancePairAgreement(job, sign, "handoff")
+			) {
+				const { taskSeal: _, ...original } = JSON.parse(job.contract);
+				if (handedOff(JSON.stringify(original))) {
+					await tx.run(sql`UPDATE image_job SET pause_reason='unknown-status'
+						WHERE id=${job.id} AND pause_reason IS NOT 'private-task-id'
+						AND pause_reason IS NOT 'credential-changed'`);
+				}
+			}
+			return null;
+		}
+		if (!pendingSeedancePair(job, sign, "receipt") || !handedOff(job.contract)) return null;
 		if (reply.kind !== "accepted") return {};
 		if (!isTaskId(reply.taskId)) return null;
-		const stored = JSON.parse(job.contract);
-		const taskSeal = sign("shared-pair-task-v1", stored.seal, reply.taskId, now);
-		return { contract: JSON.stringify({ ...stored, taskSeal }) };
+		return { contract: seedanceTaskContract(job.contract, sign, reply.taskId, now) };
 	}
 	if (!validPairClaim(job, sign, pair, "receipt")) return null;
 	if (reply.kind !== "accepted") return {};

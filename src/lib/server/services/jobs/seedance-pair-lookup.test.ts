@@ -1,0 +1,396 @@
+import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { imageJobStore } from "../../db/image-job-store";
+import { reviewSignerIn } from "../../db/review-signature";
+import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
+import { validSeedancePairAgreement } from "../queue/contracts/seedance-pair-claim";
+import { claimOfflineSeedancePair } from "../queue/derived-video/seedance-pair-lock";
+import { models, owner, storedReview } from "../queue/seedance-pair.fixture";
+import { queryHolds } from "./query-holds";
+import { lookupOfflineSeedancePair } from "./seedance-pair-lookup";
+
+const item = {
+	url: "https://cdn.example.net/clip",
+	last_frame_url: "https://cdn.example.net/frame",
+};
+
+async function setup(f: DeliveryFixture, model = models[0]) {
+	const { id, fixture, click, job, record } = await storedReview(f, model);
+	const controls = { time: now, enabled: true, posts: 0, reads: [] as string[] };
+	const clock = () => controls.time;
+	const claim = (respond: () => Response | Promise<Response> = () => Response.error()) =>
+		claimOfflineSeedancePair(f.db, owner, click, {
+			...fixture,
+			now: clock,
+			send: {
+				enabled: () => true,
+				respond() {
+					controls.posts++;
+					return respond();
+				},
+			},
+		});
+	const task = {
+		id: "pair_task",
+		object: "generation.task",
+		model,
+		client_business_id: `siluet-${id}`,
+		status: "completed",
+		progress: 100,
+		billing: { status: "settled", credits: "5.5" },
+		usage: { total_tokens: 123 },
+		expires_at: now / 1000 + 300,
+		result: { type: "video", data: [item] },
+	};
+	const holdQuery = queryHolds();
+	const lookup = (
+		reply: () => Response | Promise<Response> = () => Response.json(task),
+		readTime = clock,
+	) =>
+		lookupOfflineSeedancePair(f.db, id, {
+			enabled: () => controls.enabled,
+			now: readTime,
+			random: () => 0,
+			holdQuery,
+			respond(business) {
+				controls.reads.push(business);
+				return reply();
+			},
+		});
+	const ranks = () =>
+		f.db.use((db) => db.all(sql`SELECT media_position FROM gallery_staging ORDER BY position`));
+	return { id, task, job, record, claim, lookup, controls, ranks };
+}
+
+test.each(models)(
+	"%s attaches the matching business lookup and both positions once after restart",
+	async (model) => {
+		await using f = await openDelivery();
+		const { id, task, job, claim, lookup, controls, ranks } = await setup(f, model);
+		await claim();
+		expect(await job()).toMatchObject({ state: "unknown", task_id: null });
+		await f.reopenInstallation();
+		controls.time += 60_000;
+		await Promise.all([lookup(), lookup()]);
+		const attached = await job();
+		if (!attached) throw Error("No attached task");
+		expect(attached).toMatchObject({
+			state: "completed",
+			task_id: task.id,
+			completion_seen: 1,
+			read_token: null,
+			submission_recorded_at: controls.time,
+			video_poll_deadline: controls.time + 600_000,
+			video_progress: 100,
+			expires_at: now + 300_000,
+			pause_reason: null,
+			save_due: null,
+		});
+		expect(JSON.parse(attached.billing ?? "{}")).toMatchObject({
+			status: "settled",
+			credits: "5.5",
+			totalTokens: 123,
+		});
+		expect(validSeedancePairAgreement(attached, await f.db.use(reviewSignerIn))).toBeTrue();
+		expect(JSON.stringify(attached)).not.toContain("cdn.example.net");
+		expect(await ranks()).toEqual([{ media_position: 2 }, { media_position: 1 }]);
+		controls.time += 60_000;
+		await lookup();
+		expect(await claim()).toEqual({ jobId: id, replay: true });
+		expect(controls.reads).toEqual([`siluet-${id}`]);
+		expect(controls.posts).toBe(1);
+	},
+);
+
+test.each([
+	["lookup", "match"],
+	["receipt", "match"],
+	["lookup", "conflict"],
+	["receipt", "conflict"],
+	["lookup", "miss"],
+	["receipt", "miss"],
+	["receipt", "unreadable"],
+] as const)(
+	"an interrupted Mini handoff has one task and one window (%s first, %s)",
+	async (first, result) => {
+		await using f = await openDelivery();
+		const { id, claim, controls, task, job, lookup, ranks } = await setup(f, models[1]);
+		const sent = Promise.withResolvers<void>();
+		const receipt = Promise.withResolvers<Response>();
+		const sending = claim(() => {
+			sent.resolve();
+			return receipt.promise;
+		});
+		await sent.promise;
+		controls.time += 6_000;
+		await lookup();
+		expect(controls.reads).toBeEmpty();
+		await imageJobStore(f.db).recover(controls.time);
+		const started = Promise.withResolvers<void>();
+		const status = Promise.withResolvers<Response>();
+		const reading = lookup(() => {
+			started.resolve();
+			return status.promise;
+		});
+		await started.promise;
+		const finishRead = async () => {
+			status.resolve(
+				result === "miss"
+					? new Response(null, { status: 404 })
+					: result === "unreadable"
+						? new Response("Not JSON")
+						: Response.json(task),
+			);
+			await reading;
+		};
+		const conflict = result === "conflict";
+		const finishSend = async () => {
+			receipt.resolve(
+				Response.json({
+					id: conflict ? "different" : task.id,
+					model: task.model,
+					object: task.object,
+					client_business_id: task.client_business_id,
+				}),
+			);
+			await sending;
+		};
+		const firstReply = ++controls.time;
+		const lookupFirst = first === "lookup";
+		const delivered = result === "match" || (lookupFirst && conflict);
+		const attachedAt = lookupFirst && !delivered ? firstReply + 1 : firstReply;
+		if (lookupFirst) await finishRead();
+		else await finishSend();
+		controls.time++;
+		if (lookupFirst) await finishSend();
+		else await finishRead();
+		expect(await job()).toMatchObject({
+			task_id: conflict && !lookupFirst ? "different" : task.id,
+			state: delivered ? "completed" : "waiting",
+			submission_recorded_at: attachedAt,
+			video_poll_deadline: attachedAt + 600_000,
+			pause_reason: conflict ? "unknown-status" : null,
+			billing: delivered ? expect.stringContaining("settled") : null,
+			expires_at: delivered ? now + 300_000 : null,
+		});
+		expect(await ranks()).toHaveLength(delivered ? 2 : 0);
+		expect(controls.reads).toEqual([`siluet-${id}`]);
+		expect(controls.posts).toBe(1);
+	},
+);
+
+test("a delayed handoff cannot outlive its reserved lookup and cooldown", async () => {
+	await using f = await openDelivery();
+	const { claim, lookup, controls, job } = await setup(f);
+	await claim();
+	controls.time += 5_000;
+	let ticks = 0;
+	await lookup(undefined, () => (++ticks === 1 ? controls.time : now + 19_999));
+	expect(controls.reads).toBeEmpty();
+	expect((await job())?.read_token).toBeNull();
+	controls.time = now + 20_000;
+	await lookup();
+	expect(controls.reads).toHaveLength(1);
+	expect((await job())?.state).toBe("completed");
+});
+
+test("a miss, a conflicting echo and a rate limit preserve the uncertain claim and its cooldown", async () => {
+	await using f = await openDelivery();
+	const { task, job, claim, lookup, controls, ranks } = await setup(f);
+	await claim();
+	const contract = (await job())?.contract;
+	controls.time += 5000;
+	await lookup(() => new Response(null, { status: 404 }));
+	expect(await job()).toMatchObject({
+		state: "unknown",
+		task_id: null,
+		pause_reason: "missing-task",
+	});
+	await f.reopenInstallation();
+	controls.time += 4999;
+	await lookup();
+	expect(controls.reads).toHaveLength(1);
+	controls.time++;
+	await lookup(() => Response.json({ ...task, client_business_id: "different" }));
+	expect(await job()).toMatchObject({
+		contract,
+		state: "unknown",
+		task_id: null,
+		pause_reason: "unknown-status",
+		billing: null,
+		expires_at: null,
+	});
+	expect(await ranks()).toBeEmpty();
+	controls.time += 5000;
+	await lookup(() => {
+		controls.enabled = false;
+		return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+	});
+	await f.reopenInstallation();
+	controls.enabled = true;
+	controls.time += 59999;
+	await lookup();
+	expect(controls.reads).toHaveLength(3);
+	controls.time++;
+	await lookup(() =>
+		Response.json({ ...task, status: "in_progress", progress: 37, result: undefined }),
+	);
+	expect(await job()).toMatchObject({
+		state: "running",
+		video_progress: 37,
+		task_id: task.id,
+		video_poll_deadline: controls.time + 600_000,
+		completion_seen: 0,
+		pause_reason: null,
+	});
+	expect(await ranks()).toBeEmpty();
+});
+
+test.each(["listing", "signer", "provider", "clock", "key", "superseded"] as const)(
+	"the lookup cannot attach after losing authority (%s)",
+	async (reason) => {
+		await using f = await openDelivery();
+		const { claim, job, record, task, controls, ranks, lookup } = await setup(f);
+		await claim();
+		controls.time += 5000;
+		const contract = (await job())?.contract;
+		await lookup(async () => {
+			switch (reason) {
+				case "listing":
+					await record(2, [models[1]]);
+					break;
+				case "signer":
+					await f.db.use((db) =>
+						db.run(sql`UPDATE image_review_key SET secret=lower(hex(randomblob(32)))`),
+					);
+					break;
+				case "provider":
+					controls.enabled = false;
+					break;
+				case "clock":
+					controls.time--;
+					break;
+				case "key":
+					await f.db.use((db) =>
+						db.run(
+							sql`UPDATE provider_credential SET ciphertext=substr(ciphertext,1,length(ciphertext)-2) WHERE provider='toapis'`,
+						),
+					);
+					break;
+				case "superseded":
+					await f.db.use((db) => db.run(sql`UPDATE image_job SET read_token='another'`));
+					break;
+			}
+			return Response.json(task);
+		});
+		expect(controls.reads).toHaveLength(1);
+		expect(await job()).toMatchObject({
+			contract,
+			state: "unknown",
+			task_id: null,
+			completion_seen: 0,
+			billing: null,
+			expires_at: null,
+		});
+		expect(await ranks()).toBeEmpty();
+	},
+);
+
+test("a failed second staging reservation rolls back the task seal, charge, expiry and both members", async () => {
+	await using f = await openDelivery();
+	const { claim, job, controls, lookup, ranks, task } = await setup(f);
+	await claim();
+	controls.time += 5000;
+	const contract = (await job())?.contract;
+	await f.db.use((db) =>
+		db.run(sql`CREATE TRIGGER stop_clip BEFORE INSERT ON gallery_staging
+		WHEN NEW.media_position=1 BEGIN SELECT RAISE(IGNORE); END`),
+	);
+	await expect(lookup()).rejects.toThrow("Pair staging position was not recorded");
+	expect(await job()).toMatchObject({
+		contract,
+		state: "unknown",
+		task_id: null,
+		billing: null,
+		expires_at: null,
+		completion_seen: 0,
+	});
+	expect(await ranks()).toBeEmpty();
+	expect(await f.db.use((db) => db.all(sql`SELECT position FROM gallery_pair_member`))).toBeEmpty();
+	await f.db.use((db) => db.run(sql`DROP TRIGGER stop_clip`));
+	controls.time += 15000;
+	await lookup(() =>
+		Response.json({
+			...task,
+			result: { type: "video", data: [{ last_frame_url: item.last_frame_url }] },
+		}),
+	);
+	expect(await ranks()).toEqual([{ media_position: 2 }]);
+});
+
+test("the stored business ID, readable key and query limits must still hold before handoff", async () => {
+	await using f = await openDelivery();
+	const { id, claim, controls, lookup, job } = await setup(f);
+	await claim();
+	controls.time += 5_000;
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET business_id='other'`));
+	await lookup();
+	await f.db.use(async (db) => {
+		await db.run(sql`UPDATE image_job SET business_id=${`siluet-${id}`}`);
+		await db.run(sql`CREATE TRIGGER hold_pair_query AFTER UPDATE OF read_token ON image_job
+			WHEN NEW.read_token IS NOT NULL BEGIN
+			UPDATE provider_gate SET query_after=NEW.created_at+90000 WHERE provider='toapis'; END`);
+	});
+	await lookup();
+	expect((await job())?.read_token).toBeNull();
+	await f.db.use(async (db) => {
+		await db.run(sql`DROP TRIGGER hold_pair_query`);
+		await db.run(
+			sql`UPDATE provider_credential SET ciphertext=substr(ciphertext,1,length(ciphertext)-2) WHERE provider='toapis'`,
+		);
+	});
+	controls.time += 90_000;
+	await lookup();
+	expect(controls.reads).toBeEmpty();
+	expect(
+		await f.db.use((db) => db.all(sql`SELECT 1 FROM provider_start WHERE kind='query'`)),
+	).toBeEmpty();
+});
+
+test("an unreadable key at the last staging write rolls back the attachment", async () => {
+	await using f = await openDelivery();
+	const { claim, controls, lookup, job, ranks } = await setup(f);
+	await claim();
+	controls.time += 5_000;
+	await f.db.use((db) =>
+		db.run(sql`CREATE TRIGGER lost_key AFTER INSERT ON gallery_staging
+		WHEN NEW.media_position=1 BEGIN
+		UPDATE provider_credential SET ciphertext=substr(ciphertext,1,length(ciphertext)-2) WHERE provider='toapis'; END`),
+	);
+	await lookup();
+	expect(controls.reads).toHaveLength(1);
+	expect((await job())?.task_id).toBeNull();
+	expect(await ranks()).toBeEmpty();
+});
+
+test("an ambiguous Fast result attaches the charge but grants neither file", async () => {
+	await using f = await openDelivery();
+	const { task, claim, controls, lookup, job, ranks } = await setup(f);
+	await claim();
+	controls.time += 5_000;
+	await lookup(() => Response.json({ ...task, result: { type: "video", data: [item, item] } }));
+	expect(await job()).toMatchObject({
+		task_id: task.id,
+		state: "completed",
+		billing: expect.stringContaining("settled"),
+	});
+	expect(await ranks()).toBeEmpty();
+	expect(
+		await f.db.use((db) =>
+			db.all(sql`SELECT position,hold FROM gallery_pair_member ORDER BY position`),
+		),
+	).toEqual([
+		{ position: 1, hold: "unsupported" },
+		{ position: 2, hold: "unsupported" },
+	]);
+});

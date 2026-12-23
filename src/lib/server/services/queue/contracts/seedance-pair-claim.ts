@@ -191,3 +191,10 @@ export function pendingSeedancePair(
 		validSeedancePairAgreement(job, sign, "handoff")
 	);
 }
+
+/** Both a receipt and a matching lookup bind an authenticated, unattached claim once. */
+export function seedanceTaskContract(contract: string, sign: Sign, task: string, recorded: number) {
+	const stored = JSON.parse(contract);
+	const taskSeal = sign("shared-pair-task-v1", stored.seal, task, recorded);
+	return JSON.stringify({ ...stored, taskSeal });
+}
