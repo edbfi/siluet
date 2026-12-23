@@ -281,12 +281,25 @@ test("Fast consumes a paired Review once and authenticates replay offline after 
 		expect(
 			await claimOfflineSeedancePair(f.db, owner, { ...click, ...change }, fixture),
 		).toBeNull();
-	await f.db.use((db) => db.run(sql`UPDATE image_job SET file_references=1 WHERE id=${id}`));
-	expect(await claim()).toBeNull();
-	await f.db.use((db) =>
-		db.run(sql`UPDATE image_job SET file_references=NULL,contract=contract||' ' WHERE id=${id}`),
-	);
-	expect(await claim()).toBeNull();
+	for (const [field, value] of Object.entries({
+		rejection: "validation",
+		task_id: "other",
+		dispatch_started_at: now + 1,
+		state: "unknown",
+		skipped: null,
+		submission_recorded_at: now + 1,
+		file_references: 1,
+		contract: `${stored.contract} `,
+	})) {
+		const change = (next: unknown) =>
+			f.db.use((db) =>
+				db.run(sql`UPDATE image_job SET ${sql.identifier(field)}=${next} WHERE id=${id}`),
+			);
+		await change(value);
+		expect(await claim()).toBeNull();
+		await change(Reflect.get(stored, field));
+		expect(await claim()).toEqual({ jobId: id, replay: true });
+	}
 });
 
 test("Mini checks current evidence and the exact listing under the claim lock and rolls back a late withdrawal", async () => {
@@ -294,15 +307,20 @@ test("Mini checks current evidence and the exact listing under the claim lock an
 	const { id, claim, job, fixture, record } = await storedReview(f, models[1]);
 	fixture.enabled = () => false;
 	expect(await claim()).toBeNull();
+	// The second clock read comes after insertion, before commit.
+	for (const loss of ["row", "disabled", "clock"]) {
+		let reads = 0;
+		fixture.enabled = () => loss !== "disabled" || reads < 2;
+		fixture.now = () => {
+			if (++reads === 1) return now + 1;
+			if (loss === "row") fixture.rows = { ...derivedVideoRows, row: () => undefined };
+			return loss === "clock" ? now : now + 1;
+		};
+		expect(await claim()).toBeNull();
+		expect(await job()).toBeUndefined();
+		fixture.rows = derivedVideoRows;
+	}
 	fixture.enabled = () => true;
-	// Withdraw the row on the time check after insertion but before commit.
-	let clockReads = 0;
-	fixture.now = () => {
-		if (++clockReads === 2) fixture.rows = { ...derivedVideoRows, row: () => undefined };
-		return now;
-	};
-	expect(await claim()).toBeNull();
-	fixture.rows = derivedVideoRows;
 	fixture.now = () => now;
 	await record(2, [models[0]]);
 	expect(await claim()).toBeNull();
