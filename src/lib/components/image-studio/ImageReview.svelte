@@ -773,14 +773,7 @@ $effect(() => {
 			</button>
 		{/each}
 	</div>
-	<div
-		role="tabpanel"
-		tabindex={tabValue === "review" ? 0 : -1}
-		id={panelId("review")}
-		aria-labelledby={tabId("review")}
-		class={styles.tabContent}
-		hidden={tabValue !== "review"}
-	>
+	{#snippet reviewPanel()}
 		<dl class={styles.facts}>
 			{@render fact("API provider", providerName ?? "None connected")}
 			{#if wording || (entry && connected)}
@@ -965,16 +958,9 @@ $effect(() => {
 				{/each}
 			</ul>
 		{/if}
-	</div>
+	{/snippet}
 
-	<div
-		role="tabpanel"
-		tabindex={tabValue === "batch" ? 0 : -1}
-		id={panelId("batch")}
-		aria-labelledby={tabId("batch")}
-		class={styles.tabContent}
-		hidden={tabValue !== "batch"}
-	>
+	{#snippet batchPanel()}
 		<div class={styles.batch}>
 			<label class={styles.batchLabel}>
 				Batch count
@@ -1004,16 +990,9 @@ $effect(() => {
 		{@render note(
 			catalogRow ? notes.single : modelId === zImageModel.id ? notes.zImageBatch : notes.batch,
 		)}
-	</div>
+	{/snippet}
 
-	<div
-		role="tabpanel"
-		tabindex={tabValue === "outgoing" ? 0 : -1}
-		id={panelId("outgoing")}
-		aria-labelledby={tabId("outgoing")}
-		class={styles.tabContent}
-		hidden={tabValue !== "outgoing"}
-	>
+	{#snippet outgoingPanel()}
 		{#if review}
 			<div class={styles.wire}>
 				{#if request?.files && selectedProvider && selectedProvider in fileUploadRoutes}
@@ -1051,7 +1030,23 @@ $effect(() => {
 		{:else}
 			{@render note(selectedProvider ? notes.preview : notes.previewConnect)}
 		{/if}
-	</div>
+	{/snippet}
+
+	{#each Object.entries({ review: reviewPanel, batch: batchPanel, outgoing: outgoingPanel }) as [
+		value,
+		panel,
+	] (value)}
+		<div
+			role="tabpanel"
+			tabindex={tabValue === value ? 0 : -1}
+			id={panelId(value)}
+			aria-labelledby={tabId(value)}
+			class={styles.tabContent}
+			hidden={tabValue !== value}
+		>
+			{@render panel()}
+		</div>
+	{/each}
 
 	{#if !catalogRow && selectedProvider === "toapis"}
 		{@render note(notes.fallback)}

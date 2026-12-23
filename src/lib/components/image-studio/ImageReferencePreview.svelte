@@ -1,6 +1,7 @@
 <script lang="ts">
 import sampleImage from "#lib/assets/tide-study.webp";
 import { isGifReference, type SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import type { SeedreamOperation } from "#lib/shared/image-studio/seedream.ts";
 import { css } from "#styled-system/css";
 import { studioPanel } from "#styled-system/recipes";
@@ -22,6 +23,7 @@ const previewMessage = css({
 });
 
 let {
+	copy,
 	urlOnly = false,
 	operation,
 	reference,
@@ -29,6 +31,7 @@ let {
 	name,
 	stageGif = false,
 }: {
+	copy: ImageReviewGuidance["sourcePreview"];
 	urlOnly?: boolean;
 	operation: SeedreamOperation;
 	reference: SeedreamReference | undefined;
@@ -107,16 +110,16 @@ export function focus() {
 				>
 			{/key}
 		{:else if stageGif && file && isGifReference(file)}
-			<p class={previewMessage}>GIF previews appear in Review after verification.</p>
+			<p class={previewMessage}>{copy.gif}</p>
 		{:else if failed && file}
-			<p class={previewMessage}>Preview unavailable for this file.</p>
+			<p class={previewMessage}>{copy.failed}</p>
 		{:else if reference?.kind === "url"}
 			<p class={previewMessage}>
-				{urlOnly ? "Reference URL hidden in preview." : "Previews are available for local files."}
+				{urlOnly ? copy.hidden : copy.localOnly}
 			</p>
 		{:else}
 			<p class={previewMessage}>
-				{urlOnly ? "Add a public image URL." : "Choose an image to preview it here."}
+				{urlOnly ? copy.addUrl : copy.choose}
 			</p>
 		{/if}
 	</div>

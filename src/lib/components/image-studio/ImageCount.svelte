@@ -15,6 +15,7 @@ let {
 	id,
 	field,
 	imagesTotal,
+	layersHelp,
 	value,
 	error,
 	onValueChange,
@@ -22,6 +23,7 @@ let {
 	id: string;
 	field: QueueField;
 	imagesTotal?: number;
+	layersHelp: string;
 	value: string;
 	error?: string;
 	onValueChange: (details: { value: string; valueAsNumber: number }) => void;
@@ -92,7 +94,7 @@ const control = useNumberInput(() => ({
 	{:else}
 		<p class={requestHelp} id={`${id}-help`}>
 			{#if field.wire === "max_images"}
-				2–15 including the base. The provider may return fewer images.
+				{layersHelp}
 			{:else}
 				{field.min}–{field.max}{imagesTotal
 					? `, and at most ${imagesTotal} references and images together`

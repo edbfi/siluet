@@ -2,6 +2,7 @@
 import type { Snippet } from "svelte";
 import ModelPicker from "#lib/components/media-catalog/ModelPicker.svelte";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import type { SeedreamOperation } from "#lib/shared/image-studio/seedream.ts";
 import type { ModelGroup } from "#lib/shared/media-catalog/picker-row.ts";
 import { zImageModel } from "#lib/shared/media-catalog/registry.ts";
@@ -33,6 +34,7 @@ let {
 	previewName,
 	linksOnly = false,
 	stageGif = false,
+	previewCopy,
 }: {
 	/** The selected shipped model's ID, or a derived row's `provider:model` token. */
 	modelId: string;
@@ -53,6 +55,7 @@ let {
 	previewName?: string;
 	linksOnly?: boolean;
 	stageGif?: boolean;
+	previewCopy: ImageReviewGuidance["sourcePreview"];
 } = $props();
 let preview: ReturnType<typeof ImageReferencePreview>;
 export function focusPreview() {
@@ -142,6 +145,7 @@ export function focusPreview() {
 		<div class={css({ display: "grid", minWidth: 0, gap: "1rem" })}>
 			<div class={setAside} hidden={reviewOnly}>
 				<ImageReferencePreview
+					copy={previewCopy}
 					bind:this={preview}
 					urlOnly={linksOnly || modelId === zImageModel.id}
 					{operation}

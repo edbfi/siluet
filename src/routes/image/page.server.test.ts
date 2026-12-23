@@ -277,6 +277,7 @@ test("Image Review packs its offline disclosures and leaves missing terms unavai
 	for (const incomplete of [
 		undefined,
 		{ ...data.review, confirm: undefined },
+		{ ...data.review, sourcePreview: undefined },
 		{ ...data.review, fields: undefined },
 		{ ...data.review, fields: { ...fields, operations: undefined } },
 		{ ...data.review, fields: { ...fields, search: undefined } },

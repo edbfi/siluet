@@ -621,6 +621,7 @@ async function change(index: number, by: number) {
 				id={fieldId}
 				{field}
 				{imagesTotal}
+				layersHelp={copy.layers}
 				value={text}
 				{error}
 				onValueChange={(details) => chooseImages(wire, details)}
