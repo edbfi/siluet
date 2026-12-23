@@ -265,26 +265,19 @@ function clearUrlFields() {
 				</button>
 			{/if}
 			{#if !fixed}
-				<button
-					class={referenceAction}
-					type="button"
-					id={`${fileId}-up`}
-					disabled={index === 0}
-					onclick={() => onMove(-1)}
-					aria-label={`Move up ${label.toLowerCase()}`}
-				>
-					Move up
-				</button>
-				<button
-					class={referenceAction}
-					type="button"
-					id={`${fileId}-down`}
-					disabled={!canMoveDown}
-					onclick={() => onMove(1)}
-					aria-label={`Move down ${label.toLowerCase()}`}
-				>
-					Move down
-				</button>
+				{#each [-1, 1] as const as by (by)}
+					{@const way = by < 0 ? "up" : "down"}
+					<button
+						class={referenceAction}
+						type="button"
+						id={`${fileId}-${way}`}
+						disabled={by < 0 ? index === 0 : !canMoveDown}
+						onclick={() => onMove(by)}
+						aria-label={`Move ${way} ${label.toLowerCase()}`}
+					>
+						Move {way}
+					</button>
+				{/each}
 			{/if}
 			<button
 				class={referenceAction}

@@ -717,11 +717,20 @@ $effect(() => {
 });
 </script>
 
-{#snippet fact(term: string, value: string)}
+<!-- `hook` names a data attribute the tests find the line by. -->
+{#snippet fact(term: string, value: string, hook?: string)}
 	<div class={styles.fact}>
 		<dt class={styles.term}>{term}</dt>
-		<dd class={styles.detail}>{value}</dd>
+		<dd class={styles.detail} {...hook && { [hook]: "" }}>{value}</dd>
 	</div>
+{/snippet}
+{#snippet note(text: string, hook?: string)}
+	<p class={styles.note} {...hook && { [hook]: "" }}>{text}</p>
+{/snippet}
+{#snippet notesOf(lines: readonly string[] | undefined, hook: string)}
+	{#each lines ?? [] as line (line)}
+		{@render note(line, hook)}
+	{/each}
 {/snippet}
 {#snippet inventoryStatus()}
 	{#if access.line}
@@ -799,10 +808,7 @@ $effect(() => {
 				</div>
 			{/if}
 			{#if wording}
-				<div class={styles.fact}>
-					<dt class={styles.term}>Contract</dt>
-					<dd class={styles.detail} data-studio-contract>{wording.samePath}</dd>
-				</div>
+				{@render fact("Contract", wording.samePath, "data-studio-contract")}
 			{/if}
 			{@render fact(
 				"Operation",
@@ -844,14 +850,12 @@ $effect(() => {
 						None
 					{/if}
 					{#if isEdit && wording?.edit}
-						<p class={styles.note} data-studio-reference-order>{wording.edit.order}</p>
-						<p class={styles.note} data-studio-reference-limit>{wording.edit.limit}</p>
+						{@render note(wording.edit.order, "data-studio-reference-order")}
+						{@render note(wording.edit.limit, "data-studio-reference-limit")}
 						{#if wording.edit.guides}
-							<p class={styles.note} data-studio-guides-order>{wording.edit.guides}</p>
+							{@render note(wording.edit.guides, "data-studio-guides-order")}
 						{/if}
-						{#each wording.edit.fileLimits ?? [] as line (line)}
-							<p class={styles.note} data-studio-reference-file-limit>{line}</p>
-						{/each}
+						{@render notesOf(wording.edit.fileLimits, "data-studio-reference-file-limit")}
 					{/if}
 					{#if isEdit && selectedProvider && "aspectRatio" in draft.options}
 						<ImageReferenceGuidance
@@ -864,16 +868,10 @@ $effect(() => {
 			</div>
 			{#if positioned}
 				{@render fact("Separation", draft.prompt.trim() || "Automatic")}
-				<div class={styles.fact}>
-					<dt class={styles.term}>Output</dt>
-					<dd class={styles.detail}>
-						{"resolution" in draft.options ? String(draft.options.resolution) : ""} · Text
-						recognition
-						{"text_recognition" in draft.options && draft.options.text_recognition === true
-							? "on"
-							: "off"}
-					</dd>
-				</div>
+				{@render fact(
+					"Output",
+					`${"resolution" in draft.options ? String(draft.options.resolution) : ""} · Text recognition ${"text_recognition" in draft.options && draft.options.text_recognition === true ? "on" : "off"}`,
+				)}
 			{:else if wording?.promptNote}
 				{@render fact("Prompt limit", wording.promptNote)}
 			{/if}
@@ -881,10 +879,7 @@ $effect(() => {
 				{@render fact("Safety settings", wording.safety)}
 			{/if}
 			{#if wording?.thinking}
-				<div class={styles.fact}>
-					<dt class={styles.term}>Reasoning</dt>
-					<dd class={styles.detail} data-studio-thinking>{wording.thinking}</dd>
-				</div>
+				{@render fact("Reasoning", wording.thinking, "data-studio-thinking")}
 			{/if}
 			{#if review?.framing}
 				{@render fact("Framing", review.framing)}
@@ -910,23 +905,17 @@ $effect(() => {
 							<p>{notes.expectedType}</p>
 						{/if}
 						{#if !positioned}
-							<p class={styles.note}>
-								{current?.deliveryNotice ?? notes.delivery}
-							</p>
+							{@render note(current?.deliveryNotice ?? notes.delivery)}
 						{/if}
 					{/if}
 					{#if wording}
 						{#if wording.colorNote}
-							<p class={styles.note}>{wording.colorNote}</p>
+							{@render note(wording.colorNote)}
 						{/if}
-						{#each wording.defaults ?? [] as line (line)}
-							<p class={styles.note} data-studio-default>{line}</p>
-						{/each}
-						{#each wording.images ?? [] as line (line)}
-							<p class={styles.note} data-studio-images>{line}</p>
-						{/each}
+						{@render notesOf(wording.defaults, "data-studio-default")}
+						{@render notesOf(wording.images, "data-studio-images")}
 						{#if !pngSeries}
-							<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
+							{@render note(wording.gallery, "data-studio-gallery")}
 						{/if}
 					{/if}
 				</dd>
@@ -948,9 +937,7 @@ $effect(() => {
 				{count} requests · {retryLimit} extra attempts per request · up to
 				{maxAttempts} {isEdit ? notes.attempts.edit : notes.attempts.generate}
 			</p>
-			<p class={styles.note}>
-				{selectedProvider === "toapis" ? notes.fallbackSpend : notes.estimate}
-			</p>
+			{@render note(selectedProvider === "toapis" ? notes.fallbackSpend : notes.estimate)}
 		{/if}
 		{#each localFiles ?? [] as { position, key, copy } (key)}
 			<LocalCopyDetails
@@ -1014,9 +1001,9 @@ $effect(() => {
 				</select>
 			</label>
 		</div>
-		<p class={styles.note}>
-			{catalogRow ? notes.single : modelId === zImageModel.id ? notes.zImageBatch : notes.batch}
-		</p>
+		{@render note(
+			catalogRow ? notes.single : modelId === zImageModel.id ? notes.zImageBatch : notes.batch,
+		)}
 	</div>
 
 	<div
@@ -1062,17 +1049,13 @@ $effect(() => {
 				</section>
 			</div>
 		{:else}
-			<p class={styles.note}>
-				{selectedProvider ? notes.preview : notes.previewConnect}
-			</p>
+			{@render note(selectedProvider ? notes.preview : notes.previewConnect)}
 		{/if}
 	</div>
 
 	{#if !catalogRow && selectedProvider === "toapis"}
-		<p class={styles.note}>
-			{notes.fallback}
-		</p>
-		<p class={styles.note}>{notes.eligibility}</p>
+		{@render note(notes.fallback)}
+		{@render note(notes.eligibility)}
 	{/if}
 	{#if !dispatch && (tabValue === "review" || (!current && !unavailable))}
 		<BatchPlan

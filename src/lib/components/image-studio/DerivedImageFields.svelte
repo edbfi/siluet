@@ -65,13 +65,14 @@ import {
 	requestHelp,
 	requestLabel,
 	requestLegend,
-	requestLink,
 } from "../studio/request-styles.ts";
 import { actions } from "../studio/review-styles.ts";
 import ImageCount from "./ImageCount.svelte";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import ImageSelect from "./ImageSelect.svelte";
+import MoreOptions from "./MoreOptions.svelte";
+import ProviderField from "./ProviderField.svelte";
 import { reserveIdentity } from "./reference-slots.ts";
 
 let {
@@ -459,23 +460,7 @@ async function change(index: number, by: number) {
 	</button>
 {/snippet}
 <div class={requestFields}>
-	<div class={requestField}>
-		<span class={requestLabel}>API provider</span>
-		{#if connected}
-			<span>{providerName}</span>
-		{:else}
-			<a
-				class={css(requestLink, {
-					display: "inline-flex",
-					alignItems: "center",
-					width: "fit-content",
-					minHeight: "44px",
-				})}
-				href={`/settings/providers/${row.key.provider}`}
-				>Connect {providerName} in Settings</a
-			>
-		{/if}
-	</div>
+	<ProviderField provider={row.key.provider} {connected} />
 	{#if operations.length > 1}
 		<ImageSelect
 			label="Operation"
@@ -750,28 +735,14 @@ async function change(index: number, by: number) {
 		{@render optionFields(visibleFields)}
 	</div>
 	{#if safetyFields.length}
-		<details class={css({ minWidth: 0, borderTop: "1px solid {colors.line}" })}>
-			<summary
-				class={[
-					requestLabel,
-					css({
-						width: "fit-content",
-						minHeight: "44px",
-						padding: "0.75rem 0",
-						cursor: "pointer",
-						"&::marker": { color: "accent" },
-					}),
-				]}
-			>
-				Safety settings
-			</summary>
+		<MoreOptions title="Safety settings">
 			<div class={css({ display: "grid", gap: "0.75rem" })}>
 				<p class={requestHelp} id={`${id}-safety-help`}>
 					{copy.safety}
 				</p>
 				{@render optionFields(safetyFields, true)}
 			</div>
-		</details>
+		</MoreOptions>
 	{/if}
 	<RatioNotice status={optionStatus} {linkLine} {ratio} onmatch={useMatch} />
 {/if}
