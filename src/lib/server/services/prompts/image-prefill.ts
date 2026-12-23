@@ -80,6 +80,7 @@ export function imagePrefill(
 			if (Object.hasOwn(saved.options, method) && !Object.hasOwn(options, method))
 				delete options[threshold];
 		}
+		const attach = !!row.references && (row.references.max > 0 || elements);
 		return {
 			composer: {
 				model: "derived",
@@ -89,7 +90,15 @@ export function imagePrefill(
 				sources: [],
 				guideSources: [],
 			},
-			message: prefillMessage(changed, !!row.references && (row.references.max > 0 || elements)),
+			message: [
+				prefillMessage(changed, attach),
+				// A changed source can withdraw the offer and leave the rest of the model.
+				elements &&
+					!row.references?.elements &&
+					"This model does not take elements now, so they are left out.",
+			]
+				.filter(Boolean)
+				.join(" "),
 		};
 	}
 	const held =

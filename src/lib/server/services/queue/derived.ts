@@ -429,7 +429,6 @@ function matchesSchema(source: RowSchemas["rest"], sha256: string) {
 	);
 }
 
-/** Check the exact provider request at Review and again after filling staged references. */
 /** Everything Siluet sends beside `elements` on Kling O1 and O3. */
 const namedFields = [
 	"prompt",
@@ -442,6 +441,7 @@ const namedFields = [
 	"enable_safety_checker",
 ];
 
+/** Check the exact provider request at Review and again after filling staged references. */
 export function validDerivedBody(
 	key: QueueKey,
 	schemas: RowSchemas | ToapisRowSchemas,
