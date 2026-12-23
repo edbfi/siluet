@@ -118,12 +118,14 @@ test.each([
 	["receipt", "conflict"],
 	["lookup", "miss"],
 	["receipt", "miss"],
-	["receipt", "unreadable"],
+	["lookup", "unreadable"],
+	["lookup", "unauthorized"],
+	["receipt", "unauthorized"],
 ] as const)(
 	"an interrupted Mini handoff has one task and one window (%s first, %s)",
 	async (first, result) => {
 		await using f = await openDelivery();
-		const { id, claim, controls, task, job, lookup, ranks } = await setup(f, models[1]);
+		const { id, claim, controls, task, job, lookup, poll, ranks } = await setup(f, models[1]);
 		const sent = Promise.withResolvers<void>();
 		const receipt = Promise.withResolvers<Response>();
 		const sending = claim(() => {
@@ -142,13 +144,16 @@ test.each([
 			return status.promise;
 		});
 		await started.promise;
+		const unauthorized = result === "unauthorized";
 		const finishRead = async () => {
 			status.resolve(
-				result === "miss"
-					? new Response(null, { status: 404 })
-					: result === "unreadable"
-						? new Response("Not JSON")
-						: Response.json(task),
+				unauthorized
+					? new Response(null, { status: 401 })
+					: result === "miss"
+						? new Response(null, { status: 404 })
+						: result === "unreadable"
+							? new Response("Not JSON")
+							: Response.json(task),
 			);
 			await reading;
 		};
@@ -178,10 +183,14 @@ test.each([
 			state: delivered ? "completed" : "waiting",
 			submission_recorded_at: attachedAt,
 			video_poll_deadline: attachedAt + 600_000,
-			pause_reason: conflict ? "unknown-status" : null,
+			pause_reason: unauthorized ? "authorization" : conflict ? "unknown-status" : null,
 			billing: delivered ? expect.stringContaining("settled") : null,
 			expires_at: delivered ? now + 300_000 : null,
 		});
+		if (unauthorized) {
+			controls.time += 60_000;
+			await poll();
+		}
 		expect(await ranks()).toHaveLength(delivered ? 2 : 0);
 		expect(controls.reads).toEqual([`siluet-${id}`]);
 		expect(controls.posts).toBe(1);

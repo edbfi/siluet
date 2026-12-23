@@ -221,11 +221,11 @@ export async function recordSeedancePairRead(
 		!isTaskId(reply.taskId) ||
 		(job.task_id !== null && job.task_id !== reply.taskId)
 	) {
-		// A failed lookup says nothing about a task attached by the POST.
+		// A late lookup can still deny access to the credential used for the POST.
 		const pause =
 			reply.kind === "observed"
 				? "unknown-status"
-				: job.task_id === null || reserved.closesAt !== undefined
+				: job.task_id === null || reserved.closesAt !== undefined || update.note === "authorization"
 					? update.note
 					: job.pause_reason;
 		return tx.get<ImageJob>(sql`UPDATE image_job SET pause_reason=${pause}, read_token=NULL,

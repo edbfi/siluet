@@ -746,16 +746,18 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						if (job.batch_id && rejection)
 							await tx.run(sql`UPDATE image_batch SET closed_reason='rejection', closed_at=${now}
 					WHERE id=${job.batch_id} AND closed_reason IS NULL`);
-						// A definite reply supersedes a prior business-ID miss.
-						const clearMiss =
+						// A definite reply supersedes an inconclusive business-ID lookup.
+						const clearLookupNote =
 							pair &&
 							"seedanceProof" in pair &&
 							(taskId || result.kind === "rejected") &&
-							job.pause_reason === "missing-task"
+							(job.pause_reason === "missing-task" ||
+								job.pause_reason === "unknown-status" ||
+								job.pause_reason === "temporary")
 								? sql`pause_reason=NULL,`
 								: sql.empty();
 						const recorded =
-							await tx.get<ImageJob>(sql`UPDATE image_job SET state=${state}, task_id=${taskId}, ${contract} ${clearMiss}
+							await tx.get<ImageJob>(sql`UPDATE image_job SET state=${state}, task_id=${taskId}, ${contract} ${clearLookupNote}
 					file_phase=${fileOwner ? (state === "unknown" ? "edit-unknown" : "edit-recorded") : null},
 					rejection=${rejection}, ${read},
 				video_poll_deadline=CASE WHEN business_id IS NOT NULL AND ${taskId} IS NOT NULL THEN ${now + videoJobPollingWindowMs} END,
