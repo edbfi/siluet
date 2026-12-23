@@ -8,7 +8,7 @@ import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 import { connectVideo } from "./text-frame-studio";
 
-test.skip(!measureAuto, "Runs on the isolated G14c Auto build.");
+test.skip(!measureAuto, "Runs during G14c qualification of the shipped Auto row.");
 
 test("Seedance 2 Auto follows the chosen tier and restores a supported saved choice", async ({
 	page,

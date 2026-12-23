@@ -2940,7 +2940,7 @@ Require unknown-price consent on a missing, expired, mismatched or base-only pai
 
 ### Seedance 2.5 and 2 text Auto on Poyo.ai
 
-**2026-12-23, approved for implementation only.** Admission remains conditional. On each `POST /api/generate/submit` text-to-video key add `aspect_ratio: "auto"` by choice at 480p and 720p. Keep every fixed choice, its exact request bytes and signed disclosures, defaults, duration and audio rules. Never send Auto at 1080p or 4K. No other operation changes.
+**2026-12-23, per-model admission.** Each expanded row needs its own [Linux qualification](decisions.md#d8--linux-and-macos-only) on the commit proposed for merge. On each `POST /api/generate/submit` text-to-video key add `aspect_ratio: "auto"` by choice at 480p and 720p. Keep every fixed choice, its exact request bytes and signed disclosures, defaults, duration and audio rules. Never send Auto at 1080p or 4K. No other operation changes.
 
 | Model | Evidence checked 2026-12-23, SHA-256 prefixes | Four seconds at 480p / 720p | New draft, four seconds, audio off |
 | --- | --- | --- | --- |

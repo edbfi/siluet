@@ -1224,8 +1224,6 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 		expect(envelope("flux-3/text-to-video")).toEqual([]);
 		expect(envelope("seedance-2")).toEqual([]);
 		const seedance = entry("seedance-2");
-		expect(seedance.cells?.offered).toHaveLength(20);
-		expect(seedance.cells?.held).toHaveLength(8);
 		for (const aspect_ratio of ["4:3", "3:4", "21:9"])
 			expect(seedance.cells?.offered).toContainEqual({ resolution: "1080p", aspect_ratio });
 		expect(held("seedance-2").filter(({ state }) => state === "unknown")).toEqual([

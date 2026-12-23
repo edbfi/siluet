@@ -153,7 +153,7 @@ test("G14c opens precisely five text cells and preserves every other coverage ob
 	expect(after.items.length - expanded.items.length).toBe(2);
 });
 
-test("the hosted G14c contracts carry all four calibrated ceilings", () => {
+test("G14c records all three contracts and preserves the original Seedance and FLUX ceilings", () => {
 	expect(textFrameCalibrations.map(({ model, digest }) => [model, digest])).toEqual([
 		["seedance-2", "c896ade93f1dd953bf572d2eb16bd35ffa7b0b5f0b9f38b006d1b6f3223f3a41"],
 		["flux-3/text-to-video", "0114e7dd5a100be5ee65b6aefe5ad0bb7d49849ec26823d702ec5edcbf9f1423"],
