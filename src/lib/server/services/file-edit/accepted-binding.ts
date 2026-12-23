@@ -85,6 +85,7 @@ export function derivedFileBinding(
 		readonly slots: readonly DispatchSlot[];
 		readonly acceptUnknown: boolean;
 		readonly key: unknown;
+		readonly continues?: string;
 		readonly draft: unknown;
 		readonly acknowledgeD4?: boolean;
 	},
@@ -95,6 +96,7 @@ export function derivedFileBinding(
 		signedSlots(live.slots),
 		live.key,
 		live.draft,
+		...(live.continues ? [live.continues] : []),
 		1,
 		0,
 		live.acceptUnknown,

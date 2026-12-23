@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { buildToapisDerivedTemplate } from "../../../shared/image-studio/toapis-derived";
 import { isFresh } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { imageJobStore, skipImageSend } from "../../db/image-job-store";
@@ -30,34 +31,86 @@ type Runtime = {
 	signal: AbortSignal;
 };
 
+export type NanoGrant = (
+	tx: InstallationTransaction,
+) => Promise<
+	| Pick<NonNullable<Awaited<ReturnType<typeof nanoGrantIn>>>, "parent" | "credential" | "listedAt">
+	| undefined
+>;
+export type NanoPreflight = (
+	grant: NanoGrant,
+	deadline: number,
+	signal: AbortSignal,
+) => ReturnType<typeof checkNanoParent>;
 const unconfirmed = { kind: "continuation-unconfirmed" } as const;
 const cooldown = (until: number) => ({ kind: "cooldown", until }) as const;
 const cadence = pollCadence.toapis;
+// Leave time for a timed-out reader to commit its outcome and wake its siblings.
+export const nanoReadWindow = statusTimeoutMs + cadence.initial + cadence.jitter;
+
+// Only a live reader can wake another claim. A lost or orphaned reservation
+// remains sealed and cannot be bypassed, even after its predicted read time.
+const readers = new Map<string, AbortSignal>();
+export type NanoReadWait = { reason: "parent-read"; settled: AbortSignal; until: number };
+export function pendingNanoRead(
+	parent: NonNullable<Awaited<ReturnType<NanoGrant>>>["parent"],
+	until = Infinity,
+): NanoReadWait | undefined {
+	const { job, reservation, cutoff } = parent;
+	const settled = reservation && reservation === job.read_token && readers.get(reservation);
+	if (settled && job.next_read_at !== null)
+		return {
+			reason: "parent-read",
+			settled,
+			until: Math.min(until, cutoff, job.next_read_at),
+		};
+}
+
+/** Always re-enter the original transaction and check its gates after waking. */
+export async function awaitNanoRead(
+	read: NanoReadWait,
+	clock: () => number,
+	signal?: AbortSignal,
+	until = Infinity,
+) {
+	const remaining = Math.min(read.until, until) - clock();
+	if (remaining <= 0 || signal?.aborted) return false;
+	const wake = AbortSignal.any([
+		read.settled,
+		AbortSignal.timeout(remaining),
+		...(signal ? [signal] : []),
+	]);
+	if (!wake.aborted)
+		await new Promise<void>((resolve) =>
+			wake.addEventListener("abort", () => resolve(), { once: true }),
+		);
+	return read.settled.aborted && !signal?.aborted;
+}
 
 /** No upload slot or SQL transaction is held while waiting for the ordinary query cadence. */
 async function reserve(
 	tx: InstallationTransaction,
-	context: NanoContext,
-	claim: NanoClaim,
+	clock: () => number,
+	eligible: NanoGrant,
 	runtime: Runtime,
 	deadline: number,
+	token: string,
 ) {
-	const grant = await nanoGrantIn(tx, context, claim);
+	const grant = await eligible(tx);
 	if (!grant) return unconfirmed;
 	const { job, cutoff, reservation } = grant.parent;
-	const now = context.now();
+	const now = clock();
 	if (runtime.signal.aborted || !isFresh(grant.listedAt, now) || now >= Math.min(cutoff, deadline))
 		return unconfirmed;
 	const gate = await tx.get<{ until: number }>(
 		sql`SELECT query_after AS until FROM provider_gate WHERE provider='toapis'`,
 	);
 	if (gate && gate.until > now) return cooldown(gate.until);
+	if (reservation) return pendingNanoRead(grant.parent, deadline) ?? unconfirmed;
 	const at = Math.max(readAllowedAt(job), await nextProviderStart(tx, "toapis", "query", now));
 	if (at >= Math.min(cutoff, deadline)) return unconfirmed;
 	if (at > now) return { kind: "wait", ms: at - now } as const;
-	if (reservation) return unconfirmed;
-	const token = crypto.randomUUID();
-	const until = now + statusTimeoutMs + cadence.initial + cadence.jitter;
+	const until = now + nanoReadWindow;
 	if (!(await changeNanoHistory(tx, job, null, { from: null, to: token }))) return unconfirmed;
 	await tx.run(
 		sql`UPDATE image_job SET read_token=${token},next_read_at=${until} WHERE id=${job.id}`,
@@ -66,7 +119,6 @@ async function reserve(
 	return {
 		kind: "read",
 		job,
-		token,
 		started: now,
 		listedAt: grant.listedAt,
 		cutoff,
@@ -76,77 +128,103 @@ async function reserve(
 
 export async function checkNanoParent(
 	installation: Installation,
-	context: NanoContext,
-	claim: NanoClaim,
+	clock: () => number,
+	eligible: NanoGrant,
 	runtime: Runtime,
 	deadline: number,
 ) {
-	for (;;) {
-		const reserved = await installation.use((db) =>
-			db.transaction((tx) => reserve(tx, context, claim, runtime, deadline), {
-				behavior: "immediate",
-			}),
-		);
-		if (reserved.kind === "wait") {
-			await runtime.wait(reserved.ms, runtime.signal);
-			continue;
-		}
-		if (reserved.kind !== "read") return reserved;
-		const { job, token, credential, started } = reserved;
-		// The reservation must commit before the GET. If the listing expired during
-		// that write, release our unused reservation without recording a failed read.
-		const sent = context.now();
-		if (
-			runtime.signal.aborted ||
-			!isFresh(reserved.listedAt, sent) ||
-			sent >= Math.min(reserved.cutoff, deadline)
-		) {
-			await installation.use((db) =>
+	const settled = new AbortController();
+	const token = crypto.randomUUID();
+	readers.set(token, settled.signal);
+	try {
+		for (;;) {
+			const reserved = await installation.use((db) =>
+				db.transaction((tx) => reserve(tx, clock, eligible, runtime, deadline, token), {
+					behavior: "immediate",
+				}),
+			);
+			if ("reason" in reserved) {
+				if (!(await awaitNanoRead(reserved, clock, runtime.signal))) return unconfirmed;
+				continue;
+			}
+			if (reserved.kind === "wait") {
+				await runtime.wait(reserved.ms, runtime.signal);
+				continue;
+			}
+			if (reserved.kind !== "read") return reserved;
+			const { job, credential, started } = reserved;
+			// The reservation must commit before the GET. If the listing expired during
+			// that write, release our unused reservation without recording a failed read.
+			const sent = clock();
+			if (
+				runtime.signal.aborted ||
+				!isFresh(reserved.listedAt, sent) ||
+				sent >= Math.min(reserved.cutoff, deadline)
+			) {
+				await installation.use((db) =>
+					db.transaction(
+						async (tx) => {
+							if (await changeNanoHistory(tx, job, null, { from: token, to: null }))
+								await tx.run(
+									sql`UPDATE image_job SET read_token=NULL,next_read_at=${job.next_read_at} WHERE id=${job.id} AND read_token=${token}`,
+								);
+						},
+						{ behavior: "immediate" },
+					),
+				);
+				return unconfirmed;
+			}
+			const reply = await runtime.api.continuation(credential, job.task_id);
+			const now = clock();
+			const interval = readInterval(job, runtime.random);
+			const observation = {
+				kind: reply.kind === "unconfirmed" && !reply.readable ? "temporary" : "paused",
+				reason: "unknown-status",
+				retryAfter: reply.retryAfter,
+				limited: reply.limited,
+				queryAfter: reply.queryAfter,
+			} as const;
+			const retryAt = retryTime(reply.retryAfter, now);
+			const hold = Math.max(runtime.holdQuery("toapis", observation, now, interval), retryAt);
+			if (hold > now) await installation.use((db) => recordQueryHold(db, "toapis", hold));
+			const { update } = statusUpdate(job, observation, now, interval);
+			const current = await installation.use((db) =>
 				db.transaction(
 					async (tx) => {
-						if (await changeNanoHistory(tx, job, null, { from: token, to: null }))
-							await tx.run(
-								sql`UPDATE image_job SET read_token=NULL,next_read_at=${job.next_read_at} WHERE id=${job.id} AND read_token=${token}`,
-							);
+						if (!(await changeNanoHistory(tx, job, reply.expiresAt, { from: token, to: null })))
+							return false;
+						return !!(await tx.get(sql`UPDATE image_job SET read_token=NULL,next_read_at=${Math.max(hold, update.nextReadAt)},read_failures=${update.failures}
+				WHERE id=${job.id} AND read_token=${token} RETURNING id`));
 					},
 					{ behavior: "immediate" },
 				),
 			);
-			return unconfirmed;
+			// Exhausting the query window only delays later reads. Submissions have a separate gate.
+			if (reply.kind === "unconfirmed" && (reply.limited || retryAt > now) && hold > now)
+				return cooldown(hold);
+			if (!current || now >= deadline || now - started >= statusTimeoutMs) return unconfirmed;
+			if (reply.kind === "refused") return { kind: "continuation-refused" } as const;
+			return reply.kind === "available" && !runtime.signal.aborted
+				? ({ kind: "available" } as const)
+				: unconfirmed;
 		}
-		const reply = await runtime.api.continuation(credential, job.task_id);
-		const now = context.now();
-		const interval = readInterval(job, runtime.random);
-		const observation = {
-			kind: reply.kind === "unconfirmed" && !reply.readable ? "temporary" : "paused",
-			reason: "unknown-status",
-			retryAfter: reply.retryAfter,
-			limited: reply.limited,
-			queryAfter: reply.queryAfter,
-		} as const;
-		const retryAt = retryTime(reply.retryAfter, now);
-		const hold = Math.max(runtime.holdQuery("toapis", observation, now, interval), retryAt);
-		if (hold > now) await installation.use((db) => recordQueryHold(db, "toapis", hold));
-		const { update } = statusUpdate(job, observation, now, interval);
-		const current = await installation.use((db) =>
-			db.transaction(
-				async (tx) => {
-					if (!(await changeNanoHistory(tx, job, reply.expiresAt, { from: token, to: null })))
-						return false;
-					return !!(await tx.get(sql`UPDATE image_job SET read_token=NULL,next_read_at=${Math.max(hold, update.nextReadAt)},read_failures=${update.failures}
-				WHERE id=${job.id} AND read_token=${token} RETURNING id`));
-				},
-				{ behavior: "immediate" },
-			),
-		);
-		// Exhausting the query window only delays later reads. Submissions have a separate gate.
-		if (reply.kind === "unconfirmed" && (reply.limited || retryAt > now) && hold > now)
-			return cooldown(hold);
-		if (!current || runtime.signal.aborted || now >= deadline || now - started >= statusTimeoutMs)
-			return unconfirmed;
-		if (reply.kind === "refused") return { kind: "continuation-refused" } as const;
-		return reply.kind === "available" ? ({ kind: "available" } as const) : unconfirmed;
+	} finally {
+		readers.delete(token);
+		settled.abort();
 	}
+}
+
+/** Insert the verified parent only at handoff, before any metadata. */
+export function continuedRequest(
+	request: ReturnType<typeof buildToapisDerivedTemplate>,
+	task: string,
+) {
+	const body = { ...request.body };
+	const metadata = body.metadata;
+	delete body.metadata;
+	body.previous_task_id = task;
+	if (metadata) body.metadata = metadata;
+	return { ...request, body };
 }
 
 /** Only the winner of the editor claim can start the preflight or a submission. */
@@ -170,9 +248,13 @@ export async function dispatchNano(
 				behavior: "immediate",
 			}),
 		);
-	const answer = await checkNanoParent(installation, context, claim, runtime, deadline).catch(
-		() => unconfirmed,
-	);
+	const answer = await checkNanoParent(
+		installation,
+		context.now,
+		(tx) => nanoGrantIn(tx, context, claim),
+		runtime,
+		deadline,
+	).catch(() => unconfirmed);
 	if (answer.kind !== "available")
 		return stop(answer.kind, answer.kind === "cooldown" ? answer.until : null);
 	const gate = createSubmitGate(installation, context.now, runtime.random);
@@ -210,15 +292,11 @@ export async function dispatchNano(
 						time >= Math.min(deadline, grant.parent.cutoff)
 					)
 						return null;
-					const body = { ...grant.request.body };
-					const metadata = body.metadata;
-					delete body.metadata;
-					body.previous_task_id = grant.parent.job.task_id;
-					if (metadata) body.metadata = metadata;
+					const request = continuedRequest(grant.request, grant.parent.job.task_id);
 					runtime.sent?.();
 					return {
 						time,
-						receipt: runtime.api.submit(grant.credential.key, { ...grant.request, body }),
+						receipt: runtime.api.submit(grant.credential.key, request),
 					};
 				},
 				finish: (time) => time,

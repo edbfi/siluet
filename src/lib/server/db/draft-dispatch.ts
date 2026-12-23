@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../shared/providers/connections";
 import { type CopyKey, type DraftCopy, type DraftStop, stopDraftMember } from "./draft-batch";
 import { cancelDraftCopy, grantDraftCopy, retireDraftCopy } from "./draft-copy";
-import type { FileLineJob, FileStop, StopFileJob } from "./file-attempt";
+import type { FileLineJob, StopFileJob } from "./file-attempt";
 import type { InstallationTransaction as Tx } from "./installation";
 
 import { pendingHold } from "./provider-gate";
@@ -15,7 +15,7 @@ export type DraftDispatchAction =
 	| { kind: "retry"; key: CopyKey; at: number }
 	| { kind: "unreadable"; key: CopyKey }
 	| { kind: "settled"; key: CopyKey; end: StopFileJob }
-	| { kind: "stop"; job: string; reason: FileStop };
+	| { kind: "stop"; job: string; reason: DraftStop };
 
 type Assignment = CopyKey &
 	Pick<DraftCopy, "outcome" | "retired" | "expires_at" | "granted_to"> & {

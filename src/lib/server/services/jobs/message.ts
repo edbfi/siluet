@@ -288,9 +288,14 @@ export function jobMessage(
 		(job.file_stop === "cooldown" ||
 			(job.skipped === "cooldown" && job.binding?.startsWith(nanoBindingPrefix))) &&
 		job.retry_at !== null
-	)
+	) {
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
-	else if (job.file_stop) message = fileStopMessage(job, media) ?? message;
+		if (
+			job.binding?.startsWith(nanoBindingPrefix) &&
+			slots.some((slot) => slot.outcome !== "unsent")
+		)
+			message += " Uploads may still cost credits.";
+	} else if (job.file_stop) message = fileStopMessage(job, media) ?? message;
 	else if (job.skipped === "retry-evidence")
 		message = "Not submitted. New task evidence ruled out this retry.";
 	else if (job.skipped)

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { derivedWording } from "../../../../shared/image-studio/catalog-review";
+import { continuationNotice } from "../../../../shared/image-studio/continued";
 import { fileDisclosure } from "../../../../shared/image-studio/file-edit";
 import { queueEvidenceProblem } from "../../../../shared/media-catalog/filtering";
 import {
@@ -10,6 +11,7 @@ import {
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { imageCredentialAccess } from "../../../db/image-credential-access";
 import { inventoryAccess } from "../../../db/inventory-store";
+import { nanoBindingPrefix } from "../../../db/nano-continuation";
 import { type Inventory, sameStaleListing } from "../../providers/inventory";
 import { acknowledgementMatches, requiresAcknowledgement } from "../../queue/acknowledgement";
 import {
@@ -19,6 +21,7 @@ import {
 	type ImageContracts,
 	recheckImageEvidence,
 } from "../../queue/derived";
+import type { NanoPreflight } from "../../queue/nano-dispatch";
 import { parseReviewToken } from "../acceptance";
 import { acceptedFileBinding, derivedFileBinding, r1bReviewSignature } from "../accepted-binding";
 import { type Answer, closing, invalid, stale, unavailable } from "../admission/answer";
@@ -27,6 +30,7 @@ import { reviewStages } from "../pending";
 import type { FileQueueContext } from "../queue";
 import type { DerivedFileRequest, FileRequest } from "../request";
 import { sizeRefusal } from "../staged-files";
+import { nanoFileAdmission } from "./nano";
 import {
 	recordPendingReference,
 	renewedReferences,
@@ -42,6 +46,7 @@ const filteringBlocked = (live: FileRequest) =>
 	queueEvidenceProblem(live.entry.evidence, live.input.provider) !== null;
 
 export type ImageFileOptions = {
+	checkNano?: NanoPreflight;
 	/** Runs a ToAPIs Review's automatic check on a stale snapshot. Without it, Review only reads. */
 	inventory?: Pick<Inventory, "review">;
 	/** Where derived rows resolve, and what their Review binds; tests stand in for a re-pin. */
@@ -70,12 +75,15 @@ export function createImageFileQueue(
 	}: FileQueueContext,
 	{
 		inventory,
+		checkNano,
 		rows = derivedRows,
 		contracts = derivedImageContract,
 		wording = derivedWording,
 		disclosure: disclose = fileDisclosure,
 	}: ImageFileOptions,
 ) {
+	const nano =
+		batches && checkNano ? nanoFileAdmission({ now, credential, mac }, checkNano) : undefined;
 	const { imageSignature, seedreamTerms, derivedTerms } = imageReviewBinding(
 		mac,
 		now,
@@ -160,7 +168,9 @@ export function createImageFileQueue(
 		const match = parseReviewToken(live.token, "derived-file1");
 		if (!match) return invalid;
 		const { id, terms, categories, signed, token } = match;
-		const binding = boundFor(scope, derivedFileBinding(mac, scope.owner, token, live));
+		const binding =
+			(live.continues ? nanoBindingPrefix : "") +
+			boundFor(scope, derivedFileBinding(mac, scope.owner, token, live));
 		const { lookup, replay } = replayer(scope, id, binding);
 		const prior = await lookup();
 		if (prior) return replay(prior);
@@ -178,6 +188,15 @@ export function createImageFileQueue(
 		if (resolved === "blocked") return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, resolved.row.d4)) return invalid;
+		const relation =
+			live.continues && nano ? await db.use((tx) => nano.relationship(tx, live)) : undefined;
+		if (live.continues && (!relation || !scope.batch)) return stale();
+		const resolve = () => {
+			const current = resolveImage(live, rows, contracts, wording, manualPins);
+			return current && current !== "blocked" && current.row.contract === resolved.row.contract
+				? current
+				: null;
+		};
 		return admit(scope, {
 			proof,
 			id,
@@ -187,16 +206,17 @@ export function createImageFileQueue(
 			lookup,
 			replay,
 			termsNow: (revision, feeds, setting, modes, access) => {
-				const current = recheckImageEvidence(live.key)
-					? resolveImage(live, rows, contracts, wording, manualPins)
-					: resolved;
-				if (!current || current === "blocked" || current.row.contract !== resolved.row.contract)
-					return null;
-				return derivedTerms(live, current, revision, feeds, setting, modes, access);
+				const current = relation || recheckImageEvidence(live.key) ? resolve() : resolved;
+				if (!current) return null;
+				return derivedTerms(live, current, revision, feeds, setting, modes, access, relation);
 			},
-			...derivedIntent(live, resolved),
+			...derivedIntent(live, resolved, relation),
 			references: resolved.row.references,
-			send: derivedSend(live, resolved),
+			send: {
+				...derivedSend(live, resolved),
+				...(relation &&
+					nano && { nano: nano.dispatch(live, relation, id, binding, resolve, resolved) }),
+			},
 			...imageClaim(live),
 		});
 	}
@@ -218,6 +238,11 @@ export function createImageFileQueue(
 			readCleaning().catch(() => null),
 		]);
 		if (!saved || !setting) return unavailable;
+		const relation =
+			live.continues && nano
+				? await db.use((tx) => nano.relationship(tx, live, saved.revision))
+				: undefined;
+		if (live.continues && (!relation || !scope.batch)) return invalid;
 		const result = await reviewStages(
 			stages,
 			scope,
@@ -239,7 +264,11 @@ export function createImageFileQueue(
 		// owner action that refreshes it. Queue still requires a fresh listing for this key.
 		const evidence =
 			live.input.provider === "toapis"
-				? await toapisAccess(live.key, saved.revision, !scope.pending && !resolved.qwenWebp)
+				? await toapisAccess(
+						live.key,
+						saved.revision,
+						!relation && !scope.pending && !resolved.qwenWebp,
+					)
 				: null;
 		const reviewed = renewedReferences(live, result.reviewed);
 		const access = evidence && modelAccessAt(evidence.access, now());
@@ -251,14 +280,16 @@ export function createImageFileQueue(
 			setting,
 			result.reviewed,
 			access,
+			relation,
 		);
 		if (!terms) return stale(reviewed.files.map(({ position }) => position));
 		const line = access && accessLine(access, live.input.model, evidence?.skipped);
 		const id = crypto.randomUUID();
+		const listing = confirmListing("image", live.key, access);
 		const answer = await issue(
 			scope,
 			reviewed,
-			derivedIntent(reviewed, resolved),
+			derivedIntent(reviewed, resolved, relation),
 			saved?.revision,
 			setting,
 			result.reviewed,
@@ -274,6 +305,7 @@ export function createImageFileQueue(
 				quote: terms.quote,
 				editDisclosure: terms.disclosure,
 				wording: resolved.bound,
+				...(relation && { notice: continuationNotice(relation.continues) }),
 				...(line && {
 					access: { state: line.state, text: line.text },
 					blockers: line.queues ? [] : [line.text],
@@ -282,7 +314,12 @@ export function createImageFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 			},
-			confirmListing("image", live.key, access),
+			relation && nano
+				? async (tx) =>
+						!!(await listing?.(tx)) &&
+						(await nano.relationship(tx, reviewed, saved.revision))?.parentDigest ===
+							relation.parentDigest
+				: listing,
 		);
 		if ("error" in answer) return answer;
 		return access && modelAccessAt(access, now()).state !== access.state ? stale() : answer;

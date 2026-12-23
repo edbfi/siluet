@@ -5,11 +5,12 @@ import { poyoImageUrl } from "../../../../shared/image-studio/poyo-derived";
 import { slotLabel } from "../../../../shared/image-studio/references";
 import { isMuseImage2Edit } from "../../../../shared/media-catalog/muse";
 import { bodySnapshot, fieldSnapshot } from "../../prompts/snapshot";
-import { derivedImageOutput, imageJobContract } from "../../queue/contract";
+import { derivedImageOutput, imageJobTerms } from "../../queue/contract";
 import { validDerivedBody } from "../../queue/derived";
 import { positionedContractFor } from "../../queue/positioned-contract";
 import type { FileIntent } from "../draft-review";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "../request";
+import type { Relationship } from "./nano";
 import type { ResolvedImage } from "./resolution";
 
 /** What an image edit claims: each file's stage once, at its own slot. */
@@ -35,7 +36,11 @@ export function seedreamIntent(live: FileRequest): FileIntent {
 	};
 }
 
-export function derivedIntent(live: DerivedFileRequest, resolved: ResolvedImage): FileIntent {
+export function derivedIntent(
+	live: DerivedFileRequest,
+	resolved: ResolvedImage,
+	relation?: Relationship,
+): FileIntent {
 	const { format, count } = derivedImageOutput(resolved.template);
 	const positioned = positionedContractFor(resolved.template);
 	return {
@@ -49,14 +54,17 @@ export function derivedIntent(live: DerivedFileRequest, resolved: ResolvedImage)
 		),
 		contract: positioned
 			? JSON.stringify(positioned)
-			: imageJobContract(
-					resolved.row.key,
-					resolved.row.contract,
-					format,
-					resolved.sources,
-					count,
-					live.slots.length,
-				),
+			: JSON.stringify({
+					...imageJobTerms(
+						resolved.row.key,
+						resolved.row.contract,
+						format,
+						resolved.sources,
+						count,
+						live.slots.length,
+					),
+					...relation,
+				}),
 		snapshot: () =>
 			fieldSnapshot(
 				"image",
@@ -75,7 +83,7 @@ export function derivedIntent(live: DerivedFileRequest, resolved: ResolvedImage)
 export function derivedSend(
 	live: DerivedFileRequest,
 	{ schemas, template, sources }: ResolvedImage,
-): FileDispatch {
+) {
 	const muse = isMuseImage2Edit(live.key);
 	const elements = sources && "elementViews" in sources ? sources : undefined;
 	const filled = (uploaded: (position: number) => string) => {
@@ -130,5 +138,5 @@ export function derivedSend(
 			(!(elements || muse) ||
 				(live.files.some((file) => file.position === current) && isPublicReferenceUrl(url))) &&
 			filled((position) => (position === current ? url : slotPlaceholder(position))) !== null,
-	};
+	} satisfies FileDispatch;
 }

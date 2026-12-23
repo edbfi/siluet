@@ -1,12 +1,15 @@
 import { type ProviderId, providerIds } from "../../../shared/providers/connections";
 import { type CopyKey, draftAssignments } from "../../db/draft-batch";
+import { draftAuthorizer } from "../../db/draft-copy";
 import { draftLineMembers, draftQueue, draftStarted } from "../../db/draft-dispatch";
 import { fileAttemptStore } from "../../db/file-attempt";
 import { hasModelHandoff, type ImageJob, imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
+import { nanoBindingPrefix } from "../../db/nano-continuation";
 import { providerStore } from "../../db/provider-store";
 import { createPoyoImage } from "../../providers/poyo/image";
 import { copyRecorder, recordCopyLine } from "../diagnostics/copy-events";
+import { awaitNanoRead, type NanoReadWait } from "../queue/nano-dispatch";
 import type { fileDispatcher } from "./dispatch";
 import type { createDraftBatches } from "./draft-batches";
 import type { createDraftClaims } from "./draft-claim";
@@ -42,6 +45,7 @@ export function createDraftLine(
 	const jobs = imageJobStore(db);
 	const attempts = fileAttemptStore(db, owner);
 	const members = new Map<string, DraftHandoff>();
+	const uploadReady = new WeakSet<DraftHandoff>();
 	// A receipt can outlive its initiator. Retain the grant's redaction state only
 	// while the numbered copy belongs to an open batch or a live member.
 	const receipts = new WeakMap<Readonly<CopyKey>, ReturnType<typeof copyRecorder>>();
@@ -253,6 +257,43 @@ export function createDraftLine(
 				next = Math.min(next, blocked.has(provider) ? now() + 1000 : until);
 				continue;
 			}
+			// Do not reserve a provider slot or a buffer across a parent status read.
+			// The earliest live authorizer can change while the original member leaves.
+			const author =
+				provider === "toapis" ? await db.use((tx) => draftAuthorizer(tx, owner, key)) : undefined;
+			const candidate = author && members.get(author.id);
+			const nano = candidate?.live.nano;
+			if (author && candidate && (nano || author.binding?.startsWith(nanoBindingPrefix))) {
+				if (running.has(author.id)) continue;
+				if (!nano || nano.id !== author.id || !author.binding?.startsWith(nanoBindingPrefix)) {
+					await dispatch.reconcile({
+						kind: "stop",
+						job: author.id,
+						reason: "continuation-unconfirmed",
+					});
+					continue;
+				}
+				if (!uploadReady.has(candidate)) {
+					run(author.id, async () => {
+						const stopped = await nano.preflight(signal);
+						if (!stopped) {
+							uploadReady.add(candidate);
+							return;
+						}
+						await dispatch.reconcile({
+							kind: "stop",
+							job: author.id,
+							reason: {
+								reason: stopped.reason,
+								file: null,
+								phase: "unsent",
+								detail: { until: stopped.until },
+							},
+						});
+					});
+					continue;
+				}
+			}
 			const transfer = await claims.transfer(key);
 			if (signal.aborted) return;
 			if (
@@ -271,12 +312,40 @@ export function createDraftLine(
 				continue;
 			}
 			let granted = false;
+			let reader: NanoReadWait | undefined;
 			try {
-				const { grantedTo } = await dispatch.reconcile({
-					kind: "grant",
-					key,
-					registered: (job) => !signal.aborted && members.has(job) && !running.has(job),
-				});
+				const { grantedTo } = await dispatch.reconcile(
+					{
+						kind: "grant",
+						key,
+						registered: (job) =>
+							!signal.aborted &&
+							!reader &&
+							members.has(job) &&
+							!running.has(job) &&
+							(provider !== "toapis" || (job === author?.id && candidate === members.get(job))),
+					},
+					nano && author
+						? async (tx) => {
+								const allowed = await nano.allowed(tx);
+								if (!allowed) return { job: author.id, reason: "continuation-unconfirmed" };
+								if (allowed !== true) reader = allowed;
+							}
+						: undefined,
+				);
+				// Keep the head in its FIFO position. Release the buffer and let the other provider run.
+				if (reader && author) {
+					const pending = reader;
+					run(author.id, async () => {
+						if (!(await awaitNanoRead(pending, now, signal)) && !signal.aborted)
+							await dispatch.reconcile({
+								kind: "stop",
+								job: author.id,
+								reason: "continuation-unconfirmed",
+							});
+					});
+					continue;
+				}
 				const member = grantedTo && members.get(grantedTo);
 				if (!member) {
 					waiting ||= transfer.held.bufferBytes > 0;

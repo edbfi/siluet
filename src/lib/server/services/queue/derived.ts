@@ -306,13 +306,12 @@ export function derivedShape(
 	};
 }
 
-/** Parses a derived Queue request, or null. Only Review resolves its row. */
-export function parseDerivedRequest(
-	value: unknown,
-	action: "review" | "submit" = "review",
-	rows: DerivedRows = derivedRows,
-): DerivedLiveRequest | null {
-	if (!plain(value)) return null;
+/** Strip only the local relationship before applying the ordinary closed draft schema. */
+export function continuedShape(
+	value: Record<string, unknown>,
+	action: "review" | "submit",
+	references?: Parameters<typeof derivedShape>[2],
+) {
 	let raw = value;
 	let continues: string | undefined;
 	if (plain(value.draft) && Object.hasOwn(value.draft, "continues")) {
@@ -321,14 +320,25 @@ export function parseDerivedRequest(
 		continues = parent;
 		raw = { ...value, draft };
 	}
-	const parsed = derivedShape(raw, action);
+	const parsed = derivedShape(raw, action, references);
 	if (!parsed || (continues !== undefined && !isNanoContinuationKey(parsed.key))) return null;
+	return { ...parsed, ...(continues && { continues }) };
+}
+
+/** Parses a derived Queue request, or null. Only Review resolves its row. */
+export function parseDerivedRequest(
+	value: unknown,
+	action: "review" | "submit" = "review",
+	rows: DerivedRows = derivedRows,
+): DerivedLiveRequest | null {
+	if (!plain(value)) return null;
+	const parsed = continuedShape(value, action);
+	if (!parsed) return null;
 	const live: DerivedLiveRequest = {
 		derived: true,
 		count: 1,
 		retryLimit: 0,
 		...parsed,
-		...(continues && { continues }),
 		acceptUnknown: value.acceptUnknown as boolean,
 		token: value.token,
 	};

@@ -1,4 +1,9 @@
-import { type CopyKey, draftAssignments, releaseDraftMember } from "../../db/draft-batch";
+import {
+	type CopyKey,
+	type DraftStop,
+	draftAssignments,
+	releaseDraftMember,
+} from "../../db/draft-batch";
 import {
 	type Attempt,
 	draftUploadOwner,
@@ -101,17 +106,23 @@ export function createDraftDispatch(
 	};
 	return {
 		commitUnreadable,
-		async reconcile(action?: DraftDispatchAction) {
+		async reconcile(
+			action?: DraftDispatchAction,
+			beforeGrant?: (
+				tx: InstallationTransaction,
+			) => Promise<{ job: string; reason: DraftStop } | undefined>,
+		) {
 			const { changes } = await update(async (tx) => {
 				const time = now();
 				const blocked =
 					action?.kind === "grant" && !(await eligibleDraftGrant(tx, owner, action.key, time));
+				const refused = !blocked && action?.kind === "grant" ? await beforeGrant?.(tx) : undefined;
 				return {
 					changes: await reconcileDraftDispatch(
 						tx,
 						owner,
 						time,
-						blocked ? undefined : action,
+						blocked ? undefined : refused ? { kind: "stop", ...refused } : action,
 						extensionEnabled(db),
 					),
 				};

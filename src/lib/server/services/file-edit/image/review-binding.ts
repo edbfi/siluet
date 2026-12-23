@@ -1,4 +1,5 @@
 import { singleFrameGifProfile } from "../../../../shared/image-studio/bria-gif";
+import { continuationNotice } from "../../../../shared/image-studio/continued";
 import { referenceFileByteLimit } from "../../../../shared/image-studio/derived";
 import { derivedPricedInput } from "../../../../shared/image-studio/derived-request";
 import {
@@ -23,6 +24,7 @@ import type { PriceEstimate } from "../../../../shared/pricing/estimate";
 import type { PricingFeeds } from "../../../../shared/pricing/feeds";
 import { accessBinding, type ModelAccess } from "../../../../shared/providers/inventory";
 import { type ReviewManualPins, reviewManualTerms } from "../../../providers/poyo/review-manuals";
+import { nanoEvidence } from "../../../providers/toapis/nano-evidence";
 import { cleanupRules } from "../../media-cleanup/rules";
 import type { StageMode } from "../../media-staging/stages";
 import { requiresAcknowledgement } from "../../queue/acknowledgement";
@@ -32,6 +34,7 @@ import { signedSlots } from "../accepted-binding";
 import type { FileScope } from "../draft-review";
 import type { DerivedFileRequest, FileRequest } from "../request";
 import { matchesCleaning, slotByteLimit } from "../staged-files";
+import type { Relationship } from "./nano";
 import type { ResolvedImage } from "./resolution";
 
 /**
@@ -87,6 +90,7 @@ export function imageReviewBinding(
 			scope.session,
 			signedSlots(live.slots),
 			...(derived ? [live.key, live.draft] : [live.draft, live.request]),
+			...(derived && live.continues ? [live.continues] : []),
 			1,
 			0,
 		);
@@ -179,16 +183,26 @@ export function imageReviewBinding(
 		setting: CleaningSetting,
 		modes: readonly StageMode[],
 		access: ModelAccess | null,
+		relation?: Relationship,
 	) {
-		if (!matchesCleaning(setting, live)) return null;
+		if (!matchesCleaning(setting, live) || live.continues !== relation?.continues) return null;
 		const provider = live.input.provider;
 		const { format, count } = derivedImageOutput(resolved.template);
-		const quote = estimateDerivedPrice(
+		const estimate = estimateDerivedPrice(
 			feeds,
 			resolved.row,
 			derivedPricedInput(resolved.template),
 			now(),
 		);
+		const quote =
+			relation && estimate.status !== "unknown"
+				? ({ status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const)
+				: estimate;
+		const continuation = relation && {
+			...relation,
+			notice: continuationNotice(relation.continues),
+			evidence: nanoEvidence,
+		};
 		const { disclosure, cleaned, requiresConsent } = describeFiles(
 			live,
 			modes,
@@ -209,7 +223,7 @@ export function imageReviewBinding(
 				cleaned,
 				feeds,
 				rate: [resolved.row.rateKey, resolved.row.basis, resolved.row.price],
-				wording: resolved.bound,
+				wording: continuation ? [resolved.bound, continuation] : resolved.bound,
 				d4: requiresAcknowledgement(resolved.row.d4),
 			},
 			terms: mac(
@@ -218,6 +232,7 @@ export function imageReviewBinding(
 				typedSlots(live),
 				resolved.row.contract,
 				resolved.bound,
+				...(continuation ? [continuation] : []),
 				live.files.map(({ position, stage }, index) => [
 					position,
 					stage.transform === "original" ? cleanupRules.original : cleanupRules.cleaned,

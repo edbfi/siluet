@@ -79,7 +79,7 @@ export function createFileClaim(
 		);
 
 	function transaction(
-		saved: { revision: number },
+		saved: { revision: number; key: string },
 		feeds: PricingFeeds,
 		editor: AcceptedComposer | undefined,
 	) {
@@ -183,6 +183,16 @@ export function createFileClaim(
 			if (access && !accessQueues(access)) {
 				refused = stale();
 				return false;
+			}
+			if (send?.nano) {
+				if (
+					!editor ||
+					plan.video ||
+					send.nano.id !== id ||
+					!(await send.nano.claim(trx, nonce, saved, contract))
+				)
+					return false;
+				currentEvidence = send.nano.valid;
 			}
 			const snapshot = extension ? await currentSnapshot(trx, inventoryOrigin, "video") : null;
 			const termsNow =

@@ -22,6 +22,7 @@ import {
 } from "../../providers/upload-post";
 import { ChangedStage, type StageChunks } from "../media-staging/stage-readers";
 import { jobSealsInput } from "../queue/contracts/sealed-input";
+import { awaitNanoRead, type NanoReadWait } from "../queue/nano-dispatch";
 import type { draftAttempts } from "./draft-attempts";
 import { fileProviders } from "./file-providers";
 import { fileSendBoundary } from "./send-boundary";
@@ -119,7 +120,8 @@ export type UploadContext = UploadEventContext & {
 };
 
 type BoundaryStop =
-	| { reason: "interrupted" | "signing-key" }
+	| NanoReadWait
+	| { reason: "interrupted" | "signing-key" | "continuation-unconfirmed" }
 	| { reason: "expired-link"; slot: number }
 	| { reason: "limit" }
 	| { reason: "cooldown" | "hold" | "window"; until: number };
@@ -218,8 +220,11 @@ export async function uploadWithRetries(
 		return { kind: "stop", end: { stop: "expired-link", slot } };
 	};
 	/** A stop between attempts: the slot follows the one terminal rule. */
+	const lost = () =>
+		stop({ stop: "continuation-unconfirmed", slot: position }, null, null, "interrupted");
 	const between = (): UploadRun | undefined => {
 		if (ctx.closing()) return stop(interrupted(), null, null, "shutdown");
+		if (copy?.continuationLost()) return lost();
 		const overdue = ctx.expired();
 		if (overdue) return expiredLink(overdue.slot);
 		if (now() >= capAt) return late();
@@ -259,6 +264,7 @@ export async function uploadWithRetries(
 			return stop(interrupted(), null, null, "cancelled");
 		if (until > time) {
 			// A wait that ends at or past the cap, or an earlier receipt's expiry, stops now.
+			if (copy?.continuationLost(until)) return lost();
 			if (until >= capAt) return late();
 			const doomed = ctx.expired(until);
 			if (doomed) return expiredLink(doomed.slot);
@@ -282,6 +288,7 @@ export async function uploadWithRetries(
 			.pin(endpoint, { bounds, facts, now, signal: ctx.signal })
 			.catch((error: unknown) => error);
 		if (!isTransport(read)) {
+			if (copy?.continuationLost()) return lost();
 			const dns =
 				(read instanceof UploadTransportError && read.failure === "dns") || facts.failure === "dns";
 			if (!dns) return stop(unreached(), facts, null, "policy");
@@ -317,9 +324,11 @@ export async function uploadWithRetries(
 		const disk = bytes instanceof Uint8Array ? undefined : bytes;
 		// 3. The send boundary rechecks the hold, cooldown and window under the lock.
 		const guard = guardFilePost(read, (): BoundaryStop | undefined =>
-			ctx.closing() || copy?.expired(now())
-				? { reason: "interrupted" }
-				: (ctx.expired() ?? (now() >= capAt ? { reason: "limit" } : undefined)),
+			copy?.continuationLost()
+				? { reason: "continuation-unconfirmed" }
+				: ctx.closing() || copy?.expired(now())
+					? { reason: "interrupted" }
+					: (ctx.expired() ?? (now() >= capAt ? { reason: "limit" } : undefined)),
 		);
 		let windowStart: number | null = null;
 		let attemptStart = 0;
@@ -340,12 +349,12 @@ export async function uploadWithRetries(
 					const next = await uploadWindow.next(tx, at);
 					if (next > at) return { reason: "window", until: next };
 				}
-				if (
-					!(await (copy
-						? copy.begin(tx, at, firstTry ?? at, tries > 0)
-						: startFileUpload(tx, id, owner, position, at)))
-				)
-					return { reason: "interrupted" };
+				const started = await (copy
+					? copy.begin(tx, at, firstTry ?? at, tries > 0)
+					: startFileUpload(tx, id, owner, position, at));
+				if (typeof started === "object") return started;
+				if (started === "continuation-unconfirmed") return { reason: started };
+				if (!started) return { reason: "interrupted" };
 				attemptStart = at;
 				if (uploadWindow) windowStart = await uploadWindow.record(tx, at);
 			},
@@ -382,6 +391,15 @@ export async function uploadWithRetries(
 			// A gate that closed meanwhile is a wait, and the next attempt pins afresh.
 			if (reason === "cooldown" || reason === "hold" || reason === "window") continue;
 			if (reason === "destination") continue;
+			if (reason === "parent-read") {
+				if (await awaitNanoRead(handoff.stop, now, ctx.signal, capAt)) continue;
+				// Reconcile every dependent before attributing the stop to this copy.
+				// A later reused receipt may have expired while the parent was busy.
+				if (copy && !(await copy.needed(now())))
+					return stop(interrupted(), null, null, "cancelled");
+				return between() ?? lost();
+			}
+			if (reason === "continuation-unconfirmed") return lost();
 			if (reason === "limit") return late();
 			if (reason === "expired-link") return expiredLink(handoff.stop.slot);
 			return stop(interrupted(), null, null, reason === "signing-key" ? "interrupted" : "shutdown");

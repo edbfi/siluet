@@ -146,7 +146,7 @@ const qwenWebp = () => !!derivedRow && isQwenWebpKey(derivedRow.key);
 const localCopies = new LocalCopies(
 	() => {
 		const sources = editSources();
-		if (!catalog || parentJob || composer.model === "z-image" || !sources) return null;
+		if (!catalog || composer.model === "z-image" || !sources) return null;
 		const bria = !!derivedRow && isBriaWebpKey(derivedRow.key);
 		if (!stageableReferences(sources, bria || (qwenWebp() && sources.length === 1), stageGif))
 			return null;
@@ -519,7 +519,7 @@ $effect(() => {
 	{@const reviewCatalog = catalog}
 	<ImageComposer
 		bind:this={shell}
-		linksOnly={linksOnly || !!parentJob}
+		{linksOnly}
 		{stageGif}
 		previewCopy={reviewCatalog.review.sourcePreview}
 		modelId={reviewOnly ? pickerToken(reviewOnly) : composerModel}

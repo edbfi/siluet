@@ -3,6 +3,7 @@ import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { continuationNotice } from "../../../shared/image-studio/continued";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
+import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import {
 	accessLine,
@@ -73,20 +74,15 @@ function signature(
 	);
 }
 
-async function resolve(
+export async function nanoAccessIn(
 	tx: Reader,
-	context: NanoContext,
-	live: DerivedLiveRequest,
+	context: Pick<NanoContext, "credential" | "now" | "pins">,
+	key: QueueKey,
 	continues: string,
-	sign: Sign,
 ) {
-	const { key, draft } = live;
 	if (
 		!reviewIdV4.test(continues) ||
 		!isNanoContinuationKey(key) ||
-		live.count !== 1 ||
-		live.retryLimit !== 0 ||
-		draft.references?.some((r) => r.kind !== "url") ||
 		!nanoEvidenceCurrent(context.pins())
 	)
 		return;
@@ -103,6 +99,22 @@ async function resolve(
 	const now = context.now();
 	if (now >= parent.cutoff) return;
 	const access = modelAccessAt(snapshot, now);
+	return { parent, credential, access, revision, now };
+}
+
+async function resolve(
+	tx: Reader,
+	context: NanoContext,
+	live: DerivedLiveRequest,
+	continues: string,
+	sign: Sign,
+) {
+	const { key, draft } = live;
+	if (live.count !== 1 || live.retryLimit !== 0 || draft.references?.some((r) => r.kind !== "url"))
+		return;
+	const local = await nanoAccessIn(tx, context, key, continues);
+	if (!local) return;
+	const { parent, credential, access, revision, now } = local;
 	const resolved = resolveDerived(live, context.rows, context.contracts);
 	if (!resolved) return;
 	const { request, row } = resolved;

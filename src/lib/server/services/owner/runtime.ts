@@ -192,6 +192,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 				readCleaning: cleaning.read,
 				shutdown: shutdown.signal,
 				inventory,
+				checkNano: (...args) => jobs.checkNano(...args),
 				prompts,
 				record,
 				...(extensionEnabled(installation) && { testOnlyExtension: extensionEvidence }),

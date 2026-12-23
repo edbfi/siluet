@@ -51,7 +51,7 @@ export function createDraftSender(
 		const { job: id, draft, live } = member;
 		const { provider, model, operation } = draft;
 		const closing = () => !!signal?.aborted || (isExtensionClaim(draft) && !extensionEnabled(db));
-		const copy = draftAttempts(db, owner, key, id, dispatch);
+		const copy = draftAttempts(db, owner, key, id, dispatch, live.nano);
 		const { files, fingerprint } = draftIdentity(draft);
 		const position = key.file;
 		const count = files.filter((f) => f.first === f.position).length;
