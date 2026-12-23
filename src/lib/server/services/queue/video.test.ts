@@ -48,6 +48,8 @@ if (!input) throw new Error("Invalid fixture.");
 const live = input;
 let directory: string, db: Installation;
 let now: number;
+// The fixture clock follows the bundle. A developer’s refreshed cache can be newer.
+const fixtureFeeds = (at: number) => loadStudioPricingFeeds(at, directory);
 let jobs: ReturnType<typeof createJobTracking> | undefined;
 beforeEach(async () => {
 	directory = await createOwnerDirectory();
@@ -99,7 +101,7 @@ describe("ToAPIs inventory access", () => {
 		object: "list",
 		data: ids.map((id) => ({ id })),
 	});
-	async function inventoryQueue(saveFirst = true, feeds = loadStudioPricingFeeds) {
+	async function inventoryQueue(saveFirst = true, feeds = fixtureFeeds) {
 		const f = fixture();
 		if (saveFirst) await f.store.save("toapis", "video-only", now, false, 0);
 		const posts: VideoTarget[] = [];
@@ -280,7 +282,7 @@ test("one durable claim binds the eligible key, exact terms and transient draft 
 			// A video claim keeps 120 s until its acknowledgement starts the video window.
 			expect((claimed?.poll_deadline ?? 0) - (claimed?.created_at ?? 0)).toBe(120_000);
 		},
-		undefined,
+		fixtureFeeds,
 		() => now,
 	);
 	const review = () => queue.review("owner", live);
@@ -326,7 +328,7 @@ test("Review lists no verifier blocker", async () => {
 		db,
 		access,
 		async () => {},
-		undefined,
+		fixtureFeeds,
 		() => now,
 	);
 	const review = await queue.review("owner", live);
@@ -352,7 +354,7 @@ test("a 20-second mode reviews its limit, binds it into the terms digest and sto
 		async (_id, _key, send) => {
 			sent.push(send);
 		},
-		undefined,
+		fixtureFeeds,
 		() => now,
 	);
 	const twenty = withSave({ seconds: 20, basis: "provider" });
@@ -384,7 +386,7 @@ test("a mode without a Save limit is Review-only and Queue makes zero POSTs", as
 		async () => {
 			sends++;
 		},
-		undefined,
+		fixtureFeeds,
 		() => now,
 	);
 	for (const save of [null, { seconds: 61, basis: "provider" } as const]) {
@@ -411,7 +413,7 @@ test("a rate withdrawn after Review requires a fresh Review before claim", async
 		async () => {
 			sends++;
 		},
-		async (at) => (priced ? loadStudioPricingFeeds(at) : {}),
+		async (at) => (priced ? fixtureFeeds(at) : {}),
 		() => now,
 	);
 	const review = await queue.review("owner", live);
@@ -447,7 +449,7 @@ test("recovery reserves a single GET, retains Retry-After across reopen, attache
 			},
 		});
 	jobs = tracker();
-	const api = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
+	const api = await createVideoQueue(db, access, jobs.dispatchVideo, fixtureFeeds, () => now);
 	const r = await api.review("owner", live);
 	const result = await api.submit("owner", { ...live, token: r.token, acceptTerms: true });
 	if (!("jobId" in result)) throw new Error("Missing claim");
@@ -568,7 +570,7 @@ test.each(["before-dispatch", "same-ack", "conflicting-ack"] as const)(
 				}
 				await server.dispatchVideo(job, key, send);
 			},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const review = await api.review("owner", live);
@@ -654,7 +656,7 @@ test("manual video reads keep an expired or failed task separate from its charge
 			return Response.json(status);
 		},
 	});
-	const queue = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
+	const queue = await createVideoQueue(db, access, jobs.dispatchVideo, fixtureFeeds, () => now);
 	async function queueOne() {
 		const r = await queue.review("owner", live);
 		const sent = await queue.submit("owner", { ...live, token: r.token, acceptTerms: true });
@@ -742,7 +744,7 @@ test.each(["before claim", "after claim", "during POST"])(
 				if (when === "after claim") await closeGate();
 				await tracker.dispatchVideo(...args);
 			},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const { token } = await api.review("owner", live);
@@ -788,7 +790,7 @@ test("a video query throttle survives key replacement and defers a new image que
 			return new Response(null, { status: 429, headers: { "Retry-After": "80" } });
 		},
 	});
-	const api = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
+	const api = await createVideoQueue(db, access, jobs.dispatchVideo, fixtureFeeds, () => now);
 	const { token } = await api.review("owner", live);
 	const result = await api.submit("owner", { ...live, token, acceptTerms: true });
 	if (!("jobId" in result)) throw new Error("Missing video job");
@@ -834,7 +836,7 @@ test.each([false, true])(
 		END`),
 			),
 		);
-		const queue = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
+		const queue = await createVideoQueue(db, access, jobs.dispatchVideo, fixtureFeeds, () => now);
 		const { token } = await queue.review("owner", live);
 		const click = () => queue.submit("owner", { ...live, token, acceptTerms: true });
 		const first = await click();
@@ -886,7 +888,7 @@ describe("Seedance keyframes", () => {
 			db,
 			access,
 			async () => {},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const review = await queue.review("owner", parse(operation));
@@ -920,7 +922,7 @@ describe("Seedance keyframes", () => {
 			async (_id, _key, send) => {
 				sent.push(send);
 			},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const live = parse(interpolate);
@@ -969,7 +971,7 @@ describe("Seedance keyframes", () => {
 			db,
 			access,
 			async () => {},
-			async (at) => (priced ? loadStudioPricingFeeds(at) : {}),
+			async (at) => (priced ? fixtureFeeds(at) : {}),
 			() => now,
 		);
 		const text = await queue.review("owner", live);
@@ -1009,7 +1011,7 @@ describe("Seedance keyframes", () => {
 		jobs = tracker();
 		const controls = { seed: 0, watermark: true };
 		const live = parse(interpolate, keyframeDraft.frames, controls);
-		const api = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
+		const api = await createVideoQueue(db, access, jobs.dispatchVideo, fixtureFeeds, () => now);
 		const review = await api.review("owner", live);
 		const approval = { token: review.token, acceptTerms: true };
 		for (const update of [{ seed: 1 }, { watermark: false }]) {
@@ -1039,7 +1041,7 @@ describe("Seedance keyframes", () => {
 			db,
 			createVideoAccess(db, providerStore(db)),
 			jobs.dispatchVideo,
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		expect(await restarted.submit("owner", click)).toEqual(first);
@@ -1087,7 +1089,7 @@ describe("Seedance source-video edit", () => {
 			db,
 			access,
 			async () => {},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const review = await queue.review("owner", parse());
@@ -1120,7 +1122,7 @@ describe("Seedance source-video edit", () => {
 			db,
 			access,
 			async () => {},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		for (const [queue, reason] of [
@@ -1145,7 +1147,7 @@ describe("Seedance source-video edit", () => {
 			async (_id, _key, send) => {
 				sent.push(send);
 			},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const live = parse();
@@ -1188,7 +1190,7 @@ describe("Seedance source-video edit", () => {
 			db,
 			access,
 			async () => {},
-			async (at) => (priced ? loadStudioPricingFeeds(at) : {}),
+			async (at) => (priced ? fixtureFeeds(at) : {}),
 			() => now,
 		);
 		const [animate] = seedanceKeyframeOperations;
@@ -1244,7 +1246,7 @@ describe("Seedance source-video edit", () => {
 			async () => {
 				posts++;
 			},
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const old = await queue.review("owner", previousEdit());
@@ -1289,7 +1291,7 @@ describe("Seedance source-video edit", () => {
 			});
 		jobs = tracker();
 		const live = terms === "previous" ? previousEdit() : parse();
-		const api = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
+		const api = await createVideoQueue(db, access, jobs.dispatchVideo, fixtureFeeds, () => now);
 		const review = await api.review("owner", live);
 		const click = { ...live, token: review.token, acceptTerms: true };
 		const first = await api.submit("owner", click);
@@ -1316,7 +1318,7 @@ describe("Seedance source-video edit", () => {
 			db,
 			createVideoAccess(db, providerStore(db)),
 			jobs.dispatchVideo,
-			undefined,
+			fixtureFeeds,
 			() => now,
 		);
 		const replay = (url = source) => ({ ...parse(url), token: review.token, acceptTerms: true });
@@ -1363,7 +1365,7 @@ describe("stored prompts at the text-to-video seam (SPEC-stored-prompts)", () =>
 				async (_id, _key, send) => {
 					posts.push(send);
 				},
-				undefined,
+				fixtureFeeds,
 				() => now,
 				f.inventory,
 				sentinel.claims,
@@ -1425,7 +1427,7 @@ test.each([false, true])(
 					if (send.provider !== "toapis") throw new Error("Missing ToAPIs target");
 					await provider.submit(key, send.body, send.business);
 				},
-				undefined,
+				fixtureFeeds,
 				() => now,
 			);
 		const queue = await start();
