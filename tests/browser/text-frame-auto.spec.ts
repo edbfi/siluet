@@ -16,11 +16,12 @@ test("Seedance 2 Auto follows the chosen tier and restores a supported saved cho
 	test.setTimeout(60_000);
 	const scratch = await createOwnerDirectory("siluet-text-auto-");
 	// A refused submission retains the exact draft without needing a media transfer.
-	const provider = startProviderFixtures((_request, path) =>
-		path === "/poyo/submit"
-			? Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 })
-			: null,
-	);
+	const submissions: string[] = [];
+	const provider = startProviderFixtures(async (request, path) => {
+		if (path !== "/poyo/submit" || request.method !== "POST") return null;
+		submissions.push(await request.text());
+		return Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 });
+	});
 	let server: Awaited<ReturnType<typeof connectVideo>>["server"] | undefined;
 	try {
 		({ server } = await connectVideo(page, join(scratch, "studio"), provider));
@@ -54,7 +55,21 @@ test("Seedance 2 Auto follows the chosen tier and restores a supported saved cho
 		await expect(prompt).toHaveValue("A heron wades in a shallow pond");
 		await expect(resolution).toHaveValue("720p");
 		await expect(ratio("auto")).toBeChecked();
-		expect(provider.requests.filter(({ path }) => path === "/poyo/submit")).toHaveLength(1);
+		await expect
+			.poll(() => submissions)
+			.toEqual([
+				JSON.stringify({
+					model: "seedance-2",
+					input: {
+						prompt: "A heron wades in a shallow pond",
+						aspect_ratio: "auto",
+						duration: 4,
+						generate_audio: false,
+						resolution: "720p",
+						enable_safety_checker: false,
+					},
+				}),
+			]);
 	} finally {
 		await server?.stop();
 		await provider.stop();
