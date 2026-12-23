@@ -1,7 +1,7 @@
 import { slotPlaceholder } from "../../../../../../shared/image-studio/file-edit";
 import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-roles";
 import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
-import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { sameQueueKey, type VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
 import { kling21StartTier } from "../../../../../../shared/video-studio/kling21";
 import {
@@ -15,6 +15,7 @@ import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-
 import { isPoyoHailuoStart } from "../../../../../../shared/video-studio/poyo-hailuo";
 import { usesSeedance2FrameAuto } from "../../../../../../shared/video-studio/seedance2-auto";
 import { isSeedance26Text } from "../../../../../../shared/video-studio/seedance26";
+import { c2Key } from "../../../../../providers/poyo/c2-qualification";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
 	firstFrameBasis,
@@ -46,8 +47,7 @@ export function inputVerdict(
 		fields.map((field) => [field, input?.[field] as string | number | boolean]),
 	);
 	const c2Auto =
-		row.key.model === "seedance-2.5" &&
-		row.key.operation === "text-to-video" &&
+		sameQueueKey(row.key, c2Key) &&
 		cell.aspect_ratio === "auto" &&
 		row.cells?.offered.some(
 			(offered) => offered.aspect_ratio === "auto" && offered.resolution === cell.resolution,

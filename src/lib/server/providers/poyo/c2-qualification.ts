@@ -48,7 +48,7 @@ export const c2Issuers: readonly C2Issuer[] = [
 ];
 export type C2Qualification = {
 	readonly pins: C2Pins;
-	/** Earlier issuers all bind the original sampled row. */
+	/** An issuer without `heldDigest` binds the original sampled row. */
 	readonly issuers: readonly (C2Issuer & { readonly heldDigest?: string })[];
 	/** A reviewed AVC result withdraws fresh HEVC admission, never historical Save. */
 	readonly contradiction?: string;

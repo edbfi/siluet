@@ -226,11 +226,12 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 	const scratch = await createOwnerDirectory("siluet-c2-drafts-");
 	const directory = join(scratch, "studio");
 	// Rejected requests persist the original settings for Run again.
-	const provider = startProviderFixtures((_request, path) =>
-		path === "/poyo/submit"
-			? Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 })
-			: null,
-	);
+	const submissions: string[] = [];
+	const provider = startProviderFixtures(async (request, path) => {
+		if (path !== "/poyo/submit" || request.method !== "POST") return null;
+		submissions.push(await request.text());
+		return Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 });
+	});
 	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		await mkdir(directory, { mode: 0o700 });
@@ -316,17 +317,20 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 			await editor.blocked("auto");
 			await editor.prompt.fill(c2Prompt);
 			const autoReview = await (await editor.requestReview()).json();
-			expect(autoReview.preview.input).toEqual({
+			const expected = {
 				prompt: c2Prompt,
 				aspect_ratio: "auto",
 				duration: 4,
 				generate_audio: false,
 				resolution: "720p",
-			});
+			};
+			expect(autoReview.preview.input).toEqual(expected);
 			await expect(editor.review).toContainText("1,470 px per edge and 927,408 px");
 			await expect(editor.review).toContainText("Estimated 252 Poyo.ai credits");
 			const { jobId } = await (await editor.queue()).json();
 			await viewQueuedJob(page, jobId);
+			await expect.poll(() => submissions.length).toBe(drafts.length + 1);
+			expect(submissions.at(-1)).toBe(JSON.stringify({ model: "seedance-2.5", input: expected }));
 			await page.locator(`#job-${jobId}`).getByRole("link", { name: "Run again" }).click();
 			await editor.blocked("auto");
 			await editor.ratio("16:9").check();
