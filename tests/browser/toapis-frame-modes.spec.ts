@@ -5,6 +5,8 @@ import grokCheck from "../../src/lib/server/providers/toapis/grok-video-1.5.chec
 import klingFlashCheck from "../../src/lib/server/providers/toapis/kling-4.0-flash.check.json";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { writeReviewPricing } from "../fixtures/review-pricing";
+import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
@@ -1184,13 +1186,83 @@ for (const model of [
 	});
 }
 
-test("seedance-2 text-to-video Run again clears both approvals after refusal", async ({ page }) => {
-	await checkRefusedVideo(page, "seedance-2", true);
-});
+async function standardTextRates(cacheHome: string) {
+	const model = "seedance-2";
+	await writeReviewPricing(
+		cacheHome,
+		0,
+		undefined,
+		{},
+		toapisFeed({
+			...toapisSnapshot,
+			models: {
+				...toapisSnapshot.models,
+				[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+			},
+			rates: [
+				...toapisSnapshot.rates,
+				...[
+					["1080p", "3.45"],
+					["720p", "2.34"],
+				].map(([resolution, usd]) => ({
+					model,
+					usd,
+					tier: { resolution, duration: "5s", has_video_input: "false" },
+				})),
+			],
+		}),
+	);
+}
+
+async function checkStandardTiers(page: Page) {
+	const tier = page.getByRole("combobox", { name: "Resolution" });
+	const high = tier.locator('option[value="1080p"]');
+	const duration = page.getByLabel("Duration (seconds)", { exact: true });
+	const adaptive = page.getByRole("radio", { name: /^adaptive$/i });
+	const fixed = page.getByRole("radio", { name: "16:9", exact: true });
+	const review = page.getByRole("button", { name: "Review request" });
+	const panel = page.getByRole("region", { name: "Review", exact: true });
+	const approve = async (rate: string) => {
+		await review.click();
+		await expect(panel).toContainText(`$${rate} per million total tokens`);
+		await expect(panel.getByRole("checkbox")).toHaveCount(2);
+		for (const checkbox of await panel.getByRole("checkbox").all()) {
+			await expect(checkbox).not.toBeChecked();
+			await checkbox.check();
+		}
+	};
+	await expect(tier).toHaveValue("1080p");
+	await approve("3.45");
+	await adaptive.check();
+	await expect(page.getByText(/Resolution changed from 1080p to 720p/)).toBeVisible();
+	await expect(tier).toHaveValue("720p");
+	await expect(high).toBeDisabled();
+	await approve("2.34");
+	await fixed.check();
+	await expect(tier).toHaveValue("720p");
+	await tier.selectOption("1080p");
+	await approve("3.45");
+	await duration.selectOption("-1");
+	await review.click();
+	await expect(panel.locator("details").filter({ hasText: "Outgoing request" })).toHaveJSProperty(
+		"open",
+		false,
+	);
+	await expect(panel).toContainText("15 seconds, the upstream model's documented maximum");
+	await expect(panel).toContainText("Siluet uses BytePlus sizes");
+	await expect(panel).not.toContainText(/per million total tokens|428,544|927,408/);
+	await adaptive.check();
+	await expect(tier).toHaveValue("720p");
+	await expect(duration).toHaveValue("-1");
+	await fixed.check();
+	await expect(duration).toHaveValue("-1");
+	await duration.selectOption("5");
+}
 
 for (const [model, edition] of [
 	["seedance-2-5-flash", "2.5 Flash"],
 	["seedance-2-fast", "2 Fast"],
+	["seedance-2", "2 Standard"],
 ])
 	test(`Seedance ${edition} text Smart and Adaptive restore without approval and stay out of frames`, async ({
 		page,
@@ -1200,7 +1272,7 @@ for (const [model, edition] of [
 
 async function checkRefusedVideo(page: Page, model: string, text = false) {
 	const flash = model === "seedance-2-5-flash";
-	const smart = text && (flash || model === "seedance-2-fast");
+	const standardText = text && model === "seedance-2";
 	const separateApprovals = text && !flash;
 	const grok = model === "grok-video-1.5";
 	const omni = model === "kling-v3-omni";
@@ -1213,7 +1285,14 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 	const posts: unknown[] = [];
 	const provider = startProviderFixtures(async (request, path) => {
 		if (path === "/toapis/video-models")
-			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+			return Response.json({
+				success: true,
+				object: "list",
+				data: (text
+					? ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5-flash"]
+					: [model]
+				).map((id) => ({ id })),
+			});
 		if (path !== "/toapis/video-submit") return null;
 		posts.push(await request.json());
 		const code = frameRefusal ? "invalid_private_assets" : "invalid_request";
@@ -1224,6 +1303,7 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 		const directory = join(scratch, "studio");
 		await mkdir(directory, { mode: 0o700 });
 		const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
+		if (standardText) await standardTextRates(env.XDG_CACHE_HOME);
 		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
 		await claimOwner(page, server, crypto.randomUUID());
@@ -1256,6 +1336,7 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await negative.fill(` ${klingNegative} `);
 		} else {
 			await editor.fill(prompt);
+			if (standardText) await checkStandardTiers(page);
 			await control.selectOption(setting);
 		}
 		const duration = page.getByLabel("Duration (seconds)", { exact: true });
@@ -1269,7 +1350,7 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 		}
 		const review = page.getByRole("button", { name: "Review request" });
 		const adaptive = page.getByRole("radio", { name: /^adaptive$/i });
-		if (smart) {
+		if (text) {
 			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
 			await adaptive.check();
 			await expect(duration).toHaveValue("5");
@@ -1282,7 +1363,7 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 				: "I accept the unknown price and Gallery Save limitations.",
 		});
 		const saveRisk = page.getByRole("checkbox", { name: /I accept Gallery’s Save limits/ });
-		if (smart) {
+		if (text) {
 			const panel = page.getByRole("region", { name: "Review", exact: true });
 			await expect(
 				panel.getByText(
@@ -1356,7 +1437,7 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 		await expect(consent).toBeVisible();
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
-		if (smart) {
+		if (text) {
 			await expect(duration).toHaveValue("-1");
 			await expect(adaptive).toBeChecked();
 			expect(posts[0]).toMatchObject({ model, duration: -1, aspect_ratio: "adaptive" });
@@ -1372,9 +1453,16 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await duration.selectOption("5");
 			await expect(consent).toHaveCount(0);
 			await duration.selectOption("-1");
-			await picker.selectOption("toapis:seedance-2");
-			await expect(adaptive).toHaveCount(0);
+			await picker.selectOption(standardText ? "toapis:seedance-2-fast" : "toapis:seedance-2");
+			await expect(adaptive).not.toBeChecked();
 			await expect(duration).toHaveValue("5");
+			if (standardText) {
+				await adaptive.check();
+				await duration.selectOption("-1");
+				await picker.selectOption("toapis:seedance-2-mini");
+				await expect(adaptive).toHaveCount(0);
+				await expect(duration).toHaveValue("10");
+			}
 			await picker.selectOption(`toapis:${model}`);
 			await adaptive.check();
 			await duration.selectOption("-1");

@@ -1,7 +1,7 @@
 import { grouped } from "../../../../../../shared/text";
 import {
-	fastAdaptiveLimits,
 	flashAdaptiveLimits,
+	seedance2AdaptiveLimits,
 } from "../../../../../providers/toapis/video/seedance-2-text";
 import { toapisVideoPage, uncorrelatedDisclosure } from "./disclosures";
 
@@ -41,16 +41,16 @@ export const grokDurationNote =
 	"ToAPIs says the available maximum depends on the selected mode and account tier, so an account may be limited below 15 seconds.";
 
 export function seedanceAdaptiveFraming(
-	edition: "Fast" | "Flash",
+	version: "2.0" | "2.5",
 	input?: Readonly<Record<string, unknown>>,
 ) {
 	if (input?.aspect_ratio !== "adaptive") return;
 	const tier = input.resolution;
 	if (tier !== "480p" && tier !== "720p") return;
-	const { edge, area } = (edition === "Fast" ? fastAdaptiveLimits : flashAdaptiveLimits)[tier];
-	const source = edition === "Fast" ? "BytePlus’s 2.0 table" : "BytePlus";
+	const { edge, area } = (version === "2.0" ? seedance2AdaptiveLimits : flashAdaptiveLimits)[tier];
+	const source = version === "2.0" ? "BytePlus’s 2.0 table" : "BytePlus";
 	const caveat =
-		edition === "Fast"
+		version === "2.0"
 			? "ToAPIs guarantees neither framing nor dimensions."
 			: "ToAPIs guarantees neither.";
 	return `Adaptive. Siluet infers from ${source} that the model chooses the framing from your prompt. At ${tier}, Siluet estimates a maximum edge of ${grouped(edge)} px and a maximum area of ${grouped(area)} pixels from the same guide. ${caveat}`;
@@ -88,7 +88,7 @@ export const admittedText: Readonly<
 	"seedance-2-5-flash": {
 		page: `${toapisVideoPage}/seedance-2-5-flash/generation`,
 		title: "Seedance 2.5 flash API reference",
-		framing: (input) => seedanceAdaptiveFraming("Flash", input),
+		framing: (input) => seedanceAdaptiveFraming("2.5", input),
 		representative: "Seedance 2 Mini",
 	},
 	// The Ext wire's verified representative.

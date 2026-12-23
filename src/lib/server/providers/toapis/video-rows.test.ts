@@ -456,11 +456,11 @@ describe("the G11a admission review's three text rows", () => {
 		},
 	);
 
-	test.each(["seedance-2-fast", "seedance-2-5-flash"])(
+	test.each(["seedance-2", "seedance-2-fast", "seedance-2-5-flash"])(
 		"%s text Adaptive binds the longest edge and largest area of each BytePlus grid",
 		(model) => {
 			const row = text(model);
-			const [wide, short] = model === "seedance-2-fast" ? [864, 496] : [854, 480];
+			const [wide, short] = model === "seedance-2-5-flash" ? [854, 480] : [864, 496];
 			expect(row?.fields.find(({ wire }) => wire === "aspect_ratio")).toMatchObject({
 				preselect: "16:9",
 				values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],

@@ -117,7 +117,7 @@ export const seedance2FrameComposers = seedance2FrameModels.flatMap((model) =>
 export const seedance2TextComposers = seedance2FrameModels.map((model) => {
 	const standard = model === "seedance-2";
 	const tiers = standard ? ["480p", "720p", "1080p"] : ["480p", "720p"];
-	const ratios = standard ? seedance2Ratios : [...seedance2Ratios, "adaptive"];
+	const ratios = [...seedance2Ratios, "adaptive"];
 	const grid = rectangular({ resolution: tiers, aspect_ratio: ratios });
 	return {
 		...mini,
@@ -125,14 +125,12 @@ export const seedance2TextComposers = seedance2FrameModels.map((model) => {
 		fields: [
 			...miniFields.map((field) => {
 				if (field.wire === "duration")
-					return standard
-						? { ...field, preselect: 5 }
-						: ({
-								wire: "duration",
-								kind: "enum",
-								values: [-1, ...Array.from({ length: 12 }, (_, i) => i + 4)],
-								preselect: 5,
-							} as const);
+					return {
+						wire: "duration",
+						kind: "enum",
+						values: [-1, ...Array.from({ length: 12 }, (_, i) => i + 4)],
+						preselect: 5,
+					} as const;
 				if (field.wire === "resolution" && standard)
 					return {
 						...field,
