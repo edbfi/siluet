@@ -260,3 +260,54 @@ test("ToAPIs Muse Image 2 signs Auto and restores it as an explicit choice after
 		{ provider: { taskModel: successor } },
 	);
 });
+
+test("Muse keeps a pending Review when matching finishes before the reply", async ({ page }) => {
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${successor}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const size = page.getByLabel("Size", { exact: true });
+			const stage = Promise.withResolvers<void>();
+			await page.route("**/image/files/*", async (route) => {
+				if (route.request().method() === "POST") await stage.promise;
+				await route.fallback();
+			});
+			await page.route(
+				"**/image/file-review",
+				async (route) => {
+					const response = await route.fetch();
+					stage.resolve();
+					await expect(size).toHaveValue("4:3");
+					await route.fulfill({ response });
+				},
+				{ times: 1 },
+			);
+			const panel = page.getByRole("region", { name: "Review request" });
+			try {
+				const file = page.getByLabel("Reference image 1", { exact: true });
+				await file.setInputFiles(await markedFile("png"));
+				await expect(file).toHaveAccessibleDescription(/Sending to Siluet/);
+				await expect(size).toHaveValue("1:1");
+				await panel.getByRole("button", { name: "Review request" }).click();
+				await expect(panel).toContainText("Waiting for aspect ratio");
+				await expect(panel).not.toContainText("Requested size 1:1.");
+				await panel.getByRole("button", { name: "Review when ready" }).click();
+			} finally {
+				stage.resolve();
+			}
+			await expect(panel).toContainText("Requested size 4:3. Billing tier 2K.");
+			await expect(uploadConsent(page)).not.toBeChecked();
+			await expect(panel.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+			expect(fixtures.uploads).toHaveLength(0);
+			expect(fixtures.submissions).toHaveLength(0);
+		},
+		undefined,
+		models,
+		{ provider: { taskModel: successor } },
+	);
+});

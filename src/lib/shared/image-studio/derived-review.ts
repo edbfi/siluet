@@ -474,7 +474,9 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		priceNotes,
-		...(museImage2 && { museAuto: "With Auto, ToAPIs may choose the shape even with references." }),
+		...(museImage2 && {
+			museSizeNote: "With Auto, ToAPIs may choose the shape even with references.",
+		}),
 		...(nanoBanana3 && {
 			priceConsent:
 				"I accept the unknown total, including charges for multiple images that Gallery cannot save.",
@@ -697,10 +699,10 @@ export function draftWording(
 			: undefined;
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
-	if (guidance.museAuto && options.size && options.resolution) {
+	if (guidance.museSizeNote && options.size && options.resolution) {
 		const size = options.size === "auto" ? "Auto" : options.size;
 		priceNotes.push(`Requested size ${size}. Billing tier ${options.resolution}.`);
-		if (options.size === "auto") priceNotes.push(guidance.museAuto);
+		if (options.size === "auto") priceNotes.push(guidance.museSizeNote);
 	}
 	if (guidance.layerNote)
 		priceNotes.push(`The limit of ${options.max_images} ${guidance.layerNote}`);
