@@ -20,6 +20,12 @@ const catalog = (revision: string) =>
 	`https://github.com/PoyoAPI/poyo-devtools/blob/${revision}/artifacts/capability-catalog.json`;
 </script>
 
+{#snippet source(name: string, url: string, rate: { sourceDate: string; expiresAt: string })}
+	<a href={url} rel="noreferrer">{name}, {rate.sourceDate.slice(0, 10)}</a>
+	· Rate expires
+	<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
+{/snippet}
+
 {#if quote.status !== "unknown" && quote.unit === "poyo_credit"}
 	{@const priceLabel = quote.status === "maximum" ? "At most" : "Estimated"}
 	<p>
@@ -45,9 +51,7 @@ const catalog = (revision: string) =>
 		{@const rate = quote.advertisedSecondRate}
 		<p>
 			Public rate · {rate.credits} credits per {output ? "output" : "billed"} second ·
-			<a href={catalog(rate.revision)} rel="noreferrer">Poyo.ai, {rate.sourceDate.slice(0, 10)}</a>
-			· Rate expires
-			<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
+			{@render source("Poyo.ai", catalog(rate.revision), rate)}
 		</p>
 	{/if}
 	{#if quote.advertisedUnitRate?.unit === "million-total-tokens"}
@@ -58,9 +62,7 @@ const catalog = (revision: string) =>
 				(≈{rate.approximateCredits} ToAPIs credits)
 			{/if}
 			·
-			<a href={rate.source.url} rel="noreferrer">ToAPIs, {rate.sourceDate.slice(0, 10)}</a>
-			· Rate expires
-			<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
+			{@render source("ToAPIs", rate.source.url, rate)}
 		</p>
 	{/if}
 {/if}

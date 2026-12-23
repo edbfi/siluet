@@ -1158,6 +1158,32 @@ const frame = css({
 		files={localCopies.files}
 	/>
 {/snippet}
+{#snippet radios(
+	legend: string,
+	name: string,
+	choices: readonly { value: string; label: string; disabled?: boolean }[],
+	selected: string,
+	choose: (value: string) => void,
+)}
+	<fieldset class={requestFieldset} disabled={pending}>
+		<legend class={requestLegend}>{legend}</legend>
+		<div class={style.actions}>
+			{#each choices as { value, label, disabled } (value)}
+				<label
+					><input
+						type="radio"
+						{name}
+						{value}
+						{disabled}
+						checked={value === selected}
+						onchange={() => choose(value)}
+					>
+					{label}</label
+				>
+			{/each}
+		</div>
+	</fieldset>
+{/snippet}
 {#snippet consent(text: string | undefined, checked: boolean, set: (checked: boolean) => void)}
 	<label class={style.consent}
 		><input
@@ -1211,23 +1237,13 @@ const frame = css({
 			</h2>
 			{#if operationChoices.length > 1}
 				<!-- A shipped model's modes beside its derived frame operations, or a derived model's queued operations (G8). -->
-				<fieldset class={requestFieldset} disabled={pending}>
-					<legend class={requestLegend}>Operation</legend>
-					<div class={style.actions}>
-						{#each operationChoices as choice (choice.value)}
-							<label
-								><input
-									type="radio"
-									name="operation"
-									value={choice.value}
-									checked={choice.value === selectedOperation}
-									onchange={() => chooseOperation(choice.value)}
-								>
-								{choice.label}</label
-							>
-						{/each}
-					</div>
-				</fieldset>
+				{@render radios(
+					"Operation",
+					"operation",
+					operationChoices,
+					selectedOperation,
+					chooseOperation,
+				)}
 			{:else if !heldReview}
 				<p>{derivedRow ? modeName(derivedRow.key.operation) : operation.label}</p>
 			{/if}
@@ -1431,27 +1447,20 @@ const frame = css({
 						/>
 					{/if}
 				{:else}
-					<fieldset class={requestFieldset}>
-						<legend class={requestLegend}>Aspect ratio</legend>
-						<div class={style.actions}>
-							{#each current.ratios as ratio (ratio)}
-								<label
-									><input
-										type="radio"
-										name="ratio"
-										value={ratio}
-										disabled={!offersCell(current.cells, { ...draft, aspect_ratio: ratio })}
-										checked={draft.aspect_ratio === ratio}
-										onchange={() => {
-											frameStatus = "";
-											draft.aspect_ratio = ratio;
-										}}
-									>
-									{ratio}</label
-								>
-							{/each}
-						</div>
-					</fieldset>
+					{@render radios(
+						"Aspect ratio",
+						"ratio",
+						current.ratios.map((value) => ({
+							value,
+							label: value,
+							disabled: !offersCell(current.cells, { ...draft, aspect_ratio: value }),
+						})),
+						draft.aspect_ratio,
+						(value) => {
+							frameStatus = "";
+							draft.aspect_ratio = value;
+						},
+					)}
 					<div
 						class={frame}
 						style:--frame-width={`${14 * Math.min(1, edges[0] / edges[1])}rem`}
