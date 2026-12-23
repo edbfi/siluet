@@ -344,6 +344,11 @@ import type { Plugin } from "vite";
  * down from 520,301, and Video 433,486, down from 434,889. Image's composer page data grows
  * by 1,024 bytes.
  *
+ * On 26c0f68c a second trim shares the composers' repeated blocks and serves fixed page and
+ * preview wording as page data. Files on disk fall from 721,469 to 719,564 bytes
+ * (5,428 free). Opening Image loads 518,415 bytes, down from 519,745, and Video 435,807,
+ * down from 436,135.
+ *
  * This hook measures the bundle before SvelteKit fills in its entry files and builds the service
  * worker, so it reads about 2,540 bytes low. `checkClientHeadroom` adds up the files on disk,
  * decides whether 2 KiB stays free and prints what each composer loads. Judge a trim by both:
