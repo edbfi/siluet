@@ -1,0 +1,142 @@
+import { isDeepStrictEqual } from "node:util";
+import { isRecord } from "../../../providers/connection-check";
+import { toapisVideoJobContract } from "../contract";
+import { isSharedOriginal, sameContract } from "../review-signature";
+import { pairDeliveryV1 } from "./happywan-pair-v1";
+import type { Sign } from "./sealed-input";
+import { pairBindingPrefix } from "./shared-video-binding";
+import { type SharedAgreement, sealSharedJob } from "./shared-video-claim";
+
+// Issued profiles are independent of the current inventory, limits and active pair issuer.
+// Each evidence digest covers its single row, generation record and six extra guides.
+const pins = {
+	"seedance-2-fast": {
+		rowDigest: "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a",
+		evidence: "6ba6c2e4664af14efdd5b02842101831571ae8273d4b38dec9b1739e06c15257",
+	},
+	"seedance-2-mini": {
+		rowDigest: "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
+		evidence: "079e4770664d2ba0ec21f9817382608ead96e9bb10ba429746e26635a5a0a988",
+	},
+};
+const guide = "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950";
+const binding = new RegExp(`^${pairBindingPrefix}v1:[0-9a-f]{64}$`);
+const MiB = 1024 * 1024;
+const video = Object.freeze({
+	version: "seedance-2-avc-sdr-v1",
+	seconds: 15,
+	allowance: 1,
+	bytes: 64 * MiB,
+	movieBytes: 4 * MiB,
+	contentCredentialsBytes: MiB,
+	displayed: Object.freeze({ edge: 1920, area: 2_073_600 }),
+	videoSamples: 960,
+	audioSamples960: 817,
+});
+export const pairQuote = Object.freeze({
+	status: "unknown",
+	reason: "unsupported-input",
+	maxAttempts: 1,
+} as const);
+
+export function seedancePairProfile(id: string, settings: unknown) {
+	if (!isSharedOriginal(id) || !isRecord(settings)) return null;
+	const {
+		model,
+		duration,
+		resolution,
+		aspect_ratio,
+		generate_audio,
+		seed,
+		watermark,
+		tools,
+		...fixed
+	} = settings;
+	if (
+		(model !== "seedance-2-fast" && model !== "seedance-2-mini") ||
+		typeof duration !== "number" ||
+		!Number.isInteger(duration) ||
+		duration < 4 ||
+		duration > 15 ||
+		(resolution !== "480p" && resolution !== "720p") ||
+		typeof aspect_ratio !== "string" ||
+		!["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].includes(aspect_ratio) ||
+		typeof generate_audio !== "boolean" ||
+		("seed" in settings &&
+			(typeof seed !== "number" || !Number.isInteger(seed) || seed < -1 || seed > 4_294_967_295)) ||
+		("watermark" in settings && typeof watermark !== "boolean") ||
+		("tools" in settings && !isDeepStrictEqual(tools, [{ type: "web_search" }])) ||
+		!isDeepStrictEqual(fixed, { disable_nsfw: false, return_last_frame: true })
+	)
+		return null;
+	return {
+		issuer: "shared-original",
+		kind: "video-and-last-frame",
+		version: 4,
+		operationKey: {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		},
+		...pins[model],
+		correlation: `siluet-${id}`,
+		settings: structuredClone(settings),
+		inputs: { frames: 0, images: 0, videos: 0, audio: 0 },
+		result: { count: 1, roles: ["video", "last-frame"] },
+		delivery: { ...pairDeliveryV1(), video },
+	} as const;
+}
+
+type Profile = NonNullable<ReturnType<typeof seedancePairProfile>>;
+
+export function seedancePairEnvelope(profile: Profile, targetDigest: string) {
+	const envelope = toapisVideoJobContract(
+		profile.operationKey,
+		profile.rowDigest,
+		guide,
+		undefined,
+		{ submitObjects: ["generation.task"] },
+	);
+	return { ...JSON.parse(envelope), delivery: profile, inputTags: [], targetDigest };
+}
+
+// Local agreement proof only. This grants no send, task, recovery or file actions.
+export function validSeedancePairAgreement(
+	job: SharedAgreement & { contract: string | null },
+	sign: Sign,
+) {
+	if (
+		!job.contract ||
+		!job.binding ||
+		!binding.test(job.binding) ||
+		job.revision <= 0 ||
+		!Number.isSafeInteger(job.revision) ||
+		job.created_at < 0 ||
+		!Number.isSafeInteger(job.created_at) ||
+		job.accepted_unknown !== 1 ||
+		!job.video_terms ||
+		job.quote !== JSON.stringify(pairQuote)
+	)
+		return false;
+	try {
+		const { delivery, targetDigest } = JSON.parse(job.contract);
+		const profile = seedancePairProfile(job.id, delivery.settings);
+		if (
+			!profile ||
+			job.model !== profile.operationKey.model ||
+			job.provider !== profile.operationKey.provider ||
+			job.operation !== profile.operationKey.operation ||
+			job.business_id !== profile.correlation ||
+			job.save_seconds !== profile.delivery.video.seconds ||
+			typeof targetDigest !== "string" ||
+			!/^[a-f0-9]{64}$/.test(targetDigest)
+		)
+			return false;
+		const stored = seedancePairEnvelope(profile, targetDigest);
+		const seal = sealSharedJob(sign, job, stored, "shared-pair-claim-v1");
+		return sameContract(job.contract, JSON.stringify({ ...stored, seal }));
+	} catch {
+		return false;
+	}
+}

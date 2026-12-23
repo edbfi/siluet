@@ -30,6 +30,11 @@ const delivery = {
 		"Allow 512 MiB per file, up to 1 GiB for both originals, plus space for previews and exports. Keep an additional 512 MiB free. Each file saves separately. A verified preview may be unavailable even when you can export the original.",
 } as const;
 
+/** Reuse the issued capture, export and JPEG rules without exposing the frozen source. */
+export function pairDeliveryV1() {
+	return structuredClone(delivery);
+}
+
 export function happyWanPairProfile(settings: Readonly<Record<string, unknown>>) {
 	const base = generationSettings(key.provider, key.model, 0, settings);
 	if (!base || typeof settings.ratio !== "string" || !ratios.includes(settings.ratio)) return null;

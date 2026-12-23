@@ -9,7 +9,7 @@ import { isSharedOriginal } from "../review-signature";
 import type { DerivedVideoRequest } from "./request";
 import { type DerivedVideoRows, resolveQueueVideo } from "./rows";
 
-function project(live: DerivedVideoRequest, rows: DerivedVideoRows) {
+export function projectSeedanceTextPair(live: DerivedVideoRequest, rows: DerivedVideoRows) {
 	const { key, draft } = live;
 	if (
 		!isSeedancePairModel(key.model) ||
@@ -28,18 +28,18 @@ function project(live: DerivedVideoRequest, rows: DerivedVideoRows) {
 		return null;
 	const digest = seedancePairDigest(single.row);
 	if (!digest) return null;
-	return { digest, body: { ...single.body, return_last_frame } as const };
+	return { digest, row: single.row, body: { ...single.body, return_last_frame } as const };
 }
 
 /** Offline qualification only. Re-read the pinned row at handoff and send no caller-supplied body. */
 export function resolveSeedanceTextPair(live: DerivedVideoRequest, rows: DerivedVideoRows) {
-	const prepared = project(live, rows);
+	const prepared = projectSeedanceTextPair(live, rows);
 	if (!prepared) return null;
 	let sent = false;
 	return {
 		digest: prepared.digest,
 		async submit(id: string, respond: (body: string) => Response | Promise<Response>) {
-			const current = project(live, rows);
+			const current = projectSeedanceTextPair(live, rows);
 			if (
 				sent ||
 				typeof id !== "string" ||
