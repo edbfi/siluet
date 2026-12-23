@@ -83,6 +83,7 @@ import {
 	validHailuoText,
 } from "../video-studio/poyo-hailuo";
 import { promptEnvelope, promptProblem } from "../video-studio/prompt-limit";
+import { runwayReference, runwayReferenceRate, validRunwayReference } from "../video-studio/runway";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { isSeedance26Text, seedance26Model } from "../video-studio/seedance26";
 import { wanGuidance } from "../video-studio/wan-guidance";
@@ -494,6 +495,24 @@ export function estimateDerivedPrice(
 		if (row.rateKey !== `${rowModel}:${mode}` || !valid) return unknown("unsupported-input");
 		return unknown(isPricingClock(nowMs) ? "unsupported-model" : "invalid-clock");
 	}
+	if (
+		row.rateKey === runwayReferenceRate ||
+		(rowModel === runwayReference.model &&
+			(mode === runwayReference.operation || Object.hasOwn(input, "image_urls")))
+	) {
+		if (
+			!sameQueueKey(runwayReference, row.key) ||
+			row.rateKey !== runwayReferenceRate ||
+			row.frames ||
+			!hasKeys(row.price, ["dims"]) ||
+			!Array.isArray(row.price.dims) ||
+			row.price.dims.length !== 1 ||
+			row.price.dims[0] !== "duration"
+		)
+			return unknown("rate-unavailable");
+		if (!isPricingRecord(input) || !validRunwayReference(input))
+			return unknown("unsupported-input");
+	}
 	if (rowModel === kling21Start.model || rateModel === kling21Start.model) {
 		const { frames, price } = row;
 		if (
@@ -859,6 +878,16 @@ const advertisedRate = (
 
 const videoPricing = {
 	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
+		if (sameQueueKey(runwayReference, row.key)) {
+			if (
+				rate.kind !== "per-request-table" ||
+				!hasKeys(rate.table, ["5", "10"]) ||
+				rate.table["5"] !== "75" ||
+				rate.table["10"] !== "150"
+			)
+				return "rate-unavailable";
+			return requestCredits(rate, row, input, 1);
+		}
 		if (kling21StartTier(row.key)) {
 			if (
 				rate.kind !== "per-request-table" ||

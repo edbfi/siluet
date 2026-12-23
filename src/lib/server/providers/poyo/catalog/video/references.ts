@@ -2,11 +2,13 @@ import {
 	happyWanInputs,
 	poyoHappyWanModels,
 } from "../../../../../shared/media-catalog/poyo-happywan";
+import { runwayReference } from "../../../../../shared/video-studio/runway";
 import type { ReferenceNote } from "../references";
 import { happyWanManual } from "./happywan";
 import { kling4Manual } from "./kling4";
 import { museVideoManual } from "./muse";
 import { pixverseManual } from "./pixverse";
+import { runwayInput, runwayManual } from "./runway";
 import {
 	kling4Schemas,
 	klingO3,
@@ -111,6 +113,12 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 				"send any combination of `reference_image_urls`, `reference_video_urls` and `reference_audio_urls`",
 			),
 		},
+	),
+	note(
+		runwayReference.model,
+		runwayInput,
+		"Optional reference image list. Supports at most one image URL",
+		{ wire: "image_urls", page: runwayManual },
 	),
 	// The example includes audio. The combined count allows images alone, without a naming promise.
 	note(

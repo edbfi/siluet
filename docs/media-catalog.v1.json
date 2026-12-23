@@ -2500,7 +2500,7 @@
 					"ids": ["runway-gen-4.5"],
 					"media": "video",
 					"route": "POST /api/generate/submit",
-					"operations": ["text-to-video", "first-frame-to-video"],
+					"operations": ["text-to-video", "reference-to-video"],
 					"contract": "documented",
 					"sources": ["runway-gen-4-5"],
 					"catalogCategory": "video",

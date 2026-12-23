@@ -33,6 +33,7 @@ import { reviewOnlyReason } from "./picker";
 import { minimalAttempts } from "./providers/poyo/requests";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
+import { reviewManuals } from "./review-manuals";
 import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-51e1b35.json";
 
@@ -60,6 +61,7 @@ const expected: Record<string, Expected> = {
 	"veo3.1-fast-official": [r2v, [3, 3], 3, "caveat", null],
 	"veo3.1-quality-official": [r2v, [3, 3], 3, "caveat", null],
 	[flux]: [r2v, [1, 8], 8, "caveat", null],
+	"runway-gen-4.5": [r2v, [1, 1], 1, "caveat", null],
 	"gemini-omni-1.1-flash": [r2v, [1, 6], 6, "caveat", null],
 	"gemini-omni-1.2-flash": [r2v, [1, 10], 10, "caveat", null],
 	"grok-imagine-video-1.5": [r2v, [1, 7], 7, "caveat", ["<IMAGE_{n}>", 0]],
@@ -123,9 +125,12 @@ describe("reference rows are typed from reviewed reference notes", () => {
 				references?.hint ? [references.hint.template, references.hint.first] : null,
 			]).toEqual([
 				model,
-				["flux-3.1/reference-to-video", "veo3.1-fast-official", "veo3.1-quality-official"].includes(
-					model,
-				)
+				[
+					"runway-gen-4.5",
+					"flux-3.1/reference-to-video",
+					"veo3.1-fast-official",
+					"veo3.1-quality-official",
+				].includes(model)
 					? "image_urls"
 					: "reference_image_urls",
 				min,
@@ -328,7 +333,7 @@ describe("reference notes bind their sources and quotes", () => {
 		}
 	});
 
-	test("only Flux and the two Veo Official reference keys can bind image_urls as a video reference wire", () => {
+	test("only Runway, Flux and the two Veo Official reference keys can bind image_urls as a video reference wire", () => {
 		const note = videoNotes.find((candidate) => candidate.model === flux) as ReferenceNote;
 		expect(swap(note, { ...note, wire: "reference_image_urls" }).references).toBeUndefined();
 		for (const model of unquoted.filter((id) => row(id).catalog)) {
@@ -373,6 +378,7 @@ describe("reference notes bind their sources and quotes", () => {
 			"magi-2",
 			"muse-video-2",
 			"pixverse-v7",
+			"runway-gen-4.5",
 			"seedance-2.5",
 			"seedance-2.5-flash",
 			"seedance-2.6",
@@ -550,4 +556,28 @@ describe("reference mode's one output comes from the model page", () => {
 			"Poyo.ai's example output for this model names no file",
 		);
 	});
+});
+
+test("Runway withdraws reference mode on changed role, schemas or pages without a text manual pin", () => {
+	const model = "runway-gen-4.5";
+	const runway = row(model);
+	const { references } = runway;
+	if (!references) throw new Error(model);
+	for (const patch of [
+		{ catalog: null },
+		{ rest: null },
+		{ rest: "0".repeat(64) },
+		{ references: undefined },
+		{ references: { ...references, max: 2 } },
+		{ references: { ...references, wire: "reference_image_urls" as const } },
+	])
+		expect(queueRow({ ...runway, ...patch }, r2v)).toBe("Runway reference evidence changed");
+	for (const suffix of ["/runway-gen-4-5.md", "/runway-gen-4-5/llms.txt"]) {
+		const pages = pageReviews.pages.map((page) =>
+			page.url.endsWith(suffix) ? { ...page, sha256: "0".repeat(64) } : page,
+		);
+		expect(queueRow(runway, r2v, { pages })).toBe("Runway reference evidence changed");
+	}
+	expect(queueRow(runway, "text-to-video", { pages: [] })).toBeObject();
+	expect(reviewManuals([model], pageReviews.pages)).toEqual({});
 });

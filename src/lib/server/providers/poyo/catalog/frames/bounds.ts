@@ -1,5 +1,6 @@
 import { kling30Manual, klingO3Manual } from "../video/kling30-pair";
 import { klingTurboPage } from "../video/kling30-turbo";
+import { runwayImageBound } from "../video/runway";
 import type { FrameBound, StatedSource } from "./evidence";
 import { flashTextBounds } from "./flash-text";
 import { seedance2PairBounds } from "./seedance2-frames";
@@ -56,11 +57,13 @@ export const frameBounds: readonly FrameBound[] = [
 	...seedance2TextBounds,
 	...seedance2PairBounds,
 	standardAuto,
+	runwayImageBound,
 	// Runway's text entry for gen4.5 states 1280×720 and 720×1280 alone. Poyo.ai's six ratios match
 	// Runway's image_to_video gen4.5 set instead, so Poyo.ai's text route is not a confirmed match
 	// for either entry; the bound covers only the two ratios both state, and the other four stay held.
 	{
 		model: "runway-gen-4.5",
+		operations: ["text-to-video"],
 		tier: null,
 		ratios: ["16:9", "9:16"],
 		...labelBound("720p"),

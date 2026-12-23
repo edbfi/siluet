@@ -1011,3 +1011,44 @@ test("Kling Turbo Standard requires the first-frame rate and one starting slot",
 	expect(poyo).toBeDefined();
 	expect(estimateDerivedPrice({ ...bundled, poyo }, row, input, atBundle).status).toBe("unknown");
 });
+
+test("Runway reference mode requires its own current duration table and one public image", () => {
+	const model = "runway-gen-4.5";
+	const rateKey = `${model}:reference-to-video`;
+	const row = videoQueueRows.find((r) => r.rateKey === rateKey);
+	if (!row) throw new Error(rateKey);
+	const input = {
+		prompt: "Dawn",
+		aspect_ratio: "16:9",
+		duration: 5,
+		image_urls: ["https://example.com/ref.png"],
+		enable_safety_checker: false,
+	};
+	for (const aspect_ratio of ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]) {
+		for (const [duration, perRequest] of [
+			[5, "75"],
+			[10, "150"],
+		] as const) {
+			expect(
+				estimateDerivedPrice(bundled, row, { ...input, aspect_ratio, duration }, atBundle),
+			).toMatchObject({ status: "known", perRequest });
+		}
+	}
+	const bare = {
+		poyo: { ...bundled.poyo, rates: { [model]: bundled.poyo.rates[model] } },
+		poyoBasis: { ...bundledBasis, digests: { [model]: row.basis } },
+	};
+	for (const target of [row, { ...row, rateKey: model }])
+		expect(estimateDerivedPrice(bare, target, input, atBundle).status).toBe("unknown");
+	checkVideoRateBinding(row, input, rateKey, { "5": "75", "10": "150" }, "per-request-table");
+	for (const bad of [
+		{ duration: "5" },
+		{ image_urls: [] },
+		{ image_urls: [slotPlaceholder(1)] },
+		{ start_image_url: "https://example.com/start.png" },
+		{ seed: 1.5 },
+	])
+		expect(estimateDerivedPrice(bundled, row, { ...input, ...bad }, atBundle).status).toBe(
+			"unknown",
+		);
+});

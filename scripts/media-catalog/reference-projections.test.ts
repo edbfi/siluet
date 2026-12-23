@@ -77,6 +77,7 @@ const queued = [
 	"wan2.7-reference-to-video",
 	// The closed-absent rows.
 	"flux-3.1/reference-to-video",
+	"runway-gen-4.5",
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"kling-4.0",
@@ -213,6 +214,7 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 		"gemini-omni-1.2-flash",
 		"happy-horse-1.1",
 		"magi-2",
+		"runway-gen-4.5",
 		// Its reference field quotes no prompt naming (2026-12-10).
 		"seedance-2-mini",
 		"veo3.1-fast-official",

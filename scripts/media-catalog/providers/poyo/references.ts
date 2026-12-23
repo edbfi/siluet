@@ -20,6 +20,7 @@ import {
 	hintToken,
 	referenceOperations,
 } from "../../../../src/lib/shared/video-studio/poyo-references";
+import { runwayReference } from "../../../../src/lib/shared/video-studio/runway";
 import type { DerivedRow, Guides, References } from "../../derived-row";
 import { sha256 } from "../../project";
 import record from "../../sources/sources.json";
@@ -30,7 +31,9 @@ import { ownDeclaration, quoted } from "./schema-fields";
 
 /** G8b gives image_urls a reference role only on reviewed model and operation pairs. */
 export const videoReferenceWire = (model: string, operation: string) =>
-	(model === "flux-3.1/reference-to-video" || veoImageModels.includes(model)) &&
+	(model === runwayReference.model ||
+		model === "flux-3.1/reference-to-video" ||
+		veoImageModels.includes(model)) &&
 	operation === "reference-to-video"
 		? "image_urls"
 		: "reference_image_urls";

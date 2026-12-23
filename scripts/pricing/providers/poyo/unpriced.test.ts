@@ -106,14 +106,14 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// Image Translator adds one fixed price per request.
 	// HappyWan Standard and Prime add eight output rates.
 	// Kling 4.0 adds four generation rates.
-	expect(queued.length).toBe(206);
+	expect(queued.length).toBe(207);
 	// Gemini Omni 1.1's price with a clip has its own key and no queued operation.
 	expect(derivedOperations).toHaveLength(queued.length + 1);
 	expect(collected(poyoLayerRow)).toBe(true);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(189);
+	expect(queued.filter(collected)).toHaveLength(190);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(17);
 });
 

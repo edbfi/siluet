@@ -1984,3 +1984,42 @@ test("Hailuo 2.3 text binds the OpenAPI restriction until claim and replays with
 	expect(await summary(id)).toMatchObject({ library: "saved" });
 	expect(posts).toEqual([body(options)]);
 });
+
+test.each(["pricing", "insert"] as const)(
+	"Runway withdrawal during %s rejects the request",
+	async (stage) => {
+		key = keyOf("runway-gen-4.5", "reference-to-video");
+		let active = true;
+		runtime = await open({
+			active: () => active,
+			feeds: async () => {
+				if (stage === "pricing") active = false;
+				return {};
+			},
+			afterWrite: () => {
+				active = false;
+			},
+		});
+		const value = {
+			...request({ aspect_ratio: "16:9", duration: 5 }),
+			draft: createDerivedVideoDraft(row(), prompt, undefined, [firstScene]),
+		};
+		const live = parseDerivedVideoRequest(value, "review");
+		if (!live) throw Error("No live request");
+		const review = await runtime.queue.review("owner", live);
+		if (stage === "pricing") {
+			expect(review).toEqual({ error: "invalid" });
+		} else {
+			if (!("token" in review)) throw Error(JSON.stringify(review));
+			const click = parseDerivedVideoRequest(
+				{ ...value, token: review.token, acceptUnknown: true },
+				"submit",
+			);
+			if (!click) throw Error("No click");
+			const result = await runtime.queue.submit("owner", click);
+			expect(posts).toBeEmpty();
+			expect(await runtime.jobs.list()).toBeEmpty();
+			expect(result).toEqual({ error: "stale" });
+		}
+	},
+);

@@ -725,6 +725,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			note: "watched: kling-4.5-preview — published input and delivery limits",
 		},
 		{
+			url: "https://docs.poyo.ai/api-manual/video-series/runway-gen-4-5.md",
+			sha256: "da1154ee5450678a65e1a69935312c8844006d1cbc1b5174219380fc91e2c748",
+			note: "references: runway-gen-4.5 image_urls",
+		},
+		{
 			url: translator.guide.url,
 			sha256: translator.guide.sha256,
 			note: 'one output: poyo-ai/image-translator image-translation "A finished task returns one translated image in `files` with `file_type: image`."',

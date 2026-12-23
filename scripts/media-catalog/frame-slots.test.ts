@@ -82,7 +82,6 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"muse-video-2": { [ff]: urls("s") },
 	"pixverse-v6-max": { [ff]: urls("s") },
 	"pixverse-v7": { [ff]: urls("s") },
-	"runway-gen-4.5": { [ff]: null },
 	"seedance-1.0-pro": { [ff]: null },
 	// Retired at 31c3c39: its role notes went with its catalog entry.
 	"seedance-1.5-pro": { [ff]: null, [flf]: null },
@@ -111,8 +110,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 const frameRows = rows.filter((candidate) => candidate.operations.some(isFrameOperation));
 
 describe("frame slots come from reviewed role notes", () => {
-	test("each of the 64 frame rows' slots, in role order", () => {
-		expect(frameRows).toHaveLength(64);
+	test("each of the 63 frame rows' slots, in role order", () => {
+		expect(frameRows).toHaveLength(63);
 		expect(frameRows.map(({ model }) => model)).toEqual(Object.keys(expected).sort());
 		for (const candidate of frameRows) {
 			const operations: string[] = candidate.operations.filter(isFrameOperation);

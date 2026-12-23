@@ -85,7 +85,6 @@ const reviewOnly = {
 	frameRange: [...both("seedance-2.6"), ...both("seedance-2.6-flash")],
 	noFrame: [
 		`grok-imagine ${ff}`,
-		`runway-gen-4.5 ${ff}`,
 		...both("hailuo-02"),
 		...both("kling-2.1/pro"),
 		...both("kling-2.5-turbo-pro"),
@@ -121,10 +120,10 @@ describe("every Poyo.ai frame key by name", () => {
 				.filter(isFrameOperation)
 				.map((operation) => `${candidate.model} ${operation}`),
 		);
-		expect(frameKeys).toHaveLength(105);
+		expect(frameKeys).toHaveLength(104);
 		const held = Object.values(reviewOnly).flat();
 		expect(queueing).toHaveLength(54);
-		expect(held).toHaveLength(43);
+		expect(held).toHaveLength(42);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -134,7 +133,7 @@ describe("every Poyo.ai frame key by name", () => {
 			webm: 5,
 			noTier: 7,
 			frameRange: 4,
-			noFrame: 17,
+			noFrame: 16,
 			c1: 4,
 			noSave: 3,
 			number: 3,

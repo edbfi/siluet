@@ -14,6 +14,7 @@ const docsOrigin = "https://docs.poyo.ai";
 const heldManuals = new Set(
 	[
 		"flux-3",
+		"runway-gen-4-5", // Only reference mode binds this manual.
 		"seedance-2",
 		"seedance-2-mini",
 		"wan2.2-text-to-video-fast",
