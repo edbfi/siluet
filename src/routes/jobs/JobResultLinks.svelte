@@ -7,7 +7,18 @@ import { beforeNavigate } from "$app/navigation";
 import * as styles from "./jobs-styles.ts";
 import { discloseLink, linkMessage, type ResultFile } from "./result-link.ts";
 
-let { id, files, now }: { id: string; files: readonly ResultFile[]; now: number } = $props();
+let {
+	id,
+	files,
+	now,
+	disclosure,
+}: {
+	id: string;
+	files: readonly ResultFile[];
+	now: number;
+	/** What sharing a shown link means. */
+	disclosure: string;
+} = $props();
 
 let active = $state.raw<ReturnType<typeof discloseLink>>();
 let text = $state("");
@@ -140,8 +151,7 @@ async function copy() {
 				{#if open}
 					{#if text}
 						<p class={styles.note}>
-							Anyone with this link may get the file. Paste it into a browser to view it. The
-							destination sees your visit. Your clipboard and browser history may keep the link.
+							{disclosure}
 						</p>
 						<p
 							class={css({ overflowWrap: "anywhere", whiteSpace: "pre-wrap", userSelect: "all" })}

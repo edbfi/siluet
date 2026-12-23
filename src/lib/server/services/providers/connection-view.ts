@@ -61,6 +61,8 @@ export function connectionView(provider: ProviderConnectionStatus, neededByJobs:
 			provider.id === "toapis"
 				? `Siluet sends the key you enter to ${toapisOrigin} for verification and stores it encrypted on this machine.`
 				: `Siluet checks the key with ${providerNames[provider.id]} when you submit it and stores it encrypted on this machine.`,
+		removeHelp:
+			"Siluet deletes the stored key from this machine. Connect again with any valid key. Removing or replacing a key leaves existing provider links in Jobs until they expire.",
 		repair: provider.state === "repair" ? providerStorageRepairMessage : null,
 	};
 }
