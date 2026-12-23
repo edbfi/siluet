@@ -17,7 +17,7 @@ import { authenticPairIntent } from "./pair-intent";
 import { isolatedPairSql } from "./pair-isolation";
 import { authenticRetirement, liveRetirementRetry, type Retirement } from "./pair-retirement";
 import { availableReviewSignerIn } from "./review-signature";
-import { saveBackoff } from "./save-retry";
+import { saveBackoff, saveTryLimit } from "./save-retry";
 import { pairOutcomePresent } from "./set-retry";
 
 type Candidate = NonNullable<ReturnType<typeof observedHappyWanPair>>[number];
@@ -272,20 +272,21 @@ async function readPairWork(
 	);
 	const tombstones = new Set(removed.map((r) => r.revision));
 	const work = await validatePairMembers(tx, job, members, candidates, tombstones, sign);
-	// A Seedance replacement may wait or hold a writer beside a first capture. The shared checks
-	// above authenticate its damaged prior, exact previousRevision and delay.
+	// A stopped replacement can still own the cleanup charge even if the
+	// prior was lost. Only synced cleanup can retire that terminal rank.
 	if (
 		profile === "seedance" &&
 		work?.members.some(
 			(m) =>
 				m.rank !== null &&
 				m.original !== null &&
-				(m.available !== 1 ||
-					m.due === null ||
-					(m.tries !== 1 && m.tries !== 2) ||
-					m.cleanup ||
-					m.candidate ||
-					m.retirement),
+				(m.candidate ||
+					m.retirement ||
+					m.details !== JSON.stringify({ retryUntil: m.cutoff, previousRevision: m.original }) ||
+					m.tries < 1 ||
+					(m.due === null
+						? !m.cleanup || m.tries > saveTryLimit
+						: m.available !== 1 || m.tries >= saveTryLimit)),
 		)
 	)
 		return;
