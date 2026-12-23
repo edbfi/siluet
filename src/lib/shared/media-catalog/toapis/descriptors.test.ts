@@ -212,7 +212,7 @@ test("the 26 typed pages type 37 IDs, each citing the status route and a single-
 			model === "doubao-seedream-5-0"
 				? "2026-12-19"
 				: model === "muse-image-2"
-					? "2026-12-18"
+					? "2026-12-23"
 					: model === "gemini-nano-banana-3"
 						? "2026-12-17"
 						: model === "gemini-nano-banana-3-official"
@@ -324,14 +324,15 @@ test("Muse Image 2 documents one output and separate reference count and order r
 	expect(page).toMatchObject({
 		models: ["muse-image-2"],
 		url: `${base}muse-image-2/generation`,
-		markdownSha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
-		status: { names: [], links: [{ line: 129 }, { line: 231 }] },
+		markdownSha256: "75629e9bc8161eaafd8dfbe16953fde0decf7a90870886cab22e55b77be0ca3e",
+		status: { names: [], links: [{ line: 126 }, { line: 228 }] },
 		oneOutput: { line: 13, quote: expect.stringContaining("returning `1` image") },
 		count: 1,
 		d4: { state: "open-absent" },
 		edit: {
 			max: 10,
-			countQuote: { line: 77 },
+			documentedMax: 20,
+			countQuote: { line: 74, quote: expect.stringContaining("Up to `20` images") },
 			order: { line: 43, quote: expect.stringContaining("case-sensitive 1-based") },
 		},
 	});

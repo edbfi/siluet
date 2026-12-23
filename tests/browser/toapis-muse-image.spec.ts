@@ -62,7 +62,7 @@ async function saveMuseImage2(page: Page, operation: "text-to-image" | "referenc
 			await review.getByRole("button", { name: "Review request" }).click();
 			await expect(review).toContainText(d4Disclosure("toapis"));
 			await expect(review.locator("[data-studio-contract]")).toContainText(
-				/2026-12-18 .*0367a53.*minimax-h3-image/,
+				/2026-12-23 .*75629e9.*minimax-h3-image/,
 			);
 			const consent = review.getByLabel("I accept the unknown cost of this request.");
 			const queue = review.getByRole("button", { name: "Queue 1 request" });

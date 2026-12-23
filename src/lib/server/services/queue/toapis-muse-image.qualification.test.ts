@@ -28,7 +28,7 @@ import { createJobTracking } from "../jobs/tracking";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { imagePrefill } from "../prompts/image-prefill";
 import { contractReader } from "./contract";
-import { parseDerivedRequest } from "./derived";
+import { derivedRows, parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 import { checkHeldFileEdit } from "./toapis-held-edit.fixture";
 
@@ -191,10 +191,10 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				});
 				return prior.id;
 			},
-			async restart(jobId: string) {
+			async restart(jobId: string, replayed = click) {
 				await close?.();
 				const next = await open();
-				expect(await next.service.submit("owner", click)).toEqual({ jobId });
+				expect(await next.service.submit("owner", replayed)).toEqual({ jobId });
 				return next;
 			},
 		};
@@ -372,7 +372,9 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 					acceptUnknown: false,
 					access: { state: "listed" },
 					wording: {
-						priceNotes: expect.arrayContaining([expect.stringContaining("per generated image")]),
+						priceNotes: expect.arrayContaining([
+							expect.stringContaining("per generated image and resolution tier"),
+						]),
 					},
 				});
 				const click = parseDerivedRequest(
@@ -407,6 +409,94 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				expect(posts).toEqual([body]);
 			},
 		);
+
+		test("the 2026-12-23 re-pin renews an open Review and keeps a sent job", async () => {
+			const app = await setup();
+			const { db, store, service, calls, jobs } = app;
+			const row = queueRowFor(operationKey);
+			if (row?.key.provider !== "toapis") throw Error("Missing Muse Image 2 row");
+			const { references } = row;
+			// The row, contract and price note from before the re-pin, on the same installation.
+			const earlier = {
+				...row,
+				page: { accessed: "2026-12-18", sha256: "0367a53" },
+				...(references && { references: { ...references, documentedMax: 10 } }),
+			};
+			const rowDigest = edit
+				? "a6dfc3f64f705ba237bc993221ad190b8d18ce3c2e24a14de03d29e3322af020"
+				: "7cb9ca418da85da67e48a9e40ddfa883266f1814214b8da6f662638bee0b3ef6";
+			const toapis = await loadBundledPricing("toapis");
+			if (toapis?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
+			const before = await createSubmissionQueue(
+				db,
+				store.credential,
+				jobs,
+				async () => ({ toapis }),
+				() => app.started,
+				undefined,
+				undefined,
+				{ rows: { ...derivedRows, row: () => earlier }, contracts: () => rowDigest },
+			);
+			const request = {
+				operationKey,
+				draft: {
+					...createDerivedDraft(row, prompt),
+					...(edit && { references: links.map((url) => ({ kind: "url", url })) }),
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			};
+			const reviewed = async () => {
+				const input = parseDerivedRequest(request);
+				const review = input && (await before.review("owner", input));
+				if (!review || !("token" in review)) throw Error("Missing the earlier Review");
+				expect(review.wording.samePath).toContain("read 2026-12-18 (0367a53)");
+				const click = parseDerivedRequest(
+					{ ...request, token: review.token, acceptUnknown: true },
+					"submit",
+				);
+				if (!click) throw Error("Invalid earlier submission");
+				return click;
+			};
+			const open = await reviewed();
+			expect(await service.submit("owner", open)).toMatchObject({
+				error: "stale",
+				review: {
+					wording: {
+						samePath: expect.stringContaining("read 2026-12-23 (75629e9)"),
+						...(edit && {
+							edit: {
+								limit:
+									"ToAPIs documents up to 20 references for this model. Siluet sends at most 10 until more are qualified.",
+							},
+						}),
+					},
+				},
+			});
+			expect(await jobs.list()).toEqual([]);
+			expect(calls).toEqual([]);
+
+			// The same kind of Review was accepted before the re-pin. Its job and click still work.
+			const sent = await reviewed();
+			const claim = await before.submit("owner", sent);
+			if (!("jobId" in claim)) throw Error(JSON.stringify(claim));
+			const next = await app.restart(claim.jobId, sent);
+			const stored = (await imageJobStore(next.db).get(claim.jobId))?.contract ?? null;
+			expect(JSON.parse(stored ?? "{}")).toMatchObject({ rowDigest });
+			expect(contractReader(stored, "image", "toapis", { model: "muse-image-2", operation })).toBe(
+				"current",
+			);
+			expect(await next.refresh(claim.jobId, { ...complete, model: "muse-image-2" })).toMatchObject(
+				{
+					state: "completed",
+					library: "saved",
+					billing: { status: "settled", credits: "5" },
+				},
+			);
+			expect(calls).toEqual([`POST ${endpoint}`, poll, download]);
+			expect(app.posts).toEqual([body]);
+		});
 	});
 
 	if (!edit) {

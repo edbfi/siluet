@@ -337,7 +337,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		);
 	if (toapis && row.key.model === "muse-image-2")
 		priceNotes.push(
-			"ToAPIs charges per generated image with no extra fee for input images. Exact dimensions are unspecified. If the reply is lost, ToAPIs may still charge you and Siluet cannot track the task.",
+			"ToAPIs charges per generated image and resolution tier, with no extra fee for input images. Exact dimensions are unspecified. If the reply is lost, ToAPIs may still charge you and Siluet cannot track the task.",
 		);
 	if (isKlingImageEdit(row.key) && row.references?.elements)
 		priceNotes.push(

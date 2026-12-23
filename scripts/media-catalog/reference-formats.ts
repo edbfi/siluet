@@ -182,7 +182,7 @@ function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[]
 				"a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8",
 			);
 		if (model === "muse-video-2") {
-			const digest = "9eb62d6da4f0afaa79197e9cadc0e10d9a26d5ddb5b490d0e4a84136beb2d440";
+			const digest = "bd8b8d3e3e7bea42a7a61d5035ceac886ba570a6c609eaf3666a4326d9189c4a";
 			if (operation === "multimodal-reference-to-video")
 				return quotedFormats(
 					"image_urls",

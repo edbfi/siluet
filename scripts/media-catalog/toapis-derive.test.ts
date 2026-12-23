@@ -397,6 +397,9 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			).not.toEqual([]);
 		for (const invalid of [
 			{ size: "1024x1024" },
+			// Documented on 2026-12-23, not offered.
+			{ size: "759x645" },
+			{ size: "auto" },
 			{ resolution: "4K" },
 			{ n: 2 },
 			{ n: "1" },
@@ -422,7 +425,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		expect(edit?.references).toMatchObject({
 			min: 1,
 			max: 10,
-			documentedMax: 10,
+			documentedMax: 20,
 			order: { promised: true, quote: expect.stringContaining("@Image1") },
 		});
 		const target = rows.find(

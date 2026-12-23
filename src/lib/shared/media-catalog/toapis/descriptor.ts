@@ -60,6 +60,8 @@ export type DescriptorField = {
 		readonly values: readonly Json[];
 		readonly slice: string;
 		readonly reason: string;
+		/** False where the composer lacks the value. Otherwise Gallery cannot save its output. */
+		readonly envelope?: false;
 	};
 	/** Tiers whose output the page bounds, with that bound: Review states it (G10a D2). */
 	readonly documented?: { readonly values: readonly Json[]; readonly maxPixels: number };
@@ -112,7 +114,9 @@ export type AdmittedPage = ToapisPage & {
 	readonly edit?: {
 		/** A documented edit that cannot queue yet, with its creator-facing reason. */
 		readonly hold?: string;
+		/** What Siluet offers: the documented maximum, unless `documentedMax` states a higher one. */
 		readonly max: number;
+		readonly documentedMax?: number;
 		readonly countQuote: PageQuote;
 		readonly file: NonNullable<QueueReferences["file"]>;
 		readonly fileQuote?: PageQuote;

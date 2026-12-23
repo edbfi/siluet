@@ -2591,13 +2591,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1487,
+		pending: 1490,
 		envelope: 277,
-		withoutPath: 794,
-		total: 2558,
+		withoutPath: 796,
+		total: 2563,
 	});
-	expect(result.tagBlocking).toBe(650);
-	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 109, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(652);
+	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 111, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2708,9 +2708,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1493,
-		withoutPath: 794,
-		total: 2564,
+		pending: 1496,
+		withoutPath: 796,
+		total: 2569,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3043,17 +3043,68 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			[text, undefined, "contract-covered"],
 			[text, "prompt", "unknown"],
 			[text, "resolution", "contract-covered"],
+			[text, "size", "pending"],
+			[text, "size", "unknown"],
 			[text, "size", "contract-covered"],
 			[edit, undefined, "contract-covered"],
 			[edit, "prompt", "unknown"],
 			[edit, "resolution", "contract-covered"],
+			[edit, "size", "pending"],
+			[edit, "size", "unknown"],
 			[edit, "size", "contract-covered"],
+			[edit, "image_urls", "pending"],
 		]);
+		expect(items.find(({ option }) => option === "image_urls")?.values).toBe("11–20");
+	});
+
+	test("each new Muse Image 2 option alone leaves its composer incomplete, never a Gallery hold", () => {
+		const model = "muse-image-2";
+		const [text, edit] = ["text-to-image", "reference-image-edit"];
+		const count = (keep: "auto" | "pixels" | "references" | null) => {
+			const rows = toapisRows().map((row) =>
+				row.model !== model
+					? row
+					: {
+							...row,
+							...(row.references &&
+								keep !== "references" && {
+									references: { ...row.references, documentedMax: row.references.max },
+								}),
+							options: row.options.map((option) =>
+								option.field !== "size"
+									? option
+									: {
+											...option,
+											...(keep !== "auto" && {
+												held: undefined,
+												domain: { values: option.domain.values?.filter((size) => size !== "auto") },
+											}),
+											...(keep !== "pixels" && { custom: undefined }),
+										},
+							),
+						},
+			);
+			return coverage({ toapis: [...rows, ...toapisVideoCoverageRows()] })
+				.tag.filter(({ key }) => key?.provider === "toapis" && key.model === model)
+				.map(({ kind, key }) => [kind, key?.operation]);
+		};
+		expect(count(null)).toEqual([]);
+		for (const option of ["auto", "pixels"] as const)
+			expect([option, count(option)]).toEqual([
+				option,
+				[
+					["C", text],
+					["C", edit],
+				],
+			]);
+		expect(count("references")).toEqual([["C", edit]]);
+		// A tier Gallery cannot save stays a Gallery hold.
 		expect(
-			result.tag
-				.filter(({ key }) => key?.provider === "toapis" && key.model === model)
-				.map(({ kind, key }) => [kind, key?.operation]),
-		).toEqual([]);
+			result.tag.filter(
+				({ kind, key }) =>
+					kind === "D" && key?.provider === "toapis" && key.model === "kling-image-4.0",
+			),
+		).toHaveLength(2);
 	});
 
 	test("ordinary edits have their own options and other operations stay untyped", () => {
@@ -3132,7 +3183,8 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		const newBlockers = noToapis.items.filter(
 			({ reason }) => reason === "G10b: more than 10 references",
 		);
-		expect(newBlockers).toHaveLength(17);
+		// Muse Image 2's tail is open either way: its row offers ten of 20.
+		expect(newBlockers).toHaveLength(18);
 		expect(newBlockers.every(({ provider }) => provider === "toapis")).toBe(true);
 		expect(
 			noToapis.tag
@@ -3140,9 +3192,11 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				.map(({ family }) => family),
 		).toEqual(["ToAPIs image"]);
 		const noPoyo = coverage({ rows, qualified: noLarge("poyo") });
-		expect(noPoyo.items.filter(({ reason }) => reason === "G10b: more than 10 references")).toEqual(
-			[],
-		);
+		expect(
+			noPoyo.items
+				.filter(({ reason }) => reason === "G10b: more than 10 references")
+				.map(({ provider, model }) => [provider, model]),
+		).toEqual([["toapis", "muse-image-2"]]);
 	});
 
 	test("standard Qwen text verifies negative prompt; the other three operations inherit contract coverage", () => {
@@ -4018,7 +4072,8 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Five Seedance keys still omit the documented web search tool.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(63);
+		// Muse Image 2 documents auto and pixel sizes on both keys and 20 references (+2).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(65);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4475,7 +4530,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3985 (Poyo.ai 2365, ToAPIs 1620); verified 389, contract-covered 1467, pending 1409, unsupported 0, unknown 720.",
+		"3990 (Poyo.ai 2365, ToAPIs 1625); verified 389, contract-covered 1467, pending 1412, unsupported 0, unknown 722.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

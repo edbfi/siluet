@@ -941,7 +941,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
-	expect(toapis.accessed).toBe("2026-12-21");
+	expect(toapis.accessed).toBe("2026-12-23");
 	expect(toapis.pages.catalog.accessed).toBe("2026-12-19");
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
@@ -950,7 +950,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(37);
 	for (const [model, sha256] of [
 		["magi-2", "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3"],
-		["muse-video-2", "9eb62d6da4f0afaa79197e9cadc0e10d9a26d5ddb5b490d0e4a84136beb2d440"],
+		["muse-video-2", "bd8b8d3e3e7bea42a7a61d5035ceac886ba570a6c609eaf3666a4326d9189c4a"],
 		["seedance-2-6", "a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8"],
 	])
 		expect(inventoryWatched.find(({ url }) => url === `${ledger[model]}.md`)).toMatchObject({
@@ -1017,7 +1017,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "7918fc0c8529fbae52456d33ca50c8e5ee7c3e0d14a0532258f48d59170bd24e",
+			sha256: "9effaa86b8bb750160fdb4c9f90f8be7b32a13c948c50b792c20806d377df786",
 		},
 		{
 			kind: "toapis-guide",
@@ -1158,8 +1158,8 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		),
 	).toMatchObject({
 		kind: "toapis-descriptor",
-		sha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
-		status: { names: [], links: [129, 231] },
+		sha256: "75629e9bc8161eaafd8dfbe16953fde0decf7a90870886cab22e55b77be0ca3e",
+		status: { names: [], links: [126, 228] },
 	});
 	// A stub's recorded status-route lines travel with its watched page.
 	expect(baseline.pages.find((page) => page.url === `${toapisPages[0].url}.md`)?.status).toEqual({

@@ -1,5 +1,5 @@
 {
-	"accessed": "2026-12-21",
+	"accessed": "2026-12-23",
 	"note": "Anonymous reads of the model list, public catalog, docs index and page list. Each pin retains its own access date. The December 18 catalog lists Muse 2 and PixVerse V7. The earlier Muse IDs disappeared from the listing and their guides redirect. Neither change establishes an alias.",
 	"pages": {
 		"modelList": {
@@ -20,9 +20,9 @@
 		},
 		"llms": {
 			"url": "https://docs.toapis.com/llms.txt",
-			"accessed": "2026-12-21",
-			"sha256": "7918fc0c8529fbae52456d33ca50c8e5ee7c3e0d14a0532258f48d59170bd24e",
-			"note": "The page list updates Muse Video 2 at line 138. Seedance 2.6 is at line 99. The new Gemini 3.8 Flash Chat page falls outside the media catalog. There is still no seedance-2-fast-ext page."
+			"accessed": "2026-12-23",
+			"sha256": "9effaa86b8bb750160fdb4c9f90f8be7b32a13c948c50b792c20806d377df786",
+			"note": "The page list updates Muse Image 2 at line 71. Muse Video 2 is at line 140 and Seedance 2.6 at line 101. The new Gemini 4 and Gemini 3.1 Pro Chat pages fall outside the media catalog. There is still no seedance-2-fast-ext page."
 		}
 	}
 }
