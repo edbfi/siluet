@@ -20,6 +20,7 @@ import {
 } from "./derived-video/seedance-pair-review";
 import { sharedToken } from "./review-signature";
 import {
+	historicalFastPair,
 	key,
 	models,
 	owner,
@@ -243,23 +244,7 @@ test("Fast v4 pairs replay after withdrawal but reject mixed versions and eviden
 	const current = await job();
 	if (!current?.contract) throw Error("Missing Fast pair");
 	const sign = await f.db.use(reviewSignerIn);
-	const { seal: _, ...stored } = JSON.parse(current.contract);
-	const prior = {
-		...stored.delivery,
-		version: 4,
-		rowDigest: "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a",
-		evidence: "6ba6c2e4664af14efdd5b02842101831571ae8273d4b38dec9b1739e06c15257",
-	};
-	const targetDigest = sign("seedance-pair-target-v4", id, {
-		...prior.settings,
-		prompt,
-		client_business_id: current.business_id,
-	});
-	const sealed = (delivery: typeof prior) => {
-		const agreement = { ...stored, rowDigest: delivery.rowDigest, delivery, targetDigest };
-		const seal = sealSharedJob(sign, current, agreement, "shared-pair-claim-v1");
-		return JSON.stringify({ ...agreement, seal });
-	};
+	const { prior, sealed, stored } = historicalFastPair(current, sign);
 	expect(
 		pendingSeedancePair(
 			{

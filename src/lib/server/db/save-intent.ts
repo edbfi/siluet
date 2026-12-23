@@ -33,7 +33,7 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { linksClosed } from "./job-result-links";
 import { pairSettlement } from "./pair-settlement";
-import { type CanSchedule, earlierPair, pairStaging } from "./pair-staging";
+import { type CanSchedule, pairStaging, type SeedanceReady, seedanceStaging } from "./pair-staging";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
 import { saveBackoff, saveTryLimit } from "./save-retry";
@@ -168,9 +168,7 @@ async function unverifiedVideoInput(tx: Pick<InstallationTransaction, "get">, jo
 	);
 }
 
-/** The durable intent, hold and attempt fence behind automatic Save (D9). */
-export function saveIntentStore(installation: Installation, offlinePair?: () => boolean) {
-	const { use } = installation;
+function stagingEligibility(installation: Installation) {
 	const enabled = () =>
 		sql`(${saveIntentEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))})`;
 	// A layer can commit after the classifier's scan. Check again in the claim
@@ -195,7 +193,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 			AND ${missingClaimable(now, sql`r.revision`)}
 			${revision === undefined ? sql.empty() : sql`AND r.revision=${revision}`})`;
 
-	async function earlierStaged(
+	async function earlierOrdinary(
 		tx: InstallationTransaction,
 		id: string,
 		position: 0 | 1 | 2,
@@ -207,9 +205,47 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 			WHERE s.media_position=0 AND s.position<(
 				SELECT position FROM gallery_staging WHERE job_id=${id} AND media_position=${position})
 				AND s.attempt IS NULL AND (${automaticStaged(now)} OR ${queuedMissing(now)})`);
-		if (earlier.some((job) => canSchedule(job, 0))) return true;
-		return (position !== 0 || !!offlinePair?.()) && earlierPair(tx, id, position, now, canSchedule);
+		return earlier.some((job) => canSchedule(job, 0));
 	}
+	return {
+		enabled,
+		waiting,
+		claimable,
+		automaticStaged,
+		missingTarget,
+		missingClaimable,
+		queuedMissing,
+		earlierOrdinary,
+	};
+}
+
+export function seedancePairWriters(
+	installation: Installation,
+	enabled: () => boolean,
+	ready: SeedanceReady,
+) {
+	return seedanceStaging(
+		installation,
+		enabled,
+		stagingEligibility(installation).earlierOrdinary,
+		ready,
+	);
+}
+
+/** The durable intent, hold and attempt fence behind automatic Save (D9). */
+export function saveIntentStore(installation: Installation, offlinePair?: () => boolean) {
+	const { use } = installation;
+	const {
+		enabled,
+		waiting,
+		claimable,
+		automaticStaged,
+		missingTarget,
+		missingClaimable,
+		queuedMissing,
+		earlierOrdinary,
+	} = stagingEligibility(installation);
+	const { earlierStaged, ...pairs } = pairStaging(installation, offlinePair, earlierOrdinary);
 
 	/**
 	 * Every outcome applies only to the attempt that still holds the job, under its current key
@@ -245,7 +281,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 		return (row ? "done" : "fenced") satisfies SaveOutcome;
 	}
 	return {
-		...pairStaging(installation, offlinePair, earlierStaged),
+		...pairs,
 		...pairSettlement(installation, offlinePair),
 		/** A pause can release the claim before its writer stops. Keep the link
 		 * only for the same pending intent, even if Refresh already resumed it.

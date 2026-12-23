@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
-import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import { isTaskId } from "../providers/image-job";
 import type { readOfflineSeedancePair } from "../providers/toapis/video";
 import { statusUpdate } from "../services/jobs/observation";
@@ -11,10 +10,9 @@ import {
 import { standaloneSharedJob } from "../services/queue/contracts/shared-video-claim";
 import { canLookupSubmission, cycleSpan, type ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
-import { currentSnapshot } from "./inventory-store";
 import { sameDelivery } from "./job-delivery";
 import { pairExpiry, recordPairIntents } from "./pair-completion";
-import { listedAt } from "./pair-dispatch";
+import { seedanceListing } from "./pair-dispatch";
 import { isolatedPairSql } from "./pair-isolation";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart } from "./provider-gate";
@@ -36,12 +34,8 @@ async function accessForRead(
 ) {
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign || !validSeedancePairAgreement(job, sign, "handoff")) return;
-	const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
-	const checkedAt = listedAt(snapshot, job, now, job.model);
-	if (checkedAt === null) return;
-	const saved = await credentials.credential("toapis", job.revision, "toapis-video", "job", tx);
-	if (saved?.origin !== toapisOrigin) return;
-	return { sign, checkedAt };
+	const checkedAt = await seedanceListing(tx, credentials, job, now);
+	if (checkedAt !== null) return { sign, checkedAt };
 }
 
 // RETURNING precedes any triggers on the job or its staging rows.
