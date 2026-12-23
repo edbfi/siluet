@@ -349,6 +349,10 @@ import type { Plugin } from "vite";
  * (6,478 free). Opening Image loads 517,872 bytes, down from 519,745, and Video 435,670,
  * down from 436,135.
  *
+ * On e2d008ecc the diagnostic disclosure uses its existing button and local state.
+ * Dropping Ark Collapsible takes the client from 718,492 to 712,362 bytes.
+ * Image loads 514,697 bytes, down from 515,356. Video loads 434,326, down from 434,843.
+ *
  * This hook measures the bundle before SvelteKit fills in its entry files and builds the service
  * worker, so it reads about 2,540 bytes low. `checkClientHeadroom` adds up the files on disk,
  * decides whether 2 KiB stays free and prints what each composer loads. Judge a trim by both:

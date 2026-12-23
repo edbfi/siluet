@@ -1,5 +1,4 @@
 <script lang="ts">
-import { useCollapsible } from "@ark-ui/svelte/collapsible";
 import { badges, logStyles, setting } from "#lib/components/settings/settings-styles.ts";
 import type { DiagnosticEvent, Level } from "#lib/shared/diagnostics/event.ts";
 import { providerNames } from "#lib/shared/settings/categories.ts";
@@ -7,8 +6,9 @@ import EventDetail from "./EventDetail.svelte";
 
 let { event, report }: { event: DiagnosticEvent; report: { id: string; href: string } | null } =
 	$props();
-const id = $props.id();
-const disclosure = useCollapsible({ id, lazyMount: true, unmountOnExit: true });
+const detailId = $props.id();
+let open = $state(false);
+const disclosureState = $derived(open ? "open" : "closed");
 const levels: Record<Level, string> = { info: "Info", warn: "Warning", error: "Error" };
 const levelTones: Record<Level, keyof typeof badges> = {
 	info: "neutral",
@@ -26,8 +26,15 @@ const meta = $derived(
 );
 </script>
 
-<li class={logStyles.row} {...disclosure().getRootProps()}>
-	<button class={logStyles.trigger} {...disclosure().getTriggerProps()} type="button">
+<li class={logStyles.row} data-state={disclosureState}>
+	<button
+		class={logStyles.trigger}
+		type="button"
+		data-state={disclosureState}
+		aria-expanded={open}
+		aria-controls={detailId}
+		onclick={() => (open = !open)}
+	>
 		<span class={[setting.title, setting.para]}>
 			<span class={badges[levelTones[event.level]]}>{levels[event.level]}</span>
 			<span>{event.category}</span>
@@ -47,8 +54,8 @@ const meta = $derived(
 			>View job</a
 		>
 	{/if}
-	{#if !disclosure().isUnmounted}
-		<div class={[logStyles.detail, setting.para]} {...disclosure().getContentProps()}>
+	{#if open}
+		<div id={detailId} class={[logStyles.detail, setting.para]}>
 			<EventDetail {event} {report} />
 		</div>
 	{/if}
