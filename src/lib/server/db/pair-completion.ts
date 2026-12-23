@@ -254,7 +254,6 @@ async function readPairWork(
 	if (profile === "seedance") {
 		// An unsigned intent is valid only for generation one on both members.
 		if (
-			purpose === "commit" ||
 			job.save_outcome !== null ||
 			!standaloneSharedJob(job) ||
 			!validSeedancePairAgreement(job, sign, "handoff")

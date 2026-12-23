@@ -4,9 +4,8 @@ import { capture } from "../services/queue/contracts/original-delivery";
 import { deliveryRevision } from "./delivery-revision";
 import type { Identity } from "./gallery-original";
 import type { Installation, InstallationTransaction } from "./installation";
-import { firstPairWork } from "./pair-completion";
 import { narrowPairIntent } from "./pair-intent";
-import { claimedPairWork, type PairWriter, pairAuthority } from "./pair-staging";
+import { type PairWriter, pairCaptureReaders } from "./pair-staging";
 
 export type PairCapture = {
 	writer: PairWriter;
@@ -15,9 +14,13 @@ export type PairCapture = {
 	expiresAt: number;
 };
 
+export const commitPairCapture = commit.bind(null, "happywan");
+export const commitSeedancePairCapture = commit.bind(null, "seedance");
+
 // File ownership transfers to the database only when the member and
 // its exact charge move together. A candidate keeps the charge through retirement.
-export async function commitPairCapture(
+async function commit(
+	profile: "happywan" | "seedance",
 	installation: Installation,
 	claim: PairCapture,
 	file: Identity,
@@ -28,16 +31,18 @@ export async function commitPairCapture(
 	const { job, position, token, rank, due, tries, previousRevision } = writer;
 	const id = job.id;
 	if (
+		(profile === "seedance" && previousRevision !== undefined) ||
 		file.size > capture.bytes ||
 		file.revision !== deliveryRevision(job, token, position, file.digest)
 	)
 		return false;
+	const { claimed, published } = pairCaptureReaders(installation, profile);
 	const withdrawn = new Error("Pair capture withdrawn");
 	try {
 		return await installation.use((db) =>
 			db.transaction(
 				async (tx) => {
-					const work = await claimedPairWork(tx, writer, current(), "commit");
+					const work = await claimed(tx, writer, current(), "commit");
 					if (
 						!work ||
 						!(await readable(tx)) ||
@@ -67,19 +72,23 @@ export async function commitPairCapture(
 						await narrowPairIntent(tx, work.job, work.members, {
 							cutoffs: { [position]: retryUntil },
 						});
-					const time = current();
-					const finished = await firstPairWork(tx, id, time, "commit");
+					const finished = await published(tx, job, current());
+					const target = finished?.members.find((m) => m.position === position);
+					const saved = previousRevision ? target?.candidate : target;
 					if (
-						!finished?.members.some(
-							(m) =>
-								m.position === position &&
-								m.generation === writer.generation &&
-								m.cause === writer.cause &&
-								(previousRevision ? m.candidate?.revision : m.original) === file.revision &&
-								m.available === 1 &&
-								m.tries === tries,
-						) ||
-						!(await pairAuthority(tx, finished, time, "commit", job)) ||
+						!target ||
+						!saved ||
+						target.generation !== writer.generation ||
+						target.cause !== writer.cause ||
+						target.tries !== tries ||
+						target.cutoff !== retryUntil ||
+						target.available !== 1 ||
+						(previousRevision ? saved.revision : target.original) !== file.revision ||
+						saved.classification !== "pending" ||
+						saved.writing_attempt !== token ||
+						saved.size !== file.size ||
+						saved.file_identity !== file.file_identity ||
+						saved.digest !== file.digest ||
 						!(await readable(tx)) ||
 						!(await unchanged()) ||
 						!Number.isSafeInteger(current())

@@ -58,16 +58,18 @@ type Earlier = (
 ) => Promise<boolean>;
 
 export type SeedanceReady = (job: ImageJob, slot: PairSlot, time: number) => boolean;
-type Profile = "happywan" | { credentials: ReturnType<typeof providerStore>; ready: SeedanceReady };
+type Profile<Ready = SeedanceReady> =
+	"happywan" | { credentials: ReturnType<typeof providerStore>; ready: Ready };
+type Access = Profile<SeedanceReady | "consumed">;
 
-function workReader(profile: Profile) {
+function workReader(profile: Access) {
 	return profile === "happywan" ? firstPairWork : seedanceCompletionWork;
 }
 
 // A sibling may have its own active writer.
 // Every pending member must still own its original charge or empty rank.
 async function candidate(
-	profile: Profile,
+	profile: Access,
 	tx: InstallationTransaction,
 	id: string,
 	position: Position,
@@ -88,7 +90,7 @@ async function candidate(
 		(purpose !== "commit" && time >= (member.cutoff ?? Infinity))
 	)
 		return;
-	if (profile !== "happywan") {
+	if (profile !== "happywan" && profile.ready !== "consumed") {
 		const slot = pendingSlot(member);
 		if (!slot || !profile.ready(work.job, slot, time)) return;
 	}
@@ -128,7 +130,7 @@ function onlyWriterChanged(
 export const pairAuthority = authority.bind(null, "happywan");
 
 async function authority(
-	profile: Profile,
+	profile: Access,
 	tx: InstallationTransaction,
 	work: PairWork,
 	time: number,
@@ -153,7 +155,7 @@ async function authority(
 	const checkedAt =
 		profile === "happywan"
 			? await pairListing(tx, job, time, purpose)
-			: await seedanceListing(tx, profile.credentials, job, time);
+			: await seedanceListing(tx, profile.credentials, job, time, purpose);
 	if (checkedAt !== null) return { job, checkedAt, members: work.members };
 }
 
@@ -161,8 +163,28 @@ async function authority(
 // currently charged writer. Recheck both ranks even after admission.
 export const claimedPairWork = claimedWork.bind(null, "happywan");
 
+// Admission and revalidation still require the tracker's readiness check.
+// During capture the writer owns the primary and must retain the exact charge.
+export function pairCaptureReaders(installation: Installation, family: "happywan" | "seedance") {
+	const profile: Access =
+		family === "happywan"
+			? "happywan"
+			: { credentials: providerStore(installation), ready: "consumed" };
+	return {
+		claimed: claimedWork.bind(null, profile),
+		async published(tx: InstallationTransaction, job: ImageJob, time: number) {
+			const work = await workReader(profile)(tx, job.id, time, "commit");
+			return work && authority(profile, tx, work, time, "commit", job);
+		},
+	};
+}
+
+export function seedanceCaptureWork(installation: Installation) {
+	return pairCaptureReaders(installation, "seedance").claimed;
+}
+
 async function claimedWork(
-	profile: Profile,
+	profile: Access,
 	tx: InstallationTransaction,
 	claim: PairWriter,
 	time: number,

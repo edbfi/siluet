@@ -3,7 +3,7 @@ import type { PairSlot } from "../../db/pair-staging";
 import { type DeliveryFixture, now } from "../gallery/original-delivery.fixture";
 import { claimOfflineSeedancePair } from "../queue/derived-video/seedance-pair-lock";
 import { models, owner, storedReview } from "../queue/seedance-pair.fixture";
-import { seedanceReadiness } from "./pair-handoff";
+import { seedancePairHandoffs } from "./pair-handoff";
 import { queryHolds } from "./query-holds";
 import { lookupOfflineSeedancePair, pollOfflineSeedancePair } from "./seedance-pair-lookup";
 
@@ -43,7 +43,8 @@ export async function setup(f: DeliveryFixture, model = models[0]) {
 	const holdQuery = queryHolds();
 	const wakes: string[] = [];
 	const timers = new Map<() => Promise<void>, number>();
-	const tracker = seedanceReadiness(
+	const tracker = seedancePairHandoffs(
+		f.db,
 		() => controls.enabled,
 		clock,
 		(run, delay) => {

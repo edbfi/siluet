@@ -11,7 +11,7 @@ import {
 } from "../../db/seedance-pair-lookup";
 import { statusTimeoutMs } from "../../providers/image-job";
 import { readOfflineSeedancePair } from "../../providers/toapis/video";
-import type { seedanceReadiness } from "./pair-handoff";
+import type { seedancePairHandoffs } from "./pair-handoff";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
 import type { queryHolds } from "./query-holds";
@@ -21,7 +21,7 @@ type Fixture = {
 	now: () => number;
 	random: () => number;
 	holdQuery: ReturnType<typeof queryHolds>;
-	committed?: ReturnType<typeof seedanceReadiness>["committed"];
+	committed?: ReturnType<typeof seedancePairHandoffs>["committed"];
 	respond: (target: string) => Response | Promise<Response>;
 };
 
