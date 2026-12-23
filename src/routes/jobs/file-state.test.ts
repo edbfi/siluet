@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { UploadActivity } from "#lib/shared/activity/activity.ts";
+import { sentNoun } from "#lib/shared/image-studio/references.ts";
 import {
 	type FileSlot,
 	fileCountLabel,
@@ -102,26 +103,26 @@ test("a frame video job names its frames with the article and says video (G8c)",
 			outcome,
 			label: ["starting frame", "ending frame"][index],
 		}));
-	expect(fileStateLabel("uploading", frames("uploading", "unsent"), true)).toBe(
+	expect(fileStateLabel("uploading", frames("uploading", "unsent"), "video")).toBe(
 		"Uploading the starting frame · file 1 of 2",
 	);
-	expect(fileStateLabel("uploading", frames("stored", "uploading"), true)).toBe(
+	expect(fileStateLabel("uploading", frames("stored", "uploading"), "video")).toBe(
 		"Uploading the ending frame · file 2 of 2",
 	);
-	expect(fileStateLabel("editing", frames("stored", "stored"), true)).toBe("Submitting video");
-	expect(fileStateLabel("stored", frames("stored", "unsent"), true)).toBe(
+	expect(fileStateLabel("editing", frames("stored", "stored"), "video")).toBe("Submitting video");
+	expect(fileStateLabel("stored", frames("stored", "unsent"), "video")).toBe(
 		"1 of 2 files uploaded · video not sent",
 	);
-	expect(fileStateLabel("uploaded", frames("stored", "stored"), true)).toBe(
+	expect(fileStateLabel("uploaded", frames("stored", "stored"), "video")).toBe(
 		"2 files uploaded · preparing video",
 	);
-	expect(fileStateLabel("uploaded", frames("stored"), true)).toBe(
+	expect(fileStateLabel("uploaded", frames("stored"), "video")).toBe(
 		"File uploaded · preparing video",
 	);
-	expect(fileStateLabel("upload-unknown", frames("stored"), true)).toBe(
+	expect(fileStateLabel("upload-unknown", frames("stored"), "video")).toBe(
 		"Upload outcome unknown · video not sent",
 	);
-	expect(fileStateLabel("unsent", frames("unsent"), true)).toBe("No upload or video sent");
+	expect(fileStateLabel("unsent", frames("unsent"), "video")).toBe("No upload or video sent");
 	// Image jobs keep their words.
 	expect(fileStateLabel("editing", frames("stored", "stored"))).toBe("Submitting edit");
 	const frameSources = { frames: ["start", "end"] as const };
@@ -254,4 +255,35 @@ test("a shared slot only follows its own numbered copy and exposes cancellation"
 	};
 	expect(fileSlotLabel(cancelled, "poyo")).toContain("Upload cancelled");
 	expect(fileSlotProgress(cancelled, live, 30)).toBeUndefined();
+});
+
+test("a job with elements alone makes an image and never says edit", () => {
+	const alone = sentNoun({ references: 0, elementViews: [1, 2] });
+	const phases = [
+		"uploaded",
+		"editing",
+		"unsent",
+		"stored",
+		"upload-unknown",
+		"upload-rejected",
+	] as const;
+	const slots = [
+		{ position: 1, label: "@Element1 frontal view", outcome: "stored" },
+		{ position: 2, label: "@Element1 angle 1", outcome: "stored" },
+	] as const;
+	for (const phase of phases)
+		for (const files of [slots.slice(0, 1), slots]) {
+			const label = fileStateLabel(phase, files, alone);
+			expect([phase, label]).toEqual([phase, expect.stringMatching(/\bimage\b/)]);
+			expect(label).not.toMatch(/edit/i);
+		}
+	// Beside an ordinary image, by any role, the request stays an edit.
+	for (const sources of [
+		undefined,
+		{ references: 1, elementViews: [1] },
+		{ references: 1, guides: 0 },
+		{ references: 1, masks: 1, guides: 0 },
+	])
+		expect(sentNoun(sources)).toBe("edit");
+	expect(sentNoun({ references: 0, elementViews: [1] }, true)).toBe("video");
 });

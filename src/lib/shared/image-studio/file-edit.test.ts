@@ -331,3 +331,31 @@ describe("a video's local frames (G8c)", () => {
 		expect(edit.join(" ")).not.toContain("video");
 	});
 });
+
+test("elements alone are disclosed as an image, and every other request keeps its words", () => {
+	const files = [
+		{ position: 1, transform: "none", rotated: false },
+		{ position: 2, transform: "original", rotated: true },
+	] as const;
+	for (const batch of [false, true])
+		for (const count of [1, 2]) {
+			const lines = (sources?: Parameters<typeof fileDisclosure>[3]) =>
+				fileDisclosure(
+					"poyo",
+					files.slice(0, count),
+					"estimate",
+					sources,
+					undefined,
+					undefined,
+					batch,
+				);
+			const alone = lines({ references: 0, elementViews: [2] }).join(" ");
+			expect(alone).toContain("submits one potentially billable image");
+			expect(alone).toContain("The image request is sent once.");
+			expect(alone).not.toMatch(/\bedit/i);
+			for (const beside of [undefined, { references: 1, elementViews: [2] }]) {
+				expect(lines(beside).join(" ")).toContain("submits one potentially billable edit");
+				expect(lines(beside).join(" ")).toContain("The edit request is sent once.");
+			}
+		}
+});

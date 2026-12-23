@@ -13,6 +13,7 @@ import {
 	maxReferenceSlots,
 	parseReferenceUrl,
 	type SlotSources,
+	sentNoun,
 	takesArticle,
 	uploadLimitMessageFor,
 } from "./references";
@@ -215,7 +216,7 @@ export function fileDisclosure(
 ) {
 	const name = providerNames[provider];
 	const one = files.length === 1;
-	const what = video ? "video" : "edit";
+	const what = sentNoun(sources, !!video);
 	const gif = one && files[0].mime === "image/gif";
 	const original = files.filter((file) => file.transform === "original");
 	const reencoded = files.filter((file) => file.transform === "reencoded-rotation");

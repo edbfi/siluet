@@ -203,3 +203,36 @@ test("localized Review refuses stale mask guidance, overwritten disclosures and 
 	])
 		expect(hasDisclosure(input, { ...terms, ...stale }, row, bound)).toBeFalse();
 });
+
+test("only plain O3 text may leave out edit terms", () => {
+	const text = queueRowFor({
+		provider: "poyo",
+		model: "kling-o3-image",
+		route: "POST /api/generate/submit",
+		operation: "text-to-image",
+	});
+	const edit = queueRowFor({
+		provider: "poyo",
+		model: "kling-o3-image-edit",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	});
+	if (!text || !edit) throw new Error("Missing Kling O3.");
+	const check = (row: typeof text, elementViews?: number[]) => {
+		const draft = createDerivedDraft(row, "A crane at dusk");
+		const bound = derivedWording(row, draft.options, elementViews ? 2 : 0, false, elementViews);
+		const { edit: _edit, ...without } = bound;
+		const terms: ReviewTerms = {
+			token: "review",
+			quote: { status: "unknown", reason: "unsupported-input", maxAttempts: 1 },
+			requiresConsent: true,
+			wording: without,
+		};
+		const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
+		return [hasDisclosure(input, terms, row, without), hasDisclosure(input, terms, row, bound)];
+	};
+	expect(check(text)).toEqual([true, true]);
+	expect(check(text, [2])).toEqual([true, false]);
+	// Losing the browser's own terms as well opens no other row.
+	expect(check(edit)).toEqual([false, false]);
+});

@@ -2,6 +2,8 @@ import type { JobSummary } from "#lib/server/services/jobs/summary.ts";
 import { dispatchAttempt, jobLabel, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
+import { sentNoun } from "#lib/shared/image-studio/references.ts";
+import { capitalised } from "#lib/shared/text.ts";
 import { fileStateLabel } from "./file-state";
 
 export type Job = JobSummary;
@@ -123,9 +125,14 @@ export function stateText(job: OutcomeJob) {
 		return uploadLineStatus(job.ahead);
 	}
 	if (job.filePhase === "unsent" && job.file?.slots.some((slot) => slot.assignment))
-		return job.video ? "Video not sent" : "Edit not sent";
+		return `${capitalised(sentNoun(job.file.sources, job.video))} not sent`;
 	return (
-		(job.filePhase && fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
+		(job.filePhase &&
+			fileStateLabel(
+				job.filePhase,
+				job.file?.slots ?? [],
+				sentNoun(job.file?.sources, job.video),
+			)) ??
 		states[job.state]
 	);
 }

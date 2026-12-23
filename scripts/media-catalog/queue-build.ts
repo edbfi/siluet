@@ -1406,7 +1406,7 @@ function buildQueueRow(
 			}),
 		...(slots && !happy && classes.includes(localFramesClass) && { localFrames: true as const }),
 	};
-	// Plain O1 and O3 edits keep their digest. A request with elements binds its evidence itself.
+	// Plain O1 and O3 requests, edits and text, keep their digest. A request with elements binds its evidence itself.
 	const { references: _references, ...withoutReferences } = contract as typeof contract & {
 		references?: unknown;
 	};

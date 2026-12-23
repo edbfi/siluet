@@ -67,6 +67,7 @@ import {
 	requestLegend,
 	requestLink,
 } from "../studio/request-styles.ts";
+import { actions } from "../studio/review-styles.ts";
 import ImageCount from "./ImageCount.svelte";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
@@ -427,21 +428,23 @@ async function change(index: number, by: number) {
 				offset(index),
 				(i) => `@Element${index + 1} ${i ? `angle ${i}` : "frontal view"}`,
 			)}
-			{#each [
-				["up", -1],
-				["down", 1],
-				["remove", 0],
-			] as const as [name, by] (name)}
-				<button
-					class={referenceAction}
-					type="button"
-					id={`${id}-${index}-${name}`}
-					disabled={!!by && !groups[index + by]}
-					onclick={() => change(index, by)}
-				>
-					{by ? "Move" : "Remove"} element {index + 1} {by ? name : ""}
-				</button>
-			{/each}
+			<div class={actions}>
+				{#each [
+					["up", -1],
+					["down", 1],
+					["remove", 0],
+				] as const as [name, by] (name)}
+					<button
+						class={referenceAction}
+						type="button"
+						id={`${id}-${index}-${name}`}
+						disabled={!!by && !groups[index + by]}
+						onclick={() => change(index, by)}
+					>
+						{by ? "Move" : "Remove"} element {index + 1} {by ? name : ""}
+					</button>
+				{/each}
+			</div>
 		</fieldset>
 	{/each}
 	<button

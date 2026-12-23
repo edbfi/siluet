@@ -1,6 +1,6 @@
 import { sentAttemptLimit, type UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityStatus, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
-import type { SlotSources } from "#lib/shared/image-studio/references.ts";
+import type { SentNoun, SlotSources } from "#lib/shared/image-studio/references.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { capitalised } from "#lib/shared/text.ts";
 import type { Job } from "./presentation";
@@ -76,58 +76,47 @@ export function fileSlotLabel(
 	return `${label}. ${copies} on ${providerNames[provider]}. ${retention}`;
 }
 
-// A local-file edit's upload and edit boundary, when it says more than the job state.
-const editStates = {
-	waiting: uploadLineStatus(),
-	claimed: "Preparing upload",
-	uploading: "Uploading file",
-	uploaded: "File uploaded · preparing edit",
-	editing: "Submitting edit",
-	unsent: "No upload or edit sent",
-	stored: "File uploaded · edit not sent",
-	"upload-unknown": "Upload outcome unknown · edit not sent",
-	"edit-unknown": "May have been submitted",
-	"upload-rejected": "Upload rejected · edit not sent",
-	"edit-recorded": null,
-} as const;
-
-// A local-frame video's (G8c): the same boundaries, with the video in place of the edit.
-const videoStates: Record<keyof typeof editStates, string | null> = {
-	...editStates,
-	uploaded: "File uploaded · preparing video",
-	editing: "Submitting video",
-	unsent: "No upload or video sent",
-	stored: "File uploaded · video not sent",
-	"upload-unknown": "Upload outcome unknown · video not sent",
-	"upload-rejected": "Upload rejected · video not sent",
-};
+// A file job's upload and request boundary, when it says more than the job state. The noun is the
+// edit, the video with local frames (G8c) or the image that elements alone make.
+const fileStates = (what: SentNoun) =>
+	({
+		waiting: uploadLineStatus(),
+		claimed: "Preparing upload",
+		uploading: "Uploading file",
+		uploaded: `File uploaded · preparing ${what}`,
+		editing: `Submitting ${what}`,
+		unsent: `No upload or ${what} sent`,
+		stored: `File uploaded · ${what} not sent`,
+		"upload-unknown": `Upload outcome unknown · ${what} not sent`,
+		"edit-unknown": "May have been submitted",
+		"upload-rejected": `Upload rejected · ${what} not sent`,
+		"edit-recorded": null,
+	}) as const;
 
 /** A frame takes "the" in a sentence ("Uploading the starting frame"); other slots keep theirs. */
 const named = (label: string) => (/^(starting|ending) frame/.test(label) ? `the ${label}` : label);
 
 /**
- * The phase label, counted from the file slots when a job uploads more than one file. A video's
- * local frames (G8c) say "video" where an edit says "edit".
+ * The phase label, counted from the file slots when a job uploads more than one file.
  */
 export function fileStateLabel(
 	phase: NonNullable<Job["filePhase"]>,
 	slots: readonly Pick<FileSlot, "outcome" | "label" | "position">[],
-	video = false,
+	what: SentNoun = "edit",
 ): string | null {
-	const fileStates = video ? videoStates : editStates;
-	const what = video ? "video" : "edit";
+	const states = fileStates(what);
 	const total = slots.length;
 	if (phase === "uploading") {
 		const current = slots.findIndex(
 			({ outcome }) => outcome === "uploading" || outcome === "retrying",
 		);
-		if (current < 0) return fileStates.uploading;
+		if (current < 0) return states.uploading;
 		const retrying = slots[current].outcome === "retrying";
-		if (total === 1) return retrying ? "Waiting to retry upload" : fileStates.uploading;
+		if (total === 1) return retrying ? "Waiting to retry upload" : states.uploading;
 		const action = retrying ? "Waiting to retry" : "Uploading";
 		return `${action} ${named(slots[current].label)} · file ${current + 1} of ${total}`;
 	}
-	if (total < 2) return fileStates[phase];
+	if (total < 2) return states[phase];
 	// An unusable link was still uploaded.
 	const uploaded = slots.filter(
 		({ outcome }) => outcome === "stored" || outcome === "unusable",
@@ -141,7 +130,7 @@ export function fileStateLabel(
 		case "stored":
 			return `${uploaded} of ${total} files uploaded · ${what} not sent`;
 		default:
-			return fileStates[phase];
+			return states[phase];
 	}
 }
 

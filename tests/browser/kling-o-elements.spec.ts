@@ -139,6 +139,20 @@ for (const { model, options, credits, source, alone } of [
 			await add.press("Enter");
 			const first = page.getByRole("group", { name: "@Element1", exact: true });
 			await expect(first).toContainText("Add a frontal view and up to 3 other angles");
+			const pane = page.getByRole("figure");
+			if (alone) {
+				await expect(pane).toContainText("No view chosen");
+				await expect(pane).toContainText("@Element1 frontal view");
+				await expect(pane).toContainText("Choose an image to preview it here.");
+			}
+			// Side by side on a desktop, the element's actions keep a gap.
+			await page.setViewportSize({ width: 1280, height: 800 });
+			const up = await page.getByRole("button", { name: "Move element 1 up" }).boundingBox();
+			const down = await page.getByRole("button", { name: "Move element 1 down" }).boundingBox();
+			if (!up || !down) throw new Error("Missing element actions.");
+			expect(down.y).toBe(up.y);
+			expect(down.x - (up.x + up.width)).toBeGreaterThanOrEqual(8);
+			await page.setViewportSize({ width: 360, height: 760 });
 			const review = page.getByRole("button", { name: "Review request" });
 			await expect(
 				page.getByText("@Element1 needs a frontal view and up to 3 other angles.").first(),
@@ -206,6 +220,20 @@ for (const { model, options, credits, source, alone } of [
 			await expect(
 				page.getByText(`1 upload, then one potentially billable ${alone ? "generation" : "edit"}.`),
 			).toBeVisible();
+			const disclosure = page.getByRole("listitem").filter({ hasText: "one potentially billable" });
+			await expect(disclosure).toContainText(
+				`one potentially billable ${alone ? "image" : "edit"}.`,
+			);
+			await expect(
+				page.getByText(
+					alone ? "The image request is sent once." : "The edit request is sent once.",
+				),
+			).toBeVisible();
+			// The provider disclosure of a new image never calls it an edit.
+			if (alone)
+				expect(
+					(await page.getByRole("list").filter({ has: disclosure }).allInnerTexts()).join(" "),
+				).not.toMatch(/\bedit/i);
 			await page.getByRole("tab", { name: "Outgoing request" }).click();
 			await expect(
 				page.getByRole("tabpanel").getByText(alone ? "Generate" : "Edit", { exact: true }),
@@ -237,6 +265,14 @@ for (const { model, options, credits, source, alone } of [
 				]),
 			);
 			await expect(page.getByText("@Image1")).toHaveCount(0);
+			// The evidence sentence names the edits of another model. Nothing else on the job does.
+			if (alone)
+				expect(
+					(await page.getByRole("main").innerText()).replaceAll(
+						"Kling Image 4.0 edits with elements",
+						"",
+					),
+				).not.toMatch(/\bedit/i);
 			const job = page.url();
 			await studio.stop();
 			studio = undefined;

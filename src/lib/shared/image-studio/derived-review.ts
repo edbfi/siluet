@@ -224,7 +224,7 @@ const namedElementRules = (alone: boolean) =>
 	`Elements are optional. Each shows one character or object: a frontal view and up to 3 other angles. Use up to 7 elements${alone ? "" : ", and up to 10 images and elements combined"}. Name one in the prompt as @Element1. Check the tags after moving or removing elements. Siluet leaves your prompt unchanged. Attach at most 10 local files in total.`;
 
 /**
- * What a request with elements adds on Kling O1 and O3 edits. Poyo.ai states no counts or file
+ * What a request with elements adds on Kling O1 and O3, edits and text. Poyo.ai states no counts or file
  * limits there, so each sentence names its source. A plain edit shows and signs none of it.
  */
 function namedElementGuidance(model: string, schemaSentence: string) {
@@ -764,7 +764,7 @@ export function draftWording(
 						row.key.operation === "image-translation"
 							? `Source language: ${languageLabel(options.source_language ?? "auto")}. Target language: ${options.target_language ? languageLabel(options.target_language) : "choose a language"}.`
 							: guidance.reference.order + autoSize,
-					// Kling Image 4.0 signs its rules on every edit, O1 and O3 with elements alone.
+					// Kling Image 4.0 signs its rules on every edit, O1 and O3 only with elements.
 					limit:
 						guidance.reference.limit +
 						((guidance.elements ? named?.limit : guidance.reference.elementRules) ?? ""),

@@ -98,7 +98,7 @@ export function contractSources(
 	}
 }
 
-/** Count local slots before copy sharing. Only a grouped edit or series can use the extended layout. */
+/** Count local slots before copy sharing. Only a request with grouped elements can use the extended layout. */
 export function validFilePositions(job: FileOperation, total: number, files: number) {
 	if (job.operation === "localized-mask-image-edit") return false;
 	if (!Number.isSafeInteger(total) || total < 1 || files > localReferenceLimit(job.provider))

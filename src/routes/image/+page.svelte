@@ -446,7 +446,10 @@ const preview = $derived.by(() => {
 	if (composer.model !== "derived" || !composer.request.guides)
 		return {
 			reference: editSources()?.[previewIndex],
-			name: capitalised(elementLabel(previewIndex + 1, roleCounts) ?? "") || undefined,
+			name:
+				capitalised(elementLabel(previewIndex + 1, roleCounts) ?? "") ||
+				// Without any view the pane shows the first element's empty slot.
+				(elementViews && derivedRow?.references?.max === 0 ? "@Element1 frontal view" : undefined),
 		};
 	if (linksOnly)
 		return {

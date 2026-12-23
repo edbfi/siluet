@@ -1470,7 +1470,7 @@ The fal.ai digests cover only `elements`, `ElementInput` and `image_urls`, with 
 | Slice, one PR each | [Tier](decisions.md#testing-by-contract-family) and proof | Client bytes | Count |
 | --- | --- | ---: | ---: |
 | 1. O1 and O3 edits | 1, plus 4 for the new shape: mixed upload, replay, regrouped views, the control in a browser | +1,337 on `49b8563a7` | −2 C |
-| 2. O3 text | 4: elements alone, upload from a text operation, replay. A plain draft gains no `references` list. `catalog:drift` watches Poyo.ai’s O3 model page and fal.ai’s O3 text schema | +697 on `5446aa567` | −1 C |
+| 2. O3 text | 4: elements alone, upload from a text operation, replay. A plain draft gains no `references` list. `catalog:drift` watches Poyo.ai’s O3 model page and fal.ai’s O3 text schema | +1,054 on `5446aa567` | −1 C |
 
 ### Kling 3.0 Standard pair subjects on Poyo.ai
 
