@@ -7,6 +7,13 @@ import type { Body, ReviewedRule } from "../../../../../shared/media-catalog/sch
 import { happyHorsePromptLimit } from "../../../../../shared/video-studio/prompt-limit";
 import { omniClipPins } from "../../omni-clips";
 import { kling4Rules } from "./kling4";
+import {
+	kling25Default,
+	kling25Description,
+	kling25Input,
+	kling25Model,
+	kling25Ratios,
+} from "./kling25";
 import { klingSubjectRules } from "./kling30-subjects";
 import {
 	ff,
@@ -80,6 +87,24 @@ const optionalPrompt = (
 export const videoRules: readonly ReviewedRule[] = [
 	...kling4Rules,
 	...klingSubjectRules,
+	...sources.map(
+		(source): ReviewedRule => ({
+			id: `${kling25Model}-text-ratio-${source}`,
+			model: kling25Model,
+			operations: text,
+			source,
+			schemaSha256: kling25Input,
+			field: "aspect_ratio",
+			constructs: [],
+			quote: kling25Description,
+			values: kling25Ratios,
+			preselect: kling25Default,
+			check: (value) =>
+				typeof value === "string" && kling25Ratios.includes(value)
+					? null
+					: "must be one of 16:9, 9:16 or 1:1",
+		}),
+	),
 	{
 		id: "muse-opening-ratio",
 		model: "muse-video-2",

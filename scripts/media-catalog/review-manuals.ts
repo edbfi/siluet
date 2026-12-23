@@ -1,4 +1,10 @@
 import { hailuoHost, hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
+import {
+	kling25Maker,
+	kling25Page,
+	kling25Spec,
+	kling25Text,
+} from "../../src/lib/server/providers/poyo/catalog/video/kling25";
 import { poyoVideoOperations } from "../../src/lib/shared/media-catalog/registry";
 import { hailuo23Model } from "../../src/lib/shared/video-studio/poyo-hailuo";
 import { committedBaseline, type WatchedPage } from "./drift";
@@ -27,16 +33,17 @@ const heldManuals = new Set(
 		.map((page) => `${docsOrigin}/api-manual/${page}.md`),
 );
 
-/** Bind watched Markdown manuals, or the OpenAPI document itself for Hailuo 2.3. */
+/** Bind watched manuals and the other documents required by specific operations. */
 export function reviewManuals(
 	modelIds: Iterable<string>,
 	pages: readonly Pick<WatchedPage, "url" | "sha256">[],
 	manifest: readonly { path: string; sha256: string }[] = [],
 ) {
 	const pins = new Map<string, string>();
+	const additional = new Set([hailuoHost.url, kling25Page.url, kling25Maker.url]);
 	for (const { url, sha256 } of pages) {
 		if (
-			(url !== hailuoHost.url && !url.startsWith(`${docsOrigin}/api-manual/`)) ||
+			(!additional.has(url) && !url.startsWith(`${docsOrigin}/api-manual/`)) ||
 			!sha256 ||
 			heldManuals.has(url)
 		)
@@ -45,16 +52,30 @@ export function reviewManuals(
 		if (prior && prior !== sha256) throw new Error(`${url} has conflicting Review pins.`);
 		pins.set(url, sha256);
 	}
+	function specPin(spec: string) {
+		const matches = manifest.filter((pin) => pin.path === spec);
+		if (new Set(matches.map((pin) => pin.sha256)).size > 1)
+			throw new Error(`${spec} has conflicting Review pins.`);
+		return matches[0]?.sha256;
+	}
 	const reviewed: [string, string][] = [];
 	for (const id of modelIds) {
 		const spec = Object.hasOwn(models, id) ? models[id].spec : undefined;
 		const page = spec?.endsWith(".json") && pins.get(docsOrigin + spec.replace(/\.json$/, ".md"));
+		if (id === kling25Text.model && spec === kling25Spec.path) {
+			const prefix = `${id}:${kling25Text.operation}`;
+			const digest = specPin(spec);
+			if (digest) reviewed.push([`${prefix}:spec`, digest]);
+			const model = pins.get(kling25Page.url);
+			if (model) reviewed.push([`${prefix}:page`, model]);
+			const maker = pins.get(kling25Maker.url);
+			if (maker) reviewed.push([`${prefix}:maker`, maker]);
+		}
 		if (id === hailuo23Model) {
 			if (spec !== hailuoSpec.path) continue;
-			const matches = manifest.filter((pin) => pin.path === spec);
-			if (page || new Set(matches.map((pin) => pin.sha256)).size > 1)
-				throw new Error(`${spec} has conflicting Review pins.`);
-			if (matches[0]?.sha256) reviewed.push([id, `openapi:sha256:${matches[0].sha256}`]);
+			if (page) throw new Error(`${spec} has conflicting Review pins.`);
+			const digest = specPin(spec);
+			if (digest) reviewed.push([id, `openapi:sha256:${digest}`]);
 			const host = pins.get(hailuoHost.url);
 			if (host) reviewed.push([`${id}:first-frame-to-video`, host]);
 			continue;

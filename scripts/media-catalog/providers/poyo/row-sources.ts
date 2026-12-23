@@ -19,6 +19,7 @@ import {
 import { reviewedRules } from "../../../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import { hailuoHost } from "../../../../src/lib/server/providers/poyo/catalog/video/hailuo";
+import { kling25Maker } from "../../../../src/lib/server/providers/poyo/catalog/video/kling25";
 import {
 	klingO3Following,
 	klingO3Manual,
@@ -132,6 +133,7 @@ const fullPages = [
 	flashGrid,
 	runwayInputs,
 	hailuoHost,
+	kling25Maker,
 	klingTurboManual,
 	klingTurboHost,
 	klingO3Manual,

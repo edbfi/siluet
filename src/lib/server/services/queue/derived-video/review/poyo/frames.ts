@@ -33,6 +33,7 @@ import {
 } from "../../../../../providers/poyo/catalog/frames/seedance2-text";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
+import { kling25Text } from "../../../../../providers/poyo/catalog/video/kling25";
 import {
 	klingO3Framing,
 	klingO3StartFraming,
@@ -249,6 +250,14 @@ export function documentedFrame(
 ) {
 	const frames = isFrameOperation(row.key.operation);
 	if (row.key.operation !== "text-to-video" && !frames) return null;
+	if (sameQueueKey(row.key, kling25Text))
+		return [
+			"Kling lists 16:9, 9:16 and 1:1 for text generation, up to 1080p.",
+			"Poyo.ai showed the same choices in its form on 23 December 2026. Its API documents only an optional string.",
+			"Poyo.ai may refuse the chosen ratio or return a different shape.",
+			galleryLimits,
+			staysWithPoyo,
+		].join(" ");
 	const details: string[] = [];
 	const kling = isPoyoKling4(row.key);
 	if (kling && input?.aspect_ratio === "auto")

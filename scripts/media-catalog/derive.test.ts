@@ -848,7 +848,14 @@ test("derived rows record constructs, contradictions and unknowns, and nothing q
 	expect(option("mai-image-2.7", "size")?.kind).toBe("rule");
 	expect(option("minimax-h3-image", "size")?.kind).toBe("rule");
 	expect(option("mai-image-2.7", "size")?.gap).toBeUndefined();
-	expect(option("kling-2.5-turbo-pro", "aspect_ratio")?.gap?.question).toBe(11);
+	// Only text has a reviewed ratio. The shared row still describes the frame operations.
+	expect(option("kling-2.5-turbo-pro", "aspect_ratio")).toEqual({
+		field: "aspect_ratio",
+		kind: "prose",
+		domain: {},
+		default: { state: "unresolved", reason: "missing" },
+		gap: { state: "unknown", reason: "domain not documented", question: 11 },
+	});
 	expect(option("seedance-2.5", "prompt")?.gap).toMatchObject({ question: 10 });
 	// At ec73207 the catalog lists kling-4.0's dynamic_range and both sources agree on 4k.
 	expect(option("kling-4.0", "dynamic_range")).toBeDefined();

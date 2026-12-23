@@ -23,6 +23,7 @@ import {
 	c2Key,
 	c2Projection,
 } from "../../src/lib/server/providers/poyo/c2-qualification";
+import { kling25Evidence } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import type {
 	FrameBound,
 	FrameRecords,
@@ -44,6 +45,7 @@ import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import { hailuoHost, hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
 import { isPoyoKling4 } from "../../src/lib/server/providers/poyo/catalog/video/kling4";
+import { kling25Text } from "../../src/lib/server/providers/poyo/catalog/video/kling25";
 import {
 	flf,
 	r2v,
@@ -161,6 +163,7 @@ import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/image-guides";
 import { klingStartEvidence, klingStartReady } from "./providers/poyo/kling-start";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
+import { kling25TextReady } from "./providers/poyo/kling25";
 import { klingFrameReady, klingShotEvidence } from "./providers/poyo/kling30-pair";
 import { kling45Evidence, kling45RowProblem } from "./providers/poyo/kling45";
 import {
@@ -864,6 +867,12 @@ export function queueRow(
 	if (operation === "first-frame-to-video" && !klingStartReady(row, pages))
 		return "video guide needs review";
 	if (
+		row.model === kling25Text.model &&
+		operation === kling25Text.operation &&
+		!kling25TextReady(row, pages, records)
+	)
+		return "video guide needs review";
+	if (
 		isFrameOperation(operation) &&
 		!klingFrameReady(
 			row,
@@ -1137,6 +1146,7 @@ function buildQueueRow(
 		? ideogramMaskEvidence
 		: (klingStartEvidence(row.model, operation) ??
 			shot ??
+			(sameQueueKey(key, kling25Text) ? kling25Evidence : undefined) ??
 			(sameQueueKey(key, runwayReference) ? runwayEvidence : undefined) ??
 			hailuoEvidence ??
 			(row.model === "seedance-2.6" && operation === "text-to-video"

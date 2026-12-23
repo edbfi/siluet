@@ -22,17 +22,22 @@ import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
-import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import {
+	createDerivedVideoDraft,
+	type DerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
+import manuals from "../../providers/poyo/review-manuals.json";
 import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
 import {
 	historicalSeedanceIssuers,
 	textFrameIssuers,
 } from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { inClaim } from "../file-edit/in-claim.fixture";
 import { createJobTracking } from "../jobs/tracking";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createVideoAccess } from "../providers/video-access";
@@ -223,6 +228,198 @@ describe("Review, claim and replay", () => {
 	const currentPricing = async (): Promise<PricingFeeds> => ({
 		poyo: decodePoyoPricingFeed(bundledFeed) ?? undefined,
 		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
+	});
+
+	describe("Kling 2.5 Turbo Pro text", () => {
+		const model = "kling-2.5-turbo-pro";
+		const request = (options: DerivedVideoDraft["options"]) => {
+			const live = reviewed(model);
+			return { ...live, draft: { ...live.draft, prompt: " Wave ", options } };
+		};
+
+		for (const aspect_ratio of ["16:9", "9:16", "1:1"]) {
+			test.each([
+				[5, "42"],
+				[10, "84"],
+			] as const)(
+				`${aspect_ratio} at %i seconds costs %s credits`,
+				async (duration, perRequest) => {
+					now = Date.parse(bundledFeed.confirmedAt) + 1000;
+					const seen = calls();
+					const { queue } = await connected(seen, { feeds: currentPricing });
+					const live = request({
+						duration,
+						aspect_ratio,
+						negative_prompt: duration === 5 ? "red" : "",
+					});
+					const review = await queue.review("owner", live);
+					if (!("token" in review)) throw new Error(JSON.stringify(review));
+					expect(review).toMatchObject({
+						blockers: [],
+						requiresConsent: false,
+						requiresAcknowledgement: false,
+						quote: { status: "known", perRequest },
+						wording: { d4: [d4Disclosure("poyo")] },
+					});
+					expect(review.wording.save).toContain("10 seconds");
+					const expected = {
+						model,
+						input: {
+							prompt: "Wave",
+							aspect_ratio,
+							duration,
+							...(duration === 5 && { negative_prompt: "red" }),
+							enable_safety_checker: false,
+						},
+					};
+					expect(JSON.stringify(review.preview)).toBe(JSON.stringify(expected));
+					expect(await queue.submit("owner", { ...live, token: review.token })).toHaveProperty(
+						"jobId",
+					);
+					expect(JSON.stringify(seen.bodies)).toBe(JSON.stringify([expected]));
+					const [job] = await imageJobStore(db).list();
+					expect(job.save_seconds).toBe(10);
+					expect(JSON.parse(job.video_terms ?? "[]")).toContain(review.wording.framing);
+				},
+			);
+		}
+
+		test("the chosen ratio and explanation are signed and missing rates need consent", async () => {
+			const seen = calls();
+			let omit = false;
+			const { queue } = await connected(seen, {
+				wording: (row, input) => ({
+					...derivedVideoWording(row, input),
+					...(omit && { framing: null }),
+				}),
+			});
+			const valid = request({ duration: 10, aspect_ratio: "9:16" });
+			const review = await queue.review("owner", valid);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			expect(review).toMatchObject({ quote: { status: "unknown" }, requiresConsent: true });
+			const framing = review.wording.framing;
+			expect(framing).toContain("Kling lists 16:9, 9:16 and 1:1 for text generation, up to 1080p");
+			expect(framing).toContain("Poyo.ai showed the same choices in its form on 23 December 2026");
+			expect(framing).toContain("API documents only an optional string");
+			expect(framing).toContain("refuse the chosen ratio or return a different shape");
+			expect(framing).not.toContain("×");
+			const tap = { ...valid, token: review.token, acceptUnknown: true };
+			const invalid: DerivedVideoDraft["options"][] = [
+				{ duration: 10 },
+				...["auto", "21:9", "4:3", 1, false].map((aspect_ratio) => ({
+					duration: 10,
+					aspect_ratio,
+				})),
+				{ duration: 10, aspect_ratio: "9:16", resolution: "720p" },
+				{ duration: 10, aspect_ratio: "9:16", negative_prompt: "é".repeat(2001) },
+			];
+			for (const options of invalid) {
+				expect(await queue.review("owner", request(options))).toEqual({ error: "invalid" });
+			}
+			expect(
+				await queue.submit("owner", {
+					...tap,
+					draft: request({ duration: 10, aspect_ratio: "1:1" }).draft,
+				}),
+			).toEqual({ error: "invalid" });
+			expect(await queue.submit("owner", { ...tap, acceptUnknown: false })).toEqual({
+				error: "invalid",
+			});
+			omit = true;
+			expect(await queue.submit("owner", tap)).toHaveProperty("error", "stale");
+			expect(seen.posts).toBe(0);
+			omit = false;
+			expect(await queue.submit("owner", tap)).toHaveProperty("jobId");
+			expect(seen.posts).toBe(1);
+		});
+
+		test("missing or changed documents and schemas block Review and stale unused approvals", async () => {
+			const seen = calls();
+			const pins: Record<string, string> = { ...manuals };
+			const base = derivedVideoRows.schemas(keyOf(model));
+			if (!base?.rest) throw new Error("Missing Kling inputs");
+			let schemas = base;
+			const { queue } = await connected(seen, {
+				manualPins: pins,
+				rows: { ...derivedVideoRows, schemas: () => schemas },
+			});
+			const approved = await reviewOf(queue, model);
+			const invalid = async () => {
+				expect(await queue.review("owner", reviewed(model))).toEqual({ error: "invalid" });
+				expect(await queue.submit("owner", click(model, approved.token))).toHaveProperty(
+					"error",
+					"stale",
+				);
+			};
+			const documents = Object.keys(pins).filter(
+				(key) => key === model || key.startsWith(`${model}:text-to-video:`),
+			);
+			expect(documents).toHaveLength(4);
+			for (const source of documents) {
+				const pin = pins[source];
+				delete pins[source];
+				await invalid();
+				pins[source] = "a".repeat(64);
+				await invalid();
+				pins[source] = pin;
+			}
+			for (const side of ["catalog", "rest"] as const) {
+				const source = base[side];
+				if (!source) throw new Error("Missing Kling input");
+				schemas = { ...base, [side]: { ...source, sha256: "a".repeat(64) } };
+				await invalid();
+				schemas = {
+					...base,
+					[side]: { ...source, schema: { ...source.schema, title: "changed" } },
+				};
+				await invalid();
+			}
+			schemas = { ...base, rest: null };
+			await invalid();
+			expect(seen.posts).toBe(0);
+			expect(await imageJobStore(db).list()).toHaveLength(0);
+		});
+
+		test("rechecks the inputs across pricing reads and all documents before handoff", async () => {
+			const pins: Record<string, string> = { ...manuals };
+			const base = derivedVideoRows.schemas(keyOf(model));
+			if (!base?.rest) throw new Error("Missing Kling inputs");
+			let schemas = base;
+			let withdraw = false;
+			const posts: string[] = [];
+			const queue = await createDerivedVideoQueue(
+				inClaim("run", () => {
+					delete pins[model];
+				})(db),
+				createVideoAccess(db, providerStore(db)),
+				async (id) => {
+					posts.push(id);
+				},
+				{
+					now: () => now,
+					manualPins: pins,
+					rows: { ...derivedVideoRows, schemas: () => schemas },
+					feeds: async () => {
+						if (withdraw) schemas = { ...base, rest: null };
+						return {};
+					},
+				},
+			);
+			await providerStore(db).save("poyo", "balance-only", now, false, 0);
+			const approved = await reviewOf(queue, model);
+			const tap = click(model, approved.token);
+			withdraw = true;
+			expect(await queue.review("owner", reviewed(model))).toEqual({ error: "invalid" });
+			schemas = base;
+			expect(await queue.submit("owner", tap)).toHaveProperty("error", "stale");
+			expect(pins[model]).toBeDefined();
+			withdraw = false;
+			schemas = base;
+			expect(await queue.submit("owner", tap)).toHaveProperty("error", "stale");
+			expect(pins[model]).toBeUndefined();
+			expect(posts).toHaveLength(0);
+			expect(await imageJobStore(db).list()).toHaveLength(0);
+		});
 	});
 
 	test("Seedance 2.6 withdraws new approvals when the manual changes", async () => {

@@ -14,9 +14,10 @@ import {
 	expandVideoComposerRows,
 	type TabulatedVideoComposer,
 } from "../../src/lib/shared/media-catalog/video-cells-projection";
-import type {
-	VideoProjection,
-	VideoQueueRow,
+import {
+	type VideoProjection,
+	type VideoQueueRow,
+	videoQueueRows,
 } from "../../src/lib/shared/media-catalog/video-queue";
 import {
 	buildDerivedVideoBody,
@@ -35,7 +36,7 @@ import {
 	pinned,
 	type RowSources,
 } from "./derive";
-import { holdSentences, holds, liftedExample } from "./holds";
+import { frameCells, holdSentences, holds, liftedExample } from "./holds";
 import { pickerRows, reviewOnlyReason } from "./picker";
 import { guidePages } from "./providers/poyo/row-sources";
 import {
@@ -65,6 +66,69 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 		catalogSource.entries.find((entry) => entry.model_id === model) as never,
 		{ ...pinned, ...changes },
 	);
+
+test("Kling 2.5 Turbo Pro offers all three ratios only on text", () => {
+	const model = "kling-2.5-turbo-pro";
+	const source = row(model);
+	const built = queued.find((entry) => entry.key.model === model);
+	if (!built) throw new Error(model);
+	expect(built.cells).toMatchObject({
+		fields: ["aspect_ratio"],
+		offered: ["16:9", "9:16", "1:1"].map((aspect_ratio) => ({ aspect_ratio })),
+		held: [],
+	});
+	const composer = videoQueueRows.find((entry) => entry.key.model === model);
+	if (!composer) throw new Error(model);
+	expect(createDerivedVideoDraft(composer).options).toEqual({ aspect_ratio: "16:9", duration: 5 });
+	expect(projection.rows.filter((entry) => entry.key.model === model)).toEqual([built]);
+	for (const op of source.operations.filter((op) => op !== "text-to-video")) {
+		expect(frameCells(source, op)).toEqual({ fields: [], cells: [{ cell: {}, aliases: {} }] });
+	}
+});
+
+test("Kling 2.5 Turbo Pro text requires both reviewed schemas, both Poyo.ai pages and Kling's guide", () => {
+	const model = "kling-2.5-turbo-pro";
+	const source = row(model);
+	const text = "text-to-video";
+	const { input, spec } = pinned.models[model];
+	for (const url of [
+		"https://poyo.ai/models/kling-2-5-turbo-pro/llms.txt",
+		"https://docs.poyo.ai/api-manual/video-series/kling-2-5-turbo-pro.md",
+		"https://kling.ai/document-api/api/video/2-5-turbo/text-to-video.md",
+	]) {
+		const pages = { ...pinned.pages };
+		pages[url] = { ...pages[url], sha256: "stale" };
+		expect(typeof queueRow(derive(model, { pages }), text)).toBe("string");
+		expect(typeof queueRow(source, text, { pages: guidePages.filter((p) => p.url !== url) })).toBe(
+			"string",
+		);
+	}
+	for (const stale of [
+		{ ...source, catalog: "stale" },
+		{ ...source, rest: "stale" },
+		{ ...source, spec: "/wrong.json" },
+		derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }),
+		derive(model, {
+			schemas: { ...pinned.schemas, [input]: { ...pinned.schemas[input], title: "changed" } },
+		}),
+		...["catalog", "rest"].map((side) =>
+			derive(model, {
+				rules: pinned.rules.filter((rule) => rule.model !== model || rule.source !== side),
+			}),
+		),
+		// Even a substring present on both pages cannot replace the reviewed description.
+		derive(model, {
+			rules: pinned.rules.map((rule) =>
+				rule.model === model ? { ...rule, quote: "Optional" } : rule,
+			),
+		}),
+	])
+		expect(typeof queueRow(stale, text)).toBe("string");
+	const bounds = frameBounds.map((bound) =>
+		bound.model === model ? { ...bound, ratios: ["16:9"] } : bound,
+	);
+	expect(typeof queueRow(source, text, { records: { bounds } })).toBe("string");
+});
 
 test("Seedance 2.6 text requires both schemas, the manual and the 720p grid", () => {
 	const model = "seedance-2.6";

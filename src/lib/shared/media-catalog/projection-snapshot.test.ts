@@ -45,16 +45,16 @@ test("the video composer rows keep today's values and property order", () => {
 	// Seedance 2 Standard text adds both Auto tiers while retaining the fixed fallback.
 	// Runway Gen-4.5 gains one reference row. Its text row is unchanged.
 	const { publishedAt } = videoProjection;
-	// Kling 3.0 Standard pairs alone offer named subjects. Without that flag every row is unchanged.
+	// Kling 3.0 Standard pairs alone offer named subjects.
 	const withSubjects = videoQueueRows.filter((row) => row.subjects);
 	expect(withSubjects.map(({ key }) => `${key.model} ${key.operation}`)).toEqual([
 		"kling-3.0/standard first-and-last-frame-to-video",
 	]);
 	const rows = videoQueueRows.map(({ subjects: _subjects, ...row }) => row);
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows })).toBe(
-		"3be918b4efc0a7417db9b74f16fcc12f24f2c32d6c7095a2a7a694a7ad654038",
+		"f75aef78bbc23aadfa045e3aa880059b1991ce1c8e5111d603d1aed4287ecb75",
 	);
-	expect(order(rows)).toBe("a7503102c5764a8e722dba11842ae7f2df1fb2a6a76457d1c2190dda38960957");
+	expect(order(rows)).toBe("415eab9e30a2176865810b9ae36383c12edb68ca7f2c43e47b05c8c5144f12c4");
 	const added = [
 		"runway-gen-4.5 reference-to-video",
 		"seedance-2.6 text-to-video",
@@ -106,9 +106,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"15bbb901a5eeb5b2463d3b1c8b54733c28e1ac55cf3d1ead02af5604a4fe8a60",
+		"fb1d98c3bd230a36d74c49d87521749b369946bfa907bc1f5b83a06dada47898",
 	);
-	expect(order(kept)).toBe("b12efea0cc14d024239254fafab3d5d63713cafbaddb5301cc22db623a26dc11");
+	expect(order(kept)).toBe("599eb49b89e5ad8880393329adc4adca0373ce8aa93c60261cc2667a8cb3128e");
 });
 
 test("the image queue rows keep today's values and property order", () => {

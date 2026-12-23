@@ -139,3 +139,32 @@ test("Hailuo 2.3 binds the full OpenAPI pin for both modes and Leonardo only for
 		"conflicting Review pins",
 	);
 });
+
+test("Kling 2.5 text binds all four documents without extending the frame manuals", () => {
+	const model = "kling-2.5-turbo-pro";
+	const key = {
+		provider: "poyo",
+		model,
+		route: "POST /api/generate/submit",
+		operation: "text-to-video",
+	} as const;
+	const spec = {
+		path: "/api-manual/video-series/kling-2-5-turbo-pro.json",
+		sha256: "c2cd9e105222d9d51c438a681475f09fd521e5b76349d7fab939c4dd1975b203",
+	};
+	const pins = reviewManuals([model], pages, [spec]);
+	const manual = "aeb0358f00a6833827deb10b66a26f8be548fbc957aa44eb1f0c5fd37474320c";
+	expect(reviewManualTerms(key, pins)).toEqual([
+		manual,
+		spec.sha256,
+		"32a8d04237fc448a0664a2adf879772c19c90ee870d22af89cd7eed6c78c96ca",
+		"240b2d2e773dba8f1a6b7da51a1ca98ecfa89e854f76e19fbc08de3d1cbd04f2",
+	]);
+	expect(reviewManualProblem(key, pins)).toBeNull();
+	expect(reviewManualTerms({ ...key, operation: "first-frame-to-video" }, pins)).toEqual([manual]);
+	expect(reviewManualTerms(key, reviewManuals([model], pages))).toEqual([]);
+	expect(reviewManualProblem(key, reviewManuals([model], pages))).toContain("Kling 2.5");
+	expect(() => reviewManuals([model], pages, [spec, { ...spec, sha256: "different" }])).toThrow(
+		"conflicting Review pins",
+	);
+});

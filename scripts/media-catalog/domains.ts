@@ -15,6 +15,11 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import {
+	kling25Default,
+	kling25Input,
+	kling25Text,
+} from "../../src/lib/server/providers/poyo/catalog/video/kling25";
 import type { VerifiedTiers } from "../../src/lib/shared/media-catalog/largest-output";
 import { happyWanInputs, isPoyoHappyWan } from "../../src/lib/shared/media-catalog/poyo-happywan";
 import { bindsTarget, type ReviewedRule } from "../../src/lib/shared/media-catalog/schema";
@@ -24,6 +29,25 @@ import pageReviews from "./sources/page-reviews.json";
 const pageDigests = new Map(pageReviews.pages.map((page) => [page.url, page.sha256]));
 
 export function operationOptions(row: DerivedRow, operation: string) {
+	if (
+		row.model === kling25Text.model &&
+		operation === kling25Text.operation &&
+		row.route === kling25Text.route &&
+		row.catalog === kling25Input &&
+		row.rest === kling25Input &&
+		!row.pending.length &&
+		!row.operationPending?.[operation]
+	)
+		return row.options.map((option): DerivedOption => {
+			if (option.field !== "aspect_ratio") return option;
+			const { gap: _gap, ...ratio } = option;
+			return {
+				...ratio,
+				kind: "rule",
+				domain: narrowedDomain(row, option, operation),
+				preselect: kling25Default,
+			};
+		});
 	// The mask forces automatic sizing. Listed sizes narrow through the value overrides.
 	if (
 		operation === ideogramMaskEvidence.operation &&
