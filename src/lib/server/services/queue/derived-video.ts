@@ -571,7 +571,11 @@ export async function createDerivedVideoQueue(
 				const pricing = await feeds(now());
 				const until = await nextProviderStart(tx, provider, "submit", now());
 				const protectedInput = isPoyoInput(row.key);
-				const liveSigner = shared || protectedInput ? await availableReviewSignerIn(tx) : sign;
+				// A proof sealed with a lost or replaced key could never be checked, so its paid result would
+				// be withheld. Read the key again before anything is sent.
+				const signedMedia = signsMedia(row.key);
+				const sealsInput = shared || protectedInput || signedMedia;
+				const liveSigner = sealsInput ? await availableReviewSignerIn(tx) : sign;
 				const time = now();
 				const evidence = accessAt(snapshot, time);
 				const revision = videoAccessRevision(evidence);
@@ -623,7 +627,7 @@ export async function createDerivedVideoQueue(
 				if (until > time) return { error: "cooldown" as const, until };
 				if (
 					!liveSigner ||
-					((shared || protectedInput) &&
+					(sealsInput &&
 						signature(id, reviewed, owner, live, liveSigner) !==
 							signature(id, reviewed, owner, live))
 				)
@@ -741,9 +745,9 @@ export async function createDerivedVideoQueue(
 							)
 						: protectedInput && resolved.provider === "poyo"
 							? poyoBinding(liveSigner, id, contract, binding, resolved.inputUrls)
-							: resolved.provider === "toapis" && signsMedia(row.key)
+							: signedMedia && resolved.provider === "toapis"
 								? mediaBinding(
-										sign,
+										liveSigner,
 										{ id, ...row.key, business_id: business, contract, save_seconds: save },
 										binding,
 										resolved.body,

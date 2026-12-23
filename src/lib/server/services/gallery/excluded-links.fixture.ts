@@ -72,6 +72,8 @@ const exclusionWrites = {
 export async function guardedJob(
 	name: GuardedOperation,
 	backoff: readonly [number, number] = [0, 0],
+	/** A change between Review and Queue. A refused claim then throws what it left behind. */
+	beforeClaim?: string,
 ) {
 	const key = guardedOperations[name];
 	let now = Date.parse(poyo.confirmedAt);
@@ -209,8 +211,15 @@ export async function guardedJob(
 		},
 		"submit",
 	);
+	if (beforeClaim) await installation.use((db) => db.run(sql.raw(beforeClaim)));
 	const claim = click && (await queue.submit("owner", click));
-	if (!claim || !("jobId" in claim)) throw new Error(JSON.stringify(claim));
+	if (!claim || !("jobId" in claim)) {
+		const jobs = (await runtime.jobs.list()).length;
+		await closeRuntime();
+		await installation.close();
+		await rm(directory, { recursive: true, force: true });
+		throw new Error(JSON.stringify({ ...claim, posts: posts.length, jobs }));
+	}
 	const id = claim.jobId;
 
 	const keyPath = join(directory, providerKeyFilename);

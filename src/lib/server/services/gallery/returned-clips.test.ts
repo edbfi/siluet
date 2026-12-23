@@ -20,6 +20,8 @@ const returned = {
 	message:
 		"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.",
 } as const;
+const uncheckable =
+	"Siluet can no longer check this job’s links against your inputs, so it can’t save this video. Check provider history.";
 
 describe.each([...clipOperations])("%s", (operation) => {
 	const sent = clipInputs[operation][1];
@@ -209,6 +211,68 @@ describe.each([...clipOperations])("%s", (operation) => {
 		const { library, message } = await job.state();
 		expect(library).toBe("failed");
 		expect(message).not.toBe(returned.message);
+	});
+
+	test.each([
+		["lost", "DELETE FROM image_review_key"],
+		["damaged", "UPDATE image_review_key SET secret='damaged'"],
+		["replaced", "UPDATE image_review_key SET secret=lower(hex(randomblob(32)))"],
+	])(
+		"a signing key %s after Review refuses the claim before anything is sent",
+		async (_, change) => {
+			await expect(guardedJob(operation, [0, 0], change)).rejects.toThrow(
+				'{"error":"invalid","posts":0,"jobs":0}',
+			);
+		},
+	);
+
+	test("cleanup at expiry keeps a job closed only if it held an exclusion", async () => {
+		for (const excluded of [true, false]) {
+			await using job = await guardedJob(operation);
+			job.serve({ url: result, fallback_url: backup }, (url) =>
+				excluded && url === backup ? redirect(renewed) : gone(),
+			);
+			await job.refresh();
+			expect(await job.state()).toMatchObject({ library: "failed", retryable: true });
+			await job.sweep();
+			expect(await job.windows()).toBe(0);
+			await job.restart();
+			job.serve({ url: other }, mp4);
+			await job.refresh();
+			expect(await job.retry()).toBe(!excluded);
+			expect(job.transfers).toEqual(excluded ? [] : [other]);
+			expect(await job.state()).toMatchObject(
+				excluded
+					? { library: "failed", retryable: false, message: uncheckable }
+					: { library: "saved" },
+			);
+		}
+	});
+
+	test.each([
+		["the next try", false],
+		["the cleanup after expiry", true],
+	])("an exclusion that cannot be stored is closed by %s", async (_, expired) => {
+		await using job = await guardedJob(operation, [60_000, 60_000]);
+		job.serve({ url: result }, async () => {
+			await job.refuseWrites();
+			return redirect(renewed);
+		});
+		await job.refresh();
+		expect(job.transfers).toEqual([result]);
+		expect(await job.shown()).toBeNull();
+		await job.allowWrites();
+		if (expired) await job.sweep();
+		job.serve({ url: result }, mp4);
+		await job.nextTry();
+		await job.restart();
+		await job.refresh();
+		expect(await job.retry()).toBe(false);
+		expect(await job.shown()).toBeNull();
+		expect(job.transfers).toEqual([]);
+		expect((await job.row())?.link_expires_at === 0 || !expired).toBe(true);
+		expect((await job.state()).retryable).toBe(false);
+		expect(await job.saved()).toBe(false);
 	});
 
 	test("the claim keeps its contract and stores no address", async () => {
