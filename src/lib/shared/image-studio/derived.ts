@@ -365,7 +365,7 @@ function referencesOf(
 }
 
 /** Why one field's value is refused, or null. */
-function fieldError(field: QueueField, value: unknown) {
+function fieldError(row: ComposerRow, field: QueueField, value: unknown) {
 	const label = fieldLabel(field.wire);
 	if (field.kind === "enum" && (field.custom || field.ratio)) {
 		if (field.values?.some((offered) => offered === value)) return null;
@@ -375,10 +375,13 @@ function fieldError(field: QueueField, value: unknown) {
 				? `Choose a listed ${label}, or type W:H with whole numbers from 1 to ${field.ratio.maxComponent}, at most ${field.ratio.maxAspect}:1.`
 				: null;
 		// A custom WIDTHxHEIGHT is offered only on a field whose custom range is qualified.
-		if (field.custom && canonicalSize(value))
-			return customSizeError(field.custom, value)
-				? `Use a listed ${label} or a WIDTHxHEIGHT within this model's documented range.`
-				: null;
+		if (field.custom && canonicalSize(value)) {
+			if (!customSizeError(field.custom, value)) return null;
+			const { maxSide, maxPixels } = field.custom;
+			if (row.key.provider === "toapis" && row.key.model === "muse-image-2" && maxSide && maxPixels)
+				return `Siluet accepts up to ${grouped(maxSide)} pixels per edge and ${grouped(maxPixels)} pixels in total.`;
+			return `Use a listed ${label} or a WIDTHxHEIGHT within this model's documented range.`;
+		}
 		return `Choose a listed ${label}, or type WIDTHxHEIGHT as two whole numbers.`;
 	}
 
@@ -497,7 +500,7 @@ export function checkImageFields(
 		}
 		if (field.kind === "free-text" && field.optional && typeof value === "string" && !value.trim())
 			continue;
-		const error = fieldError(field, value);
+		const error = fieldError(row, field, value);
 		if (error) errors[field.wire] = error;
 		else chosen[field.wire] = value as Json;
 	}
@@ -515,7 +518,7 @@ export function checkImageFields(
 	// custom here, so its own error is the draft's only one (G10a D15, final revision 1).
 	for (const field of missing)
 		if (!leftOut(row, options, field.wire))
-			errors[field.wire] = fieldError(field, undefined) as string;
+			errors[field.wire] = fieldError(row, field, undefined) as string;
 	for (const combination of row.combinations) {
 		if (!combinationApplies(combination, chosen)) continue;
 		for (const [wire, values] of Object.entries(combination.refuses))

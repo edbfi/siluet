@@ -3,6 +3,7 @@ import { isLocalizedKey } from "#lib/shared/image-studio/references.ts";
 import type { ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
+import { musePixelTier } from "#lib/shared/media-catalog/muse.ts";
 import { zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { seedreamSearchWire } from "#lib/shared/media-catalog/seedream-search.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
@@ -72,7 +73,9 @@ export function hasDisclosure(
 	)
 		return false;
 	if (
-		(bound?.priceConsent || search) &&
+		(bound?.priceConsent ||
+			search ||
+			(muse && "size" in input.draft.options && musePixelTier(input.draft.options.size))) &&
 		(terms.quote?.status !== "unknown" ||
 			(search && (terms.quote.advertisedUnitRate || terms.quote.advertisedSecondRate)))
 	)

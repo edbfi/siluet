@@ -242,13 +242,16 @@ export function optionObligations(
 				reason: undocumentedTiers.reason,
 				question: undocumentedTiers.question,
 			});
-		// A custom range the composer offers is covered with the listed values.
+		// A bounded offer covers its range alongside the presets. An unknown remainder stays held.
 		const customOffered = !!choice && "values" in choice && choice.custom === true;
-		if (option.custom && !customOffered) {
+		if (option.custom && (!customOffered || option.custom.state === "unknown")) {
 			const { state, reason, question, envelope: whole } = option.custom;
 			items.push({
 				...base,
-				values: "custom sizes",
+				values:
+					customOffered && option.custom.range
+						? "custom sizes beyond Gallery limits"
+						: "custom sizes",
 				state,
 				reason,
 				...(question !== undefined && { question }),

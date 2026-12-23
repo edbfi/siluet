@@ -3054,8 +3054,12 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		]);
 	});
 
-	test("Only exact pixels hold Muse Image 2 under C", () => {
+	test("Muse Image 2 keeps pixels outside Gallery’s bounds under C", () => {
 		const model = "muse-image-2";
+		expect(ofToapis(model, "size").filter((item) => item.state === "unknown")).toMatchObject([
+			{ values: "custom sizes beyond Gallery limits", question: 11 },
+			{ values: "custom sizes beyond Gallery limits", question: 11 },
+		]);
 		const holds = (report: typeof result) =>
 			report.tag
 				.filter(({ key }) => key?.provider === "toapis" && key.model === model)

@@ -184,7 +184,7 @@ const fieldRules = toapisAdmittedPages.flatMap((page) =>
 				},
 			];
 		}
-		const range = field.custom && "range" in field.custom ? field.custom.range : undefined;
+		const range = field.custom?.range;
 		const ratio = field.customRatio;
 		if (!range && !ratio) return [];
 		const values = (field.values ?? []) as readonly (string | number)[];
@@ -207,7 +207,7 @@ const fieldRules = toapisAdmittedPages.flatMap((page) =>
 					values.includes(value as string) || custom(value)
 						? null
 						: range
-							? "is neither a listed value nor a WIDTHxHEIGHT within the page's range"
+							? "is neither a listed value nor a WIDTHxHEIGHT within the offered range"
 							: "is neither a listed value nor a W:H ratio within the page's range",
 			},
 		];

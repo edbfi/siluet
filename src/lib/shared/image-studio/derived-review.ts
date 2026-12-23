@@ -22,6 +22,7 @@ import {
 	imageReviewRepresentatives,
 	multipleOutputsClass,
 } from "../media-catalog/image-verified";
+import { musePixelTier } from "../media-catalog/muse";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import {
 	type QueueField,
@@ -699,9 +700,10 @@ export function draftWording(
 			: undefined;
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
-	if (guidance.museSizeNote && options.size && options.resolution) {
+	if (guidance.museSizeNote && options.size) {
+		const tier = musePixelTier(options.size) ?? options.resolution;
 		const size = options.size === "auto" ? "Auto" : options.size;
-		priceNotes.push(`Requested size ${size}. Billing tier ${options.resolution}.`);
+		if (tier) priceNotes.push(`Requested size ${size}. Billing tier ${tier}.`);
 		if (options.size === "auto") priceNotes.push(guidance.museSizeNote);
 	}
 	if (guidance.layerNote)

@@ -58,7 +58,7 @@ test.each(["text-to-image", "reference-image-edit", "sequential-image-set"] as c
 	},
 );
 
-function knownQuote(row: ImageQueueRow, draft: DerivedDraft, tier: Record<string, string> = {}) {
+function feedQuote(row: ImageQueueRow, draft: DerivedDraft, tier: Record<string, string> = {}) {
 	const { model } = row.key;
 	const feed = decodeToapisPricingFeed(
 		toapisFeed({
@@ -77,12 +77,16 @@ function knownQuote(row: ImageQueueRow, draft: DerivedDraft, tier: Record<string
 		}),
 	);
 	if (!feed) throw new Error("Invalid ToAPIs feed.");
-	const quote = estimateDerivedPrice(
+	return estimateDerivedPrice(
 		{ toapis: feed },
 		row,
 		derivedPricedInput(buildDerivedFor(row, draft)),
 		Date.parse(feed.observedAt) + 1000,
 	);
+}
+
+function knownQuote(row: ImageQueueRow, draft: DerivedDraft, tier: Record<string, string> = {}) {
+	const quote = feedQuote(row, draft, tier);
 	expect(quote.status).toBe("known");
 	return quote;
 }
@@ -143,6 +147,36 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 			expect(hasDisclosure(input, { ...terms, ...stale }, row, bound)).toBeFalse();
 	},
 );
+
+test("Muse custom billing follows the longer edge and refuses a generic request rate", () => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model: "muse-image-2",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!row) throw Error("Missing Muse Image 2");
+	const draft = createDerivedDraft(row, "Morning mist");
+	const known = knownQuote(row, draft);
+	const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
+	for (const [size, tier] of [
+		["1536x900", "1K"],
+		["900x1536", "1K"],
+		["1537x900", "2K"],
+		["900x1537", "2K"],
+	]) {
+		draft.options = { size };
+		const bound = derivedWording(row, draft.options);
+		const quote = feedQuote(row, draft);
+		expect(quote.status).toBe("unknown");
+		expect(bound.priceNotes).toContain(`Requested size ${size}. Billing tier ${tier}.`);
+		const terms = { token: "review", quote, requiresConsent: true, wording: bound };
+		expect(hasDisclosure(input, terms, row, bound)).toBeTrue();
+		expect(
+			hasDisclosure(input, { ...terms, quote: known, requiresConsent: false }, row, bound),
+		).toBeFalse();
+	}
+});
 
 test("a Gemini Review cannot authorize a different format, omitted quality or older evidence", () => {
 	const row = queueRowFor({

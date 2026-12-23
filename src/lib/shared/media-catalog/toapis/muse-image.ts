@@ -1,3 +1,4 @@
+import { galleryImageLimits } from "../../gallery/limits";
 import { museImage2Max } from "../muse";
 import type { AdmittedPage, ToapisPage } from "./descriptor";
 
@@ -124,6 +125,7 @@ export const museImage2Page: AdmittedPage = {
 			values: ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
 			default: "1:1",
 			custom: {
+				range: { maxSide: galleryImageLimits.edge, maxPixels: galleryImageLimits.pixels },
 				gap: {
 					state: "unknown",
 					reason: "explicit pixel sizes have no documented range",
@@ -144,7 +146,18 @@ export const museImage2Page: AdmittedPage = {
 			default: 1,
 		},
 	],
-	combinations: [],
+	// Line 54 permits omission. Use it for every exact size so the dimensions determine billing.
+	combinations: [
+		{
+			when: { size: { custom: true } },
+			refuses: { resolution: [{ any: true }] },
+			quote: {
+				line: 54,
+				quote:
+					"When `size` is an exact pixel dimension (such as `759x645`), `resolution` may be omitted (billed as `1K` when the longer edge is `<= 1536` and `2K` above `1536`). Separate `quality` tiers are not supported.",
+			},
+		},
+	],
 	recorded: [
 		{ wire: "image_size", reason: "alias", quote: resolution },
 		{ wire: "aspect_ratio", reason: "alias", quote: size },
