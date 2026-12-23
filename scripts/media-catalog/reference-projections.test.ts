@@ -154,21 +154,22 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// Seedance 2.5 Flash text offers Auto at both tiers (c0f09ca5… and 1bf7010d… before).
 	// Seedance 2 Fast and Mini text offer it too (8697a1d2… and c946b8c5… before).
 	// All six Seedance 2 frame rows offer Auto at 480p and 720p. Their defaults stay fixed.
+	// C2 adds 480p and 720p Auto only to Seedance 2.5 text.
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"11de9410e8ee006807d58a0b00688378ec0ac7f1fcd029cb7ed95e3ce8656fa8",
+		"17f69d3e03e0bec58608bcf7c51d2e04df1347e861b1670049d24255117e94e2",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"32643c6e31b8777fed8aa5f074715f7b5eccbf9019ed740de61ad88d83c05798",
+		"149fb063ba5109a6ea151641dd74729c49cee38ef7b99231d8b2212633daa346",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"5014ddd46536bcc5adbe542f6e8b962332350dea17889c0b1c97614287c2caf9",
+		"b8687e4dc109c6313841c09fc29a146dde41d9fb9f576bd869784468338da7aa",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"925e1da8d3a809546a10be078c71ba6ca6282e01a528efd4a2be1430703a0c05",
+		"31fefba805b53a0e4f75276b2ee33a6e310ace4417b012e1d976aea1e5deb870",
 	);
 	const lifted = [
 		"omni-flash",
@@ -179,10 +180,10 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"c73bb60da6c51a86e246dc1405a712f21c4914fbaccc60e8def5d555c4f8d93e",
+		"bdaebed29970cd150378e972f61278f91de0970e1ae2e9bd10572fb68d4bf809",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"0150794aa65feda036d4f1bf73eea0c3545b3c55a55904aab9ece3c0c1c833bc",
+		"f4aaf1441cfb90c70b7c87ac6ac1f22a46a9b9bfdd0e700b355b7066ba97ff9d",
 	);
 });
 
