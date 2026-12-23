@@ -73,7 +73,7 @@ import {
 import { h3DeliveryContract, h3Disclosures, productionH3Contract } from "./contracts/h3-delivery";
 import { acceptedMediaClick, mediaBinding, signsMedia } from "./contracts/media-input";
 import { hasOriginalClaim, originalBinding, originalClaim } from "./contracts/original-claim";
-import { claimSigner, sealsInput, signingKeyRefusal } from "./contracts/sealed-input";
+import { claimSigner, sealsInput } from "./contracts/sealed-input";
 import { authenticH3Claim, authenticH3TrialReplay } from "./contracts/single-claim";
 import { videoDispatchProof } from "./contracts/video-dispatch";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
@@ -428,7 +428,7 @@ export async function createVideoQueue(
 							!!termsNow.original || sealsInput(input.operation.key),
 							(signer) => signature(id, reviewed, owner, input, signer),
 						);
-						if (!currentSigner) return signingKeyRefusal;
+						if (typeof currentSigner !== "function") return currentSigner;
 						const send = target(input, business);
 						if (!send) return invalid;
 						// No blocker means the operation has a valid Save limit; the job keeps it.

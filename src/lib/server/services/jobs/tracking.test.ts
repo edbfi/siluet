@@ -195,6 +195,30 @@ describe.each([
 		expect(posts).toEqual([]);
 	});
 
+	test.each(["before its dispatch", "during its balance read"])(
+		"a shutdown %s ends the job as interrupted, also after a restart",
+		async (when) => {
+			let closing: Promise<unknown> | undefined;
+			const close = () => {
+				closing ??= tracker?.close();
+			};
+			makeTracking(async (url, init) => {
+				if (init.method !== "POST") close();
+				return read(url, init);
+			});
+			await claim();
+			if (when === "before its dispatch") close();
+			await send();
+			await closing;
+			const interrupted = { state: "rejected", skipped: "interrupted", wallet_open: 0 };
+			expect(await imageJobStore(installation).get(id)).toMatchObject(interrupted);
+			await reopen(read);
+			await tracker?.resume();
+			expect(await imageJobStore(installation).get(id)).toMatchObject(interrupted);
+			expect(posts).toEqual([]);
+		},
+	);
+
 	test("a second dispatch that fails leaves the first one its open request and its task", async () => {
 		const use = installation.use;
 		let fail = false;
@@ -250,6 +274,16 @@ describe.each([
 			skipped: null,
 		});
 	});
+});
+
+test("a dispatch that may not start leaves the job as it is", async () => {
+	makeTracking(async () => {
+		throw new Error("Unexpected request");
+	});
+	await insert("job", "poyo");
+	const before = await imageJobStore(installation).get("job");
+	await dispatch("toapis");
+	expect(await imageJobStore(installation).get("job")).toEqual(before);
 });
 
 test("lookup stores the recovered task's links independently of a failed video preview", async () => {

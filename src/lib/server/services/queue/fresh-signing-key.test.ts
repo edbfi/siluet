@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { DerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { guardedJob, type VideoKey } from "../gallery/excluded-links.fixture";
-import { signingKeyRefusal } from "./contracts/sealed-input";
+import { signingKeyRefusals } from "./contracts/sealed-input";
 import { queueResponse } from "./draft-http";
 
 const toapis = (model: string, ...operations: string[]) =>
@@ -17,7 +17,7 @@ const poyo = (model: string, operation: string) =>
 const start = "first-frame-to-video";
 const images = "image-reference-to-video";
 
-/** Every operation people can queue by link whose claim seals something. */
+/** Representatives of each family whose claim seals something, not every such operation. */
 const sealed = [
 	...toapis("wan2.6", start, "text-to-video"),
 	...toapis("seedance-2-ext", images),
@@ -64,9 +64,9 @@ const named: Case[] = [
 describe.each(named)("%s", (_, key, extra) => {
 	test.each(signingKeyChanges)(
 		"a signing key %s since Review refuses the claim before anything is sent",
-		async (_, beforeClaim) => {
+		async (_, beforeClaim, refusal) => {
 			await expect(guardedJob(key, [0, 0], { beforeClaim }, extra)).rejects.toThrow(
-				/^\{"error":"signing-key",.*"posts":0,"jobs":0\}$/,
+				JSON.stringify({ ...signingKeyRefusals[refusal], posts: 0, jobs: 0 }),
 			);
 		},
 	);
@@ -102,12 +102,20 @@ describe.each(named)("%s", (_, key, extra) => {
 	});
 });
 
-test("the page gets the refusal with its sentence as a temporary failure", async () => {
-	const response = queueResponse(signingKeyRefusal);
-	expect(response.status).toBe(503);
-	expect(await response.json()).toEqual({
-		error: "signing-key",
-		refused:
-			"Nothing was sent. Siluet’s signing key changed or cannot be read. Restart Siluet, then review the request again.",
-	});
-});
+test.each([
+	[
+		"replaced",
+		"Nothing was sent. Siluet’s signing key changed. Restart Siluet, then review the request again.",
+	],
+	[
+		"unreadable",
+		"Nothing was sent. Siluet’s signing key cannot be read. Restore the installation backup before you restart Siluet.",
+	],
+] as const)(
+	"a %s key reaches the page with its sentence, as a temporary failure",
+	async (why, refused) => {
+		const response = queueResponse(signingKeyRefusals[why]);
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({ error: "signing-key", refused });
+	},
+);

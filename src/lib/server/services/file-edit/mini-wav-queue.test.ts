@@ -26,6 +26,7 @@ import { createStreamedWavPreparation } from "../media-cleanup/wav-preparation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
+import { signingKeyRefusals } from "../queue/contracts/sealed-input";
 import { derivedVideoWording } from "../queue/derived-video/review";
 import { fileDispatcher } from "./dispatch";
 import { createDraftBatches } from "./draft-batches";
@@ -883,13 +884,13 @@ test("a business ID changed just before the handoff is never signed or sent", as
 
 test.each(signingKeyChanges)(
 	"a signing key %s since Review refuses a local WAV before its upload",
-	async (_, change) => {
+	async (_, change, refusal) => {
 		const queue = await fixture.openQueue();
 		const { click } = await reviewFor(queue, await fixture.stage());
 		await fixture.db.use((db) => db.run(sql.raw(change)));
-		expect(await queue.submit(scope, request(click, "submit"))).toMatchObject({
-			error: "signing-key",
-		});
+		expect(await queue.submit(scope, request(click, "submit"))).toEqual(
+			signingKeyRefusals[refusal],
+		);
 		await expectNoJobOrTransfer();
 	},
 );

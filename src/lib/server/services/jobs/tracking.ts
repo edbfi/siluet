@@ -758,11 +758,11 @@ export function createJobTracking(
 		else await afterBalance(job);
 	}
 	/**
-	 * Settle an error before the POST as a known interruption, because recovery would call the job
-	 * uncertain although nothing was sent. `reserved` is called once this dispatch holds the job, with
-	 * its start, and `sent` just before the POST. Another dispatch of the same job may be sending, so
-	 * settle only a job that this one holds or that nobody has started. The offline trials record
-	 * their sends themselves.
+	 * Settle an error or a shutdown before the POST as a known interruption, because recovery would
+	 * call the job uncertain although nothing was sent. `reserved` is called once this dispatch holds
+	 * the job, with its start, and `sent` just before the POST. Another dispatch of the same job may be
+	 * sending, so settle only a job that this one holds or that nobody has started. A dispatch that is
+	 * not allowed to start leaves the job as it is. The offline trials record their sends themselves.
 	 */
 	async function untilSent<T>(
 		id: string,
@@ -770,8 +770,9 @@ export function createJobTracking(
 		started: number | null = null,
 	) {
 		let unsent = true;
+		let failed = true;
 		try {
-			return await run(
+			const result = await run(
 				() => {
 					unsent = false;
 				},
@@ -779,15 +780,16 @@ export function createJobTracking(
 					started = at;
 				},
 			);
-		} catch (error) {
+			failed = false;
+			return result;
+		} finally {
 			const skip = (tx: InstallationTransaction) =>
 				skipImageSend(tx, id, "interrupted", now(), null, started);
 			// If this write fails too, recovery treats the job as uncertain.
-			if (unsent)
+			if (unsent && (failed || closed))
 				await installation
 					.use((db) => db.transaction(skip, { behavior: "immediate" }))
 					.catch(() => {});
-			throw error;
 		}
 	}
 

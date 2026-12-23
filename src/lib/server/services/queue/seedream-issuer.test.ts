@@ -15,6 +15,7 @@ import {
 	permitsCapture,
 	permitsProductionSeedream,
 } from "./contracts/original-claim";
+import { signingKeyRefusals } from "./contracts/sealed-input";
 import { qualifiedSeedream, seedreamCapture } from "./contracts/seedream-delivery";
 import { parseQueueRequest } from "./request";
 import { reviewSigner } from "./review-signature";
@@ -389,14 +390,10 @@ test.each(["intact", "credential", "balance"])(
 
 test.each(signingKeyChanges)(
 	"a signing key %s since Review refuses the claim without a job",
-	async (_, change) => {
+	async (_, change, refusal) => {
 		const { submit } = await ticket();
 		await db.use((tx) => tx.run(change));
-		expect(await submit()).toEqual({
-			error: "signing-key",
-			refused:
-				"Nothing was sent. Siluet’s signing key changed or cannot be read. Restart Siluet, then review the request again.",
-		});
+		expect(await submit()).toEqual(signingKeyRefusals[refusal]);
 		expect(await imageJobStore(db).list()).toEqual([]);
 		expect(calls).toEqual([]);
 	},

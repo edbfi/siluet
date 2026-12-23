@@ -49,7 +49,7 @@ import {
 	originalLayerBinding,
 	originalSetBinding,
 } from "./contracts/original-claim";
-import { claimSigner, type Sign, signingKeyRefusal } from "./contracts/sealed-input";
+import { claimSigner, type Sign } from "./contracts/sealed-input";
 import { authenticTrialReplay } from "./contracts/single-claim";
 import {
 	type DerivedLiveRequest,
@@ -377,7 +377,7 @@ export async function createSubmissionQueue(
 				const signer = await claimSigner(tx, digest, !!reviewed.original, (sign) =>
 					bindWith(sign).derivedSignature(id, terms, owner, live),
 				);
-				if (!signer) return signingKeyRefusal;
+				if (typeof signer !== "function") return signer;
 				const storedBinding = reviewed.original
 					? positioned
 						? originalLayerBinding(binding)
@@ -581,7 +581,7 @@ export async function createSubmissionQueue(
 					const current = await claimSigner(tx, digest, !!reviewed.original, (sign) =>
 						bindWith(sign).signature(id, terms, owner, live),
 					);
-					if (!current) return signingKeyRefusal;
+					if (typeof current !== "function") return current;
 					signer = current;
 					// A Poyo.ai image job recovers from its stored contract; ToAPIs keeps the shipped path.
 					const storedBinding = reviewed.original ? originalBinding(binding) : binding;

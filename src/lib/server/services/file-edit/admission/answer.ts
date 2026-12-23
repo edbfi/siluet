@@ -1,4 +1,4 @@
-import type { signingKeyRefusal } from "../../queue/contracts/sealed-input";
+import type { SigningKeyRefusal } from "../../queue/contracts/sealed-input";
 import type { changed } from "../acceptance";
 import type { shapeRefusal, uploadRefusal } from "../image/references";
 import type { sizeRefusal } from "../staged-files";
@@ -25,7 +25,7 @@ export type Answer =
 	| typeof dispatchFull
 	| typeof closing
 	| typeof unavailable
-	| typeof signingKeyRefusal
+	| SigningKeyRefusal
 	| ReturnType<typeof stale>
 	| { error: "cooldown"; until: number }
 	| NonNullable<ReturnType<typeof uploadRefusal>>

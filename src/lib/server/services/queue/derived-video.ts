@@ -17,7 +17,7 @@ import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
 import { acceptedMediaClick, mediaBinding, signsMedia } from "./contracts/media-input";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
-import { claimSigner, sealsInput, signingKeyRefusal } from "./contracts/sealed-input";
+import { claimSigner, sealsInput } from "./contracts/sealed-input";
 import { seedanceGenerationV6, seedanceStamp } from "./contracts/seedance-generation-v6";
 import {
 	matchesSharedBinding,
@@ -636,7 +636,7 @@ export async function createDerivedVideoQueue(
 					shared || c2 || sealsInput(row.key),
 					(signer) => signature(id, reviewed, owner, live, signer),
 				);
-				if (!liveSigner) return signingKeyRefusal;
+				if (typeof liveSigner !== "function") return liveSigner;
 				const save = row.save?.seconds ?? null;
 				// Counted by role, in the order the links are sent.
 				const mixed =

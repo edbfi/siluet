@@ -26,17 +26,22 @@ export const jobSealsInput = ({ provider, model, operation }: JobKey) =>
 		route: provider === "poyo" ? "POST /api/generate/submit" : "POST /v1/videos/generations",
 	});
 
-/** The server's own sentence, because a new Review alone would be refused again. */
-export const signingKeyRefusal = {
-	error: "signing-key",
-	refused:
-		"Nothing was sent. Siluet’s signing key changed or cannot be read. Restart Siluet, then review the request again.",
-} as const;
+const refusal = (refused: string) =>
+	({ error: "signing-key", refused: `Nothing was sent. Siluet’s signing key ${refused}` }) as const;
+/**
+ * The server's own sentences, because a new Review alone would be refused again. Siluet starts with
+ * a replaced key, but not with one that is lost or damaged.
+ */
+export const signingKeyRefusals = {
+	replaced: refusal("changed. Restart Siluet, then review the request again."),
+	unreadable: refusal("cannot be read. Restore the installation backup before you restart Siluet."),
+};
+export type SigningKeyRefusal = ReturnType<typeof refusal>;
 
 /**
  * The signer for a new claim. Siluet reads the signing key once at startup, but every later check
  * reads it again. A seal made with a key that has since been lost, damaged or replaced could never be
- * checked, and the paid result would be withheld. Such a claim gets no signer and must be refused
+ * checked, and the paid result would be withheld. Such a claim gets the refusal instead of a signer,
  * before anything is sent. `reviewed` signs the accepted Review.
  */
 export async function claimSigner(
@@ -44,10 +49,11 @@ export async function claimSigner(
 	started: Sign,
 	seals: boolean,
 	reviewed: (sign: Sign) => string,
-) {
+): Promise<Sign | SigningKeyRefusal> {
 	if (!seals) return started;
 	const current = await availableReviewSignerIn(tx);
-	return current && reviewed(current) === reviewed(started) ? current : undefined;
+	if (!current) return signingKeyRefusals.unreadable;
+	return reviewed(current) === reviewed(started) ? current : signingKeyRefusals.replaced;
 }
 
 /**

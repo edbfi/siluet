@@ -179,6 +179,23 @@ test("an error before a batch request is sent leaves it unsent, also after a res
 	}
 });
 
+test("a shutdown during a batch's balance read leaves every request unsent", async () => {
+	const posts: string[] = [];
+	let closing: Promise<unknown> | undefined;
+	read = async (url, init) => {
+		if (init.method === "POST") posts.push(url);
+		else closing ??= jobs.close();
+		return balance();
+	};
+	const queue = await runtime();
+	await queue.submit("owner", await review(queue, "poyo", 2, 0, false));
+	await Promise.all(dispatched);
+	await closing;
+	await runtime();
+	expect((await history()).counts).toMatchObject({ unsent: 2, uncertain: 0, pending: 0 });
+	expect(posts).toEqual([]);
+});
+
 test("an interrupted batch dispatch keeps its console line and records the job", async () => {
 	const recorded: RecordInput[] = [];
 	const error = spyOn(console, "error").mockImplementation(() => {});

@@ -18,7 +18,7 @@ import { signingKeyChanges } from "../../db/review-signature.fixture";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { poyoLayerContractDigest } from "../../providers/poyo/layer-admission";
 import { createJobTracking, type DeliveryHandoff } from "../jobs/tracking";
-import { signingKeyRefusal } from "../queue/contracts/sealed-input";
+import { signingKeyRefusals } from "../queue/contracts/sealed-input";
 import { parseDerivedRequest } from "../queue/derived";
 import { reviewSigner } from "../queue/review-signature";
 import { createSubmissionQueue, type DerivedQueueOptions } from "../queue/submission";
@@ -149,10 +149,10 @@ test("a guarded linked Layerize Review signs a maximum, preserves price consent 
 
 test.each(signingKeyChanges)(
 	"a signing key %s since Review refuses a guarded layer request without a job",
-	async (_, change) => {
+	async (_, change, refusal) => {
 		const { queue, click } = await ticket();
 		await db.use((tx) => tx.run(change));
-		expect(await queue.submit("owner", click)).toEqual(signingKeyRefusal);
+		expect(await queue.submit("owner", click)).toEqual(signingKeyRefusals[refusal]);
 		expect(await imageJobStore(db).list()).toEqual([]);
 		expect(calls).toEqual([]);
 	},

@@ -22,7 +22,6 @@ import type { providerStore } from "../../../db/provider-store";
 import { StageError, type StageMode } from "../../media-staging/stages";
 import type { loadStudioPricingFeeds } from "../../pricing/studio-feeds";
 import type { PromptClaims } from "../../prompts/claims";
-import { signingKeyRefusal } from "../../queue/contracts/sealed-input";
 import { extensionClaim } from "../../queue/contracts/seedance-extension";
 import type { AcceptedComposer, FileScope } from "../draft-review";
 import { shapeRefusal } from "../image/references";
@@ -230,8 +229,8 @@ export function createFileClaim(
 				return false;
 			}
 			const signer = await plan.signer?.(trx);
-			if (plan.signer && !signer) {
-				refused = signingKeyRefusal;
+			if (signer && typeof signer !== "function") {
+				refused = signer;
 				return false;
 			}
 			// The key must still pass the check this model needs: Seedream's for Poyo.ai's
