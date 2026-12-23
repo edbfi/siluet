@@ -138,33 +138,39 @@ test("closing the offline tracker cancels a queued wake and rejects a late hando
 	await using f = await openDelivery();
 	const { claim, controls, lookup, tracker, timers, wakes } = await setup(f);
 	const publish = tracker.committed;
+	let armed = false;
 	tracker.committed = (result) => {
 		publish(result);
+		armed = timers.size === 1;
 		tracker.clear();
 		publish(result);
 	};
 	await claim();
 	controls.time += 5000;
 	await lookup();
+	expect(armed).toBeTrue();
 	expect(wakes).toBeEmpty();
 	expect(timers.size).toBe(0);
 });
 
-test("a copied or crossed observation cannot wake the tracker", async () => {
+test("only the genuine handoff wakes the tracker, even on replay", async () => {
 	await using f = await openDelivery();
-	const { claim, controls, lookup, tracker, timers, wakes, slots } = await setup(f);
+	const { id, claim, controls, lookup, tracker, timers, wakes, slots } = await setup(f);
 	const publish = tracker.committed;
 	tracker.committed = (result) => {
 		publish({ ...result, reply: { ...result.reply } });
 		for (const change of [{ task_id: "other" }, { business_id: "other" }, { model: models[1] }])
 			publish({ ...result, row: { ...result.row, ...change } });
+		expect(timers.size).toBe(0);
+		publish(result);
+		publish(result);
 	};
 	await claim();
 	controls.time += 5000;
 	await lookup();
 	expect(await slots()).toHaveLength(2);
-	expect(timers.size).toBe(0);
-	expect(wakes).toBeEmpty();
+	expect(timers.size).toBe(1);
+	expect(wakes).toEqual([id]);
 });
 
 test.each([

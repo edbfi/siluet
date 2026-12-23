@@ -47,7 +47,7 @@ type Pending = {
 };
 
 // Direct Seedance tests share readiness and expiry only. This cache has
-// no installation, writer, recovery or transport.
+// no installation, writer, recovery or transport. Clearing it is permanent.
 export function seedanceReadiness(
 	enabled: () => boolean,
 	now: () => number,
@@ -88,7 +88,8 @@ export function pairHandoffs(
 		wake,
 		{ installation, readable },
 	);
-	// Closing aborts a transfer, but local cleanup can still record its outcome.
+	// Closing aborts a transfer. Local cleanup can still record the outcome
+	// while the fixture itself remains enabled.
 	return {
 		...tracker,
 		capture: pairCaptures(installation, fixtureEnabled, now, readable, captureStart),
