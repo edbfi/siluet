@@ -7,15 +7,25 @@ EXPECT_PLATFORM="$1" EXPECT_ARCH="$2" bun -e '
     throw new Error("Unexpected qualification runner: " + process.platform + "/" + process.arch);
   }
 '
-bun scripts/gallery/measure-text-frame-verifier.ts
-
-FRAME_BROWSER="$3"
-scratch="$(mktemp -d)"
+scratch="$(mktemp -d /var/tmp/agent.XXXXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
-bun tests/browser/prepare-text-frame-build.ts "$scratch"
-export SILUET_G14C_BUILD="$scratch"
-SILUET_G14C_SAVE_BUDGET=1 bun run --bun test:browser tests/browser/text-frame-save.spec.ts tests/browser/text-frame-refusal.spec.ts --project="$FRAME_BROWSER" --workers=1 --reporter=list --output=test-results/text-frame-save
-SILUET_G14C_DELIVERY=1 bun run --bun test:browser tests/browser/text-frame-delivery.spec.ts --project="$FRAME_BROWSER" --workers=1 --reporter=list --output=test-results/text-frame-delivery
-if [ "$1/$2" = linux/x64 ]; then
-  SILUET_G14C_FALLBACK=1 bun run --bun test:browser tests/browser/text-frame-save.spec.ts --project=firefox --workers=1 --reporter=list --output=test-results/text-frame-fallback
+export TMPDIR="$scratch"
+
+measure_text_frames() {
+  bun scripts/gallery/measure-text-frame-verifier.ts
+  export SILUET_G14C_BUILD="$scratch/$4"
+  mkdir "$SILUET_G14C_BUILD"
+  bun tests/browser/prepare-text-frame-build.ts "$SILUET_G14C_BUILD"
+  SILUET_G14C_SAVE_BUDGET=1 bun run --bun test:browser tests/browser/text-frame-save.spec.ts tests/browser/text-frame-refusal.spec.ts tests/browser/text-frame-auto.spec.ts --project="$3" --workers=1 --reporter=list --output="test-results/$4-save"
+  SILUET_G14C_DELIVERY=1 bun run --bun test:browser tests/browser/text-frame-delivery.spec.ts --project="$3" --workers=1 --reporter=list --output="test-results/$4-delivery"
+  if [ "$1/$2" = linux/x64 ]; then
+    SILUET_G14C_FALLBACK=1 bun run --bun test:browser tests/browser/text-frame-save.spec.ts --project=firefox --workers=1 --reporter=list --output="test-results/$4-fallback"
+  fi
+}
+
+unset SILUET_G14C_AUTO
+measure_text_frames "$1" "$2" "$3" text-frame
+if [ "$1" = linux ]; then
+  export SILUET_G14C_AUTO=1
+  measure_text_frames "$1" "$2" "$3" text-frame-auto
 fi

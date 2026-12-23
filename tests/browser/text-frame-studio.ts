@@ -2,12 +2,10 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { serverPeakBytes } from "../../scripts/gallery/text-frame-measurement";
-import { deriveRows } from "../../scripts/media-catalog/derive";
-import { textFrameCandidate } from "../../scripts/media-catalog/queue-build";
-import type { TextFrameModel } from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { candidateFor } from "../fixtures/video/text-frame-candidate";
 import { type TextFrameScenario, textFrameKey } from "../fixtures/video/text-frame-cases";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
@@ -29,14 +27,6 @@ export function peakEnv(directory: string, env: Record<string, string>) {
 
 export const readPeak = async (directory: string, unit: number) =>
 	serverPeakBytes(await readFile(peakPath(directory), "utf8"), unit);
-
-const rows = deriveRows();
-export function candidateFor(model: TextFrameModel) {
-	const row = rows.find((entry) => entry.model === model);
-	const candidate = row && textFrameCandidate(row);
-	if (!candidate) throw new Error(`Missing exact G14c candidate for ${model}.`);
-	return candidate;
-}
 
 export function clipProvider(path: string) {
 	const task = "poyo_g14c_fixture";
@@ -77,7 +67,7 @@ export function clipProvider(path: string) {
 export async function connectVideo(
 	page: Page,
 	directory: string,
-	provider: ReturnType<typeof clipProvider>,
+	provider: ReturnType<typeof startProviderFixtures>,
 ) {
 	const cache = join(dirname(directory), "pricing");
 	await writeBundledPricing(cache);

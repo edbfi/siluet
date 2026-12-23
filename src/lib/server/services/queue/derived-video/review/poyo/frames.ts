@@ -27,7 +27,10 @@ import {
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
 import { c2TextBounds, flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
-import { seedance2AutoModels } from "../../../../../providers/poyo/catalog/frames/seedance2-text";
+import {
+	seedance2AutoModels,
+	standardTextBounds,
+} from "../../../../../providers/poyo/catalog/frames/seedance2-text";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
 import {
@@ -35,6 +38,7 @@ import {
 	klingO3StartFraming,
 } from "../../../../../providers/poyo/catalog/video/kling30-pair";
 import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
+import { textFrameModel } from "../../../../../providers/poyo/text-frame-qualification";
 import { type CheckedFrame, count } from "../common";
 
 /** A request's frame cell, read from the materialized input on the row's frame fields. */
@@ -46,18 +50,18 @@ export function inputVerdict(
 	const cell = Object.fromEntries(
 		fields.map((field) => [field, input?.[field] as string | number | boolean]),
 	);
-	const c2Auto =
-		sameQueueKey(row.key, c2Key) &&
+	const offeredAuto =
 		cell.aspect_ratio === "auto" &&
 		row.cells?.offered.some(
 			(offered) => offered.aspect_ratio === "auto" && offered.resolution === cell.resolution,
 		);
-	return cellVerdict(
-		row.key.model,
-		cell,
-		c2Auto ? { bounds: c2TextBounds } : {},
-		row.key.operation,
-	);
+	if (offeredAuto) {
+		if (sameQueueKey(row.key, c2Key))
+			return cellVerdict(row.key.model, cell, { bounds: c2TextBounds }, row.key.operation);
+		if (textFrameModel(row.key) === "seedance-2")
+			return cellVerdict(row.key.model, cell, { bounds: standardTextBounds }, row.key.operation);
+	}
+	return cellVerdict(row.key.model, cell, {}, row.key.operation);
 }
 
 /** A bound's ceiling: every frame of the cell, not one frame. */
@@ -291,9 +295,14 @@ export function documentedFrame(
 			details.push(
 				`The model chooses the aspect ratio. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,
 			);
-		} else if (basis.kind === "bound" && row.key.model === "seedance-2.5" && !frames) {
+		} else if (
+			basis.kind === "bound" &&
+			(row.key.model === "seedance-2.5" || row.key.model === "seedance-2") &&
+			!frames
+		) {
+			const edition = row.key.model === "seedance-2.5" ? "2.5" : "2.0";
 			details.push(
-				`Poyo.ai does not say how Auto picks the aspect ratio. Siluet infers that the model chooses from the prompt, with limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,
+				`Poyo.ai does not say how Auto picks the aspect ratio. Siluet infers that the model chooses from the prompt, with limits of ${ceiling(basis)} from BytePlus’s Seedance ${edition} table.`,
 			);
 		} else if (basis.kind === "bound" && seedance2AutoModels.includes(row.key.model) && !frames) {
 			details.push(

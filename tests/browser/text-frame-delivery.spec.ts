@@ -4,13 +4,14 @@ import { expect } from "@playwright/test";
 import { reportTextFrame, rssUnit } from "../../scripts/gallery/text-frame-measurement";
 import { generateGalleryBounds } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
-import { allMaxima, textFrameModels } from "../fixtures/video/text-frame-cases";
+import { candidateFor, measurementModels } from "../fixtures/video/text-frame-candidate";
+import { allMaxima } from "../fixtures/video/text-frame-cases";
 import { startStudio } from "./built-studio";
 import { claimOwner } from "./owner-session";
 import { test } from "./studio-test";
 import { seedDelivery } from "./text-frame-delivery-fixture";
 import { deliveryLoad } from "./text-frame-delivery-load";
-import { buildRoot, candidateFor, clipProvider, peakEnv, readPeak } from "./text-frame-studio";
+import { buildRoot, clipProvider, peakEnv, readPeak } from "./text-frame-studio";
 
 test.skip(
 	process.env.SILUET_G14C_DELIVERY !== "1",
@@ -26,7 +27,7 @@ test.afterAll(async () => {
 	await bounds?.remove();
 });
 
-for (const model of textFrameModels)
+for (const model of measurementModels)
 	for (const control of [true, false])
 		for (const mixed of [false, true])
 			test(`${model} ${control ? "ordinary control" : "widest candidate"} ${mixed ? "mixed" : "four-video"} delivery`, async ({

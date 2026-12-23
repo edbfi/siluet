@@ -6,7 +6,7 @@ import { flashGrid } from "./flash-text";
 // ratio at each tier. At 720p the widest frame and the largest area come from
 // different ratios.
 export const seedance2AutoModels = ["seedance-2-fast", "seedance-2-mini"];
-export const seedance2TextBounds: readonly FrameBound[] = seedance2AutoModels.flatMap((model) =>
+const textBounds = (model: string): FrameBound[] =>
 	[
 		{ tier: "480p", edge: 992, area: 992 * 432 },
 		{ tier: "720p", edge: 1470, area: 1112 * 834 },
@@ -16,5 +16,8 @@ export const seedance2TextBounds: readonly FrameBound[] = seedance2AutoModels.fl
 		operations: ["text-to-video"],
 		ratios: ["auto"],
 		sources: [flashGrid],
-	})),
-);
+	}));
+
+export const seedance2TextBounds: readonly FrameBound[] = seedance2AutoModels.flatMap(textBounds);
+// Keep Standard outside the published bounds until its G14c requalification.
+export const standardTextBounds: readonly FrameBound[] = textBounds("seedance-2");

@@ -9,6 +9,7 @@ import {
 	heldSeedance2FixtureRow,
 	qualifiedSeedance2FixtureRow,
 } from "../../../../../tests/fixtures/video/seedance-2-queue";
+import { standardAutoFixture } from "../../../../../tests/fixtures/video/text-frame-candidate";
 import {
 	catalogOnlyNote,
 	d4Acknowledgement,
@@ -365,6 +366,77 @@ describe("Review, claim and replay", () => {
 			},
 		]);
 	});
+
+	test.each([
+		["480p", "80", "992 px per edge and 428,544 px"],
+		["720p", "160", "1,470 px per edge and 927,408 px"],
+	])(
+		"G14c Auto signs the %s limit and price, then replays after withdrawal",
+		async (resolution, perRequest, limits) => {
+			const model = "seedance-2";
+			now = Date.parse(bundledFeed.confirmedAt) + 1000;
+			const seen = calls();
+			const { row, issuer } = standardAutoFixture();
+			let current: VideoQueueRow | undefined = row;
+			let priced = false;
+			const { queue, store } = await connected(seen, {
+				rows: withRow(model, () => current),
+				frameIssuers: [issuer],
+				feeds: async () => (priced ? currentPricing() : {}),
+			});
+			const start = reviewed(model);
+			const draft = {
+				...start.draft,
+				options: { ...start.draft.options, resolution, aspect_ratio: "auto" },
+			};
+			const request = { ...start, draft };
+			const unknown = await queue.review("owner", request);
+			if (!("token" in unknown)) throw Error(JSON.stringify(unknown));
+			expect(unknown.requiresConsent).toBeTrue();
+			expect(
+				await queue.submit("owner", { ...click(model, unknown.token, { accept: false }), draft }),
+			).toEqual({ error: "invalid" });
+			priced = true;
+			const review = await queue.review("owner", request);
+			if (!("token" in review)) throw Error(JSON.stringify(review));
+			expect(review).toMatchObject({
+				quote: { status: "known", perRequest },
+				requiresConsent: false,
+				requiresAcknowledgement: false,
+				blockers: [],
+			});
+			expect(review.wording.framing).toContain(
+				`Siluet infers that the model chooses from the prompt, with limits of ${limits} from BytePlus’s Seedance 2.0 table.`,
+			);
+			expect(review.wording.framing).toContain("still charged");
+			const tap = { ...click(model, review.token, { accept: false }), draft };
+			current = rowOf(model);
+			expect(await queue.submit("owner", tap)).toEqual({ error: "stale" });
+			expect(seen.posts).toBe(0);
+			current = row;
+			const claim = await queue.submit("owner", tap);
+			expect(claim).toHaveProperty("jobId");
+			const [job] = await imageJobStore(db).list();
+			expect(job.save_seconds).toBe(15);
+			expect(JSON.parse(job.video_terms ?? "[]")).toContain(review.wording.framing);
+			const contract = JSON.parse(job.contract ?? "{}");
+			expect(contract.rowDigest).toBe(row.contract);
+			expect(contract.frameAllowance).toBeUndefined();
+			await store.remove("poyo");
+			current = undefined;
+			expect(await queue.submit("owner", tap)).toEqual(claim);
+			expect(seen.posts).toBe(1);
+			const input = {
+				prompt,
+				aspect_ratio: "auto",
+				duration: 4,
+				generate_audio: false,
+				resolution,
+				enable_safety_checker: false,
+			};
+			expect(JSON.stringify(seen.bodies)).toBe(JSON.stringify([{ model, input }]));
+		},
+	);
 
 	test.each(
 		["seedance-2-fast", "seedance-2-mini"].flatMap((model) => [
