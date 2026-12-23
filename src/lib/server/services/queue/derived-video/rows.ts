@@ -70,6 +70,12 @@ import {
 	c2Selection,
 } from "../../../providers/poyo/c2-qualification";
 import { kling25Evidence } from "../../../providers/poyo/catalog/frames/bounds";
+import {
+	flux31Guides,
+	flux31Input,
+	flux31TextBounds,
+	isFlux31Text,
+} from "../../../providers/poyo/catalog/frames/flux31-text";
 import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video/happywan";
@@ -222,9 +228,10 @@ export function resolveDerivedVideo(
 		return null;
 	const runway = sameQueueKey(live.key, runwayReference);
 	const kling25 = sameQueueKey(live.key, kling25Text);
+	const fluxAuto = isFlux31Text(live.key) && body.input.aspect_ratio === "auto";
 	if (runway && !validRunwayReference(body.input)) return null;
-	if (runway || kling25) {
-		const expected = runway ? runwayInput : kling25Input;
+	const expected = runway ? runwayInput : kling25 ? kling25Input : fluxAuto ? flux31Input : null;
+	if (expected) {
 		// The live and checked-in readers can share a projection. Verify the actual schema too.
 		for (const source of [schemas.catalog, schemas.rest])
 			if (
@@ -234,15 +241,21 @@ export function resolveDerivedVideo(
 			)
 				return null;
 	}
-	if (kling25) {
+	if (expected && (kling25 || fluxAuto)) {
 		// Restore both pins stripped from the projection and bind the actual sources and bound.
 		const { contract: digest, ...descriptor } = row;
-		const contract = { ...descriptor, schemas: { catalog: kling25Input, rest: kling25Input } };
-		const reviewed = canonicalJson({ contract, evidence: kling25Evidence });
+		const contract = { ...descriptor, schemas: { catalog: expected, rest: expected } };
+		const evidence = kling25
+			? kling25Evidence
+			: {
+					guides: flux31Guides,
+					bounds: flux31TextBounds.filter((bound) => bound.model === row.key.model),
+				};
+		const reviewed = canonicalJson({ contract, evidence });
 		if (createHash("sha256").update(reviewed).digest("hex") !== digest) return null;
 	}
 	if (
-		(isSeedance26Text(live.key) || runway || kling25) &&
+		(isSeedance26Text(live.key) || expected) &&
 		(!schemas.rest ||
 			Object.keys(row.fixed ?? {}).length ||
 			!isDeepStrictEqual(row, videoQueueRowFor(live.key)) ||

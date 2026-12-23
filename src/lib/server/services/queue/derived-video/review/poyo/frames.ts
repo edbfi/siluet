@@ -26,6 +26,7 @@ import {
 	klingTurboFrameNote,
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
 import { c2TextBounds, flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
+import { isFlux31Text } from "../../../../../providers/poyo/catalog/frames/flux31-text";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import {
 	seedance2AutoModels,
@@ -296,6 +297,13 @@ export function documentedFrame(
 				);
 			details.push(...statedFrameDetails(verdict.frame, basis.sources));
 			if (isSeedance26Text(row.key)) details.push("Poyo.ai may return a different size.");
+		} else if (basis.kind === "bound" && isFlux31Text(row.key)) {
+			details.push(
+				"Poyo.ai says the model chooses the aspect ratio.",
+				"Black Forest Labs says Auto uses the prompt.",
+				`Siluet infers that the model chooses among the eight HD sizes Black Forest Labs lists, up to ${count(basis.edge)} px per edge and ${count(basis.area)} pixels in total.`,
+				"Actual dimensions may differ.",
+			);
 		} else if (basis.kind === "bound" && isSeedance26Text(row.key)) {
 			details.push(
 				`The model chooses the aspect ratio from the prompt. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.6 table.`,

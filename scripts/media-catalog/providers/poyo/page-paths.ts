@@ -26,6 +26,7 @@ const exactPages = new Set([
 	"https://kie.ai/kling/v2-1",
 	"https://docs.bfl.ml/flux_3/flux3_video.md",
 	"https://docs.bfl.ml/flux_3_1/flux31_video_overview.md",
+	"https://docs.bfl.ml/api-reference/utility/generate-a-video-with-flux-3-1.md",
 	seedanceHevcFramePage.url,
 ]);
 

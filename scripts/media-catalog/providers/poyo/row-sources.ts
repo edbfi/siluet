@@ -1,4 +1,8 @@
 import { flashGrid } from "../../../../src/lib/server/providers/poyo/catalog/frames/flash-text";
+import {
+	flux31Api,
+	flux31Overview,
+} from "../../../../src/lib/server/providers/poyo/catalog/frames/flux31-text";
 import { runwayInputs } from "../../../../src/lib/server/providers/poyo/catalog/frames/seedance2-frames";
 import {
 	type OutputNote,
@@ -131,6 +135,8 @@ export type RowSources = {
 const fullPages = [
 	...pageReviews.pages,
 	flashGrid,
+	flux31Overview,
+	flux31Api,
 	runwayInputs,
 	hailuoHost,
 	kling25Maker,
