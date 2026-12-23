@@ -532,7 +532,7 @@ test.each(["key", "job", "ownership"] as const)(
 	"a change to %s at the last staging write rolls back the attachment",
 	async (change) => {
 		await using f = await openDelivery();
-		const { claim, controls, lookup, job, ranks } = await setup(f);
+		const { claim, controls, lookup, job, ranks, timers, wakes } = await setup(f);
 		await claim();
 		controls.time += 5_000;
 		const action = {
@@ -550,6 +550,8 @@ test.each(["key", "job", "ownership"] as const)(
 		expect(controls.reads).toHaveLength(1);
 		expect((await job())?.task_id).toBeNull();
 		expect(await ranks()).toBeEmpty();
+		expect(timers.size).toBe(0);
+		expect(wakes).toBeEmpty();
 	},
 );
 
