@@ -8,7 +8,7 @@ import {
 } from "./happywan-pair-v1";
 
 // The opt-in settings, frame limits and disclosure stay frozen. Pin the video
-// and its evidence to the ToAPIs v5 pins, which v7 keeps for the current single video.
+// and its evidence to the ToAPIs v5 pins, also used by v7.
 export function happyWanPairProfile(settings: Readonly<Record<string, unknown>>) {
 	const prior = priorProfile(settings);
 	if (!prior) return null;

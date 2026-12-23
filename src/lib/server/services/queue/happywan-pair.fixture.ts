@@ -7,7 +7,7 @@ import { requestImageJson } from "../../providers/image-job";
 import { decodeHappyWanPair } from "../../providers/toapis/video/happywan-pair";
 import { type DeliveryFixture, now } from "../gallery/original-delivery.fixture";
 import { acknowledgePair, issuePairClaim, pairBinding } from "./contracts/happywan-pair-claim";
-import { happyWanPairProfile } from "./contracts/happywan-pair-v2";
+import { happyWanPairProfile } from "./contracts/happywan-pair-v3";
 import { sharedReviewId } from "./review-signature";
 import type { VideoTarget } from "./video";
 

@@ -152,7 +152,7 @@ const digest = (descriptor: unknown) =>
 // Rule 2 uses only an acknowledged task ID. Never look up an uncertain submission.
 // Public model catalog (models.md), lines 193–194, lists both exact IDs.
 const reviewed = "2026-12-18";
-const catalog = "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318";
+const catalog = "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111";
 const generation = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
 
 // Keep the reviewed keys and hashes independent of the composers and drift pins.

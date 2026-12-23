@@ -158,7 +158,7 @@ export function operationCoverage(
 				: []),
 			...(slice === "P3 · video extension" &&
 			key.provider === "toapis" &&
-			key.model === "seedance-2-6"
+			(key.model === "seedance-2-6" || key.model === "seedance-2-6-flash")
 				? ["Seedance 2.6 needs separate evidence for adaptive output bounds, price and Save"]
 				: []),
 			...(missing

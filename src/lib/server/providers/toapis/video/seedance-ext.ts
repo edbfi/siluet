@@ -36,7 +36,7 @@ function manyEvidence() {
 		operation: "multimodal-reference-to-video",
 	})?.contract;
 	// A new Standard descriptor must qualify the extended range again.
-	return evidence === "463818b91c4825467600eb0c91a652593e339e96231863e256c4891ba61bc356"
+	return evidence === "3f7fbeb1cf3a991f3265ac1d9779c03c94dd0e82d6122b3986952ebc25c4f302"
 		? evidence
 		: undefined;
 }
@@ -89,9 +89,9 @@ function descriptor(
 }
 
 const pins: Record<number, string> = {
-	9: "a0335609708eae234a404d997e19d371055ef2f3cbdb376fc425690472dcf0ac",
-	10: "5575d562b79ea9cb92e9ac1042578326803d6af0d693c977baa1ebf625da93fe",
-	30: "7e535eb89e8db9e619be05b7cf2bab6d3b12e1b3cc51dfaa9b046342114baa84",
+	9: "fe4cea8c8f9c4bec32c48aca444478ae14cd546e2a2bcb7513812856ffaafe9c",
+	10: "798b2389cca82b50adeba8db8aaf94c12cbab231159c58904f8f8451b6508204",
+	30: "b74b9bf158c5ffbd72798c7f7081cd8b1de51426c6f977bd5c7ff428d65a934d",
 };
 export function extDescriptorFor(key: QueueKey) {
 	if (!isExtReference(key)) return;
@@ -139,7 +139,7 @@ export function extMixedRow() {
 	} as const;
 	return { ...row, contract: contractDigest(row) } satisfies VideoQueueRow;
 }
-const mixedPin = "ac422f4e29fe2fd2c414b4169d0d147df64843cb48a469cb934db4b3d5f2799e";
+const mixedPin = "d5502b4a9a3001a9d50e470f91862171f40b6239de1f26184a40149c6fa9e575";
 
 export function extEvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
 	const { contract, ...definition } = row;

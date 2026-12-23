@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
+import { currentPairVersion } from "../services/queue/contracts/happywan-pair-v3";
 import {
 	authenticExtensionMember,
 	isExtensionClaim,
@@ -264,7 +265,7 @@ export async function claimDraftMember(
 					if (!member.contract) throw new DraftContractChanged();
 					const { delivery: profile } = JSON.parse(member.contract);
 					// Earlier pairs can finish and replay, but cannot join a fresh draft.
-					if (pair && profile.version !== 2) throw new DraftContractChanged();
+					if (pair && profile.version !== currentPairVersion) throw new DraftContractChanged();
 					sharedProfile ??= profile;
 					if (!isDeepStrictEqual(sharedProfile, profile)) throw new DraftContractChanged();
 				}

@@ -174,7 +174,7 @@ test("every expanded key and option has exactly one state", () => {
 	// 3.1's four IDs, one key each. The 2026-12-12 Standard re-pin adds five Phase 3 keys.
 	// Poyo.ai’s ecfa180 adds 15 Midjourney actions. Five ToAPIs IDs add 14 more keys.
 	// 0460d4a adds 18 Poyo.ai operations.
-	expect(keys).toHaveLength(823);
+	expect(keys).toHaveLength(829);
 });
 
 test("a route alias adds no key", () => {
@@ -1079,8 +1079,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// Kling 2.1 Standard also leaves the frame-size question for its first-frame slice.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(540);
-	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(225);
+	// Seedance 2.6 Flash adds four engine keys and two Phase 3 keys.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(544);
+	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(227);
 	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(58);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
@@ -1374,7 +1375,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(355);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(361);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2591,13 +2592,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1490,
+		pending: 1496,
 		envelope: 277,
 		withoutPath: 792,
-		total: 2559,
+		total: 2565,
 	});
-	expect(result.tagBlocking).toBe(650);
-	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 109, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(656);
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 109, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2708,9 +2709,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1496,
+		pending: 1502,
 		withoutPath: 792,
-		total: 2565,
+		total: 2571,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4461,7 +4462,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 77, contract-covered 297, pending 355, unsupported 20, unknown 74.",
+		"Keys: verified 77, contract-covered 297, pending 361, unsupported 20, unknown 74.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4827,7 +4828,7 @@ describe("G11a admission review", () => {
 		);
 		// The redirect puts Muse Video back in A alongside the three new text keys.
 		// Both Hailuo text keys now have documented tier choices.
-		expect(held).toHaveLength(19);
+		expect(held).toHaveLength(20);
 		// Each names its first missing fact.
 		for (const { key } of held)
 			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
@@ -5388,28 +5389,30 @@ describe("G11a admission review", () => {
 		).toMatchObject({ state: "verified", values: "1–9" });
 	});
 
-	test("ToAPIs keeps all six Seedance 2.6 operations pending and both new extensions outside the picker", () => {
-		const model = "seedance-2-6";
-		const operations = [
-			"text-to-video",
-			"first-frame-to-video",
-			"first-and-last-frame-to-video",
-			"multimodal-reference-to-video",
-			"video-edit",
-			"video-extension",
-		] as const;
-		const rows = ledger.providers.toapis.rows.filter((row) => row.ids.includes(model));
-		expect(rows).toMatchObject([{ operations, d4: "declared", sources: [model] }]);
-		for (const operation of operations) {
-			expect(keyItem(model, operation)?.state).toBe("pending");
-			expect(tagKinds(model, operation)).toEqual(["A"]);
-		}
-		expect(toapisVideoRows.some(({ key }) => key.model === model)).toBe(false);
-		for (const held of [model, "muse-video-2"])
-			expect(extensionHolds.some((row) => row.provider === "toapis" && row.model === held)).toBe(
-				false,
-			);
-	});
+	test.each(["seedance-2-6", "seedance-2-6-flash"])(
+		"ToAPIs keeps all six %s operations pending and the extension outside the picker",
+		(model) => {
+			const operations = [
+				"text-to-video",
+				"first-frame-to-video",
+				"first-and-last-frame-to-video",
+				"multimodal-reference-to-video",
+				"video-edit",
+				"video-extension",
+			] as const;
+			const rows = ledger.providers.toapis.rows.filter((row) => row.ids.includes(model));
+			expect(rows).toMatchObject([{ operations, d4: "declared", sources: [model] }]);
+			for (const operation of operations) {
+				expect(keyItem(model, operation)?.state).toBe("pending");
+				expect(tagKinds(model, operation)).toEqual(["A"]);
+			}
+			expect(toapisVideoRows.some(({ key }) => key.model === model)).toBe(false);
+			for (const held of [model, "muse-video-2"])
+				expect(extensionHolds.some((row) => row.provider === "toapis" && row.model === held)).toBe(
+					false,
+				);
+		},
+	);
 
 	test("ToAPIs still holds the earlier Muse Image and both Muse Video IDs", () => {
 		for (const [model, operations] of [

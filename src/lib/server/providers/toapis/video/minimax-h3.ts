@@ -137,24 +137,24 @@ const frameRecords = {
 // Independent pins for the reviewed descriptors. Never renew these as part of projection generation.
 const frameContracts = {
 	"MiniMax-H3": {
-		"first-frame-to-video": "3d39ed7bc5d95c3ea56e6d39d41ec0205adf092804165e3327ec2521bfe1360a",
+		"first-frame-to-video": "cd6b50148f75ec70cc86551cc9e1f0103c99c577bb8a33ce5f06f81804f38c63",
 		"first-and-last-frame-to-video":
-			"f0bb3903136b720ba00738ac764354254897b73e29681da8f9e31d116514c962",
+			"7e49f093cb592a29df45c32364d98075db626c1c34616cf1363da1904509b4de",
 	},
 	"MiniMax-H3-Highspeed": {
-		"first-frame-to-video": "f2041b8db5a1c15b3eacebcc05147e7c2d1ba342de70180792705166bd43b46f",
+		"first-frame-to-video": "4bf039c7a2bd3cab9ad177c008a9ac2d2432393ed02044d7ac0e723677129fa3",
 		"first-and-last-frame-to-video":
-			"279e8d2407d95d1afb3f2765e579f233bb9b76ff00a5f265ffe39769a97c3255",
+			"9b86c555fe4ebdf0905ac345e3a8acc2a443738410da66df225594eb3c1e0905",
 	},
 	"MiniMax-H3-Lite": {
-		"first-frame-to-video": "4931b73af2ee3311ea6e011559d3ef2836ec4f8170f1c382911cf8844d49b7e2",
+		"first-frame-to-video": "9c0ce6c72156b897ad3970268aee88114fde45044a6588f6a8bf47408886811f",
 		"first-and-last-frame-to-video":
-			"83705038a40972e001583a3cd270a9167b105d53cfebb5d8ff92b94615ba8f9b",
+			"049ffab243bd0cdc3d9cf9b33a8762b629d4ac8874bfca3ac8dd18844240fca8",
 	},
 	"MiniMax-H3-Max": {
-		"first-frame-to-video": "bf003358a4d74126b5632233bd408dfeb883da6a702a754bfca7a6cc84549050",
+		"first-frame-to-video": "3e63e7004bbeb471d326f882e71d2e0222c5fe21eb07b877c73fec7a7c3ae5e9",
 		"first-and-last-frame-to-video":
-			"52e5b26214ee0fd3e2a8bf7fae198411382e3c4fe1a7807a1232af0af3bd6e41",
+			"d2d505df025710007373ed7e39f55763c0ae595276ab3de7a5df27b11bfd371b",
 	},
 } as const;
 

@@ -80,10 +80,10 @@ function completion(poyo: boolean, fileTask: string | null, link: string, expiry
 	);
 }
 
+const priorVersions = [2, 3, 7] as const;
 const scenarios = [
 	"directly",
-	"with v2 terms",
-	"with v3 terms",
+	...priorVersions.map((version) => `with v${version} terms` as const),
 	"after removal and explicit Download again",
 	"after a conflicting file",
 	"with a redirect to the input",
@@ -203,14 +203,10 @@ for (const provider of ["poyo", "toapis"] as const)
 				).toEqual({ jobId: id });
 				const issued = await imageJobStore(db).get(id);
 				expect(issued).toMatchObject({ state: "waiting", task_id: task });
-				if (scenario === "with v2 terms" || scenario === "with v3 terms") {
+				const historicalVersion = priorVersions.find((v) => scenario === `with v${v} terms`);
+				if (historicalVersion) {
 					if (!issued) throw Error("Missing shared job");
-					const historical = reseal(
-						issued,
-						await db.use(reviewSignerIn),
-						scenario === "with v2 terms" ? 2 : 3,
-						true,
-					);
+					const historical = reseal(issued, await db.use(reviewSignerIn), historicalVersion, true);
 					await db.use((tx) =>
 						tx.run(
 							sql`UPDATE image_job SET binding=${historical.binding}, contract=${historical.contract} WHERE id=${id}`,
@@ -274,7 +270,7 @@ for (const provider of ["poyo", "toapis"] as const)
 					return;
 				}
 				expect((await tracking.list())[0]).toMatchObject({ state: "completed", library: "saved" });
-				if (scenario === "with v2 terms" || scenario === "with v3 terms") {
+				if (historicalVersion) {
 					const links = resultLinkStore(f.db, clock);
 					const disclosed = await f.db.use((tx) =>
 						tx.transaction((t) => links.disclose(t, id, { position: 1, role: "primary" })),

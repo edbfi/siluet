@@ -751,9 +751,13 @@ test.each(models)("%s issues only current pins and reads intact extensions", asy
 		pricing: "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf",
 		framing: december18.framing,
 	};
-	expect(f.evidence).toMatchObject({
+	const december22 = {
 		...december19,
 		framing: "ce326d09e8ea55343bd08bdca15bb1ec3f3fc2d66d749921de0cb9ea28df9281",
+	};
+	expect(f.evidence).toMatchObject({
+		...december22,
+		catalog: "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111",
 	});
 	const current = digest(f.evidence);
 	expect(JSON.parse(f.issued.contract).rowDigest).toBe(current);
@@ -774,8 +778,14 @@ test.each(models)("%s issues only current pins and reads intact extensions", asy
 		previousRows[model],
 		digest(withPins(december18)),
 		digest(withPins(december19)),
+		digest(withPins(december22)),
 	];
-	for (const catalog of [december15.catalog, december18.catalog, f.evidence.catalog]) {
+	for (const catalog of [
+		december15.catalog,
+		december18.catalog,
+		december19.catalog,
+		f.evidence.catalog,
+	]) {
 		for (const pricing of [december15.pricing, f.evidence.pricing]) {
 			for (const framing of [december15.framing, december18.framing, f.evidence.framing]) {
 				const evidence = withPins({ catalog, pricing, framing });

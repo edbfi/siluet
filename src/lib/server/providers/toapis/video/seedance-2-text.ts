@@ -105,8 +105,8 @@ export const flashAdaptiveLimits = {
 const pins: Readonly<Record<string, string>> = {
 	"seedance-2-mini": "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
 	"seedance-2-5-flash": "b78d81f4a20acaf35b5a760ec5d88e7b06e4223664506f9c45981d60db3db0be",
-	"seedance-2": "415971dedcaa96e28123f449d02b3d94d4152292a42fc7c33e0da963c47a1a7e",
-	"seedance-2-fast": "660f5fafdbdc93d5e1e48dcfd130551126abd81a5be0d7883522096d77d74aee",
+	"seedance-2": "c429be02898e5b7e57cf189ce01dc523c4f854b6a7946a3acd1f867d1589b5a3",
+	"seedance-2-fast": "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a",
 };
 export function isDerivedSeedanceText(key: QueueKey) {
 	return (

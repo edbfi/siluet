@@ -6,9 +6,10 @@ import { isSharedOriginal, sameContract } from "../review-signature";
 import type { VideoTarget } from "../video";
 import {
 	type CurrentPairProfile,
+	currentPairVersion,
 	type HappyWanPairProfile,
 	matchesHappyWanPair,
-} from "./happywan-pair-v2";
+} from "./happywan-pair-v3";
 import { pairBindingPrefix } from "./shared-video-binding";
 import { type SharedAgreement, sealSharedJob, sharedJobShape } from "./shared-video-claim";
 import type { Signer } from "./single-claim";
@@ -72,7 +73,12 @@ export function issuePairClaim(
 	target: VideoTarget,
 	key: string,
 ) {
-	if (profile.version !== 2 || !agrees(job, profile) || !key || !exactTarget(target, profile))
+	if (
+		profile.version !== currentPairVersion ||
+		!agrees(job, profile) ||
+		!key ||
+		!exactTarget(target, profile)
+	)
 		return null;
 	const stored = agreement(profile, sign("shared-pair-target-v1", job.id, target));
 	const seal = sealSharedJob(sign, job, stored, "shared-pair-claim-v1");
@@ -126,7 +132,7 @@ export function validPairClaim(
 		if (!dispatch || dispatch === "replay") return true;
 		return (
 			// A started handoff can finish under its original terms. Never start one on an old row.
-			(delivery.version === 2 || purpose === "receipt") &&
+			(delivery.version === currentPairVersion || purpose === "receipt") &&
 			job.state === "submitting" &&
 			typeof dispatch.proof === "string" &&
 			exactTarget(dispatch.target, delivery) &&

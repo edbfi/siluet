@@ -28,11 +28,11 @@ const textPins = new Map([
 const framePins = new Map<string, string>([
 	[
 		"gemini-omni-flash-preview-official",
-		"d75523bc48bcc23afa6818cffad6a7dc13f4910861723bbdf3225221a40ca945",
+		"fec835b62758a6cf35266ac6b59e32e6575c92a8f8900072188cc02d234ad495",
 	],
 	[
 		"gemini-omni-1.1-flash-preview-official",
-		"b55c7882d9b3b2d9b19f7556e72f5857d01cfb282981bbc71a29069e90f62c8f",
+		"e9eb9d0cf4600c0c85b74af37fb57b0571ac605b7c09038ea0c3c89dd669caf7",
 	],
 ]);
 

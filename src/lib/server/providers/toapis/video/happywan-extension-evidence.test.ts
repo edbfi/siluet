@@ -34,9 +34,10 @@ for (const model of models) {
 			...(model === "happywan-prime" && { resolution: "4K", dynamic_range: "hdr" }),
 		});
 		expect(evidence.sources.status.sha256).toBe(statusGuide);
-		expect(evidence.sources.catalog.sha256).toBe(
-			"943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
-		);
+		expect(evidence.sources.catalog).toMatchObject({
+			accessed: "2026-12-23",
+			sha256: "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111",
+		});
 		expect(evidence.sources.errors.sha256).toBe(
 			"73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a",
 		);
@@ -113,6 +114,20 @@ for (const model of models) {
 		}
 	});
 }
+
+test("the previous catalog cannot authorize a new extension", () => {
+	const catalog = sources.pages.catalog;
+	const original = { ...catalog };
+	try {
+		Object.assign(catalog, {
+			accessed: "2026-12-19",
+			sha256: "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
+		});
+		for (const model of models) expect(toapisExtensionEvidence(model)).toBeNull();
+	} finally {
+		Object.assign(catalog, original);
+	}
+});
 
 test("the watched catalog URL must still identify the reviewed catalog", () => {
 	const source = ledger.providers.toapis.sources;

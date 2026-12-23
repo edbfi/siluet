@@ -53,7 +53,7 @@ export const pairClaimShape = sql`(${sharedOriginal} AND image_job.model='happyw
 		json_extract(image_job.contract,'$.delivery.issuer') IS 'shared-original'
 		AND json_extract(image_job.contract,'$.delivery.kind') IS 'video-and-last-frame'
 		AND json_type(image_job.contract,'$.delivery.version')='integer'
-		AND json_extract(image_job.contract,'$.delivery.version') IN (1,2)
+		AND json_extract(image_job.contract,'$.delivery.version') IN (1,2,3)
 	ELSE 0 END)`;
 
 /** A pair member `m` without a limit of its own keeps its job's result window. */
@@ -110,7 +110,7 @@ export function sharedRoutingSql(stamp: string | null) {
 				AND instr(image_job.contract,${`${key}:"${stamp}"`})>0
 				AND instr(substr(image_job.contract,instr(image_job.contract,${key})+${key.length}),${key})=0
 			ELSE 0 END`;
-	const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} OR ${sharedProfile(5)} OR ${sharedProfile(7)}${active} ELSE NOT ${misplaced} END)`;
+	const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} OR ${sharedProfile(5)} OR ${sharedProfile(7)} OR ${sharedProfile(8)}${active} ELSE NOT ${misplaced} END)`;
 	// In a Pro archive even a damaged or mismatched v6 may represent a charge.
 	const trials =
 		stamp === null ? sql`(${sharedProfile(1)} OR ${sharedProfile(6)})` : sharedProfile(1);

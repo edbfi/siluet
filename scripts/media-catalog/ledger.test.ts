@@ -95,7 +95,7 @@ test.each(providers)(
 		expect(createHash("sha256").update(JSON.stringify(ids)).digest("hex")).toBe(
 			provider === "poyo"
 				? "e2e42aefa4840de14ee67fee424c7a9c836818e4de87403b5ae3d9619e9dcc01"
-				: "b7fa076fb2787420d49eb6690306d4c830daee2b5f34734293316d6051ae91bf",
+				: "00891706ffa0829675600644fa4de96fd38064a6a76560369551ae34a189e2f7",
 		);
 		const sources = [
 			...catalog.lifecycleSources,
@@ -219,7 +219,7 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	// edition's layered SVG generation since 2026-12-10. Poyo.ai's Flux 3.1 IDs add one key each
 	// that day (350 before). The Standard re-pin adds five ToAPIs operations on 2026-12-12.
 	// Seedream Lite and Pro Global add three each, both Muse IDs two each and MAGI-2 four.
-	expect(keys.size).toBe(provider === "poyo" ? 399 : 424);
+	expect(keys.size).toBe(provider === "poyo" ? 399 : 430);
 });
 
 test("ToAPIs lists Flash Global without inheriting Flash and closes MAGI-2's request fields", () => {
@@ -345,9 +345,9 @@ test.each(providers)(
 			// Poyo.ai's four Flux 3.1 IDs and their four keys joined on 2026-12-10.
 			// 0460d4a adds six IDs and 18 keys, including one draft upgrade.
 			// ToAPIs adds four IDs, two task prerequisites and 38 keys on December 18.
-			discoveredIds: provider === "poyo" ? 200 : 132,
+			discoveredIds: provider === "poyo" ? 200 : 133,
 			unresolvedIds: provider === "poyo" ? 5 : 20,
-			documentedOperations: provider === "poyo" ? 399 : 424,
+			documentedOperations: provider === "poyo" ? 399 : 430,
 			prerequisiteBound: provider === "poyo" ? 12 : 19,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and

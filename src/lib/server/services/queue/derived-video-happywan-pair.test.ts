@@ -5,6 +5,7 @@ import { generationV3 } from "./contracts/happywan-generation-v3";
 import { generationV4 } from "./contracts/happywan-generation-v4";
 import { generationV5 } from "./contracts/happywan-generation-v5";
 import { generationV7 } from "./contracts/happywan-generation-v7";
+import { generationV8 } from "./contracts/happywan-generation-v8";
 import { sharedVideoReview } from "./contracts/shared-video-review";
 import { resolveHappyWanPair } from "./derived-video/happywan-pair";
 import { parseDerivedVideoRequest } from "./derived-video/request";
@@ -41,7 +42,7 @@ test("only the offline text pair changes the fixed JPEG flag after single-video 
 	expect(resolved.provider).toBe("toapis");
 	expect(projection.profile).toMatchObject({
 		kind: "video-and-last-frame",
-		version: 2,
+		version: 3,
 		settings: { return_last_frame: true },
 		rowDigest: base.rowDigest,
 	});
@@ -64,10 +65,10 @@ test("only the offline text pair changes the fixed JPEG flag after single-video 
 		}),
 	);
 	expect(base).toMatchObject({
-		version: 7,
+		version: 8,
 		kind: "single-video",
 		operationKey: key,
-		rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
+		rowDigest: "be301e1dae3a67278dd3490acd4b8ddca2be4dcc16439acdac6468d57acb5535",
 		settings: { return_last_frame: false },
 		frames: 0,
 		references: 0,
@@ -87,6 +88,7 @@ test("every single-video reader rejects the opt-in with its own matching evidenc
 		[4, generationV4],
 		[5, generationV5],
 		[7, generationV7],
+		[8, generationV8],
 	] as const) {
 		const stored = JSON.parse(
 			JSON.stringify({

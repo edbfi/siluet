@@ -942,16 +942,17 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
 	expect(toapis.accessed).toBe("2026-12-23");
-	expect(toapis.pages.catalog.accessed).toBe("2026-12-19");
+	expect(toapis.pages.catalog.accessed).toBe("2026-12-23");
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
-	expect(inventoryWatched).toHaveLength(37);
+	expect(inventoryWatched).toHaveLength(38);
 	expect(inventoryWatched.every(({ kind }) => kind === "toapis-guide")).toBe(true);
-	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(37);
+	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(38);
 	for (const [model, sha256] of [
 		["magi-2", "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3"],
 		["muse-video-2", "bd8b8d3e3e7bea42a7a61d5035ceac886ba570a6c609eaf3666a4326d9189c4a"],
 		["seedance-2-6", "a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8"],
+		["seedance-2-6-flash", "619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430"],
 	])
 		expect(inventoryWatched.find(({ url }) => url === `${ledger[model]}.md`)).toMatchObject({
 			sha256,
@@ -1007,7 +1008,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-catalog",
 			url: `${ledger.snapshot}.md`,
-			sha256: "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
+			sha256: "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111",
 		},
 		{
 			kind: "toapis-index",
@@ -1017,7 +1018,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "9effaa86b8bb750160fdb4c9f90f8be7b32a13c948c50b792c20806d377df786",
+			sha256: "e06b1b24c1ec6f8a165ef13b96d7036627adc3d560c8b329cf2172d45a1d8745",
 		},
 		{
 			kind: "toapis-guide",

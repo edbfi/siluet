@@ -13,7 +13,7 @@ import { videoStatusGuide } from "../video-status-guide";
 const reference = "https://docs.toapis.com/docs/en/api-reference";
 const generation = `${reference}/videos/happywan/generation`;
 const page = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
-const catalog = "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318";
+const catalog = "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111";
 const statusGuide = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
 const errors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
 
@@ -33,7 +33,7 @@ export function toapisExtensionEvidence(model: string) {
 		guide.accessed !== "2026-12-18" ||
 		snapshot !== `${reference}/models` ||
 		models?.sha256 !== catalog ||
-		models.accessed !== "2026-12-19" ||
+		models.accessed !== "2026-12-23" ||
 		videoStatusGuide?.url !== `${reference}/tasks/video-status.md` ||
 		videoStatusGuide.sha256 !== statusGuide ||
 		videoStatusGuide.accessed !== "2026-12-09" ||

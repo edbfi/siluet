@@ -25,9 +25,10 @@ test("only the polling archive warns that an active pair needs the current ToAPI
 		expect(await needed("toapis", true)).toBe(1);
 		expect(await needed("poyo", true)).toBe(0);
 	}
-	// Pairs accepted under the first contract version still need their key.
-	await set(sql`contract=json_set(${job.contract},'$.delivery.version',1)`);
-	expect(await needed("toapis", true)).toBe(1);
+	for (const version of [1, 2]) {
+		await set(sql`contract=json_set(${job.contract},'$.delivery.version',${version})`);
+		expect(await needed("toapis", true)).toBe(1);
+	}
 	expect(
 		await f.db.use((db) => db.get(sql`SELECT ${legacyToapisJobCount(now, false)} AS count`)),
 	).toEqual({ count: 0 });
@@ -40,8 +41,8 @@ test("only the polling archive warns that an active pair needs the current ToAPI
 		sql`model='wan2.6'`,
 		sql`operation='image-to-video'`,
 		sql`business_id='lookup'`,
-		sql`contract=json_set(${job.contract},'$.delivery.version',3)`,
-		sql`contract=json_set(${job.contract},'$.delivery.version','2')`,
+		sql`contract=json_set(${job.contract},'$.delivery.version',4)`,
+		sql`contract=json_set(${job.contract},'$.delivery.version','3')`,
 	]) {
 		await set(
 			sql`state='waiting',contract=${job.contract},binding=${job.binding},model='happywan',operation='text-to-video',business_id=NULL`,

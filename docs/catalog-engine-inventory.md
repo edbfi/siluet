@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10, to `ecfa180` on 2026-12-12, to `0460d4a` on 2026-12-18, to `695a325` on 2026-12-19 and to `51e1b35` on 2026-12-22) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 823, of which Poyo.ai 399 (25 verified) and ToAPIs 424 (52 verified). Engine slices hold 540, Phase 3 225 and evidence questions 58. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 829, of which Poyo.ai 399 (25 verified) and ToAPIs 430 (52 verified). Engine slices hold 544, Phase 3 227 and evidence questions 58. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 77, contract-covered 297, pending 355, unsupported 20, unknown 74. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3986 (Poyo.ai 2363, ToAPIs 1623); verified 389, contract-covered 1467, pending 1412, unsupported 0, unknown 718. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 77, contract-covered 297, pending 361, unsupported 20, unknown 74. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3986 (Poyo.ai 2363, ToAPIs 1623); verified 389, contract-covered 1467, pending 1412, unsupported 0, unknown 718. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 650.** A, C and D affect 590 distinct operations. A single operation can count under both C and D. Blocking operations (A) 385; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 109; operations that can queue with output Gallery cannot save yet (D) 156; items a guard catches (E) 0.
+**Tag-blocking count: 656.** A, C and D affect 596 distinct operations. A single operation can count under both C and D. Blocking operations (A) 391; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 109; operations that can queue with output Gallery cannot save yet (D) 156; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -39,15 +39,15 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b | ToAPIs | `reference-image-edit` | 45 | 3 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
-| G11a | ToAPIs | `text-to-video` | 51 | 14 |
-| G11b | ToAPIs | `first-frame-to-video` | 50 | 10 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 33 | 12 |
+| G11a | ToAPIs | `text-to-video` | 52 | 14 |
+| G11b | ToAPIs | `first-frame-to-video` | 51 | 10 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 34 | 12 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 4 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
 | G11c | ToAPIs | `multimodal-reference-to-video` | 4 | 2 |
 | G11c | ToAPIs | `frame-and-image-reference-to-video` | 2 |  |
-| G11d | ToAPIs | `video-edit` | 13 | 1 |
+| G11d | ToAPIs | `video-edit` | 14 | 1 |
 | Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 3 |  |
 | Q · documented MP4 output | Poyo.ai | `reference-to-video` | 2 |  |
 | Q · documented MP4 output | Poyo.ai | `first-and-last-frame-to-video` | 1 |  |
@@ -152,8 +152,8 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · subjects and non-URL characters | ToAPIs | `character-reference-to-video` | 1 |  |
 | P3 · subjects and non-URL characters | ToAPIs | `subjects-to-video` | 1 |  |
 | P3 · video extension | Poyo.ai | `video-extension` | 4 |  |
-| P3 · video extension | ToAPIs | `video-extension` | 10 |  |
-| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 16 |  |
+| P3 · video extension | ToAPIs | `video-extension` | 11 |  |
+| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 17 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-media-reference-to-video` | 3 |  |
 | P3 · video or audio references | ToAPIs | `image-and-video-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |
@@ -261,6 +261,9 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `seedance-2-6` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `seedance-2-6` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `seedance-2-6` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `seedance-2-6-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2-6-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2-6-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
 | `sora-2-vvip` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | unsupported | Held |
 | `veo3.1-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `veo3.1-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
@@ -1327,4 +1330,12 @@ Public links follow the existing wire contract and remain unchecked. Local files
 | toapis | `seedance-2-6` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_with_roles` | WebP | Local file | Held — local format unqualified for this key | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8`) |
 | toapis | `seedance-2-6` | `POST /v1/videos/generations` | `video-edit` | `image_with_roles` | WebP | Public URL | Held — G11d | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8`) |
 | toapis | `seedance-2-6` | `POST /v1/videos/generations` | `video-edit` | `image_with_roles` | WebP | Local file | Held — local format unqualified for this key | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_with_roles` | WebP | Public URL | Held — G11b | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_with_roles` | WebP | Local file | Held — local format unqualified for this key | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | `image_with_roles` | WebP | Public URL | Held — G11b | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | `image_with_roles` | WebP | Local file | Held — local format unqualified for this key | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_with_roles` | WebP | Public URL | Held — P3 · video or audio references | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_with_roles` | WebP | Local file | Held — local format unqualified for this key | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `video-edit` | `image_with_roles` | WebP | Public URL | Held — G11d | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
+| toapis | `seedance-2-6-flash` | `POST /v1/videos/generations` | `video-edit` | `image_with_roles` | WebP | Local file | Held — local format unqualified for this key | `jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB` (`619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430`) |
 <!-- /catalog:coverage -->

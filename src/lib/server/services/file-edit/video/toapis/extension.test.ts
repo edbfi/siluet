@@ -151,6 +151,8 @@ test.each(editions)("refuses non-local, unnumbered and out-of-profile requests o
 	for (const patch of [
 		{ provider: "poyo" },
 		{ model: "seedance-2-mini" },
+		{ model: "seedance-2-6" },
+		{ model: "seedance-2-6-flash" },
 		{ operation: "video-edit" },
 		{ route: "POST /v1/videos" },
 		{ extra: true },
@@ -519,7 +521,8 @@ test.each(editions)(
 		expect(toapisFileEdit.mp4Limit(model, f.key.operation, f.key.route)).toBe(1);
 		expect(toapisFileEdit.mp4Limit(model, f.key.operation)).toBe(0);
 		expect(toapisFileEdit.mp4Limit(model, f.key.operation, "POST /v1/videos")).toBe(0);
-		expect(toapisFileEdit.mp4Limit("seedance-2-mini", f.key.operation, f.key.route)).toBe(0);
+		for (const held of ["seedance-2-mini", "seedance-2-6", "seedance-2-6-flash"])
+			expect(toapisFileEdit.mp4Limit(held, f.key.operation, f.key.route)).toBe(0);
 	},
 );
 
@@ -561,8 +564,17 @@ test.each(editions)("the previous %s Review cannot authorize a new upload", (mod
 		"seedance-2-5": "6b0722de83635f9916076cb58c07d7c6e1418f38ec412e2a8fe67d4791ef40f4",
 		"seedance-2-5-flash": "01ba04548f9ab5d129b00eaa0420da20dec98b279ed0fe4f6339278532c53227",
 	};
+	const december22 = {
+		"seedance-2-5": "a09b26580b343aa5ff6c6a926d72fcfea68f420f6a431be63ffdb2b414ecccd4",
+		"seedance-2-5-flash": "ed6abb229a8b777f925d3a17365a2452d590d986358da4e2d84b11881982fe27",
+	};
 	const f = fixture(model);
-	for (const terms of [december15[model], december18[model], december19[model]]) {
+	for (const terms of [
+		december15[model],
+		december18[model],
+		december19[model],
+		december22[model],
+	]) {
 		const { submit } = build(f, f.draft, terms);
 		expect(extensionDispatch(mac, submit, f.source, f.context, signedFor)).toBeNull();
 	}

@@ -7,6 +7,7 @@ import { generationV3 } from "./happywan-generation-v3";
 import { generationV4 } from "./happywan-generation-v4";
 import { generationV5 } from "./happywan-generation-v5";
 import { generationV7 } from "./happywan-generation-v7";
+import { generationV8 } from "./happywan-generation-v8";
 
 test("HappyWan reader pins stay fixed when the issuing catalog changes", () => {
 	const digest = (pins: typeof generationV1) =>
@@ -29,6 +30,11 @@ test("HappyWan reader pins stay fixed when the issuing catalog changes", () => {
 	expect(digest(generationV7)).toBe(
 		"8e73c0b0962dad24df27990d75ada6aea312f2dce2039f8e3ff866e41f6f3bff",
 	);
+	expect(digest(generationV8)).toBe(
+		"d4ea96c06df47b7482107db24ea35be71b2ac54e5b9224c295ea40466a2385e3",
+	);
+	expect(generationV8.rows.poyo).toEqual(generationV7.rows.poyo);
+	expect(generationV8.providerEvidence).toEqual(generationV7.providerEvidence);
 	expect(generationV5.rows.toapis).not.toEqual(generationV4.rows.toapis);
 	expect(generationV5.providerEvidence.toapis).toEqual(generationV4.providerEvidence.toapis);
 });

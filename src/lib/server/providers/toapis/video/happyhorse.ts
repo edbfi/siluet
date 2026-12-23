@@ -79,10 +79,10 @@ export const happyhorseContracts = {
 // Generation 35–53, 67–73, 111 and 214–261. Status 337–411 and 501. Catalog 192.
 const referencePage = "6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093";
 const referenceStatus: string = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
-const referenceCatalog = "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318";
+const referenceCatalog = "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111";
 const referenceRecord = "a0ee85c6dd0441bd1d06a4f7996aa8ff24bf4fff2731d70ee61d792016320ba6";
 const referenceErrors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
-const referenceContract = "7c0033e7e62ce2b50cde8744be4b4519f7605b056bf5cf0ff59c215ccae58833";
+const referenceContract = "7e0aae2d66836b5a460ebeae9bbdbd4a72e87d72decab7cdd0e408369bb5404d";
 const referenceEvidence = {
 	key: happyHorseReferences.key,
 	reviewed: "2026-12-14",
@@ -223,7 +223,7 @@ export function happyHorseEvidenceProblem(row: VideoQueueRow) {
 		return frameEvidenceChanged(
 			row,
 			{ source: frameDescriptor.source, page: referencePage, record: referenceRecord },
-			"ce62d348af01f313cf0ef9cdfac32f03bcebe199174f19869438e87281bcc666",
+			"9231e2ed1192e2a86a708a794790423543467c7c3651b527fd880d2c777afe2c",
 		)
 			? horseHold("operation contract")
 			: null;

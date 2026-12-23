@@ -23,7 +23,7 @@ import {
 } from "./derived-video";
 import { unstatedCountDisclosure } from "./derived-video/review/toapis/disclosures";
 import { isSharedOriginal } from "./review-signature";
-import { reseal } from "./shared-issuer.fixture";
+import { reseal, textRows } from "./shared-issuer.fixture";
 
 function queue(f: DeliveryFixture, issueSharedOriginals: boolean) {
 	return createDerivedVideoQueue(
@@ -166,7 +166,7 @@ test.each(["poyo", "toapis"] as const)(
 				const submitting = await jobs.get(id);
 				if (!submitting) throw Error("Missing shared job");
 				const sign = await f.db.use(reviewSignerIn);
-				for (const version of [1, 2, 3, 4, 5] as const) {
+				for (const version of [1, 2, 3, 4, 5, 7] as const) {
 					const historical = reseal(submitting, sign, version, true);
 					const { seal } = JSON.parse(historical.contract);
 					const oldProof = sign("shared-single-video-dispatch-v1", id, seal, key, target);
@@ -222,16 +222,17 @@ test.each(["poyo", "toapis"] as const)(
 		});
 		expect(issued?.contract).not.toContain(provider === "poyo" ? "🌅" : "Moonlight");
 		if (!issued?.contract) throw Error("Missing shared contract");
-		expect(issued.binding).toStartWith("original-shared-single-v7:");
+		expect(issued.binding).toStartWith("original-shared-single-v8:");
 		const sign = await f.db.use(reviewSignerIn);
 		const mixedIntent = { ...issued, save_outcome: '{"pairIntent":null}' };
 		expect(validSharedClaim(mixedIntent, sign, "replay")).toBeFalse();
-		const previous = ([2, 3, 4, 5] as const).map((v) => reseal(issued, sign, v, true));
+		const previous = ([2, 3, 4, 5, 7] as const).map((v) => reseal(issued, sign, v, true));
 		for (const job of previous) {
 			expect(validSharedClaim(job, sign)).toBe(true);
+			expect(validSharedClaim(job, sign, "replay")).toBeTrue();
 			expect(sharedDistinctOutput(job, sign)?.("https://example.org/output.mp4")).toBe(true);
 		}
-		for (const version of [2, 3, 4, 5, 7] as const) {
+		for (const version of [2, 3, 4, 5, 7, 8] as const) {
 			const crossed = reseal(issued, sign, version, true, { crossRevision: true });
 			expect(validSharedClaim(crossed, sign, "replay")).toBe(false);
 			expect(validSharedClaim(reseal(issued, sign, version, false), sign, "replay")).toBe(false);
@@ -240,15 +241,15 @@ test.each(["poyo", "toapis"] as const)(
 				const wrongGuide = reseal(issued, sign, version, true, { crossGuide: true });
 				expect(validSharedClaim(wrongGuide, sign, "replay")).toBe(false);
 			}
-			for (const other of [2, 3, 4, 5, 7] as const) {
+			for (const other of [2, 3, 4, 5, 7, 8] as const) {
 				if (other === version) continue;
 				const wrongMarker = reseal(issued, sign, version, true, { marker: other });
 				expect(validSharedClaim(wrongMarker, sign, "replay")).toBe(false);
-				// ToAPIs v2 and v3 share pins, as do v5 and v7.
-				const shares = (a: number, b: number) => (a < 4 && b < 4) || (a > 4 && b > 4);
-				if (provider === "toapis" && shares(version, other)) continue;
+				// A catalog refresh can leave one provider's row unchanged.
 				const mixed = reseal(issued, sign, version, true, { pins: other });
-				expect(validSharedClaim(mixed, sign, "replay")).toBe(false);
+				expect(validSharedClaim(mixed, sign, "replay")).toBe(
+					textRows[provider][version] === textRows[provider][other],
+				);
 			}
 		}
 		const trial = reseal(issued, sign, 1, true);

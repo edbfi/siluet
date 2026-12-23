@@ -168,18 +168,20 @@ function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[]
 	}
 	if (route === "POST /v1/videos/generations") {
 		if (
-			model === "seedance-2-6" &&
+			(model === "seedance-2-6" || model === "seedance-2-6-flash") &&
 			(frames.has(operation) ||
 				operation === "multimodal-reference-to-video" ||
 				operation === "video-edit")
 		)
-			// Seedance 2.6, lines 76–84 and 228–238. Only the explicit role array states the image formats.
+			// Seedance 2.6 and Flash, lines 76–84 and 228–238. Only the explicit role array states the image formats.
 			return quotedFormats(
 				"image_with_roles",
 				[
 					"`jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB`",
 				],
-				"a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8",
+				model === "seedance-2-6"
+					? "a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8"
+					: "619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430",
 			);
 		if (model === "muse-video-2") {
 			const digest = "bd8b8d3e3e7bea42a7a61d5035ceac886ba570a6c609eaf3666a4326d9189c4a";
