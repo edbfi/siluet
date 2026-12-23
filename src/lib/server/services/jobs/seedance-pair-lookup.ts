@@ -4,10 +4,10 @@ import { cancelPairRead } from "../../db/pair-status";
 import { recordProviderStart, recordQueryHold, retimeQueryStart } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
 import {
-	currentSeedanceLookup,
-	recordSeedanceLookup,
-	reserveSeedanceLookup,
-	seedanceLookupAccess,
+	currentSeedancePairRead,
+	recheckSeedanceRead,
+	recordSeedancePairRead,
+	reserveSeedancePairRead,
 } from "../../db/seedance-pair-lookup";
 import { statusTimeoutMs } from "../../providers/image-job";
 import { readOfflineSeedancePair } from "../../providers/toapis/video";
@@ -20,37 +20,56 @@ type Fixture = {
 	now: () => number;
 	random: () => number;
 	holdQuery: ReturnType<typeof queryHolds>;
-	respond: (business: string) => Response | Promise<Response>;
+	respond: (target: string) => Response | Promise<Response>;
 };
 
-// Direct tests only. Never dispatch a submission or read an attached task.
-export async function lookupOfflineSeedancePair(
+// Direct tests only. Never resubmit or fall back from task ID to business ID.
+export function lookupOfflineSeedancePair(
 	installation: Installation,
 	id: string,
+	fixture: Fixture,
+) {
+	return readPair(installation, id, "lookup", fixture);
+}
+
+export function pollOfflineSeedancePair(installation: Installation, id: string, fixture: Fixture) {
+	return readPair(installation, id, "automatic", fixture);
+}
+
+async function readPair(
+	installation: Installation,
+	id: string,
+	purpose: "lookup" | "automatic",
 	{ enabled, now, random, holdQuery, respond }: Fixture,
 ) {
 	if (!enabled()) return;
 	const credentials = providerStore(installation);
 	const token = crypto.randomUUID();
-	const cadence = pollCadence.toapis;
+	// Reserve before loading the job, allowing for the longer interval on a running video.
+	// An actual reply uses the interval for the state at reservation.
+	const cadence =
+		purpose === "automatic"
+			? (pollCadence.toapis.runningVideo ?? pollCadence.toapis)
+			: pollCadence.toapis;
 	const request = await installation.use(async (db) => {
 		const start = now();
 		const until = start + statusTimeoutMs + cadence.initial + cadence.jitter;
 		const reserved = await db.transaction(
-			(tx) => reserveSeedanceLookup(tx, credentials, id, start, token, until, enabled),
+			(tx) => reserveSeedancePairRead(tx, credentials, id, start, token, until, enabled, purpose),
 			{ behavior: "immediate" },
 		);
 		if (!reserved) return;
-		const refused = new Error("Unsent Seedance lookup");
+		const refused = new Error("Unsent Seedance read");
 		return db
 			.transaction(
 				async (tx) => {
-					const current = await currentSeedanceLookup(tx, credentials, reserved, start);
+					const current = await currentSeedancePairRead(tx, credentials, reserved, start);
 					if (!current) throw refused;
 					const allowed = (time: number, floor: number) =>
 						enabled() &&
 						Number.isSafeInteger(time) &&
 						time >= floor &&
+						(reserved.closesAt === undefined || time < reserved.closesAt) &&
 						// Leave the full request timeout and minimum cooldown before another reservation.
 						time <= until - statusTimeoutMs - cadence.initial &&
 						isFresh(current.checkedAt, time);
@@ -59,7 +78,7 @@ export async function lookupOfflineSeedancePair(
 					const row = await recordProviderStart(tx, "toapis", "query", mark);
 					const sent = now();
 					if (!allowed(sent, mark)) throw refused;
-					const reply = readOfflineSeedancePair({ ...current, taskId: null }, respond);
+					const reply = readOfflineSeedancePair(current, respond);
 					if (sent > mark) await retimeQueryStart(tx, "toapis", row, sent);
 					return { sent, reply, reserved };
 				},
@@ -81,14 +100,14 @@ export async function lookupOfflineSeedancePair(
 	const until = holdQuery("toapis", reply, observed, interval);
 	if (until > observed) await installation.use((db) => recordQueryHold(db, "toapis", until));
 	if (!valid || !enabled()) return;
-	const withdrawn = new Error("Seedance lookup withdrawn");
+	const withdrawn = new Error("Seedance read withdrawn");
 	try {
 		await installation.use((db) =>
 			db.transaction(
 				async (tx) => {
 					const time = now();
 					if (!Number.isSafeInteger(time) || time < finished || !enabled()) return;
-					const result = await recordSeedanceLookup(
+					const result = await recordSeedancePairRead(
 						tx,
 						credentials,
 						request.reserved,
@@ -97,7 +116,7 @@ export async function lookupOfflineSeedancePair(
 						interval,
 					);
 					if (!result) return;
-					const access = await seedanceLookupAccess(tx, credentials, result, time);
+					const access = await recheckSeedanceRead(tx, credentials, result, time);
 					const end = now();
 					if (
 						!access ||

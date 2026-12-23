@@ -7,7 +7,7 @@ import { validSeedancePairAgreement } from "../queue/contracts/seedance-pair-cla
 import { claimOfflineSeedancePair } from "../queue/derived-video/seedance-pair-lock";
 import { models, owner, storedReview } from "../queue/seedance-pair.fixture";
 import { queryHolds } from "./query-holds";
-import { lookupOfflineSeedancePair } from "./seedance-pair-lookup";
+import { lookupOfflineSeedancePair, pollOfflineSeedancePair } from "./seedance-pair-lookup";
 
 const item = {
 	url: "https://cdn.example.net/clip",
@@ -43,23 +43,32 @@ async function setup(f: DeliveryFixture, model = models[0]) {
 		result: { type: "video", data: [item] },
 	};
 	const holdQuery = queryHolds();
-	const lookup = (
-		reply: () => Response | Promise<Response> = () => Response.json(task),
-		readTime = clock,
-	) =>
-		lookupOfflineSeedancePair(f.db, id, {
-			enabled: () => controls.enabled,
-			now: readTime,
-			random: () => 0,
-			holdQuery,
-			respond(business) {
-				controls.reads.push(business);
-				return reply();
-			},
-		});
+	const read =
+		(reader: typeof lookupOfflineSeedancePair) =>
+		(reply: () => Response | Promise<Response> = () => Response.json(task), readTime = clock) =>
+			reader(f.db, id, {
+				enabled: () => controls.enabled,
+				now: readTime,
+				random: () => 0,
+				holdQuery,
+				respond(target) {
+					controls.reads.push(target);
+					return reply();
+				},
+			});
 	const ranks = () =>
 		f.db.use((db) => db.all(sql`SELECT media_position FROM gallery_staging ORDER BY position`));
-	return { id, task, job, record, claim, lookup, controls, ranks };
+	return {
+		id,
+		task,
+		job,
+		record,
+		claim,
+		lookup: read(lookupOfflineSeedancePair),
+		poll: read(pollOfflineSeedancePair),
+		controls,
+		ranks,
+	};
 }
 
 test.each(models)(
@@ -394,3 +403,192 @@ test("an ambiguous Fast result attaches the charge but grants neither file", asy
 		{ position: 2, hold: "unsupported" },
 	]);
 });
+
+test.each(models)("%s polls its attached task through first completion only", async (model) => {
+	await using f = await openDelivery();
+	const { task, claim, controls, job, lookup, poll, ranks } = await setup(f, model);
+	const { id, object, client_business_id } = task;
+	const receipt = { id, object, model, client_business_id };
+	const running = { ...receipt, status: "in_progress", progress: 35, expires_at: now / 1000 + 120 };
+	const direct = model === "seedance-2-fast";
+	if (direct) await claim(() => Response.json(receipt));
+	else {
+		await claim();
+		controls.time += 5000;
+		await poll();
+		expect(controls.reads).toBeEmpty();
+		await lookup(() => Response.json(running));
+	}
+	const attached = await job();
+	expect(attached?.state).toBe(direct ? "waiting" : "running");
+	await f.reopenInstallation();
+	controls.time += 4999;
+	await poll();
+	controls.time++;
+	await Promise.all([poll(() => Response.json(running)), poll(() => Response.json(running))]);
+	const wait = direct ? 5000 : 10000;
+	expect(await job()).toMatchObject({
+		state: "running",
+		video_progress: 35,
+		next_read_at: controls.time + wait,
+		expires_at: now + 120000,
+	});
+	controls.time += wait;
+	await poll(() => Response.json({ ...task, client_business_id: undefined }));
+	expect(await job()).toMatchObject({
+		task_id: id,
+		state: "completed",
+		completion_seen: 1,
+		contract: attached?.contract,
+		pause_reason: null,
+		submission_recorded_at: attached?.submission_recorded_at,
+		video_poll_deadline: attached?.video_poll_deadline,
+		video_progress: 100,
+		billing: expect.stringContaining("settled"),
+		expires_at: now + 120000,
+		read_token: null,
+		save_due: null,
+	});
+	expect(await ranks()).toEqual([{ media_position: 2 }, { media_position: 1 }]);
+	controls.time += 20000;
+	await poll();
+	expect(controls.reads).toEqual(direct ? [id, id] : [client_business_id, id, id]);
+	expect(controls.posts).toBe(1);
+});
+
+test("a Seedance poll must start in its reserved span, but the reply may arrive later", async () => {
+	await using f = await openDelivery();
+	const { task, claim, controls, poll, job } = await setup(f);
+	const { id, model, object } = task;
+	await claim(() => Response.json({ id, model, object }));
+	const close = now + 600_000;
+	controls.time = close - 1;
+	let ticks = 0;
+	await poll(undefined, () => (++ticks === 3 ? close : controls.time));
+	expect(controls.reads).toBeEmpty();
+	expect((await job())?.read_token).toBeNull();
+	expect(
+		await f.db.use((db) => db.all(sql`SELECT 1 FROM provider_start WHERE kind='query'`)),
+	).toBeEmpty();
+	await poll(() => {
+		controls.time = close + 1;
+		return Response.json({ id, model, object, status: "in_progress" });
+	});
+	expect(await job()).toMatchObject({ state: "running", next_read_at: close });
+	controls.time = close + 299_999;
+	await poll();
+	expect(controls.reads).toEqual([id]);
+	controls.time++;
+	await poll(() => new Response(null, { status: 429, headers: { "retry-after": "360" } }));
+	expect(await job()).toMatchObject({
+		pause_reason: "temporary",
+		next_read_at: controls.time + 360_000,
+	});
+	controls.time += 360_000;
+	await poll();
+	expect(controls.reads).toEqual([id, id]);
+	controls.time = close + 900_000;
+	await poll(() => Response.json({ id, model, object, status: "in_progress" }));
+	expect(controls.reads).toEqual([id, id, id]);
+	expect(await job()).toMatchObject({ pause_reason: null, read_failures: 0 });
+});
+
+test("a completion arriving at the earlier task expiry settles billing but arms neither file", async () => {
+	await using f = await openDelivery();
+	const { task, claim, controls, job, poll, ranks } = await setup(f);
+	const { id, model, object } = task;
+	await claim(() => Response.json({ id, model, object }));
+	controls.time += 5000;
+	await poll(() =>
+		Response.json({ id, model, object, status: "in_progress", expires_at: now / 1000 + 20 }),
+	);
+	await f.reopenInstallation();
+	controls.time = now + 19_999;
+	await poll(() => {
+		controls.time++;
+		return Response.json(task);
+	});
+	expect(await job()).toMatchObject({
+		state: "completed",
+		expires_at: now + 20_000,
+		billing: expect.stringContaining("settled"),
+	});
+	expect(await ranks()).toBeEmpty();
+});
+
+test("a conflicting status echo pauses the attached task before settlement", async () => {
+	await using f = await openDelivery();
+	const { task, claim, controls, job, poll, ranks } = await setup(f);
+	const { id, model, object } = task;
+	await claim(() => Response.json({ id, model, object }));
+	controls.time += 5000;
+	await poll(() => Response.json({ ...task, client_business_id: "different" }));
+	expect(await job()).toMatchObject({
+		task_id: id,
+		state: "waiting",
+		pause_reason: "unknown-status",
+		billing: null,
+	});
+	controls.time += 20_000;
+	await poll();
+	expect(controls.reads).toEqual([id]);
+	expect(await ranks()).toBeEmpty();
+});
+
+test("a late conflicting receipt fences an in-flight poll after lookup", async () => {
+	await using f = await openDelivery();
+	const { task, claim, controls, job, lookup, poll, ranks } = await setup(f);
+	const sent = Promise.withResolvers<void>();
+	const receipt = Promise.withResolvers<Response>();
+	const sending = claim(() => {
+		sent.resolve();
+		return receipt.promise;
+	});
+	await sent.promise;
+	controls.time += 6000;
+	await imageJobStore(f.db).recover(controls.time);
+	const { id, model, object, client_business_id } = task;
+	await lookup(() =>
+		Response.json({ id, model, object, client_business_id, status: "in_progress" }),
+	);
+	controls.time += 5000;
+	await poll(async () => {
+		receipt.resolve(Response.json({ id: "other", model, object, client_business_id }));
+		await sending;
+		return Response.json(task);
+	});
+	expect(controls.reads).toEqual([client_business_id, id]);
+	expect(await job()).toMatchObject({
+		task_id: id,
+		state: "running",
+		pause_reason: "unknown-status",
+		completion_seen: 0,
+	});
+	expect(await ranks()).toBeEmpty();
+});
+
+test.each(["poll", "lookup"])(
+	"a Gallery conflict during %s preserves the charge and freezes Save",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { id, task, controls, claim, job, poll, lookup, ranks } = await setup(f);
+		if (mode === "poll")
+			await claim(() => Response.json({ id: task.id, model: task.model, object: task.object }));
+		else await claim();
+		controls.time += 5000;
+		await (mode === "poll" ? poll : lookup)(async () => {
+			await f.db.use((db) => db.run(sql`UPDATE image_job SET save_tries=1 WHERE id=${id}`));
+			return Response.json(task);
+		});
+		expect(await job()).toMatchObject({
+			state: "completed",
+			task_id: task.id,
+			billing: expect.stringContaining("settled"),
+			expires_at: null,
+			save_tries: 1,
+			read_token: null,
+		});
+		expect(await ranks()).toBeEmpty();
+		expect(await f.db.use((db) => db.all(sql`SELECT * FROM gallery_pair_member`))).toBeEmpty();
+	},
+);
