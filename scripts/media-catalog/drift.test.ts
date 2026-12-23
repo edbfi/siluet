@@ -17,6 +17,7 @@ import {
 import { klingFrameCandidates } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { h3FrameCandidates } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { seedance2FrameCandidates } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
+import { seedancePairGuides } from "../../src/lib/server/providers/toapis/video/seedance-2-pair";
 import { seedance2TextCandidates } from "../../src/lib/server/providers/toapis/video/seedance-2-text";
 import { viduFrameCandidates } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
@@ -411,6 +412,8 @@ test("drift watches the H3, legacy Kling and Vidu Q3 frame guides at the signed 
 
 test("Seedance 2 text and frame decisions bind the watched guides", () => {
 	const pages = committedBaseline().pages;
+	for (const { url, sha256 } of seedancePairGuides())
+		expect(pages.filter((page) => page.url === url).map((page) => page.sha256)).toEqual([sha256]);
 	expect(seedance2FrameCandidates).toHaveLength(4);
 	expect(seedance2TextCandidates).toHaveLength(2);
 	for (const {

@@ -30,6 +30,7 @@ import { expiry, type ToapisJobCredential } from "./image";
 import { submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisOutput } from "./result-links";
 import { decodeHappyWanPair } from "./video/happywan-pair";
+import { isSeedancePairModel } from "./video/seedance-2-pair";
 import { isViduFrameBody } from "./video/vidu-frames";
 
 import {
@@ -227,6 +228,24 @@ export function submitOfflineHappyWanPair(
 	return videoTransport(reply, true).submit("fixture", body, null);
 }
 
+/** Only the fixture receives these serialized bytes. The adapter supplies the correlation ID. */
+export function submitOfflineSeedancePair(
+	body: ToapisVideoBody,
+	business: string,
+	respond: (body: string) => Response | Promise<Response>,
+) {
+	if (
+		!isSeedancePairModel(body.model) ||
+		body.return_last_frame !== true ||
+		body.disable_nsfw !== false ||
+		"client_business_id" in body ||
+		!business
+	)
+		return Promise.resolve({ kind: "rejected", reason: "validation" } as const);
+	const reply = offlineTransport(null, (init) => respond(String(init.body)));
+	return videoTransport(reply, true).submit("fixture", body, business);
+}
+
 function offlineTransport(
 	taskId: string | null,
 	respond: (init: RequestInit) => Response | Promise<Response>,
@@ -296,7 +315,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			// Single-video issuance never authorizes a second file.
 			if (
 				!pair &&
-				happyWan(body.model) &&
+				(happyWan(body.model) || isSeedancePairModel(body.model)) &&
 				"return_last_frame" in body &&
 				body.return_last_frame !== false
 			)
