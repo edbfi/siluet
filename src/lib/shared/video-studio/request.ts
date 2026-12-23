@@ -9,6 +9,7 @@ import {
 	type SeedanceOperation,
 	seedanceOperations,
 } from "../media-catalog/registry";
+import { h3MaxDisclosures } from "./h3-max";
 import { type Frame, frameReviewLabels, keyframeDisclosures } from "./keyframes";
 import { poyoVideoBody, poyoVideoOptions } from "./poyo-video";
 import { promptEnvelope, promptProblem } from "./prompt-limit";
@@ -32,11 +33,16 @@ const seedanceDisclosures: Record<SeedanceOperation["mode"], readonly string[]> 
 	edit: editDisclosures,
 };
 
+// One entry per Poyo.ai model, so a new one cannot inherit another's sentences.
+const poyoDisclosures: Record<PoyoVideoOperation["modelId"], readonly string[]> = {
+	"h3-max": h3MaxDisclosures,
+};
+
 /** Review's disclosures for one operation: its own, then its Save limit, if it has one. */
 export function videoReviewDisclosures(operation: SeedanceOperation | PoyoVideoOperation) {
 	const own =
 		"descriptor" in operation
-			? operation.descriptor.disclosures
+			? poyoDisclosures[operation.modelId]
 			: operation === flashEditOperation
 				? flashEditDisclosures
 				: seedanceDisclosures[operation.mode];

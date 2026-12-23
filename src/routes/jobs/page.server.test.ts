@@ -478,6 +478,7 @@ test("one page query supplies overview summaries and exportable inline dispatch 
 	expect(data.views.first.library).toContain("Original saved");
 	expect(data.views.first.originals).toBeUndefined();
 	expect(data.views.attempt.originals).toHaveLength(1);
+	expect(data.fileCopy?.warning).toContain("Export only files you trust.");
 });
 test("Jobs can retry a failed unlink after reloading", async () => {
 	const directory = await createOwnerDirectory();
@@ -884,6 +885,7 @@ test("a missing provider link offers a read without restarting Save and points t
 		{},
 	);
 	expect(overview.views.a.resultLinks).toBeUndefined();
+	expect(overview.fileCopy).toBeUndefined();
 	expect(overview.views.a.actions.map((a) => a.action)).toEqual(["download", "refresh"]);
 	const calls: unknown[] = [];
 	await actions.refresh({

@@ -486,6 +486,7 @@ $effect(() => {
 		bind:this={shell}
 		{linksOnly}
 		{stageGif}
+		previewCopy={reviewCatalog.review.sourcePreview}
 		modelId={reviewOnly ? pickerToken(reviewOnly) : composerModel}
 		family={reviewOnly
 			? reviewOnlyFamily("image", reviewOnly.provider)

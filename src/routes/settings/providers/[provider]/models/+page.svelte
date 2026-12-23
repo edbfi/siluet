@@ -1,7 +1,6 @@
 <script lang="ts">
 import { models, secondaryAction, setting } from "#lib/components/settings/settings-styles.ts";
 import { checkFailed, checkInventory } from "#lib/shared/providers/check-inventory.ts";
-import { disconnectedText, listingCaveat } from "#lib/shared/providers/inventory.ts";
 import { refreshAll } from "$app/navigation";
 import type { PageProps } from "./$types";
 
@@ -35,7 +34,7 @@ async function check(scope: InventoryScope) {
 <svelte:head><title>ToAPIs models · Settings · Siluet</title></svelte:head>
 
 {#if data.inventory}
-	<p class={[setting.para, setting.band]}>{listingCaveat}</p>
+	<p class={[setting.para, setting.band]}>{data.copy.listing}</p>
 	<div class={setting.rows}>
 		{#each inventorySections as section (section.scope)}
 			{@const current = data.inventory[section.scope]}
@@ -88,7 +87,7 @@ async function check(scope: InventoryScope) {
 	</div>
 {:else}
 	<p class={[setting.para, setting.band]}>
-		{disconnectedText}
+		{data.copy.disconnected}
 		<a href="/settings/providers/toapis" data-sveltekit-reset="false">Connect ToAPIs</a>
 	</p>
 {/if}

@@ -7,12 +7,14 @@ import {
 	jobsDataVersion,
 } from "#lib/shared/jobs/history.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
+import { listsFiles } from "./file-state";
 import { historyPollMs } from "./history-refresh";
 import { active, filters, type Job } from "./presentation";
 import {
 	batchSummary,
 	copyDetails,
 	dispatchView,
+	fileCopy,
 	groupDescription,
 	jobDetails,
 	jobView,
@@ -450,6 +452,8 @@ export async function loadJobs({
 		historyDelay,
 		announcementIds,
 		views,
+		// A job's own page and the overview's inline attempts can list files.
+		fileCopy: listsFiles(views) ? fileCopy : undefined,
 		...common,
 	};
 }

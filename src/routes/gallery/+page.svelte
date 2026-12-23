@@ -14,8 +14,9 @@ import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte"
 import VideoTile from "#lib/components/gallery/VideoTile.svelte";
 import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { mediaFileName } from "#lib/shared/gallery/file-name.ts";
-import { setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
+import { setBadge } from "#lib/shared/gallery/image-set.ts";
 import { layerCountText } from "#lib/shared/gallery/positioned-layers.ts";
+import { savedTitle } from "#lib/shared/gallery/saved-title.ts";
 import { shortJobId } from "#lib/shared/jobs/short-id.ts";
 import { css } from "#styled-system/css";
 import type { PageProps } from "./$types";
@@ -83,13 +84,7 @@ const cell = css({ gridArea: "1 / 1" });
 								</strong>
 							{:else}
 								<strong
-									>{image.layerCount !== undefined
-										? "Image decomposition"
-										: image.members
-											? setWords(image.series).title
-											: image.mime === "video/mp4"
-												? "Video"
-												: "Image"}
+									>{savedTitle(image)}
 									{shortJobId(image.jobId)}</strong
 								>
 								{#if image.layerCount !== undefined}

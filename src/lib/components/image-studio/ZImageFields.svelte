@@ -20,10 +20,10 @@ import {
 	requestHelp,
 	requestLabel,
 	requestLegend,
-	requestLink,
 } from "../studio/request-styles.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageSelect, { operationChoices, ratioChoices } from "./ImageSelect.svelte";
+import ProviderField from "./ProviderField.svelte";
 
 let {
 	draft = $bindable(),
@@ -75,23 +75,7 @@ async function remove() {
 }
 </script>
 <div class={requestFields}>
-	<div class={requestField}>
-		<span class={requestLabel}>API provider</span>
-		{#if connected}
-			<span>Poyo.ai</span>
-		{:else}
-			<a
-				class={css(requestLink, {
-					display: "inline-flex",
-					alignItems: "center",
-					width: "fit-content",
-					minHeight: "44px",
-				})}
-				href="/settings/providers/poyo"
-				>Connect Poyo.ai in Settings</a
-			>
-		{/if}
-	</div>
+	<ProviderField provider="poyo" {connected} />
 	<ImageSelect
 		label="Operation"
 		choices={operationChoices(zImageModel.id, draft.provider)}

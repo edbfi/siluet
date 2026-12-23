@@ -6,12 +6,14 @@ import type { PageProps } from "./$types";
 import * as styles from "./jobs-styles.ts";
 
 let {
+	copy,
 	id,
 	files,
 	pending,
 	remove,
 	refreshHistory,
 }: {
+	copy: NonNullable<PageProps["data"]["fileCopy"]>;
 	id: string;
 	files: NonNullable<PageProps["data"]["views"][string]["originals"]>;
 	pending: boolean;
@@ -23,8 +25,7 @@ let checkChosenFile = $state<Record<number, boolean>>({});
 </script>
 
 <p class={styles.note} id={`warning-${id}`}>
-	Unverified or damaged files may be unsafe to open. Export only files you trust. Exports go to the
-	Siluet machine. Remove leaves exported copies alone.
+	{copy.warning}
 </p>
 <!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs a role when list markers are hidden. -->
 <ul class={styles.slots} role="list" aria-label="Original files">
@@ -54,8 +55,7 @@ let checkChosenFile = $state<Record<number, boolean>>({});
 	<details>
 		<summary>Remove all originals</summary>
 		<p class={styles.note}>
-			This deletes every original and preview for this job and stops saving. The job and any
-			provider links remain. You may not be able to download the files again.
+			{copy.removal}
 		</p>
 		<form method="POST" action="?/remove" use:enhance={remove}>
 			<input type="hidden" name="id" value={id}>

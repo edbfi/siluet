@@ -13,7 +13,7 @@ import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
-import { fileSlotLabel, fileSlotProgress } from "./file-state.ts";
+import { fileSlotLabel, fileSlotProgress, hasFileCopy } from "./file-state.ts";
 import { historyChanges, historyPollMs } from "./history-refresh.ts";
 import JobOriginals from "./JobOriginals.svelte";
 import JobResultLinks from "./JobResultLinks.svelte";
@@ -23,7 +23,8 @@ import { filters, type JobUpdate, jobAnnouncement } from "./presentation.ts";
 // The fetch wrapper requests projected rows. Only an older tab consumes the other load shape.
 let { data: response, form }: Pick<PageProps, "data" | "form"> = $props();
 const data = $derived.by(() => {
-	if (!response.announcementIds) throw new Error("Reload Jobs to use this server version.");
+	if (!response.announcementIds || !hasFileCopy(response))
+		throw new Error("Reload Jobs to use this server version.");
 	return response;
 });
 let promptRead = $state(-1);
@@ -398,8 +399,9 @@ function submit(id: string, action: Action): SubmitFunction {
 					{view.library}
 				</p>
 			{/if}
-			{#if originals}
+			{#if originals && data.fileCopy}
 				<JobOriginals
+					copy={data.fileCopy}
 					{id}
 					files={originals}
 					pending={!!pending[id]}
@@ -407,8 +409,13 @@ function submit(id: string, action: Action): SubmitFunction {
 					{refreshHistory}
 				/>
 			{/if}
-			{#if view.resultLinks}
-				<JobResultLinks {id} files={view.resultLinks} now={data.now} />
+			{#if view.resultLinks && data.fileCopy}
+				<JobResultLinks
+					disclosure={data.fileCopy.link}
+					{id}
+					files={view.resultLinks}
+					now={data.now}
+				/>
 			{/if}
 			{#if view.setCounts}
 				<p class={styles.meta}>{view.setCounts}</p>

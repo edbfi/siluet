@@ -33,6 +33,7 @@ test("current keys distinguish missing access, active jobs and storage repair", 
 	expect(view.warning?.text).toContain("pauses status checks");
 	expect(view.note).toEqual({ text: "Seedream 5.5 access unavailable.", alert: true });
 	expect(view.keyHelp).toContain("with Poyo.ai");
+	expect(view.removeHelp).toContain("leaves existing provider links in Jobs until they expire");
 	expect(connectionView({ ...poyo, seedream: true }, false).note).toBeNull();
 	expect(connectionView({ id: "poyo", state: "repair", hasCredential: true }, false).repair).toBe(
 		providerStorageRepairMessage,

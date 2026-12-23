@@ -41,7 +41,11 @@ test("H3 golden default body", () => {
 			enable_safety_checker: false,
 		},
 	});
-	expect(input?.disclosures).toEqual([...h3Max.disclosures, savesUpTo(15)]);
+	expect(input?.disclosures).toEqual([
+		"Your balance check confirms account access. H3 Max access for this key is unverified.",
+		"Poyo may charge a different amount from the public estimate.",
+		savesUpTo(15),
+	]);
 	const redacted = parseVideo(raw);
 	if (!redacted) throw Error("Missing parsed fixture");
 	expect(JSON.stringify(previewVideo(redacted))).not.toContain("private.test");

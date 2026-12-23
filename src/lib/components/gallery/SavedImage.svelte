@@ -9,6 +9,7 @@ let {
 	width,
 	height,
 	large,
+	largeNote,
 	alt,
 	unavailable,
 }: {
@@ -18,6 +19,7 @@ let {
 	width: number;
 	height: number;
 	large: boolean;
+	largeNote: string;
 	alt: string;
 	unavailable: (permanent?: boolean) => void;
 } = $props();
@@ -38,8 +40,7 @@ let failed = $state(false);
 	{/if}
 	<div>
 		<p class={meta}>
-			Opening this large image can use a lot of memory. Export it to save a copy without loading it
-			in this tab.
+			{largeNote}
 		</p>
 		<button type="button" onclick={() => (opened = true)}>Load full-size image</button>
 	</div>

@@ -7,7 +7,9 @@ import {
 	fileSlotLabel,
 	fileSlotProgress,
 	fileStateLabel,
-} from "./file-state.ts";
+	hasFileCopy,
+} from "./file-state";
+import { fileCopy } from "./rows.server";
 
 const slots = (...outcomes: FileSlot["outcome"][]) =>
 	outcomes.map((outcome, index) => ({
@@ -286,4 +288,15 @@ test("a job with elements alone says generation and never edit", () => {
 	])
 		expect(sentNoun(sources)).toBe("edit");
 	expect(sentNoun({ references: 0, elementViews: [1] }, true)).toBe("video");
+});
+
+test("a page that lists files without every word beside them must be reloaded", () => {
+	for (const list of ["originals", "pairOriginals", "resultLinks"]) {
+		const views = { a: {}, b: { [list]: [{}] } };
+		expect(hasFileCopy({ views, fileCopy })).toBeTrue();
+		expect(hasFileCopy({ views })).toBeFalse();
+		for (const word of ["warning", "removal", "link"])
+			expect(hasFileCopy({ views, fileCopy: { ...fileCopy, [word]: undefined } })).toBeFalse();
+	}
+	expect(hasFileCopy({ views: { a: {} } })).toBeTrue();
 });

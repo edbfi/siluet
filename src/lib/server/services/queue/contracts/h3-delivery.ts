@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { h3MaxOperation } from "../../../../shared/media-catalog/registry";
 import { videoQueueRevision } from "../../../../shared/media-catalog/video-queue";
+import { h3MaxDisclosures } from "../../../../shared/video-studio/h3-max";
 import type { VideoRequest } from "../../../../shared/video-studio/request";
 import { saveAllowanceSeconds } from "../../../../shared/video-studio/save-profile";
 import { reviewManualTerms } from "../../../providers/poyo/review-manuals";
@@ -83,7 +84,7 @@ export function h3DeliveryContract(input: VideoRequest, limits: CaptureBudget) {
 		videoQueueRevision !== qualifiedRevision ||
 		!compatibleH3(limits) ||
 		!isDeepStrictEqual(
-			[videoSelection(key.operation, settings), ...h3MaxOperation.descriptor.disclosures],
+			[videoSelection(key.operation, settings), ...h3MaxDisclosures],
 			reviewedLines,
 		) ||
 		!isDeepStrictEqual(reviewManualTerms(key), [manual]) ||

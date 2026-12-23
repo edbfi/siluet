@@ -34,7 +34,7 @@ export function expandImageComposer(catalog: {
 	const guidance = expandRows<ReviewGuidance & { filtering: Filtering }>(catalog.guidance).map(
 		({ filtering, ...terms }) => ({ filtering, terms }),
 	);
-	const { fields, confirm } = catalog.review ?? {};
+	const { sourcePreview, fields, confirm } = catalog.review ?? {};
 	if (
 		// The composer reads into these groups as it mounts.
 		![
@@ -42,6 +42,7 @@ export function expandImageComposer(catalog: {
 			fields?.prompt?.edit,
 			fields?.operations,
 			fields?.search,
+			sourcePreview,
 			confirm,
 		].every(Boolean) ||
 		!catalog.seedreamRequirement ||

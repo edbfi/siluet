@@ -27,8 +27,6 @@ export type PoyoVideoDescriptor = Readonly<{
 	fields: Readonly<Record<string, PoyoVideoField>>;
 	/** The D4 field, always sent as the JSON boolean `false`. */
 	d4Field: "enable_safety_checker";
-	/** Review appends the Save limit's disclosure after these. */
-	disclosures: readonly string[];
 	/** The documented maximum output, quoted with its source; null keeps the mode Review-only. */
 	save: SaveLimit | null;
 	/** The model's entry in the Poyo.ai rate feed. */

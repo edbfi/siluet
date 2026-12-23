@@ -30,12 +30,14 @@ export const h3Max = {
 		aspect_ratio: { kind: "enum", values: ratios },
 	},
 	d4Field: "enable_safety_checker",
-	disclosures: [
-		"Your balance check confirms account access. H3 Max access for this key is unverified.",
-		"Poyo may charge a different amount from the public estimate.",
-	],
 	save,
 	rateKey: "h3-max",
 	prompt: documentedPrompt(50_000),
 	cells: { fields: ["aspect_ratio", "resolution"], offered, held: [] },
 } as const satisfies PoyoVideoDescriptor;
+
+/** What Review states before the Save limit. Kept apart because only the server reads it. */
+export const h3MaxDisclosures = [
+	"Your balance check confirms account access. H3 Max access for this key is unverified.",
+	"Poyo may charge a different amount from the public estimate.",
+] as const;

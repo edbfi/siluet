@@ -1,7 +1,7 @@
 <script lang="ts">
 import { link, meta, page } from "#lib/components/gallery/gallery-styles.ts";
 import { readCap } from "#lib/components/media/private-media.ts";
-import { setWords } from "#lib/shared/gallery/image-set.ts";
+import { savedTitle } from "#lib/shared/gallery/saved-title.ts";
 import { shortJobId } from "#lib/shared/jobs/short-id.ts";
 import type { PageProps } from "./$types";
 import SavedItem from "./SavedItem.svelte";
@@ -9,17 +9,7 @@ import SavedItem from "./SavedItem.svelte";
 let { data }: PageProps = $props();
 const pair = $derived(data.pair);
 const image = $derived(data.image);
-const title = $derived(
-	pair
-		? "Video and last frame"
-		: image?.layerCount !== undefined
-			? "Image decomposition"
-			: image?.members
-				? setWords(image.series).title
-				: image?.mime === "video/mp4"
-					? "Video"
-					: "Image",
-);
+const title = $derived(pair ? "Video and last frame" : image ? savedTitle(image) : "Image");
 const kind = $derived(pair ? "result" : title.toLowerCase());
 </script>
 
@@ -37,7 +27,7 @@ const kind = $derived(pair ? "result" : title.toLowerCase());
 			<p role="note">The video is unavailable for a size comparison.</p>
 		{/if}
 		<a class={link} href={`/jobs/${encodeURIComponent(pair.jobId)}`}>Check originals in Jobs</a>
-		<p class={meta}>Exports go to the Siluet machine. Remove leaves exported copies alone.</p>
+		<p class={meta}>{data.copy.exports}</p>
 		{#each pair.members as member (`${pair.jobId}/${member.position}/${"revision" in member ? member.revision : ""}`)}
 			{@const label = member.position === 1 ? "Video" : "Last frame"}
 			<section class={page} aria-labelledby={`member-${member.position}`}>

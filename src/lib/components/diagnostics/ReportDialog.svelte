@@ -8,15 +8,14 @@ import {
 	setting,
 } from "#lib/components/settings/settings-styles.ts";
 import { redactPatterns, truncate } from "#lib/shared/diagnostics/patterns.ts";
-import {
-	promptHeading,
-	reportWarning,
-	type SupportReport,
-} from "#lib/shared/diagnostics/report.ts";
+import { promptHeading, type SupportReport } from "#lib/shared/diagnostics/report.ts";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
-let { report }: { report: SupportReport } = $props();
+let {
+	report,
+	copy: words,
+}: { report: SupportReport; copy: { warning: string; promptHelp: string } } = $props();
 const id = $props.id();
 let open = $state(true);
 let includePrompt = $state(false);
@@ -107,7 +106,7 @@ const control = useDialog(() => ({
 	>
 		<h2 {...control().getTitleProps()} class={dialog.title}>Provider support report</h2>
 		<div {...control().getDescriptionProps()} class={dialog.description}>
-			{reportWarning} Read this before you send it.
+			{words.warning}
 		</div>
 		<button
 			class={secondaryButton}
@@ -124,7 +123,7 @@ const control = useDialog(() => ({
 		<div id="{id}-prompt" class={logStyles.reportPrompt} hidden={!includePrompt}>
 			{#if includePrompt}
 				<p class={setting.para} id="{id}-help">
-					ToAPIs says “Do not send API Keys, signed URLs, full prompts, or private media.”
+					{words.promptHelp}
 				</p>
 				<label for="{id}-input">Paste a prompt</label>
 				<textarea

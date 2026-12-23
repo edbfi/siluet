@@ -165,3 +165,19 @@ export function fileCountLabel(file: {
 		files,
 	].join(" · ");
 }
+
+type FileViews = Readonly<
+	Record<string, { originals?: unknown; pairOriginals?: unknown; resultLinks?: unknown }>
+>;
+
+/** Whether a job on the page lists its originals or provider links, which need their warnings. */
+export const listsFiles = (views: FileViews) =>
+	Object.values(views).some((view) => view.originals || view.pairOriginals || view.resultLinks);
+
+/** Files never show without the words beside them, so a page that lacks any must be reloaded. */
+export const hasFileCopy = (page: {
+	views: FileViews;
+	fileCopy?: Partial<Record<"warning" | "removal" | "link", string>>;
+}) =>
+	!listsFiles(page.views) ||
+	!!(page.fileCopy?.warning && page.fileCopy.removal && page.fileCopy.link);

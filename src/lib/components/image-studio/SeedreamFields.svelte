@@ -40,6 +40,7 @@ import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import ImageSelect, { operationChoices } from "./ImageSelect.svelte";
+import MoreOptions from "./MoreOptions.svelte";
 import SeedreamSize from "./SeedreamSize.svelte";
 
 const alignFields = css({ alignItems: "start" });
@@ -281,21 +282,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 		/>
 	{/key}
 
-	<details class={css({ minWidth: 0, borderTop: "1px solid {colors.line}" })}>
-		<summary
-			class={[
-				requestLabel,
-				css({
-					width: "fit-content",
-					minHeight: "44px",
-					padding: "0.75rem 0",
-					cursor: "pointer",
-					"&::marker": { color: "accent" },
-				}),
-			]}
-		>
-			Advanced options
-		</summary>
+	<MoreOptions title="Advanced options">
 		<div class={[requestFields, alignFields]}>
 			<ImageSelect
 				label="Background"
@@ -354,5 +341,5 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 				{guidance.restriction}
 			</p>
 		{/if}
-	</details>
+	</MoreOptions>
 {/if}

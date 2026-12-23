@@ -3,12 +3,21 @@ import { AccessError, CandidateRetry } from "#lib/server/services/owner/access-e
 import { formField } from "#lib/server/services/owner/form.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
+const copy = {
+	changed: "Security updated. Other sessions have been signed out.",
+	scan: "Scan the QR code or enter this setup key manually.",
+	lastCode:
+		"Using the final recovery code leaves your authenticator as the only factor until you generate a new set.",
+	add: "Add an authenticator to require a one-time code when you sign in.",
+};
+
 export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!locals.session) error(401);
 	const requested = url.searchParams.get("resume") ?? undefined;
 	return {
 		...(await locals.studio.access.security.settings(locals.session.digest, requested)),
 		offer: url.searchParams.has("offer"),
+		copy,
 	};
 };
 export const actions = {

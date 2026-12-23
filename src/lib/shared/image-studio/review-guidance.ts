@@ -43,6 +43,14 @@ export const imageReviewGuidance = {
 		restriction:
 			"ToAPIs may use a fallback when your account and region are eligible. Fallback is unavailable in mainland China and China sales regions.",
 	},
+	sourcePreview: {
+		gif: "GIF previews appear in Review after verification.",
+		failed: "Preview unavailable for this file.",
+		hidden: "Reference URL hidden in preview.",
+		localOnly: "Previews are available for local files.",
+		addUrl: "Add a public image URL.",
+		choose: "Choose an image to preview it here.",
+	},
 	fields: {
 		// In the order the composer prefers them.
 		operations: {
@@ -78,6 +86,7 @@ export const imageReviewGuidance = {
 			"Choose a threshold to set a method. Model default leaves a setting out. ToAPIs does not document the defaults.",
 		maskOrder: "Remove guides before the mask and the mask before the source.",
 		checkTags: "Check the tags in your prompt.",
+		layers: "2–15 including the base. The provider may return fewer images.",
 		clears: "Changing operation clears attached images and links.",
 	},
 	zImage: { generate: zImageDisclosure("generate"), edit: zImageDisclosure("edit") },
