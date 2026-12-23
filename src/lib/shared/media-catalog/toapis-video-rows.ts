@@ -153,14 +153,13 @@ const flashResolutions = ["480p", "720p"] as const;
 
 /**
  * Seedance 2.5 flash text-to-video (G11a admission review): the Seedance wire, both tiers, the six
- * explicit ratios and 4–30 seconds; `adaptive` and `-1` stay held. The page's default duration is
+ * explicit ratios and 4–30 seconds. Only text offers Smart. The page's default duration is
  * 5 s and audio is on (58, 98); the watermark is always sent from its documented default `false`.
  */
 const flash = {
 	key: textKey("seedance-2-5-flash"),
 	prompt: envelopePrompt,
 	fields: [
-		{ wire: "duration", kind: "integer", min: 4, max: 30, preselect: 5 },
 		{ wire: "resolution", kind: "enum", values: flashResolutions, preselect: "720p" },
 		{ ...miniFields[2] },
 		{ wire: "generate_audio", kind: "boolean", preselect: true },
@@ -177,7 +176,10 @@ export const flashFrameComposers = frameOperations.map(
 		({
 			...flash,
 			key: { ...flash.key, operation },
-			fields: flash.fields.filter((field) => field.wire !== "aspect_ratio"),
+			fields: [
+				{ wire: "duration", kind: "integer", min: 4, max: 30, preselect: 5 },
+				...flash.fields.filter((field) => field.wire !== "aspect_ratio"),
+			],
 			frames: operationRoles[operation].map((role) => ({ role })),
 			cells: rectangular({ resolution: flashResolutions }),
 		}) as const satisfies VideoComposerRow,
@@ -906,7 +908,19 @@ export const toapisBaseVideoRows = [
 	{ ...mini, fields: [...mini.fields, webSearch] },
 	...miniFrames,
 	...miniReferences,
-	{ ...flash, fields: [...flash.fields, webSearch] },
+	{
+		...flash,
+		fields: [
+			{
+				wire: "duration",
+				kind: "enum",
+				values: [-1, ...Array.from({ length: 27 }, (_, i) => i + 4)],
+				preselect: 5,
+			},
+			...flash.fields,
+			webSearch,
+		],
+	},
 	...extTextRows,
 	wan26,
 	wan(wanTextKey.model),

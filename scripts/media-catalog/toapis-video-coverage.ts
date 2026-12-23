@@ -410,14 +410,8 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 		{
 			field: "duration",
 			kind: "integer",
-			domain: { values: integers(4, 30) },
+			domain: { values: [-1, ...integers(4, 30)] },
 			default: resolved(5),
-			unlisted: {
-				values: "-1",
-				state: "unknown",
-				reason: "-1 lets the model choose the duration, and no output duration bound is documented",
-				question: 11,
-			},
 		},
 		{
 			field: "resolution",
@@ -1148,10 +1142,26 @@ function seedance2Options(model: string, text = false): DerivedOption[] {
 
 // Flash generation lines 60–76. Frames require Adaptive and accept an optional likeness group.
 function flashFrameOptions(): DerivedOption[] {
+	const duration: DerivedOption = {
+		field: "duration",
+		kind: "integer",
+		domain: { values: integers(4, 30) },
+		default: resolved(5),
+		unlisted: {
+			values: "-1",
+			state: "unknown",
+			reason: "Smart duration has not been qualified for Flash frames",
+			question: 11,
+		},
+	};
 	const common = admittedOptions["seedance-2-5-flash"]
 		.filter(({ field }) => field !== "tools" && field !== "aspect_ratio")
 		.map((option) =>
-			option.held ? { ...option, held: { ...option.held, slice: "G11b" } } : option,
+			option.field === "duration"
+				? duration
+				: option.held
+					? { ...option, held: { ...option.held, slice: "G11b" } }
+					: option,
 		);
 	return [
 		...common,

@@ -2593,8 +2593,8 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1490,
 		envelope: 277,
-		withoutPath: 794,
-		total: 2561,
+		withoutPath: 793,
+		total: 2560,
 	});
 	expect(result.tagBlocking).toBe(651);
 	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 110, D: 156, E: 0 });
@@ -2709,8 +2709,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
 		pending: 1496,
-		withoutPath: 794,
-		total: 2567,
+		withoutPath: 793,
+		total: 2566,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4530,7 +4530,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3988 (Poyo.ai 2363, ToAPIs 1625); verified 389, contract-covered 1467, pending 1412, unsupported 0, unknown 720.",
+		"3987 (Poyo.ai 2363, ToAPIs 1624); verified 389, contract-covered 1467, pending 1412, unsupported 0, unknown 719.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4783,7 +4783,20 @@ describe("G11a admission review", () => {
 	});
 
 	test("each admitted key's transition: 2.5 flash to C and D, both Ext rows out of the tag", () => {
-		// seedance-2-5-flash leaves A for C (adaptive, -1) and D (MOV, the last frame): +1.
+		// Smart closes only the text duration gap. Adaptive still counts under C.
+		const durations = result.items.filter(
+			(item) =>
+				item.provider === "toapis" &&
+				item.model === "seedance-2-5-flash" &&
+				item.operation === "text-to-video" &&
+				item.option === "duration",
+		);
+		expect(durations).toMatchObject([
+			{
+				state: "contract-covered",
+				values: [-1, ...Array.from({ length: 27 }, (_, i) => i + 4)].join(", "),
+			},
+		]);
 		expect(keyItem("seedance-2-5-flash", "text-to-video")?.state).toBe("contract-covered");
 		expect(tagKinds("seedance-2-5-flash", "text-to-video")).toEqual(["C", "D"]);
 		// Both Ext rows leave A with complete composers and saveable cells: −1 each.

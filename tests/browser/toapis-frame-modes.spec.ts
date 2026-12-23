@@ -1188,7 +1188,14 @@ test("seedance-2 text-to-video Run again clears both approvals after refusal", a
 	await checkRefusedVideo(page, "seedance-2", true);
 });
 
+test("Seedance 2.5 Flash text Smart restores without approval and stays out of frames", async ({
+	page,
+}) => {
+	await checkRefusedVideo(page, "seedance-2-5-flash", true);
+});
+
 async function checkRefusedVideo(page: Page, model: string, text = false) {
+	const smart = text && model === "seedance-2-5-flash";
 	const flash = model === "seedance-2-5-flash";
 	const grok = model === "grok-video-1.5";
 	const omni = model === "kling-v3-omni";
@@ -1256,14 +1263,27 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await ratio.check();
 		}
 		const review = page.getByRole("button", { name: "Review request" });
+		if (smart) {
+			await expect(duration).toHaveValue("5");
+			await duration.selectOption({ label: "Smart" });
+		}
 		await review.click();
 		const consent = page.getByRole("checkbox", {
-			name: text
-				? "I accept the unknown total charge."
-				: "I accept the unknown price and Gallery Save limitations.",
+			name:
+				text && !smart
+					? "I accept the unknown total charge."
+					: "I accept the unknown price and Gallery Save limitations.",
 		});
 		const saveRisk = page.getByRole("checkbox", { name: /I accept Gallery’s Save limits/ });
-		if (text) await saveRisk.check();
+		if (smart) {
+			const panel = page.getByRole("region", { name: "Review", exact: true });
+			await expect(panel.getByText(/Smart.*BytePlus.*30 seconds.*10%.*actual token/)).toBeVisible();
+			await expect(
+				panel.locator("details").filter({ hasText: "Outgoing request" }),
+			).toHaveJSProperty("open", false);
+			await expect(panel.getByRole("checkbox")).toHaveCount(1);
+			await expect(consent).not.toBeChecked();
+		} else if (text) await saveRisk.check();
 		await consent.check();
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await queue.click();
@@ -1309,10 +1329,25 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await end.fill(last);
 		}
 		await review.click();
-		if (text) await expect(saveRisk).not.toBeChecked();
+		if (text && !smart) await expect(saveRisk).not.toBeChecked();
 		await expect(consent).toBeVisible();
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
+		if (smart) {
+			await expect(duration).toHaveValue("-1");
+			expect(posts[0]).toMatchObject({ duration: -1 });
+			await consent.check();
+			await duration.selectOption("5");
+			await expect(consent).toHaveCount(0);
+			await duration.selectOption("-1");
+			await picker.selectOption("toapis:seedance-2");
+			await expect(duration).toHaveValue("5");
+			await picker.selectOption("toapis:seedance-2-5-flash");
+			await duration.selectOption("-1");
+			await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
+			await expect(duration).toHaveValue("5");
+			await expect(duration.locator("option[value='-1']")).toHaveCount(0);
+		}
 		if (h3) {
 			await picker.selectOption("toapis:MiniMax-H3");
 			await expect(control).toHaveCount(0);

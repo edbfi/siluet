@@ -73,12 +73,18 @@ export function toapisWording(
 	const terms = operationWording(row, input, frame);
 	if (!row.fields.some(({ wire }) => wire === "tools")) return terms;
 	const search = input?.tools !== undefined;
+	const smart = row.key.model === "seedance-2-5-flash" && input?.duration === -1;
+	const deposit = smart
+		? "Smart duration. BytePlus says the model chooses 4–30 seconds. The actual clip can differ. ToAPIs reserves an estimated token deposit for 30 seconds plus a 10% buffer and adjusts the charge to actual token usage on completion. The total charge is unknown."
+		: frameDeposit;
 	return {
 		...terms,
 		scalarOptions: [...(terms.scalarOptions ?? []), ...seedanceSearchDisclosure(search)],
-		...(search && {
-			price: `${frameDeposit} No web search rate is published. Check provider billing for the final charge.`,
-		}),
+		price: search
+			? `${deposit} No web search rate is published. Check provider billing for the final charge.`
+			: smart
+				? deposit
+				: terms.price,
 	};
 }
 
