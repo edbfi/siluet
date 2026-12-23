@@ -4,6 +4,7 @@ import { toapisVideoJobContract } from "../contract";
 import { isSharedOriginal, sameContract } from "../review-signature";
 import { pairDeliveryV1 } from "./happywan-pair-v1";
 import type { Sign } from "./sealed-input";
+import { pairBindingPrefix } from "./shared-video-binding";
 import { type SharedAgreement, sealSharedJob } from "./shared-video-claim";
 
 // Issued profiles are independent of the current inventory, limits and active pair issuer.
@@ -19,6 +20,7 @@ const pins = {
 	},
 };
 const guide = "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950";
+const binding = new RegExp(`^${pairBindingPrefix}v1:[0-9a-f]{64}$`);
 const MiB = 1024 * 1024;
 const video = Object.freeze({
 	version: "seedance-2-avc-sdr-v1",
@@ -107,7 +109,7 @@ export function validSeedancePairAgreement(
 	if (
 		!job.contract ||
 		!job.binding ||
-		!/^original-shared-pair-v1:[0-9a-f]{64}$/.test(job.binding) ||
+		!binding.test(job.binding) ||
 		job.revision <= 0 ||
 		!Number.isSafeInteger(job.revision) ||
 		job.created_at < 0 ||

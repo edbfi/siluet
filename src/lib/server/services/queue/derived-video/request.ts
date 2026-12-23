@@ -16,6 +16,7 @@ import {
 	type VideoQueueOperation,
 } from "../../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
+import { miniTextKey } from "../../../../shared/media-catalog/toapis-mini";
 import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
 import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
@@ -293,6 +294,7 @@ export function parseDerivedVideoRequest(
 		(action !== "submit" ||
 			(referenceKind !== "image-audio" &&
 				!isSeedance2Text(key) &&
+				!(sameQueueKey(operationKey, miniTextKey) && draft.options.return_last_frame === true) &&
 				!isExtMedia(key) &&
 				!isHappyWanKey(key) &&
 				!usesEstimateTerms(operationKey)) ||

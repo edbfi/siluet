@@ -30,6 +30,7 @@ import { sealSharedJob } from "../contracts/shared-video-claim";
 import { sameContract, sharedReviewId, sharedToken } from "../review-signature";
 import type { DerivedVideoRequest } from "./request";
 import { derivedVideoWording } from "./review";
+import { count } from "./review/common";
 import { unknownTotalAcceptance } from "./review/toapis/disclosures";
 import { frameDeposit } from "./review/toapis/terms";
 import type { DerivedVideoRows } from "./rows";
@@ -99,16 +100,17 @@ function terms(
 
 	const written = derivedVideoWording(row, body);
 	if (d4Blocked(row.d4, written.d4, "toapis", row.key)) return null;
-	const count =
+	const outputCount =
 		row.key.model === "seedance-2-fast" ? written.output : "ToAPIs specifies one video.";
+	const MiB = 1024 * 1024;
 	const wording = {
 		...written,
 		samePath: `Siluet checks paired video and last-frame requests offline on Seedance 2 Fast. Mini shares this request format. ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}).`,
 		access: accessText(listing, row.key.model),
 		routing: `${fallbackPriceDisclosure} ${assetReviewDisclosure} After a lost reply, use Check submission to look up this request. Siluet never resubmits it.`,
-		output: `${count} Request an MP4 and its last frame. BytePlus describes a JPEG matching the video dimensions and watermark setting. ToAPIs guarantees none of these. The frame may be absent and its lifetime is unknown.`,
+		output: `${outputCount} Request an MP4 and its last frame. BytePlus describes a JPEG matching the video dimensions and watermark setting. ToAPIs guarantees none of these. The frame may be absent and its lifetime is unknown.`,
 		price: `${body.tools ? written.price : frameDeposit} Any surcharge for the frame is unknown.`,
-		save: `${notice} This request cannot fall back to ordinary video Save. Preview requires an AVC SDR MP4 with optional AAC-LC audio, up to 64 MiB, 1,920 px per edge and 2,073,600 total pixels. Allow 15 seconds plus one second for rounding. JPEG preview requires an upright image up to 80 MiB, 20 million pixels and 16,384 px per edge.`,
+		save: `${notice} This request cannot fall back to ordinary video Save. Preview requires an AVC SDR MP4 with optional AAC-LC audio, up to ${count(video.bytes / MiB)} MiB, ${count(video.displayed.edge)} px per edge and ${count(video.displayed.area)} total pixels. Allow ${video.seconds} seconds plus ${video.allowance} second for rounding. JPEG preview requires an upright image up to ${count(frame.bytes / MiB)} MiB, ${count(frame.pixels)} pixels and ${count(frame.edge)} px per edge.`,
 		acceptance: unknownTotalAcceptance,
 		terms:
 			"I accept Gallery’s Save limits and the risk of a charge even if either file is missing or cannot be saved. I authorize one submission with no uploads and no submission retries.",

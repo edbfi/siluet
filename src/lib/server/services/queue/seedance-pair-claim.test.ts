@@ -91,7 +91,22 @@ test.each(models)(
 		const plainReview = reviewSeedanceTextPair(plain, context);
 		expect(plainReview?.wording.price).toContain("token deposit");
 		expect(plainReview?.wording.price).not.toContain("unit rate");
-		const accepted = { ...live, token: review.token, acceptTerms: true, acceptUnknown: true };
+		const submit = {
+			operationKey: live.key,
+			draft: live.draft,
+			count: 1,
+			retryLimit: 0,
+			token: review.token,
+			acceptTerms: true,
+			acceptUnknown: true,
+		};
+		const accepted = parseDerivedVideoRequest(submit, "submit");
+		if (!accepted) throw Error("Both approvals must parse");
+		if (model === "seedance-2-mini") {
+			const draft = { ...live.draft, options: { ...live.draft.options } };
+			delete draft.options.return_last_frame;
+			expect(parseDerivedVideoRequest({ ...submit, draft }, "submit")).toBeNull();
+		}
 		const job = issueSeedanceTextPair(accepted, context);
 		if (!job) throw Error("Missing v4 claim");
 		expect(validSeedancePairAgreement(job, sign)).toBeTrue();
@@ -166,7 +181,18 @@ test.each(models)(
 			{ ...stored, delivery: { ...profile, version: 3 } },
 			{ ...stored, delivery: { ...profile, correlation: null } },
 			{ ...stored, delivery: { ...profile, evidence: "wrong" } },
-			{ ...stored, delivery: { ...profile, settings: { ...profile.settings, prompt } } },
+			...[
+				{ prompt },
+				{ duration: 16 },
+				{ resolution: "1080p" },
+				{ aspect_ratio: "auto" },
+				{ seed: -2 },
+				{ watermark: 1 },
+				{ tools: [{ type: "other" }] },
+			].map((change) => ({
+				...stored,
+				delivery: { ...profile, settings: { ...profile.settings, ...change } },
+			})),
 		]) {
 			const contract = JSON.stringify({
 				...changed,
