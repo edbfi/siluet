@@ -416,7 +416,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			const row = queueRowFor(operationKey);
 			if (row?.key.provider !== "toapis") throw Error("Missing Muse Image 2 row");
 			const { references } = row;
-			// The row, contract and price note from before the re-pin, on the same installation.
+			// The page, reference limit and row digest from before the re-pin. The rest is current.
 			const earlier = {
 				...row,
 				page: { accessed: "2026-12-18", sha256: "0367a53" },

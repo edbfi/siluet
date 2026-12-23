@@ -116,7 +116,7 @@ export const museImage2Page: AdmittedPage = {
 			values: ["1K", "2K"],
 			default: "1K",
 		},
-		// Lines 58–64. Exact pixels may be any positive integers, with no stated bound.
+		// Lines 58–64. Exact pixels must be positive integers. The guide states no range.
 		{
 			wire: "size",
 			kind: "enum",

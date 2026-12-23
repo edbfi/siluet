@@ -927,7 +927,7 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **ToAPIs Muse Image 2, 2026-12-20 (council).** The guide fixes the output count at one and documents tiers and ratios. Qualify text first and ordered edits separately under [G10](SPEC-catalog-engine.md#g10a-and-g10b--muse-image-2-on-toapis). The earlier Muse ID is absent from the listing. Keep it held and require unambiguous responses for both IDs to prevent a different model's result or charge from being assigned to an existing job.
 
-**ToAPIs Muse Image 2 options, 2026-12-23.** ToAPIs now documents an `auto` ratio, exact pixel sizes and up to 20 references. Siluet has not reviewed them for use and offers none of them. Text and edits each count as an incomplete composer, so the [tag-blocking count](catalog-engine-inventory.md#toapis-muse-re-pin-2026-12-23) rises from 650 to 652. The owner decides whether v0.1.0 needs them.
+**ToAPIs Muse Image 2 options, 2026-12-23.** ToAPIs now documents an `auto` ratio, exact pixel sizes and up to 20 references. Siluet has not reviewed them for use and offers none of them. Text and edits each count as an incomplete composer, so the [tag-blocking count](catalog-engine-inventory.md#toapis-muse-re-pin-2026-12-23) rises from 650 to 652. The owner decides whether v0.1.0 needs them. Recommendation: offer `auto` and references 11–20, and decide pixel sizes together with the other custom image sizes.
 
 ### ToAPIs Seedream and Seedance 1.0 availability
 
