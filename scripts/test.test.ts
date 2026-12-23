@@ -3,7 +3,6 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
-	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
@@ -222,7 +221,6 @@ test("a spawn or log failure stops the run, then waits for running batches befor
 			test("slow", async () => { writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); await Bun.sleep(30_000); }, 60_000);`,
 		"later.test.ts": passing,
 	});
-	const before = new Set(readdirSync(tmpdir()));
 	let output = "";
 	const print = (text: string) => {
 		if (text.includes("Batch 1/3")) throw new Error("log failed");
@@ -230,15 +228,15 @@ test("a spawn or log failure stops the run, then waits for running batches befor
 	};
 	const batches = [["./a.test.ts"], ["./slow.test.ts"], ["./later.test.ts"]];
 	const started = performance.now();
-	const { done } = runner.runBatches({ cwd: dir, batches, workers: 2, print });
+	const { done, scratch: batchDir } = runner.runBatches({ cwd: dir, batches, workers: 2, print });
+	expect(existsSync(batchDir)).toBe(true);
 	expect(await done.catch((error: Error) => error.message)).toBe("log failed");
 	expect(performance.now() - started).toBeLessThan(20_000);
 	expect(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0)).toThrow();
 	expect(output).toContain("--- Batch 2/3: 1 files, stopped after");
 	expect(output).not.toContain("FAILED");
 	expect(output).not.toContain("Batch 3/3");
-	const left = readdirSync(tmpdir()).filter((name) => !before.has(name));
-	expect(left.filter((name) => name.startsWith("siluet-test-"))).toEqual([]);
+	expect(existsSync(batchDir)).toBe(false);
 }, 30_000);
 
 /** A tree of one slow test under `main`, run in its own process; resolves once the test runs. */
