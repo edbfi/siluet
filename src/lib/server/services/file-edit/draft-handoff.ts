@@ -20,8 +20,8 @@ import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db
 import { fileAttemptStore } from "../../db/file-attempt";
 import { contractSources } from "../../db/file-positions";
 import { imageJobStore } from "../../db/image-job-store";
+import { sealInputHandoff } from "../../db/input-handoff";
 import type { Installation } from "../../db/installation";
-import { sealPoyoHandoff } from "../../db/poyo-handoff";
 import { submitCooldown } from "../../db/provider-gate";
 import { extensionEnabled } from "../../db/runtime-installation";
 import { isRecord } from "../../providers/connection-check";
@@ -404,7 +404,7 @@ export function createDraftHandoff(
 			}
 		});
 		let withdrawn = false;
-		let restoreBinding: Awaited<ReturnType<typeof sealPoyoHandoff>>;
+		let restoreBinding: Awaited<ReturnType<typeof sealInputHandoff>>;
 		const handoff = await fileSendBoundary<Submission, Stop>(
 			db,
 			provider,
@@ -428,12 +428,13 @@ export function createDraftHandoff(
 					))
 				)
 					return { reason: "interrupted" };
-				restoreBinding = await sealPoyoHandoff(
+				restoreBinding = await sealInputHandoff(
 					tx,
 					job,
 					current,
-					checked.request.body,
+					checked.request,
 					checked.urls,
+					member.live.video === "toapis" ? member.live.save : undefined,
 				);
 			},
 			// Enter the adapter synchronously under the fence. Even a synchronous

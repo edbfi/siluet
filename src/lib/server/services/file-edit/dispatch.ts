@@ -7,8 +7,8 @@ import {
 	undoFileEdit,
 } from "../../db/file-attempt";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
+import { sealInputHandoff } from "../../db/input-handoff";
 import type { Installation } from "../../db/installation";
-import { sealPoyoHandoff } from "../../db/poyo-handoff";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import type { Submission } from "../../providers/image-job";
 import { createPoyoImage } from "../../providers/poyo/image";
@@ -326,7 +326,7 @@ export function fileDispatcher(
 		const read = await pin(submission.request.url, 30_000).catch(() => null);
 		if (!read) return stop({ stop: "destination" });
 		const guard = guardFilePost(read, () => interrupted() ?? expired());
-		let restoreBinding: Awaited<ReturnType<typeof sealPoyoHandoff>>;
+		let restoreBinding: Awaited<ReturnType<typeof sealInputHandoff>>;
 		const handoff = await fileSendBoundary<Submission, SendStop>(
 			db,
 			provider,
@@ -335,7 +335,14 @@ export function fileDispatcher(
 			async (tx, time) => {
 				if (closing() || !(await startFileEdit(tx, id, owner, time)))
 					return { reason: "interrupted" } as const;
-				restoreBinding = await sealPoyoHandoff(tx, id, ready, submission.request.body, urls);
+				restoreBinding = await sealInputHandoff(
+					tx,
+					id,
+					ready,
+					submission.request,
+					urls,
+					live.video === "toapis" ? live.save : undefined,
+				);
 			},
 			() => submission.send(key, guard.read, senders),
 			{

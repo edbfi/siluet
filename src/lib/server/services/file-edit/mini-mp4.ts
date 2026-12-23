@@ -113,6 +113,7 @@ export function miniMp4Send(
 		slots: live.slots,
 		uploads: live.uploads,
 		video: "toapis",
+		save: row.save?.seconds ?? null,
 		accepts,
 		build(urls) {
 			if (urls.length !== live.files.length || !urls.every((url, i) => accepts(i + 1, url)))

@@ -174,6 +174,7 @@ async function setup(
 		slots: [slot],
 		files: [{ position: 1, stage }],
 		video: "toapis",
+		save: 15,
 		accepts: (position) => position === 1,
 		build: ([source]) => {
 			const request = seedanceRequest(
@@ -260,8 +261,8 @@ async function enqueue(
 				dispatched = { ...draft, contract };
 				return true;
 			}
-			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract)
-			VALUES (${job},${job},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},${time},'waiting',${owner},${draft.slots.length},${draft.provider === "toapis" ? reserved : null},${draft.contract})`);
+			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract,video_terms,save_seconds)
+			VALUES (${job},${"c".repeat(64)},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},${time},'waiting',${owner},${draft.slots.length},${draft.provider === "toapis" ? reserved : null},${draft.contract},${live.video === "toapis" ? "[]" : null},${live.video === "toapis" ? live.save : null})`);
 			return true;
 		},
 	);
@@ -1006,6 +1007,7 @@ async function mini(order: readonly number[]) {
 		files,
 		uploads: frameUploads(files, handles),
 		video: "toapis",
+		save: 15,
 		accepts: (position) => position >= 1 && position <= slots.length,
 		build: (urls) => ({ url: toapisVideoSubmitUrl, body: miniBody(urls), business }),
 	};

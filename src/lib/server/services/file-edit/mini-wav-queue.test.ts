@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import { pcmFormat, pcmSamples, wave } from "../../../../../tests/fixtures/audio/wav";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import type { StoredEvent } from "../../../shared/diagnostics/event";
@@ -32,7 +33,7 @@ import { parseMiniWav, wavTransferTerms } from "./mini-wav";
 import { projectPending } from "./pending";
 import { createFileQueue, type FileQueue, type FileQueueOptions } from "./queue";
 import { clickFor, orderedBody, parsedRequest } from "./request.fixture";
-import { expectVideoRecovery } from "./video-recovery.fixture";
+import { completeFileJob, expectVideoRecovery, returnedMessage } from "./video-recovery.fixture";
 
 const scope = { owner: "creator", session: "wav-queue-fixture" };
 const image = "https://images.example.com/guide.png?sig=img-fixture#image-fragment";
@@ -823,4 +824,54 @@ test("after an uncertain Mini POST only a matching lookup can save, and Retry do
 	await fixture.restart();
 	await expectVideoRecovery(fixture.db, job, Date.now());
 	expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
+});
+
+test("an uploaded WAV returned as the result is not saved", async () => {
+	const job = await dispatchWav(await fixture.stage());
+	const url = `${audio.split("?")[0]}?sig=again`;
+	expect(await completeFileJob(fixture.db, job, Date.now(), url)).toEqual({
+		library: "unsupported",
+		message: returnedMessage,
+		downloads: 0,
+	});
+});
+
+test("a lookup after an uncertain send refuses the uploaded WAV as the result", async () => {
+	fixture.hooks.submission = new Response(null, { status: 503 });
+	const job = await dispatchWav(await fixture.stage());
+	expect(job.state).toBe("unknown");
+	const url = `${audio.split("?")[0]}?sig=again`;
+	expect(await completeFileJob(fixture.db, job, Date.now(), url)).toEqual({
+		library: "unsupported",
+		message: returnedMessage,
+		downloads: 0,
+	});
+});
+
+test.each(["binding=replace(binding,'.f','.i')", "binding='Media1'||substr(binding,7)"])(
+	"a local file job with a broken seal saves nothing (%s)",
+	async (change) => {
+		const job = await dispatchWav(await fixture.stage());
+		await fixture.db.use((db) => db.run(sql.raw(`UPDATE image_job SET ${change}`)));
+		const url = "https://files.example.org/result.mp4";
+		expect(await completeFileJob(fixture.db, job, Date.now(), url)).toMatchObject({
+			library: "unsupported",
+			downloads: 0,
+		});
+	},
+);
+
+test("a business ID changed just before the handoff is never signed or sent", async () => {
+	const stage = await fixture.stage();
+	fixture.onUpload(async () => {
+		await fixture.db.use((db) => db.run(sql`UPDATE image_job SET business_id='siluet-other'`));
+		return Response.json({
+			success: true,
+			data: { id: "fixture-wav", url: audio, mime_type: "audio/wav", size: stage.size },
+		});
+	});
+	const job = await dispatchWav(stage);
+	expect(fixture.endpoints).toEqual([uploadEndpoint]);
+	expect(job).toMatchObject({ state: "rejected", file_phase: "stored", file_stop: "interrupted" });
+	expect(job.binding).toMatch(/^[0-9a-f]{64}$/);
 });

@@ -1,4 +1,3 @@
-import { isExtMixedJob } from "../../../shared/media-catalog/seedance-ext";
 import {
 	excludedLinkOutcome,
 	type ImageJob,
@@ -6,7 +5,12 @@ import {
 	type SaveHold,
 	unverifiedLinkOutcome,
 } from "../../db/image-job-store";
-import { blockWanRedirects, redirectExclusions, tracksRedirects } from "../../db/job-result-links";
+import {
+	blockWanRedirects,
+	comparesFiles,
+	redirectExclusions,
+	tracksRedirects,
+} from "../../db/job-result-links";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 
 /** Save ends here: the result is, or leads to, one of the job's inputs. */
@@ -35,17 +39,17 @@ export function guardedLinks(installation: RuntimeInstallation) {
 	const unstored = reasons.get(installation.use) ?? new Map<string, WithheldLink>();
 	reasons.set(installation.use, unstored);
 
-	async function guard(job: ImageJob, output: Compare, submittedFile?: Compare) {
+	async function guard(job: ImageJob, output: Compare, submittedFile?: Compare, primary?: string) {
 		const exclusions = await redirectExclusions(installation, job);
 		if (!exclusions)
 			throw unstored.get(job.id) ?? new WithheldLink("unsupported", unverifiedLinkOutcome);
-		// A confirmed match ends Save for a mixed Seedance 2.5 Ext request.
-		const mixed = isExtMixedJob(job);
+		// A confirmed match ends Save where a clip or sound could come back as the result.
+		const final = comparesFiles(job);
 		let returned = false;
 		let ended: WithheldLink | undefined;
 		const withheld = () =>
 			new WithheldLink(
-				mixed ? "unsupported" : "failed",
+				final ? "unsupported" : "failed",
 				returned ? returnedInputOutcome : excludedLinkOutcome,
 			);
 		const distinctOutput = (url: string) => {
@@ -57,14 +61,21 @@ export function guardedLinks(installation: RuntimeInstallation) {
 			distinctOutput,
 			async onInputRedirect(chain: readonly string[], role: "primary" | "alternate" = "primary") {
 				const refusal = withheld();
-				const final = new WithheldLink("unsupported", refusal.outcome);
-				unstored.set(job.id, final);
-				await blockWanRedirects(installation, job, chain, role, returned);
+				const closed = new WithheldLink("unsupported", refusal.outcome);
+				unstored.set(job.id, closed);
+				await blockWanRedirects(
+					installation,
+					job,
+					chain,
+					role,
+					returned,
+					role === "alternate" ? primary : undefined,
+				);
 				unstored.delete(job.id);
 				// Once stored, a primary that leads to an input ends this Save. A backup leaves the
 				// primary to be tried again. Nothing is left if storing it closed the job's links.
 				const open = await redirectExclusions(installation, job);
-				if (!open) ended = final;
+				if (!open) ended = closed;
 				else if (role === "primary") ended = refusal;
 			},
 			/** Why the primary cannot be requested, or null. A plain echo keeps its own refusal. */
@@ -77,14 +88,24 @@ export function guardedLinks(installation: RuntimeInstallation) {
 		};
 	}
 
-	/** Why nothing was left to save on a job whose links led to an input. Any other keeps no reason. */
-	async function failureReason(job: ImageJob) {
+	/**
+	 * Why nothing was left to save on a job whose links led to an input. Any other keeps no reason. A
+	 * returned file explains the failure only of the delivery it came with.
+	 */
+	async function failureReason(job: ImageJob, delivery?: { url: string; fallback: string | null }) {
 		if (!tracksRedirects(job)) return;
 		// The record can still be unwritable. Then this process knows why.
 		const exclusions = await redirectExclusions(installation, job).catch(() => undefined);
 		if (!exclusions) return unstored.get(job.id)?.outcome;
-		if (!exclusions.recorded) return;
-		return exclusions.returnedInput ? returnedInputOutcome : excludedLinkOutcome;
+		// A backup in this delivery speaks for itself. Without one, the primary's earlier backup does.
+		if (
+			delivery &&
+			(delivery.fallback
+				? exclusions.returned(delivery.fallback)
+				: exclusions.returnedBackup(delivery.url))
+		)
+			return returnedInputOutcome;
+		return exclusions.recorded ? excludedLinkOutcome : undefined;
 	}
 	return { guard, failureReason };
 }

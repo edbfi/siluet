@@ -72,6 +72,8 @@ export type FileDispatch = {
 	  }
 	| {
 			readonly video: "toapis";
+			/** The Save limit in seconds that the claim records. */
+			readonly save: number | null;
 			readonly matchesExtension?: (
 				draft: ResolvedDraft,
 				body: ToapisFileVideoRequest["body"],

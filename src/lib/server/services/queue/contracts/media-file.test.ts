@@ -23,6 +23,16 @@ test.each([
 	["https://store.example.com/me/clip.mp4", "https://store.example.com/me%2Fclip.mp4"],
 	["https://store.example.com/me/clip.mp4", "https://store.example.com/me/%2fclip.mp4%2F"],
 	["https://store.example.com", "https://store.example.com/?sig=1"],
+	["https://store.example.com/take.mp4", "https://store.example.com/unused/..%2ftake.mp4"],
+	[
+		"https://store.example.com/me/take.mp4",
+		"https://store.example.com/me/a/b/..%2F..%2f.%2Ftake.mp4",
+	],
+	[
+		"https://store.example.com/me/take.mp4",
+		"https://store.example.com/me//a%2F%2F%2e%2E%2ftake.mp4",
+	],
+	["https://store.example.com/take.mp4", "https://store.example.com/a/..%2f..%2f..%2ftake.mp4"],
 ])("%s is the same file as %s", (a, b) => expect(file(a)).toBe(file(b)));
 
 test.each([
@@ -32,4 +42,6 @@ test.each([
 	["https://store.example.com/me/clip.mp4", "https://store.example.com:8443/me/clip.mp4"],
 	["https://store.example.com/caf%E9.mp4", "https://store.example.com/caf%C3%A9.mp4"],
 	["https://store.example.com/me/clip.mp4", "https://store.example.com/meclip.mp4"],
+	["https://store.example.com/me/take.mp4", "https://store.example.com/me/..%2ftake.mp4"],
+	["https://store.example.com/me/take.mp4", "https://store.example.com/me/..take.mp4"],
 ])("%s is another file than %s", (a, b) => expect(file(a)).not.toBe(file(b)));

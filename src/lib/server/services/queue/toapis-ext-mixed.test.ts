@@ -780,7 +780,8 @@ describe("an input returned as the result", () => {
 		const id = await queued(both());
 		await refresh(id);
 		expect((await row(id)).save_hold).toBeNull();
-		items = [{ url: resultUrl, format: "mp4" }];
+		// The same primary, signed again.
+		items = [{ url: `${resultUrl}-renewed`, format: "mp4" }];
 		paused = false;
 		now += 120_000;
 		await restart();

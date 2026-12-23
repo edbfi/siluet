@@ -487,6 +487,7 @@ export function miniFrameSend(
 		files: live.files,
 		uploads: live.uploads,
 		video: "toapis",
+		save: row.save?.seconds ?? null,
 		build,
 		accepts: (position, url) => position === 1 && build([url]) !== null,
 	};

@@ -15,6 +15,7 @@ import { DraftContractChanged } from "../../db/draft-batch";
 import type { SeedanceProTextEvidence } from "../../providers/poyo/seedance-pro-text";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
+import { acceptedMediaClick, mediaBinding, signsMedia } from "./contracts/media-input";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
 import { seedanceGenerationV6, seedanceStamp } from "./contracts/seedance-generation-v6";
 import {
@@ -489,7 +490,7 @@ export async function createDerivedVideoQueue(
 					? wanAccepted(row.binding)
 					: isPoyoInput(live.key)
 						? poyoAccepted(row.binding, row, live.key)
-						: row.binding;
+						: acceptedMediaClick(row.binding);
 				if (priorBinding !== binding) return invalid;
 				if (wan && !currentWan) {
 					// Earlier text has no guard. The original frame must match its signed input tag.
@@ -570,7 +571,11 @@ export async function createDerivedVideoQueue(
 				const pricing = await feeds(now());
 				const until = await nextProviderStart(tx, provider, "submit", now());
 				const protectedInput = isPoyoInput(row.key);
-				const liveSigner = shared || protectedInput ? await availableReviewSignerIn(tx) : sign;
+				// A proof sealed with a lost or replaced key could never be checked, so its paid result would
+				// be withheld. Read the key again before anything is sent.
+				const signedMedia = signsMedia(row.key);
+				const sealsInput = shared || protectedInput || signedMedia;
+				const liveSigner = sealsInput ? await availableReviewSignerIn(tx) : sign;
 				const time = now();
 				const evidence = accessAt(snapshot, time);
 				const revision = videoAccessRevision(evidence);
@@ -622,7 +627,7 @@ export async function createDerivedVideoQueue(
 				if (until > time) return { error: "cooldown" as const, until };
 				if (
 					!liveSigner ||
-					((shared || protectedInput) &&
+					(sealsInput &&
 						signature(id, reviewed, owner, live, liveSigner) !==
 							signature(id, reviewed, owner, live))
 				)
@@ -740,7 +745,14 @@ export async function createDerivedVideoQueue(
 							)
 						: protectedInput && resolved.provider === "poyo"
 							? poyoBinding(liveSigner, id, contract, binding, resolved.inputUrls)
-							: binding;
+							: signedMedia && resolved.provider === "toapis"
+								? mediaBinding(
+										liveSigner,
+										{ id, ...row.key, business_id: business, contract, save_seconds: save },
+										binding,
+										resolved.body,
+									)
+								: binding;
 				const disclosures = statements(current.jobWording);
 				const storedTerms = wan
 					? wanTerms(

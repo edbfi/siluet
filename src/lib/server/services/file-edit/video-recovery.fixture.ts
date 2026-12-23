@@ -77,3 +77,57 @@ export async function expectVideoRecovery(db: RuntimeInstallation, job: ImageJob
 		await save.close();
 	}
 }
+
+/** Complete a sent file job, or one whose acknowledgement was lost, with the given result link, and return what Jobs then shows. */
+export async function completeFileJob(
+	db: RuntimeInstallation,
+	job: ImageJob,
+	now: number,
+	url: string,
+) {
+	const credentials = providerStore(db);
+	const time = now + 60_000;
+	let downloads = 0;
+	const jobs = createJobTracking(db, credentials, {
+		now: () => time,
+		random: () => 0,
+		scheduleRead: () => () => {},
+		fetch: async () =>
+			Response.json({
+				id: job.task_id ?? "recovered-task",
+				object: "generation.task",
+				model: job.model,
+				client_business_id: job.business_id,
+				status: "completed",
+				expires_at: Math.floor((time + 3_600_000) / 1000),
+				result: { type: "video", data: [{ url, format: "mp4" }] },
+			}),
+		onDelivery: (id, delivery) => save.deliver(id, delivery),
+	});
+	const save = createAutoSave(db, {
+		now: () => time,
+		readForSave: jobs.readForSave,
+		readability: credentials.jobReadability,
+		transport: {
+			resolve: async () => "93.184.216.34",
+			request: async () => {
+				downloads++;
+				return new Response(new Uint8Array(h264Aac()));
+			},
+		},
+	});
+	try {
+		await jobs.resume();
+		save.start();
+		await (job.state === "unknown" ? jobs.lookup(job.id) : jobs.refresh(job.id));
+		await save.idle();
+		const shown = (await jobs.list()).find(({ id }) => id === job.id);
+		return { library: shown?.library, message: shown?.message, downloads };
+	} finally {
+		await jobs.close();
+		await save.close();
+	}
+}
+
+export const returnedMessage =
+	"The returned link matches a clip or sound you submitted, so Siluet didn’t save it. Check provider history.";
