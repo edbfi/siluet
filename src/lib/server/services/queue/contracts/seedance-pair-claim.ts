@@ -1,11 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
+import type { ImageJob } from "../../../db/image-job-store";
 import { isRecord } from "../../../providers/connection-check";
+import { isTaskId } from "../../../providers/image-job";
 import { toapisVideoJobContract } from "../contract";
 import { isSharedOriginal, sameContract } from "../review-signature";
 import { pairDeliveryV1 } from "./happywan-pair-v1";
 import type { Sign } from "./sealed-input";
 import { pairBindingPrefix } from "./shared-video-binding";
-import { type SharedAgreement, sealSharedJob } from "./shared-video-claim";
+import { type SharedAgreement, sealSharedJob, standaloneSharedJob } from "./shared-video-claim";
 
 // Issued profiles are independent of the current inventory, limits and active pair issuer.
 // Each evidence digest covers its single row, generation record and six extra guides.
@@ -113,10 +115,13 @@ export function seedancePairEnvelope(profile: Profile, targetDigest: string) {
 	return { ...JSON.parse(envelope), delivery: profile, inputTags: [], targetDigest };
 }
 
-// Local agreement proof only. This grants no send, task, recovery or file actions.
+// Authenticate the agreement and any attached task. Only replay accepts a retired profile.
 export function validSeedancePairAgreement(
-	job: SharedAgreement & { contract: string | null },
+	job: SharedAgreement &
+		Pick<ImageJob, "contract"> &
+		Partial<Pick<ImageJob, "task_id" | "submission_recorded_at">>,
 	sign: Sign,
+	purpose: "replay" | "handoff" = "replay",
 ) {
 	if (
 		!job.contract ||
@@ -134,7 +139,11 @@ export function validSeedancePairAgreement(
 	try {
 		const { delivery, targetDigest } = JSON.parse(job.contract);
 		if (delivery.version !== 4 && delivery.version !== 5) return false;
-		const profile = profileFor(job.id, delivery.settings, delivery.version);
+		const profile = profileFor(
+			job.id,
+			delivery.settings,
+			purpose === "replay" ? delivery.version : undefined,
+		);
 		if (
 			!profile ||
 			job.model !== profile.operationKey.model ||
@@ -148,8 +157,33 @@ export function validSeedancePairAgreement(
 			return false;
 		const stored = seedancePairEnvelope(profile, targetDigest);
 		const seal = sealSharedJob(sign, job, stored, "shared-pair-claim-v1");
-		return sameContract(job.contract, JSON.stringify({ ...stored, seal }));
+		const { task_id: task, submission_recorded_at: recorded } = job;
+		if (task == null) return sameContract(job.contract, JSON.stringify({ ...stored, seal }));
+		if (
+			!isTaskId(task) ||
+			recorded == null ||
+			!Number.isSafeInteger(recorded) ||
+			recorded < job.created_at
+		)
+			return false;
+		const taskSeal = sign("shared-pair-task-v1", seal, task, recorded);
+		return sameContract(job.contract, JSON.stringify({ ...stored, seal, taskSeal }));
 	} catch {
 		return false;
 	}
+}
+
+/** Shared by the handoff and receipt checks. A contradictory outcome cannot accept a task. */
+export function pendingSeedancePair(job: ImageJob, sign: Sign) {
+	return (
+		job.state === "submitting" &&
+		job.task_id === null &&
+		job.submission_recorded_at === null &&
+		job.rejection === null &&
+		job.skipped === null &&
+		job.throttle === 0 &&
+		job.retry_at === null &&
+		standaloneSharedJob(job) &&
+		validSeedancePairAgreement(job, sign, "handoff")
+	);
 }

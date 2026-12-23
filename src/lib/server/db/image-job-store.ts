@@ -51,7 +51,13 @@ import {
 	isNanoContinuationModel,
 	nanoBindingPrefix,
 } from "./nano-continuation";
-import { type PairDispatch, pairAllowed, pairReceipt, validPairTime } from "./pair-dispatch";
+import {
+	type PairDispatch,
+	type PairSubmission,
+	pairAllowed,
+	pairReceipt,
+	validPairTime,
+} from "./pair-dispatch";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart, recordQueryHold } from "./provider-gate";
 import { availableReviewSignerIn, bindOriginalTask, reviewSignerIn } from "./review-signature";
@@ -662,7 +668,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			throttleUntil = 0,
 			fileOwner?: string,
 			check?: (tx: InstallationTransaction) => Promise<boolean>,
-			pair?: PairDispatch,
+			pair?: PairSubmission,
 		) {
 			return use((db) =>
 				db.transaction(

@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
 import { isFresh } from "../../shared/providers/inventory";
 import { toapisOrigin } from "../../shared/providers/toapis-origin";
-import type { Submission } from "../providers/image-job";
+import { isTaskId, type Submission } from "../providers/image-job";
 import { acknowledgePair, validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
+import { pendingSeedancePair } from "../services/queue/contracts/seedance-pair-claim";
+import { sameContract } from "../services/queue/review-signature";
 import type { VideoTarget } from "../services/queue/video";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
@@ -20,7 +22,12 @@ export type PairDispatch = {
 };
 type Reserved = ImageJob & { dispatch_started_at: number | null };
 
-export function validPairTime(pair: PairDispatch, time: number) {
+// A Seedance fixture can settle only the exact submission it handed off.
+// It cannot use the HappyWan send or status paths.
+export type PairSubmission =
+	PairDispatch | { started: number; latest: number; seedanceProof: string };
+
+export function validPairTime(pair: PairSubmission, time: number) {
 	return Number.isSafeInteger(time) && time >= pair.latest;
 }
 
@@ -88,18 +95,33 @@ export function listedAt(
 export async function pairReceipt(
 	tx: InstallationTransaction,
 	job: Reserved,
-	pair: PairDispatch,
+	pair: PairSubmission,
 	reply: Submission,
 	now: number,
 ) {
 	const sign = await availableReviewSignerIn(tx);
-	if (
-		!sign ||
-		!validPairTime(pair, now) ||
-		job.dispatch_started_at !== pair.started ||
-		!validPairClaim(job, sign, pair, "receipt")
-	)
-		return null;
+	if (!sign || !validPairTime(pair, now) || job.dispatch_started_at !== pair.started) return null;
+	if ("seedanceProof" in pair) {
+		if (
+			!job.contract ||
+			pair.started !== job.created_at ||
+			pair.latest < pair.started ||
+			!Number.isSafeInteger(pair.latest) ||
+			!pendingSeedancePair(job, sign) ||
+			typeof pair.seedanceProof !== "string" ||
+			!sameContract(
+				pair.seedanceProof,
+				sign("seedance-pair-handoff-v1", job.id, job.contract, pair.latest),
+			)
+		)
+			return null;
+		if (reply.kind !== "accepted") return {};
+		if (!isTaskId(reply.taskId)) return null;
+		const stored = JSON.parse(job.contract);
+		const taskSeal = sign("shared-pair-task-v1", stored.seal, reply.taskId, now);
+		return { contract: JSON.stringify({ ...stored, taskSeal }) };
+	}
+	if (!validPairClaim(job, sign, pair, "receipt")) return null;
 	if (reply.kind !== "accepted") return {};
 	const contract = acknowledgePair(job, sign, reply.taskId, now);
 	return contract ? { contract } : null;
