@@ -141,10 +141,13 @@ describe("every Poyo.ai frame key by name", () => {
 		});
 	});
 
-	test("the keys that queue: H3 Max verified, the rest contract-covered", () => {
+	test("the keys that queue: H3 Max and Kling 3.0 Standard pairs verified, the rest contract-covered", () => {
 		for (const key of both("h3-max")) expect(keyItem(...split(key))?.state).toBe("verified");
 		for (const key of queueing)
-			expect([key, keyItem(...split(key))?.state]).toEqual([key, "contract-covered"]);
+			expect([key, keyItem(...split(key))?.state]).toEqual([
+				key,
+				key === `kling-3.0/standard ${flf}` ? "verified" : "contract-covered",
+			]);
 	});
 
 	test("Seedance 1.5 Pro's two frame keys are provider unsupported, with the retirement line", () => {

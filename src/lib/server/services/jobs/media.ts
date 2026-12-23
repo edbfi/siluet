@@ -32,6 +32,7 @@ import {
 	contractReferenceUploads,
 	contractSeedanceReferenceKind,
 	contractShared,
+	contractSubjectLabels,
 	contractSubjectViews,
 	contractWanVideo,
 	isToapisHappyWanReferenceJob,
@@ -75,6 +76,7 @@ function videoInputs(job: ImageJob) {
 		referenceCount: media?.references,
 		referenceAudio: media?.referenceAudio,
 		subjectViews: contractSubjectViews(contract, job),
+		subjects: contractSubjectLabels(contract, job),
 		referenceKind: contractSeedanceReferenceKind(contract),
 		wanVideo: contractWanVideo(contract),
 		clips: contractClips(contract),
@@ -229,6 +231,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 				...(inputs?.subjectViews?.map((n, i) => `@Element${i + 1} · ${n} views`) ?? []),
 			],
 		}),
+		...(inputs?.subjects && { references: inputs.subjects }),
 		...(mixedLabels && { references: mixedLabels }),
 		...(inputs?.mixed && { references: extMixedLabels(inputs.mixed) }),
 		...(job.file_phase && {

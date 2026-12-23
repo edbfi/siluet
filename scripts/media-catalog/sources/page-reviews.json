@@ -1180,6 +1180,35 @@
 			"inventoryOnly": true
 		},
 		{
+			"url": "https://kling.ai/document-api/api/video/3-0-omni/image-to-video/create-image-to-video.md",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "805430c9bd87d489092ceff14df62d7fa9e1b18491126bf7d4266d738958945a",
+			"watched": "kling-3.0/standard pair subjects — element total and the example with both frames"
+		},
+		{
+			"url": "https://kling.ai/document-api/api/video/3-0-omni/elements/create-element.md",
+			"accessed": "2026-12-22",
+			"silent": {},
+			"sha256": "f746033cb5334b6df35c025e4597df087ec8c0a4381fbc882f2cfe603781f329",
+			"watched": "kling-3.0/standard pair subjects — description limit and video guidance"
+		},
+		{
+			"url": "https://kling.ai/quickstart/klingai-element-library-3-user-guide",
+			"accessed": "2026-12-22",
+			"visibleHtml": true,
+			"silent": {},
+			"watched": "kling-3.0/standard pair subjects — elements must appear in the frames",
+			"sections": [
+				{
+					"from": "In Video 3.0, after uploading a frame or start and end frames",
+					"to": "In Image 3.0 Omni or Image O1",
+					"sha256": "4ae1de99cb0ec7f73060392f5070223a683dff51e6c66743c2dd6b54b5e5dc74",
+					"quotes": ["The elements must appear in the reference frames"]
+				}
+			]
+		},
+		{
 			"url": "https://poyo.ai/models/flux-3-1-image/llms.txt",
 			"accessed": "2026-12-18",
 			"silent": {},

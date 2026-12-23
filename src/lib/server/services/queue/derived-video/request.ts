@@ -25,6 +25,8 @@ import {
 	klingImages,
 	klingReferences,
 } from "../../../../shared/video-studio/kling-references";
+import { isSubjectList } from "../../../../shared/video-studio/kling-subjects";
+import { kling30PairTier } from "../../../../shared/video-studio/kling30-pair";
 import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
@@ -40,6 +42,7 @@ import {
 	issuedKlingLimits,
 	issuedMini,
 	issuedReferenceLimit,
+	issuedSubjects,
 } from "../contracts/issued-references";
 import { issuedClips } from "../contracts/poyo-input-v2";
 
@@ -196,13 +199,21 @@ export function parseDerivedVideoRequest(
 		return null;
 	const separate =
 		plain(key) && isPoyoHappyWanPair(key) && plain(draft) && draft.separateClosingLink === true;
-	const mediaKeys = separate
-		? [...frameDraftKeys, "separateClosingLink"]
-		: framed
-			? frameDraftKeys
-			: referenced
-				? referenceDraftKeys
-				: draftKeys;
+	const named =
+		plain(key) &&
+		kling30PairTier(key as QueueKey) !== null &&
+		plain(draft) &&
+		Object.hasOwn(draft, "namedSubjects");
+	if (named && !isSubjectList(draft.namedSubjects, issuedSubjects)) return null;
+	const mediaKeys = named
+		? [...frameDraftKeys, "namedSubjects"]
+		: separate
+			? [...frameDraftKeys, "separateClosingLink"]
+			: framed
+				? frameDraftKeys
+				: referenced
+					? referenceDraftKeys
+					: draftKeys;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||

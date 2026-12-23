@@ -42,7 +42,14 @@ export type PoyoVideoBody = {
 	model: string;
 	input: Record<
 		string,
-		PoyoInputValue | readonly string[] | readonly { element_input_urls: readonly string[] }[]
+		| PoyoInputValue
+		| readonly string[]
+		| readonly {
+				name?: string;
+				description?: string;
+				element_input_urls?: readonly string[];
+				element_input_video_urls?: readonly string[];
+		  }[]
 	>;
 };
 

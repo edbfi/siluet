@@ -58,7 +58,7 @@ export type ComposerCells = Pick<OfferedCells, "fields" | "offered"> & {
 /** The part of a video row the composer reads. */
 export type VideoComposerRow = Pick<
 	VideoQueueRow,
-	"key" | "prompt" | "fields" | "combinations" | "following" | "localFrames"
+	"key" | "prompt" | "fields" | "combinations" | "following" | "localFrames" | "subjects"
 > & {
 	readonly cells?: ComposerCells;
 	/** The frame roles in order. Wires, indexes and quotes stay on the server. */
@@ -456,6 +456,11 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly following?: true;
 	/** The frame operation takes local JPEG or PNG frames beside links (G8c). */
 	readonly localFrames?: true;
+	/**
+	 * The pair takes named subjects while their sources stand as reviewed. Outside the contract
+	 * digest: Review binds the pins of a request that has subjects.
+	 */
+	readonly subjects?: true;
 	/**
 	 * Why a video row's price is unknown, where `unpriced.ts` names it (G8b): Review states it beside
 	 * the consent, and the terms digest binds it. Server-only, outside the contract digest.

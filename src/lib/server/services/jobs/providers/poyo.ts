@@ -78,6 +78,7 @@ export function poyoJobs(installation: Installation, read: CheckFetch = fetch) {
 					kind: "guarded-video",
 					model,
 					distinctOutput: guard?.distinctOutput,
+					submittedFile: guard?.submittedFile,
 				});
 			}
 			if (reader === "held") return held;

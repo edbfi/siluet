@@ -87,6 +87,8 @@ import {
 	issuedKlingLimits,
 	issuedMini,
 	issuedReferenceLimit,
+	issuedSubjectCounts,
+	type SubjectCounts,
 } from "./contracts/issued-references";
 import { issuedClips } from "./contracts/poyo-input-v2";
 
@@ -243,6 +245,7 @@ export function videoJobContract(
 		shared,
 		references,
 		subjectViews,
+		namedSubjects,
 		referenceVideo,
 		referenceVideos,
 		referenceAudio,
@@ -253,6 +256,7 @@ export function videoJobContract(
 		shared?: Readonly<Record<string, number>>;
 		references?: number;
 		subjectViews?: readonly number[];
+		namedSubjects?: SubjectCounts;
 		referenceVideo?: boolean;
 		referenceVideos?: number;
 		referenceAudio?: boolean;
@@ -265,6 +269,7 @@ export function videoJobContract(
 		...(frames?.length && { frames }),
 		...(references && { references }),
 		...(subjectViews && { subjectViews }),
+		...(namedSubjects?.length && { namedSubjects }),
 		...(referenceVideo && { referenceVideo: true }),
 		...(referenceVideos && { referenceVideos }),
 		...(referenceAudio !== undefined && { referenceAudio }),
@@ -536,6 +541,16 @@ function validKlingMedia(stored: StoredContract, job?: JobOperation & { provider
 	const provider = job?.provider ?? "poyo";
 	const key = stored.operationKey;
 	const matches = key && klingReferences(key);
+	if (stored.namedSubjects !== undefined)
+		return (
+			key?.provider === provider &&
+			(!job || (key.model === job.model && key.operation === job.operation)) &&
+			JSON.stringify(stored.frames) === '["start","end"]' &&
+			!!issuedSubjectCounts(key, stored.namedSubjects) &&
+			stored.references === undefined &&
+			stored.subjectViews === undefined &&
+			stored.shared === undefined
+		);
 	if (!matches)
 		return (
 			stored.subjectViews === undefined &&
@@ -586,6 +601,20 @@ export function contractSubjectViews(
 		const stored = JSON.parse(contract) as StoredContract;
 		if (validKlingMedia(stored, job) && Array.isArray(stored.subjectViews))
 			return stored.subjectViews;
+	} catch {
+		return;
+	}
+}
+
+/** A pair's named subjects as Jobs lists them, under the names its prompt uses. */
+export function contractSubjectLabels(contract: string | null, job?: VideoJobIdentity) {
+	if (!contract?.includes('"namedSubjects"')) return;
+	try {
+		const stored = JSON.parse(contract) as StoredContract;
+		if (validKlingMedia(stored, job) && stored.operationKey)
+			return issuedSubjectCounts(stored.operationKey, stored.namedSubjects)?.map(
+				([number, links]) => `@element_${number} · ${links > 1 ? `${links} views` : "video"}`,
+			);
 	} catch {
 		return;
 	}
@@ -778,6 +807,7 @@ type StoredContract = {
 	referenceVideos?: unknown;
 	referenceAudio?: unknown;
 	subjectViews?: unknown;
+	namedSubjects?: unknown;
 	mediaCounts?: unknown;
 	frameAllowance?: unknown;
 	frameCell?: Readonly<Record<string, unknown>>;
@@ -1139,7 +1169,10 @@ export function contractReader(
 			)
 				return "held";
 		}
-		if (parsed.subjectViews !== undefined && (media !== "video" || provider !== "poyo"))
+		if (
+			(parsed.subjectViews !== undefined || parsed.namedSubjects !== undefined) &&
+			(media !== "video" || provider !== "poyo")
+		)
 			return "held";
 		if (media === "video" && provider === "poyo" && !validKlingMedia(parsed, job)) return "held";
 		if (provider === "toapis" && media === "video")

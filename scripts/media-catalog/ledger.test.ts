@@ -293,6 +293,7 @@ test.each(providers)(
 							].some((id) => row.ids.includes(id)))
 						? "closed-absent"
 						: row.ids.includes("wan2.5-text-to-video") ||
+								row.ids.includes("kling-3.0/standard") ||
 								(provider === "toapis" &&
 									[
 										"minimax-h3-image",
@@ -364,14 +365,15 @@ test.each(providers)(
 			// Poyo.ai HappyWan Standard verifies text generation and image and audio references.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
 			// Vidu Q3 Pro also verifies the text metadata controls.
-			// Kling 4.0 verifies starting frames and subjects with reference images.
+			// Kling 4.0 verifies starting frames and subjects with reference images. Kling 3.0 Standard
+			// verifies named subjects on paired frames.
 			// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02, Grok 1.5 and Kling v3 Omni verify paired frames on ToAPIs.
 			// Gemini Omni 1.1 Official verifies image mode. Grok 1.5 verifies image references.
 			// Kling 4.0 Flash and Wan 2.6 verify their public starting frames.
-			review: provider === "poyo" ? 24 : 52,
-			queue: provider === "poyo" ? 24 : 52,
-			partialOptions: provider === "poyo" ? 24 : 52,
-			addedSinceBaseline: provider === "poyo" ? 22 : 50,
+			review: provider === "poyo" ? 25 : 52,
+			queue: provider === "poyo" ? 25 : 52,
+			partialOptions: provider === "poyo" ? 25 : 52,
+			addedSinceBaseline: provider === "poyo" ? 23 : 50,
 		});
 	},
 );

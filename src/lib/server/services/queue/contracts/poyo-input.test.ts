@@ -165,3 +165,137 @@ test("the Kling proof covers the start, every reference and every grouped subjec
 	])
 		expect(videoInputGuard({ ...job, ...change }, sign)).toEqual({ distinctOutput: undefined });
 });
+
+const pair = {
+	...klingReferenceKey,
+	model: "kling-3.0/standard",
+	operation: "first-and-last-frame-to-video",
+} as const;
+const hmac = (...values: unknown[]) =>
+	createHmac("sha256", "test").update(JSON.stringify(values)).digest("hex");
+
+test("the Kling 3.0 pair proof reads all fourteen links and refuses each one back", () => {
+	const urls = Array.from({ length: 14 }, (_, i) => `https://media.example.org/${i}?v=1`);
+	const frames = ["start", "end"] as const;
+	const contract = videoJobContract(pair, "a".repeat(64), {
+		frames,
+		namedSubjects: [
+			[1, 4],
+			[2, 4],
+			[4, 4],
+		],
+	});
+	const binding = poyoBinding(hmac, "job", contract, "b".repeat(64), urls);
+	const job = { ...pair, id: "job", save_seconds: 15, contract, binding };
+	const guard = videoInputGuard(job, hmac);
+	assert.ok(guard?.distinctOutput);
+	expect(guard).not.toHaveProperty("submittedFile");
+	for (const url of urls) expect(guard.distinctOutput(url)).toBeFalse();
+	// Images keep the exact comparison.
+	expect(guard.distinctOutput(urls[5].replace("v=1", "v=2"))).toBeTrue();
+	expect(guard.distinctOutput("https://cdn.example.net/result.mp4")).toBeTrue();
+	expect(videoInputGuard({ ...job, contract: `${contract} ` }, hmac)).toEqual({
+		distinctOutput: undefined,
+	});
+
+	const bind = (namedSubjects: unknown, links: number, key: typeof pair = pair) =>
+		poyoBinding(
+			hmac,
+			"job",
+			JSON.stringify({
+				...JSON.parse(videoJobContract(key, "a".repeat(64), { frames })),
+				namedSubjects,
+			}),
+			"b".repeat(64),
+			urls.slice(0, links),
+		);
+	expect(bind([[9, 1]], 3)).toStartWith("poyo2.");
+	for (const [subjects, links] of [
+		[[[1, 4]], 5],
+		[[], 2],
+		[[[1, 5]], 7],
+		[[[0, 2]], 4],
+		[[[1.5, 2]], 4],
+		[
+			[
+				[1, 2],
+				[1, 2],
+			],
+			6,
+		],
+		[
+			[
+				[1, 2],
+				[2, 1],
+				[3, 1],
+				[4, 1],
+			],
+			7,
+		],
+		[[2, 2], 6],
+	] as const)
+		expect(() => bind(subjects, links)).toThrow("Missing video input evidence.");
+	expect(() => bind([[1, 2]], 4, { ...pair, model: "kling-o3/standard" } as never)).toThrow();
+	expect(() => bind([[1, 2]], 4, { ...pair, model: "kling-3.0/pro" } as never)).toThrow();
+});
+
+test("a submitted subject clip is known by its host and path, whatever its query", () => {
+	const urls = ["start", "end", "walk.mp4", "front", "side"].map(
+		(name) => `https://media.example.org/${name}?sig=1`,
+	);
+	const contract = videoJobContract(pair, "a".repeat(64), {
+		frames: ["start", "end"],
+		namedSubjects: [
+			[2, 1],
+			[3, 2],
+		],
+	});
+	const binding = poyoBinding(hmac, "job", contract, "b".repeat(64), urls);
+	const guard = videoInputGuard({ ...pair, id: "job", save_seconds: 15, contract, binding }, hmac);
+	assert.ok(guard?.distinctOutput && guard.submittedFile);
+	for (const url of [
+		"https://media.example.org/walk.mp4?sig=2",
+		"http://media.example.org:80//walk%2Emp4/?other#t",
+	]) {
+		expect(guard.distinctOutput(url)).toBeFalse();
+		expect(guard.submittedFile(url)).toBeTrue();
+	}
+	expect(guard.distinctOutput("https://media.example.org/start?sig=2")).toBeTrue();
+	expect(guard.submittedFile(urls[0])).toBeFalse();
+	expect(guard.distinctOutput("https://media.example.org/walk2.mp4?sig=1")).toBeTrue();
+});
+
+test("the pair wire must name exactly the reviewed subjects", () => {
+	const urls = ["start", "end", "front", "side", "walk.mp4"].map(
+		(name) => `https://media.example.org/${name}`,
+	);
+	const namedSubjects = [
+		{ name: "element_2", description: "a courier", views: urls.slice(2, 4) },
+		{ name: "element_4", clip: urls[4] },
+	];
+	const input = {
+		image_urls: urls.slice(0, 2),
+		kling_elements: [
+			{ name: "element_2", description: "a courier", element_input_urls: urls.slice(2, 4) },
+			{ name: "element_4", element_input_video_urls: [urls[4]] },
+		],
+	};
+	expect(poyoWireMatches(pair, input, urls, { namedSubjects })).toBeTrue();
+	expect(poyoWireMatches(pair, input, urls)).toBeFalse();
+	expect(poyoWireMatches(pair, { image_urls: input.image_urls }, urls.slice(0, 2))).toBeTrue();
+	expect(
+		poyoWireMatches(pair, input, [...urls.slice(0, 2), urls[4]], { namedSubjects }),
+	).toBeFalse();
+	expect(
+		poyoWireMatches(pair, { ...input, kling_elements: input.kling_elements.toReversed() }, urls, {
+			namedSubjects,
+		}),
+	).toBeFalse();
+	const renamed = [{ ...input.kling_elements[0], name: "element_1" }, input.kling_elements[1]];
+	expect(
+		poyoWireMatches(pair, { ...input, kling_elements: renamed }, urls, { namedSubjects }),
+	).toBeFalse();
+	expect(
+		poyoWireMatches({ ...pair, model: "kling-o3/standard" }, input, urls, { namedSubjects }),
+	).toBeFalse();
+});

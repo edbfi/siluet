@@ -32,6 +32,7 @@ import {
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
 import { validExtBody, validExtMixedBody } from "../../../../shared/video-studio/ext-body";
+import { subjectLinks } from "../../../../shared/video-studio/kling-subjects";
 import { kling21StartTier, validKling21Start } from "../../../../shared/video-studio/kling21";
 import {
 	klingO3StartTier,
@@ -145,8 +146,15 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
-	const { frames, startImage, references, referenceVideo, referenceVideos, subjects } =
-		validated.draft;
+	const {
+		frames,
+		startImage,
+		references,
+		referenceVideo,
+		referenceVideos,
+		subjects,
+		namedSubjects,
+	} = validated.draft;
 	const inputUrls = [
 		...(frames ?? []),
 		...(startImage ? [startImage] : []),
@@ -154,6 +162,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		...(referenceVideo ? [referenceVideo] : []),
 		...(referenceVideos ?? []),
 		...(subjects?.flat() ?? []),
+		...(namedSubjects?.flatMap(subjectLinks) ?? []),
 	];
 	if (inputUrls.length && !isPoyoInput(row.key) && !isPoyoHappyWan(row.key)) return null;
 	const seconds = poyoInputSeconds(row.key);
@@ -184,7 +193,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 			row.save?.seconds !== 15 ||
 			row.contract !== videoQueueRowFor(live.key)?.contract ||
 			!klingStandardShotBinding(row) ||
-			!validKlingStandardShot(body.input, klingO3StartTier(live.key) ? 1 : 2))
+			!validKlingStandardShot(body.input, klingO3StartTier(live.key) ? 1 : 2, row.subjects))
 	)
 		return null;
 	if (
@@ -260,6 +269,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 			? [validated.draft.startImage]
 			: (validated.draft.frames ?? []),
 		subjects: validated.draft.subjects,
+		namedSubjects,
 		references: validated.draft.referenceVideo
 			? [validated.draft.referenceVideo]
 			: (validated.draft.references ?? []),

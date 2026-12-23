@@ -148,6 +148,7 @@ export type PoyoMp4 =
 			kind: "guarded-video";
 			model: string;
 			distinctOutput: ((url: unknown) => boolean) | undefined;
+			submittedFile?: (url: unknown) => boolean;
 	  }
 	| {
 			kind: "happywan-extension" | "happywan-original";
@@ -297,6 +298,10 @@ export async function readPoyoStatus(
 		state,
 		failureReason: null,
 		...(heldVideo && { unsupportedVideoResult: true as const }),
+		...(guarded &&
+			echoed &&
+			"url" in output &&
+			video.submittedFile?.(output.url) && { returnedInput: true as const }),
 		...((media === "image" || single?.kind === "seedream-original") &&
 			completed &&
 			multipleImages(data.files) && { multipleImageResult: true as const }),

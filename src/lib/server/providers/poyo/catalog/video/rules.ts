@@ -7,6 +7,7 @@ import type { Body, ReviewedRule } from "../../../../../shared/media-catalog/sch
 import { happyHorsePromptLimit } from "../../../../../shared/video-studio/prompt-limit";
 import { omniClipPins } from "../../omni-clips";
 import { kling4Rules } from "./kling4";
+import { klingSubjectRules } from "./kling30-subjects";
 import {
 	ff,
 	flf,
@@ -78,6 +79,7 @@ const optionalPrompt = (
 
 export const videoRules: readonly ReviewedRule[] = [
 	...kling4Rules,
+	...klingSubjectRules,
 	{
 		id: "muse-opening-ratio",
 		model: "muse-video-2",

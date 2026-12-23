@@ -30,6 +30,7 @@ import { isWan26Frame, isWan26Generation } from "../../../../shared/media-catalo
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
+import { subjectLinks } from "../../../../shared/video-studio/kling-subjects";
 import { clipLabel, omniClips } from "../../../../shared/video-studio/omni-clips";
 import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../../shared/video-studio/poyo-frames";
 import {
@@ -84,11 +85,21 @@ export function redacted(
 	)
 		input.image_urls = ["[Starting frame URL hidden]"];
 	if (Array.isArray(input.kling_elements))
-		input.kling_elements = input.kling_elements.map(({ element_input_urls }, i) => ({
-			element_input_urls: element_input_urls.map(
-				(_: unknown, j: number) => `[${viewLabel(i, j)} URL hidden]`,
-			),
-		}));
+		input.kling_elements = input.kling_elements.map(
+			({ name, description, element_input_urls, element_input_video_urls }, i) => ({
+				...(name && { name }),
+				...(description && { description: "[Description hidden]" }),
+				...(element_input_urls && {
+					element_input_urls: element_input_urls.map(
+						(_: unknown, j: number) =>
+							`[${name ? `@${name} · view ${j + 1}` : viewLabel(i, j)} URL hidden]`,
+					),
+				}),
+				...(element_input_video_urls && {
+					element_input_video_urls: [`[@${name} · video URL hidden]`],
+				}),
+			}),
+		);
 	const wire = row?.references?.wire;
 	if (wire && Array.isArray(input[wire]))
 		input[wire] = (input[wire] as unknown[]).map((_, index) => hiddenReference(index + 1));
@@ -242,6 +253,15 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 		...(wanAudio && {
 			references: [`Reference audio · ${parseReferenceUrl(wanAudio)?.hostname}`],
 		}),
+		...(provider === "poyo" &&
+			resolved.namedSubjects && {
+				references: resolved.namedSubjects.flatMap((subject) =>
+					subjectLinks(subject).map(
+						(url, i) =>
+							`@${subject.name} · ${subject.views ? `view ${i + 1}` : "video"} · ${parseReferenceUrl(url)?.hostname}`,
+					),
+				),
+			}),
 		...(row.references && {
 			references: hasReferenceVideo
 				? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]

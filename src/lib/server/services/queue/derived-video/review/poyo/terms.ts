@@ -1,6 +1,7 @@
 import { slotPlaceholder } from "../../../../../../shared/image-studio/file-edit";
 import {
 	missingKlingReferenceClass,
+	namedSubjectsClass,
 	videoVerifiedOperations,
 } from "../../../../../../shared/media-catalog/derived-verified";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
@@ -19,6 +20,7 @@ import {
 	klingCounts,
 	klingReferences,
 } from "../../../../../../shared/video-studio/kling-references";
+import { hasSubjectClip } from "../../../../../../shared/video-studio/kling-subjects";
 import { isKling45 } from "../../../../../../shared/video-studio/kling45";
 import { omniClips } from "../../../../../../shared/video-studio/omni-clips";
 import { isPixverseV7 } from "../../../../../../shared/video-studio/pixverse";
@@ -62,7 +64,12 @@ function verifiedSentence(row: VideoQueueRow) {
 			? null
 			: `Offline fixtures cover Kling 4.0 with a starting frame and image subjects beside public reference images. Live acceptance is unverified. ${schemaSentence}`;
 	const verified = videoVerifiedOperations.find(({ key }) => sameQueueKey(key, row.key));
-	if (!verified || verified.classes.includes("reference video")) return null;
+	if (
+		!verified ||
+		verified.classes.includes("reference video") ||
+		verified.classes.includes(namedSubjectsClass)
+	)
+		return null;
 	if (isHappyWanReference(row.key))
 		return `HappyWan Standard is verified with fixtures for up to 50 public image links and one optional audio link on Poyo.ai. ${schemaSentence}`;
 	// The frame and reference classes are the media themselves, not options.
@@ -76,7 +83,37 @@ function verifiedSentence(row: VideoQueueRow) {
 	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
 }
 
-function billingNote(row: VideoQueueRow, happy: boolean, guidance: boolean, clips?: boolean) {
+/** Named subjects on a Kling 3.0 Standard pair, or null on any other request. */
+function subjectRouting(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+	if (!row.subjects || !Array.isArray(input?.kling_elements)) return null;
+	const clip = hasSubjectClip(input);
+	return [
+		...input.kling_elements.map(
+			({ name, element_input_urls: views }) =>
+				`@${name} · ${views ? `${views.length} views` : "video"}.`,
+		),
+		"Queue sends each subject’s complete links and description to Poyo.ai. Siluet does not open the links.",
+		"Poyo.ai accepts JPG or PNG images up to 10 MB each, or one MP4 or MOV video up to 50 MB.",
+		"Kling’s element guide says subjects must appear in the starting or ending frame. Poyo.ai does not confirm this.",
+		clip &&
+			"Kling’s page limits video subjects to kling-video-o3 and later models. Poyo.ai’s manual lists them for kling-3.0/standard, and nobody has confirmed that it accepts them.",
+		clip &&
+			"Kling asks for a video of 3–8 seconds at 1080p in 16:9 or 9:16 that shows realistic people only. It says speech may customize a voice. Poyo.ai confirms none of this.",
+		"The limits of three subjects and 100 characters per description come from Kling. Poyo.ai states neither.",
+	]
+		.filter(Boolean)
+		.join(" ");
+}
+
+function billingNote(
+	row: VideoQueueRow,
+	happy: boolean,
+	guidance: boolean,
+	clips?: boolean,
+	subjectClip?: boolean,
+) {
+	if (subjectClip)
+		return "A subject’s video may affect the charge. Poyo.ai does not say whether it adds billed seconds.";
 	if (clips)
 		return omniClips(row.key)?.ignores
 			? "With a clip, Poyo.ai charges one price per request at any output length."
@@ -121,18 +158,24 @@ export function poyoWording(
 		row.frames && Array.isArray(input?.image_urls) && input.image_urls[0] !== slotPlaceholder(1);
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	const clips = !!omniClips(row.key) && Array.isArray(input?.reference_video_urls);
+	const subjects = subjectRouting(row, input);
+	const subjectClip = !!subjects && !!input && hasSubjectClip(input);
 	return {
 		...(input &&
 			isVeoImage(row.key) && {
 				routing: `${input.duration} seconds · Sound ${input.sound ? "on" : "off"}.`,
 			}),
 		// A recorded check scopes what was tested on this model.
-		samePath: clips
-			? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence} This model was not tested individually.`
-			: guidance
-				? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`
-				: (verifiedSentence(row) ??
-					(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence)),
+		samePath: subjects
+			? `Offline fixtures cover named subjects with Kling 3.0 Standard paired frames. Live acceptance is unverified. ${schemaSentence}`
+			: clips
+				? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence} This model was not tested individually.`
+				: guidance
+					? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`
+					: (verifiedSentence(row) ??
+						(row.samePathNote
+							? `${videoSamePathLead} ${row.samePathNote}`
+							: videoSamePathSentence)),
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: [
@@ -200,7 +243,8 @@ export function poyoWording(
 				.filter(Boolean)
 				.join(" "),
 		}),
-		...((guidance || happy) && { acceptance: unknownVideoPriceAcceptance }),
-		price: billingNote(row, happy, guidance, clips),
+		...(subjects && { routing: subjects }),
+		...((guidance || happy || subjectClip) && { acceptance: unknownVideoPriceAcceptance }),
+		price: billingNote(row, happy, guidance, clips, subjectClip),
 	};
 }

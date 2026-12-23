@@ -40,6 +40,7 @@ import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mi
 import { isWan26Generation } from "../../src/lib/shared/media-catalog/toapis-wan26";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import { labelVerdict } from "../../src/lib/shared/video-studio/frame-geometry";
+import { kling30Pair } from "../../src/lib/shared/video-studio/kling30-pair";
 import { promptEnvelope } from "../../src/lib/shared/video-studio/prompt-limit";
 import {
 	seedanceDuration,
@@ -275,6 +276,22 @@ export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	};
 }
 
+/** A Kling 3.0 pair is verified for its named subjects alone, so a withdrawn source ends that. */
+export function withdrawnSubjects(
+	rows: readonly DerivedRow[],
+	key: { readonly provider: string; readonly model: string; readonly operation: string },
+) {
+	if (
+		key.provider !== kling30Pair.provider ||
+		key.model !== kling30Pair.model ||
+		key.operation !== kling30Pair.operation
+	)
+		return false;
+	const row = rows.find(({ model }) => model === key.model);
+	const queued = row && queueRow(row, kling30Pair.operation);
+	return typeof queued !== "object" || !queued.subjects;
+}
+
 /** Each group needs one slot. Count missing combinations once, on the audio option. */
 function referenceOffers({ references }: VideoQueueRow): Record<string, Offered> {
 	if (!references) return {};
@@ -337,6 +354,8 @@ export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedO
 				...shippedCells(key),
 			};
 		}),
-		...derivedVerifiedOperations.map(({ key }) => ({ key, ...derivedOffered(rows, key) })),
+		...derivedVerifiedOperations
+			.filter(({ key }) => !withdrawnSubjects(rows, key))
+			.map(({ key }) => ({ key, ...derivedOffered(rows, key) })),
 	];
 }

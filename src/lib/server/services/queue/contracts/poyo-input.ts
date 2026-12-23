@@ -1,9 +1,15 @@
-import { isExtMediaJob, isExtMixed } from "#lib/shared/media-catalog/seedance-ext.ts";
+import {
+	isExtMediaJob,
+	isExtMixed,
+	isExtMixedJob,
+} from "#lib/shared/media-catalog/seedance-ext.ts";
 import { wanMediaAddress } from "../../../../shared/media-catalog/toapis-wan26";
 import type { ImageJob } from "../../../db/image-job-store";
 import { contractReader, contractRecovery } from "../contract";
 import { reviewIdV4, type reviewSigner } from "../review-signature";
 import { distinctFrameOutput, submittedFile } from "./frame-input";
+import { issuedSubjectCounts } from "./issued-references";
+import { mediaFile } from "./media-file";
 import { needsMediaProof, signedMediaGuard } from "./media-input";
 import { isPoyoInputV2, matchesInputCount, poyoInputSeconds } from "./poyo-input-v2";
 import { wanDelivery } from "./wan-input";
@@ -18,9 +24,10 @@ type Job = Identity &
 const route = "POST /api/generate/submit";
 const clickPrefix = /^(poyo[12])\.([0-9a-f]{64})(?:\.|$)/;
 const proof =
-	/^(poyo[12])\.([0-9a-f]{64})\.([0-9a-f]{64}(?:\.[0-9a-f]{64}){0,12})\.([0-9a-f]{64})$/;
+	/^(poyo[12])\.([0-9a-f]{64})\.([0-9a-f]{64}(?:\.[0-9a-f]{64}){0,13})\.([0-9a-f]{64})$/;
 
 type Key = Identity & { route: string };
+type Profile = { key: Key; clips: readonly number[] };
 export function isPoyoInput(key: Key) {
 	return isPoyoInputV1(key) || isPoyoInputV2(key);
 }
@@ -47,8 +54,18 @@ export function requiresSaveInputProof(job: Identity & Pick<Job, "binding">) {
 	return protectsPoyoInput(job) || isExtMediaJob(job) || needsMediaProof(job);
 }
 
+/** Where a pair's subject clips stand among its links: the frames come first, then each subject. */
+function clipPositions(key: Key, namedSubjects: unknown) {
+	let next = 2;
+	return (issuedSubjectCounts(key, namedSubjects) ?? []).flatMap(([, links]) => {
+		const at = next;
+		next += links;
+		return links === 1 ? [at] : [];
+	});
+}
+
 // The contract fixes the roles and counts, while the binding can vary by batch member.
-function profile(contract: string, count: number) {
+function profile(contract: string, count: number): Profile | undefined {
 	let stored: Record<string, unknown> & { operationKey: Identity & { route: string } };
 	try {
 		stored = JSON.parse(contract);
@@ -57,14 +74,17 @@ function profile(contract: string, count: number) {
 	}
 	const key = stored?.operationKey;
 	if (stored?.v === 1 && isPoyoInputV2(key))
-		return matchesInputCount(key, stored, count) ? key : undefined;
+		return matchesInputCount(key, stored, count)
+			? { key, clips: clipPositions(key, stored.namedSubjects) }
+			: undefined;
 	if (
 		stored?.v !== 1 ||
 		!isPoyoInputV1(key) ||
 		stored.referenceVideo !== undefined ||
 		stored.referenceVideos !== undefined ||
 		stored.referenceAudio !== undefined ||
-		stored.subjectViews !== undefined
+		stored.subjectViews !== undefined ||
+		stored.namedSubjects !== undefined
 	)
 		return;
 	if (key.operation === "first-frame-to-video") {
@@ -78,12 +98,15 @@ function profile(contract: string, count: number) {
 			return;
 	} else if (stored.frames !== undefined || count < 1 || count > 10 || stored.references !== count)
 		return;
-	return key;
+	return { key, clips: [] };
 }
 
 function tag(sign: Sign, id: string, url: URL) {
 	return sign("poyo-video-address-v1", id, wanMediaAddress(url));
 }
+// A submitted clip can pass the MP4 check, so a returned one is matched by its file.
+const fileTag = (sign: Sign, id: string, url: URL) =>
+	sign("poyo-video-file-v1", id, mediaFile(url));
 
 function seal(
 	sign: Sign,
@@ -105,9 +128,12 @@ export function poyoBinding(
 	accepted: string,
 	urls: readonly string[],
 ) {
-	const key = profile(contract, urls.length);
-	if (!/^[0-9a-f]{64}$/.test(accepted) || !key) throw new Error("Missing video input evidence.");
-	const tags = urls.map((value) => tag(sign, id, new URL(value)));
+	const input = profile(contract, urls.length);
+	if (!/^[0-9a-f]{64}$/.test(accepted) || !input) throw new Error("Missing video input evidence.");
+	const { key, clips } = input;
+	const tags = urls.map((value, i) =>
+		(clips.includes(i) ? fileTag : tag)(sign, id, new URL(value)),
+	);
 	const seconds = poyoInputSeconds(key);
 	return [
 		seconds === undefined ? "poyo1" : "poyo2",
@@ -145,15 +171,16 @@ export function hasPoyoVideoClick(job: Identity & Pick<Job, "id" | "binding">) {
 	);
 }
 
-function distinctPoyoOutput(job: Job, sign: Sign | undefined) {
+function poyoGuard(job: Job, sign: Sign | undefined) {
 	const { id, binding, contract } = job;
 	const match = binding && proof.exec(binding);
 	if (!match || !sign || !contract) return;
 	const [, version, accepted, addresses, signature] = match;
 	const tags = addresses.split(".");
 
-	const key = profile(contract, tags.length);
-	if (!key) return;
+	const input = profile(contract, tags.length);
+	if (!input) return;
+	const { key, clips } = input;
 	const seconds = poyoInputSeconds(key);
 	if (
 		version !== (seconds === undefined ? "poyo1" : "poyo2") ||
@@ -164,10 +191,28 @@ function distinctPoyoOutput(job: Job, sign: Sign | undefined) {
 		job.save_seconds !== (seconds ?? (key.model === "muse-video-2" ? 30 : 60))
 	)
 		return;
-	return (value: unknown) => {
+	const files = clips.map((i) => tags[i]);
+	const submittedFile = (value: unknown) => {
 		const url = typeof value === "string" && URL.parse(value);
-		return !!url && !tags.includes(tag(sign, id, url));
+		return !!url && files.includes(fileTag(sign, id, url));
 	};
+	return {
+		distinctOutput(value: unknown) {
+			const url = typeof value === "string" && URL.parse(value);
+			return !!url && !tags.includes(tag(sign, id, url)) && !submittedFile(value);
+		},
+		...(files.length && { submittedFile }),
+	};
+}
+
+/** Whether a pair sent a subject clip, so its results are compared by file (`comparesFiles`). */
+export function sendsSubjectClip(job: Identity & Pick<Job, "contract">) {
+	if (!job.contract?.includes('"namedSubjects"')) return false;
+	try {
+		return !!clipPositions({ ...job, route }, JSON.parse(job.contract).namedSubjects).length;
+	} catch {
+		return false;
+	}
 }
 
 /** An absent guard means ordinary delivery. A guard without a predicate withholds media. */
@@ -198,6 +243,6 @@ export function videoInputGuard(
 		};
 	}
 	return protectsPoyoInput(job)
-		? { distinctOutput: distinctPoyoOutput(job, sign) }
+		? (poyoGuard(job, sign) ?? { distinctOutput: undefined })
 		: wanDelivery(job, sign);
 }

@@ -14,7 +14,11 @@ import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
 import { mediaFile } from "../services/queue/contracts/media-file";
 import { needsMediaProof } from "../services/queue/contracts/media-input";
-import { protectsPoyoInput, videoInputGuard } from "../services/queue/contracts/poyo-input";
+import {
+	protectsPoyoInput,
+	sendsSubjectClip,
+	videoInputGuard,
+} from "../services/queue/contracts/poyo-input";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../services/queue/contracts/shared-video-claim";
@@ -157,7 +161,8 @@ function recordsRedirects(stored: string) {
 }
 
 /** Jobs that name a returned clip or sound by its file, whatever its signature. */
-export const comparesFiles = (job: ImageJob) => isExtMixedJob(job) || needsMediaProof(job);
+export const comparesFiles = (job: ImageJob) =>
+	isExtMixedJob(job) || needsMediaProof(job) || sendsSubjectClip(job);
 
 // They also exclude a redirector whatever its signature. Every other operation keeps the query.
 const redirectDigest = (keys: Keys, url: string, job?: ImageJob) =>

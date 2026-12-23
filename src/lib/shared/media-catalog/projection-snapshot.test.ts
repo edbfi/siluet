@@ -42,12 +42,16 @@ test("the video composer rows keep today's values and property order", () => {
 	// Seedance 2 Fast and Mini text offer Auto and still start at 1:1 (0d788f02… before).
 	// Five Seedance 2 frame rows offer it too, from the same start (a4aebb32… before).
 	const { publishedAt } = videoProjection;
-	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
+	// Kling 3.0 Standard pairs alone offer named subjects. Without that flag every row is unchanged.
+	const withSubjects = videoQueueRows.filter((row) => row.subjects);
+	expect(withSubjects.map(({ key }) => `${key.model} ${key.operation}`)).toEqual([
+		"kling-3.0/standard first-and-last-frame-to-video",
+	]);
+	const rows = videoQueueRows.map(({ subjects: _subjects, ...row }) => row);
+	expect(canonical({ publishedAt, revision: videoQueueRevision, rows })).toBe(
 		"0a2ace14abd792bdd56a2aa729210ff01d7d765b783b7484fd5d196a10351294",
 	);
-	expect(order(videoQueueRows)).toBe(
-		"cc481119dc3f5f7421a3c87e10bb56f67d6eeecc0ff1c66002cc122d9d1cb7db",
-	);
+	expect(order(rows)).toBe("cc481119dc3f5f7421a3c87e10bb56f67d6eeecc0ff1c66002cc122d9d1cb7db");
 	const added = [
 		"seedance-2.6 text-to-video",
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>

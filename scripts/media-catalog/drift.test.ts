@@ -921,6 +921,21 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "47c6ff4148af50e912ecb12a4c66c56069f54570531df9b2a40a34ab0088beba",
 			note: "watched: Kling O3 elements without an ordinary image",
 		},
+		{
+			url: "https://kling.ai/document-api/api/video/3-0-omni/image-to-video/create-image-to-video.md",
+			sha256: "805430c9bd87d489092ceff14df62d7fa9e1b18491126bf7d4266d738958945a",
+			note: "watched: kling-3.0/standard pair subjects — element total and the example with both frames",
+		},
+		{
+			url: "https://kling.ai/document-api/api/video/3-0-omni/elements/create-element.md",
+			sha256: "f746033cb5334b6df35c025e4597df087ec8c0a4381fbc882f2cfe603781f329",
+			note: "watched: kling-3.0/standard pair subjects — description limit and video guidance",
+		},
+		{
+			url: "https://kling.ai/quickstart/klingai-element-library-3-user-guide",
+			sha256: undefined,
+			note: "watched: kling-3.0/standard pair subjects — elements must appear in the frames",
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at the
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.

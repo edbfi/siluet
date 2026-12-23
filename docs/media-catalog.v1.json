@@ -379,6 +379,12 @@
 			"queue": "One localized edit with a balance-checked Poyo key, no uploads or submission retries and Gallery Save in delivery order.",
 			"optionCoverage": "partial"
 		},
+		"kling-3.0-pair-subjects": {
+			"addedSinceBaseline": true,
+			"review": "Offline fixtures cover one to three named subjects with public starting and ending frames. Each has two to four image links or one video link. Up to 14 links. Local subject files, first frames alone, Pro, 4K and multi-shot remain pending.",
+			"queue": "One request with a balance-checked Poyo key, unknown-price consent with a video subject, zero uploads and zero retries",
+			"optionCoverage": "partial"
+		},
 		"kling-4.0-reference-images": {
 			"addedSinceBaseline": true,
 			"review": "Offline fixtures cover a starting frame and ordered image subjects beside public image references. Up to ten links including all views, explicit ratio and SDR. Larger combinations, subjects alone and video subjects remain pending.",
@@ -2207,7 +2213,7 @@
 					"d4": "open-absent"
 				},
 				{
-					"ids": ["kling-3.0/pro", "kling-3.0/standard"],
+					"ids": ["kling-3.0/pro"],
 					"media": "video",
 					"route": "POST /api/generate/submit",
 					"operations": [
@@ -2217,6 +2223,24 @@
 						"multi-shot-video-generation"
 					],
 					"contract": "documented",
+					"sources": ["kling-3-0"],
+					"catalogCategory": "img2vid",
+					"d4": "open-absent"
+				},
+				{
+					"ids": ["kling-3.0/standard"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multi-shot-video-generation"
+					],
+					"contract": "documented",
+					"support": {
+						"first-and-last-frame-to-video": "kling-3.0-pair-subjects"
+					},
 					"sources": ["kling-3-0"],
 					"catalogCategory": "img2vid",
 					"d4": "open-absent"

@@ -1474,33 +1474,34 @@ The fal.ai digests cover only `elements`, `ElementInput` and `image_urls`, with 
 
 ### Kling 3.0 Standard pair subjects on Poyo.ai
 
-**2026-12-22 (council).** Written before implementation. On `kling-3.0/standard` · `first-and-last-frame-to-video`, add 1–3 subjects to the [paired frames](#poyoai-kling-30-standard-paired-frames). Each has 2–4 image links or one video link. The pair qualifies this shape offline itself. The 4.0 image edit does not represent it.
+**2026-12-22 (council). Implemented 2026-12-23.** On `kling-3.0/standard` · `first-and-last-frame-to-video`, add 1–3 subjects to the [paired frames](#poyoai-kling-30-standard-paired-frames). Each has 2–4 image links or one video link. The pair qualifies this shape offline itself. The 4.0 image edit does not represent it.
 
 | Source, read 2026-12-22 | Digest | Facts |
 | --- | --- | --- |
 | Poyo.ai [manual](https://docs.poyo.ai/api-manual/video-series/kling-3-0.md) | `7ae2c743` | Name required, description optional, 2–4 images or one video, `image_urls` required (147–151, 219–258) |
 | Kling [3.0 video](https://kling.ai/document-api/api/video/3-0-omni/image-to-video/create-image-to-video.md) | `805430c9` | Up to 3 elements (133), shown with both frames (210–233) |
-| Kling [3.0 elements](https://kling.ai/document-api/api/video/3-0-omni/elements/create-element.md) | `f746033c` | Description up to 100 characters (51). Video guidance (66–69) |
+| Kling [3.0 elements](https://kling.ai/document-api/api/video/3-0-omni/elements/create-element.md) | `f746033c` | Description up to 100 characters (51). Video guidance (66–69), for kling-video-o3 and later models only (75) |
+| Kling [element guide](https://kling.ai/quickstart/klingai-element-library-3-user-guide), one section | `4ae1de99` | Up to 3 elements with start and end frames. “The elements must appear in the reference frames” |
 
 **Limits.** Three subjects and 100 code points are Siluet limits taken from Kling. Kling counts prepared element IDs, so applying its total to inline links is an inference.
 
 **Wire.** Add `kling_elements` after `image_urls`: `name`, optional `description`, then `element_input_urls` or `element_input_video_urls`. Refuse other fields, mixed media, repeated links and blank slots.
 
-**Names.** Siluet sets `element_1` upwards. A name stays with its subject and is never reused while the draft is open. After a removal, name each prompt tag that no longer has a subject. Never renumber or edit the prompt. Jobs shows the same names, as `@element_2 · 3 views` or `@element_2 · video`. Skip a number that contains or starts another name in use.
+**Names.** Siluet sets `element_1` upwards. A name stays with its subject and is never reused while the draft is open. The first subject starts after the highest tag the prompt already has, for example after Run again. So none of those old tags passes to another subject, and each is named as missing. A tag typed or pasted after the first subject counts as written ahead: the next subject with that number takes it. After a removal, name each prompt tag that no longer has a subject. Never renumber or edit the prompt. Jobs shows the same names, as `@element_2 · 3 views` or `@element_2 · video`. Skip a number that contains or starts another name in use. Read a tag up to the first character that is not an ASCII letter, digit or underscore. So `@element_1foo` names no subject, and `@element_1在跑步` names the first one, because Chinese and Japanese put no space after a tag. Nobody knows how Poyo.ai reads such text. The prompt field is described by that warning.
 
-**Compose and Review.** Require public links for both frames when subjects are added. Local frames stay as they are without subjects. Show Poyo.ai’s limits: JPG or PNG up to 10 MB, MP4 or MOV up to 50 MB. Show Kling’s video guidance as unconfirmed by Poyo.ai: 3–8 seconds, 1080p, 16:9 or 9:16, realistic people only, and speech may customize a voice. Review says that Queue sends the descriptions and complete links to Poyo.ai. The preview masks both. Keep descriptions out of durable storage and diagnostics. Run again leaves subjects and descriptions out.
+**Compose and Review.** Require public links for both frames when subjects are added, under the same link rules as without them. While a frame is only empty, say so as guidance. An attached file or an unusable link is an error. Both hold Review. Local frames stay as they are without subjects. Show Poyo.ai’s limits: JPG or PNG up to 10 MB, MP4 or MOV up to 50 MB. Show Kling’s video guidance as unconfirmed by Poyo.ai: 3–8 seconds, 1080p, 16:9 or 9:16, realistic people only, and speech may customize a voice. Say in both places that Kling limits video subjects to kling-video-o3 and later models, that Poyo.ai’s manual lists them for Kling 3.0 Standard, and that nobody has confirmed that it accepts them. The form adds that Kling does not say whether Kling 3.0 Standard is included. The council offers video subjects on the manual with that warning. Say in both places that subjects must appear in the frames, which Poyo.ai does not confirm. Review says that Queue sends the descriptions and complete links to Poyo.ai. The preview masks both. Keep descriptions out of durable storage and diagnostics. Run again leaves subjects and descriptions out.
 
 **Price.** Image subjects keep 27 or 39 credits per second. A video subject shows that rate with an unknown total and consent, as in [G8e](#g8e--wan-30-public-video-guidance).
 
-**Claims and Save.** Keep the 15-second Save limit. Store each subject’s number beside its count of views, or 1 for a clip. A full request has 14 links, but the input proof in [`poyo-input.ts`](../src/lib/server/services/queue/contracts/poyo-input.ts) reads 13. Without a wider proof, the job would be billed and never saved. Widen it and the issued limit before offering subjects.
+**Claims and Save.** Keep the 15-second Save limit. Store each subject’s number beside its count of views, or 1 for a clip. A full request has 14 links, which the input proof in [`poyo-input.ts`](../src/lib/server/services/queue/contracts/poyo-input.ts) and the issued limit both cover. With a shorter proof, the job would be billed and never saved.
 
-Treat a returned address with a submitted clip’s host and path as that input, whatever its query, in result links, Save and every redirect. Share one implementation with the Seedance 2.5 Ext plan, which makes the same comparison. A changed pin on a Kling element source withdraws subjects alone.
+Treat a returned address with a submitted clip’s host and path as that input, whatever its query, in result links, Save and every redirect. `comparesFiles` shares this with Seedance 2.5 Ext’s mixed requests and Seedance 2 Mini. As there, a match ends Save for good. A changed pin on a Kling element source withdraws subjects alone.
 
-**Proof.** Tier 4, with a test for each of these: [`parseDerivedVideoRequest`](../src/lib/server/services/queue/derived-video/request.ts), which refuses subjects today, Review to Queue, claim, the provider adapter, the preview, replay and recovery after restart. Replay and recovery keep the names after a removal. Add one 14-link round trip through Save that refuses every echoed input, one clip returned with another query, and one built journey.
+**Proof.** Tier 4, with a test for each of these: [`parseDerivedVideoRequest`](../src/lib/server/services/queue/derived-video/request.ts), Review to Queue, claim, the provider adapter, the preview, replay and recovery after restart. Replay and recovery keep the names after a removal. Add one 14-link round trip through Save that refuses every echoed input, one clip returned with another query, and one built journey.
 
 **Holds.** Local subject files, first frames, `kling-3.0/pro`, `kling-3.0/4K` and multi-shot.
 
-**Order.** This slice clears 1 C. Image subjects alone would clear none. The smallest prototype editor added 2,707 client bytes. A separate trim comes first. On the build that combines the trim with every slice landed by then, 2,048 bytes must stay free. At the sizes measured with slice 1 that means freeing about 2,550.
+**Order.** This slice clears 1 C. Image subjects alone would clear none. The editor adds 4,364 client bytes. The trim in #702 is not enough with every slice landed since, so the trim in #711 comes first. On the build that combines them, 2,048 bytes must stay free.
 
 ### G4 and G5 Poyo.ai FLUX.1 sizes
 

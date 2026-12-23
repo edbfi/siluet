@@ -585,7 +585,7 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		}
 	});
 
-	test("21 pending video kling_elements items remain in coverage", () => {
+	test("20 pending video kling_elements items remain in coverage", () => {
 		const result = coverage({ rows });
 		const elements = result.items.filter(
 			(item) =>
@@ -593,7 +593,7 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				item.state === "pending" &&
 				rows.find((candidate) => candidate.model === item.model)?.media === "video",
 		);
-		expect(elements).toHaveLength(21);
+		expect(elements).toHaveLength(20);
 		expect(
 			elements.filter(
 				(item) => item.model === "kling-4.0" && [ff, flf, "text-to-video"].includes(item.operation),
