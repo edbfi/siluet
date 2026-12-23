@@ -71,7 +71,7 @@ export async function pairListing(
 	now: number,
 	purpose: "retrieve" | "commit" = "retrieve",
 ) {
-	return listedAt(await currentSnapshot(tx, toapisOrigin, "video"), job, now, purpose);
+	return listedAt(await currentSnapshot(tx, toapisOrigin, "video"), job, now, "happywan", purpose);
 }
 
 /** The listing rule alone, for a caller that has already read the snapshot. */
@@ -79,8 +79,8 @@ export function listedAt(
 	snapshot: InventorySnapshot | null,
 	job: Pick<ImageJob, "revision">,
 	now: number,
+	model: string,
 	purpose: "retrieve" | "commit" = "retrieve",
-	model = "happywan",
 ) {
 	if (
 		!snapshot ||
@@ -135,7 +135,7 @@ export async function pairReceipt(
 				if (handedOff(JSON.stringify(original))) {
 					await tx.run(sql`UPDATE image_job SET pause_reason='unknown-status'
 						WHERE id=${job.id} AND pause_reason IS NOT 'private-task-id'
-						AND pause_reason IS NOT 'credential-changed'`);
+						AND pause_reason IS NOT 'credential-changed' AND pause_reason IS NOT 'authorization'`);
 				}
 			}
 			return null;

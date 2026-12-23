@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { TaskObservation } from "../providers/image-job";
 import { observedHappyWanPair } from "../providers/toapis/video/happywan-pair";
 import { observedSeedancePair } from "../providers/toapis/video/pair-result";
+import { isSeedancePairModel } from "../providers/toapis/video/seedance-2-pair";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { isActive } from "../services/jobs/state";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
@@ -85,7 +86,9 @@ export function pairExpiry(
 }
 
 function completionCandidates(job: ImageJob, reply: TaskObservation, taskId: string) {
-	if (job.business_id === null) return observedHappyWanPair(reply, taskId);
+	if (!isSeedancePairModel(job.model)) return observedHappyWanPair(reply, taskId);
+	if (job.business_id === null || job.business_id === "")
+		throw Error("Missing Seedance business ID");
 	const delivery = observedSeedancePair(reply, {
 		model: job.model,
 		business: job.business_id,

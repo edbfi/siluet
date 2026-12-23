@@ -121,8 +121,12 @@ test.each([
 	["lookup", "unreadable"],
 	["lookup", "unauthorized"],
 	["receipt", "unauthorized"],
+	["receipt", "refused"],
+	["lookup", "refused after miss"],
+	["lookup", "refused after rollback"],
+	["lookup", "refused after key change"],
 ] as const)(
-	"an interrupted Mini handoff has one task and one window (%s first, %s)",
+	"an interrupted Mini handoff attaches at most one task (%s first, %s)",
 	async (first, result) => {
 		await using f = await openDelivery();
 		const { id, claim, controls, task, job, lookup, poll, ranks } = await setup(f, models[1]);
@@ -149,7 +153,7 @@ test.each([
 			status.resolve(
 				unauthorized
 					? new Response(null, { status: 401 })
-					: result === "miss"
+					: result === "miss" || result === "refused after miss"
 						? new Response(null, { status: 404 })
 						: result === "unreadable"
 							? new Response("Not JSON")
@@ -158,7 +162,13 @@ test.each([
 			await reading;
 		};
 		const conflict = result === "conflict";
+		const refused = result.startsWith("refused");
 		const finishSend = async () => {
+			if (refused) {
+				receipt.resolve(Response.json({ error: { code: "invalid_request" } }, { status: 400 }));
+				await sending;
+				return;
+			}
 			receipt.resolve(
 				Response.json({
 					id: conflict ? "different" : task.id,
@@ -176,8 +186,31 @@ test.each([
 		if (lookupFirst) await finishRead();
 		else await finishSend();
 		controls.time++;
+		if (result === "refused after rollback") controls.time = now - 1;
+		if (result === "refused after key change")
+			await f.db.use((db) =>
+				db.run(sql`UPDATE image_job SET pause_reason='credential-changed' WHERE id=${id}`),
+			);
 		if (lookupFirst) await finishSend();
 		else await finishRead();
+		if (refused) {
+			const attached = lookupFirst && result !== "refused after miss";
+			expect(await job()).toMatchObject({
+				state: attached ? "completed" : "rejected",
+				task_id: attached ? task.id : null,
+				read_token: null,
+				pause_reason:
+					result === "refused after key change"
+						? "credential-changed"
+						: attached
+							? "unknown-status"
+							: null,
+				billing: attached ? expect.stringContaining("settled") : null,
+			});
+			expect(await ranks()).toHaveLength(attached ? 2 : 0);
+			expect(controls.posts).toBe(1);
+			return;
+		}
 		expect(await job()).toMatchObject({
 			task_id: conflict && !lookupFirst ? "different" : task.id,
 			state: delivered ? "completed" : "waiting",
@@ -375,20 +408,53 @@ test("the stored business ID, readable key and query limits must still hold befo
 	).toBeEmpty();
 });
 
-test("an unreadable key at the last staging write rolls back the attachment", async () => {
+test.each(["key", "job", "ownership"] as const)(
+	"a change to %s at the last staging write rolls back the attachment",
+	async (change) => {
+		await using f = await openDelivery();
+		const { claim, controls, lookup, job, ranks } = await setup(f);
+		await claim();
+		controls.time += 5_000;
+		const action = {
+			key: sql`UPDATE provider_credential SET ciphertext=substr(ciphertext,1,length(ciphertext)-2) WHERE provider='toapis'`,
+			job: sql`UPDATE image_job SET video_progress=42 WHERE id=NEW.job_id`,
+			ownership: sql`INSERT INTO gallery_original_removal(job_id,revision) VALUES(NEW.job_id,'0123456789abcdef0123456789abcdef')`,
+		} as const;
+		await f.db.use((db) =>
+			db.run(sql`CREATE TRIGGER dispute AFTER INSERT ON gallery_staging
+		WHEN NEW.media_position=1 BEGIN ${action[change]}; END`),
+		);
+		if (change === "ownership")
+			await expect(lookup()).rejects.toThrow("Pair staging lost Gallery ownership");
+		else await lookup();
+		expect(controls.reads).toHaveLength(1);
+		expect((await job())?.task_id).toBeNull();
+		expect(await ranks()).toBeEmpty();
+	},
+);
+
+test("a failed lookup result attaches the refund without scheduling either file", async () => {
 	await using f = await openDelivery();
-	const { claim, controls, lookup, job, ranks } = await setup(f);
+	const { id, claim, controls, lookup, task, job, ranks } = await setup(f);
 	await claim();
-	controls.time += 5_000;
-	await f.db.use((db) =>
-		db.run(sql`CREATE TRIGGER lost_key AFTER INSERT ON gallery_staging
-		WHEN NEW.media_position=1 BEGIN
-		UPDATE provider_credential SET ciphertext=substr(ciphertext,1,length(ciphertext)-2) WHERE provider='toapis'; END`),
+	controls.time += 5000;
+	await lookup(() =>
+		Response.json({
+			...task,
+			status: "failed",
+			result: undefined,
+			billing: { status: "refunded", credits: "0", cost_usd: "0" },
+		}),
 	);
-	await lookup();
-	expect(controls.reads).toHaveLength(1);
-	expect((await job())?.task_id).toBeNull();
+	expect(await job()).toMatchObject({
+		state: "failed",
+		task_id: task.id,
+		billing: expect.stringContaining("refunded"),
+		expires_at: null,
+	});
 	expect(await ranks()).toBeEmpty();
+	expect(await claim()).toEqual({ jobId: id, replay: true });
+	expect(controls.posts).toBe(1);
 });
 
 test("an ambiguous Fast result attaches the charge but grants neither file", async () => {
@@ -544,37 +610,48 @@ test("a conflicting status echo pauses the attached task before settlement", asy
 	expect(await ranks()).toBeEmpty();
 });
 
-test("a late conflicting receipt fences an in-flight poll after lookup", async () => {
-	await using f = await openDelivery();
-	const { task, claim, controls, job, lookup, poll, ranks } = await setup(f);
-	const sent = Promise.withResolvers<void>();
-	const receipt = Promise.withResolvers<Response>();
-	const sending = claim(() => {
-		sent.resolve();
-		return receipt.promise;
-	});
-	await sent.promise;
-	controls.time += 6000;
-	await imageJobStore(f.db).recover(controls.time);
-	const { id, model, object, client_business_id } = task;
-	await lookup(() =>
-		Response.json({ id, model, object, client_business_id, status: "in_progress" }),
-	);
-	controls.time += 5000;
-	await poll(async () => {
-		receipt.resolve(Response.json({ id: "other", model, object, client_business_id }));
-		await sending;
-		return Response.json(task);
-	});
-	expect(controls.reads).toEqual([client_business_id, id]);
-	expect(await job()).toMatchObject({
-		task_id: id,
-		state: "running",
-		pause_reason: "unknown-status",
-		completion_seen: 0,
-	});
-	expect(await ranks()).toBeEmpty();
-});
+test.each(["during poll", "after denial"])(
+	"a late conflicting receipt preserves the attached task (%s)",
+	async (phase) => {
+		await using f = await openDelivery();
+		const { task, claim, controls, job, lookup, poll, ranks } = await setup(f);
+		const sent = Promise.withResolvers<void>();
+		const receipt = Promise.withResolvers<Response>();
+		const sending = claim(() => {
+			sent.resolve();
+			return receipt.promise;
+		});
+		await sent.promise;
+		controls.time += 6000;
+		await imageJobStore(f.db).recover(controls.time);
+		const { id, model, object, client_business_id } = task;
+		await lookup(() =>
+			Response.json({ id, model, object, client_business_id, status: "in_progress" }),
+		);
+		controls.time += 5000;
+		const conflict = async () => {
+			receipt.resolve(Response.json({ id: "other", model, object, client_business_id }));
+			await sending;
+		};
+		if (phase === "after denial") {
+			await poll(() => new Response(null, { status: 401 }));
+			await conflict();
+		} else {
+			await poll(async () => {
+				await conflict();
+				return Response.json(task);
+			});
+		}
+		expect(controls.reads).toEqual([client_business_id, id]);
+		expect(await job()).toMatchObject({
+			task_id: id,
+			state: "running",
+			pause_reason: phase === "after denial" ? "authorization" : "unknown-status",
+			completion_seen: 0,
+		});
+		expect(await ranks()).toBeEmpty();
+	},
+);
 
 test.each(["poll", "lookup"])(
 	"a Gallery conflict during %s preserves the charge and freezes Save",

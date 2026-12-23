@@ -111,7 +111,7 @@ export async function pairReader(
 			.map((m) => Math.min(m.cutoff ?? Infinity, end))
 			.filter((cutoff) => now < cutoff);
 		if (!cutoffs.length) return;
-		const checkedAt = listedAt(snapshot, job, now);
+		const checkedAt = listedAt(snapshot, job, now, "happywan");
 		const updated = job.updated_at ?? 0;
 		const eligible =
 			checkedAt !== null && updated <= now && !isReadPaused(job.pause_reason) && readable(job);
@@ -212,7 +212,7 @@ export async function pairReader(
 		listing: JSON.stringify(snapshot),
 		/** Whether the listing and the saved key still match a job's credential revision. */
 		listed: (job: Pick<ImageJob, "revision">) =>
-			listedAt(snapshot, job, now) !== null &&
+			listedAt(snapshot, job, now, "happywan") !== null &&
 			readable({ ...job, provider: "toapis", model: "happywan", video_terms: "" }),
 	};
 }

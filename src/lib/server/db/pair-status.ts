@@ -85,7 +85,9 @@ export async function pairDetailAccess(
 		!(await authenticTask(db, job, shared))
 	)
 		return;
-	const checkedAt = shared ? listedAt(shared.snapshot, job, now) : await pairListing(db, job, now);
+	const checkedAt = shared
+		? listedAt(shared.snapshot, job, now, "happywan")
+		: await pairListing(db, job, now);
 	if (checkedAt === null) return null;
 	return {
 		checkedAt,

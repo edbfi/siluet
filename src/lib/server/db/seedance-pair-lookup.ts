@@ -37,7 +37,7 @@ async function accessForRead(
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign || !validSeedancePairAgreement(job, sign, "handoff")) return;
 	const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
-	const checkedAt = listedAt(snapshot, job, now, "retrieve", job.model);
+	const checkedAt = listedAt(snapshot, job, now, job.model);
 	if (checkedAt === null) return;
 	const saved = await credentials.credential("toapis", job.revision, "toapis-video", "job", tx);
 	if (saved?.origin !== toapisOrigin) return;
@@ -243,17 +243,17 @@ export async function recordSeedancePairRead(
 			poll_deadline=${now + imagePollWindowMs.toapis}, video_poll_deadline=${now + videoJobPollingWindowMs},`;
 	}
 	const expiry =
-		!isolated || reply.state === "failed"
+		!isolated || update.state === "failed"
 			? job.expires_at
 			: job.task_id
 				? pairExpiry(job, reply, true, now)
 				: update.expiresAt;
 	const row = await tx.get<ImageJob>(sql`UPDATE image_job SET ${attach}
-		state=${reply.state}, video_progress=${reply.progress ?? job.video_progress},
+		state=${update.state}, video_progress=${reply.progress ?? job.video_progress},
 		next_read_at=${update.nextReadAt},read_failures=0,read_token=NULL,pause_reason=NULL,
 		throttle=0,retry_at=NULL,billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=${Number(update.completedObservation)},expires_at=${expiry},
-		phase_changed_at=CASE WHEN state<>${reply.state} THEN ${now} ELSE phase_changed_at END, updated_at=${now}
+		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END, updated_at=${now}
 		WHERE ${sameDelivery(job)} AND read_token=${reserved.token} RETURNING *`);
 	if (!row) return;
 	if (isolated && update.completedObservation) {
