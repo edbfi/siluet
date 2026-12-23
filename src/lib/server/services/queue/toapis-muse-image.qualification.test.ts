@@ -468,7 +468,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 						...(edit && {
 							edit: {
 								limit:
-									"ToAPIs documents up to 20 references for this model. Siluet sends at most 10 until more are qualified.",
+									"ToAPIs documents up to 20 references for this model. Siluet sends at most 10.",
 							},
 						}),
 					},

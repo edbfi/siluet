@@ -199,7 +199,7 @@ function referenceLimitSentence(
 	if (documentedMax === null)
 		return `${name} does not document how many references this model accepts. Siluet sends ${min}–${max}.`;
 	if (documentedMax > max)
-		return `${name} documents up to ${documentedMax} references for this model. Siluet sends at most ${max} until more are qualified.`;
+		return `${name} documents up to ${documentedMax} references for this model. Siluet sends at most ${max}.`;
 	if (min === 0) return `This model takes up to ${max} references, or none.`;
 	return min === max
 		? `This model takes exactly ${min} reference${min === 1 ? "" : "s"}.`

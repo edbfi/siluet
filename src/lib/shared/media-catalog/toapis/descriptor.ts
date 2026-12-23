@@ -55,7 +55,7 @@ export type DescriptorField = {
 	readonly customRatio?: PageCustomRatio & { readonly pending: string };
 	/** Names the page allows beyond the listed ones without listing them (question 11). */
 	readonly unlisted?: { readonly reason: string; readonly values: string };
-	/** Documented values held back until a later slice: one envelope item, never offered. */
+	/** Documented values held back until a later slice: one item, never offered. */
 	readonly held?: {
 		readonly values: readonly Json[];
 		readonly slice: string;
