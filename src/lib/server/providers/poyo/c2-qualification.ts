@@ -48,7 +48,8 @@ export const c2Issuers: readonly C2Issuer[] = [
 ];
 export type C2Qualification = {
 	readonly pins: C2Pins;
-	readonly issuers: readonly C2Issuer[];
+	/** An issuer without `heldDigest` binds the original sampled row. */
+	readonly issuers: readonly (C2Issuer & { readonly heldDigest?: string })[];
 	/** A reviewed AVC result withdraws fresh HEVC admission, never historical Save. */
 	readonly contradiction?: string;
 };
@@ -60,8 +61,12 @@ const sample = "5b1d8667bf9a1346c3fcb0246bba0c2b5cba74a86c08a691717a87d30c3bbb92
 const admissionDigest = (candidate: VideoQueueRow, pins: C2Pins, literal = false) =>
 	sha256({ candidate, pins, scope: literal ? { sample } : c2Profile });
 
-const issued = (current: C2Qualification, digest: string) =>
-	current.issuers.some((issuer) => issuer.digest === digest && issuer.profile === c2Profile);
+function issuedBase(current: C2Qualification, digest: string) {
+	const issuer = current.issuers.find(
+		(issuer) => issuer.digest === digest && issuer.profile === c2Profile,
+	);
+	return issuer && (issuer.heldDigest ?? sampledRow);
+}
 
 /** Bind the original row, projected choices and reviewed sources before comparing with issuance. */
 export function c2Candidate(
@@ -114,7 +119,7 @@ export function c2Candidate(
 export function c2Projection(row: VideoQueueRow, current?: C2Qualification) {
 	if (!current || current.contradiction !== undefined) return row;
 	const candidate = c2Candidate(row, current.pins);
-	return candidate && issued(current, candidate.contract) ? candidate : row;
+	return candidate && issuedBase(current, candidate.contract) === row.contract ? candidate : row;
 }
 
 export function c2BodyMatches(body: PoyoVideoBody, literal: boolean) {
@@ -137,17 +142,20 @@ export function c2Selection(
 ) {
 	if (row.cells?.offered.some((cell) => cell.resolution === c2Options.resolution)) {
 		// Inconsistent pins stale the entire projection until it is regenerated.
+		const contract = current && issuedBase(current, row.contract);
 		if (
 			!current ||
+			!contract ||
 			current.contradiction !== undefined ||
-			!issued(current, row.contract) ||
-			admissionDigest({ ...row, contract: sampledRow }, current.pins) !== row.contract
+			admissionDigest({ ...row, contract }, current.pins) !== row.contract
 		)
 			return null;
 		return resolution === c2Options.resolution ? ({ row, scope: c2Profile } as const) : { row };
 	}
+	// Auto is valid only on a complete projection that retained the sampled 1080p choice.
+	if (row.cells?.offered.some((cell) => cell.aspect_ratio === "auto")) return null;
 	if (resolution !== c2Options.resolution) return { row };
-	if (current?.contradiction) {
+	if (current?.contradiction && row.contract === sampledRow) {
 		const literal = c2Candidate(row, current.pins, true);
 		if (literal?.contract === current.contradiction)
 			return { row: literal, scope: "literal" } as const;
