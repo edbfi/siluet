@@ -730,9 +730,11 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						// Another handle may already have reserved a lookup during recovery.
 						// Revoke that reader in the same write that withholds the identifier.
 						const read =
-							result.kind === "unknown" && result.reason === "private-task-id"
-								? sql`pause_reason='private-task-id', read_token=NULL, next_read_at=NULL`
-								: sql`next_read_at=CASE WHEN business_id IS NOT NULL THEN MAX(COALESCE(next_read_at,0),${now + initialWait}) ELSE ${taskId ? now + initialWait : null} END`;
+							pair && "seedanceProof" in pair && result.kind === "rejected"
+								? sql`read_token=NULL, next_read_at=NULL`
+								: result.kind === "unknown" && result.reason === "private-task-id"
+									? sql`pause_reason='private-task-id', read_token=NULL, next_read_at=NULL`
+									: sql`next_read_at=CASE WHEN business_id IS NOT NULL THEN MAX(COALESCE(next_read_at,0),${now + initialWait}) ELSE ${taskId ? now + initialWait : null} END`;
 						const contract = receipt?.contract
 							? sql`contract=${receipt.contract},`
 							: taskId &&
@@ -744,8 +746,18 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						if (job.batch_id && rejection)
 							await tx.run(sql`UPDATE image_batch SET closed_reason='rejection', closed_at=${now}
 					WHERE id=${job.batch_id} AND closed_reason IS NULL`);
+						// A definite reply supersedes an inconclusive business-ID lookup.
+						const clearLookupNote =
+							pair &&
+							"seedanceProof" in pair &&
+							(taskId || result.kind === "rejected") &&
+							(job.pause_reason === "missing-task" ||
+								job.pause_reason === "unknown-status" ||
+								job.pause_reason === "temporary")
+								? sql`pause_reason=NULL,`
+								: sql.empty();
 						const recorded =
-							await tx.get<ImageJob>(sql`UPDATE image_job SET state=${state}, task_id=${taskId}, ${contract}
+							await tx.get<ImageJob>(sql`UPDATE image_job SET state=${state}, task_id=${taskId}, ${contract} ${clearLookupNote}
 					file_phase=${fileOwner ? (state === "unknown" ? "edit-unknown" : "edit-recorded") : null},
 					rejection=${rejection}, ${read},
 				video_poll_deadline=CASE WHEN business_id IS NOT NULL AND ${taskId} IS NOT NULL THEN ${now + videoJobPollingWindowMs} END,

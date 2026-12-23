@@ -1,6 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { TaskObservation } from "../providers/image-job";
 import { observedHappyWanPair } from "../providers/toapis/video/happywan-pair";
+import { observedSeedancePair } from "../providers/toapis/video/pair-result";
+import { isSeedancePairModel } from "../providers/toapis/video/seedance-2-pair";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { isActive } from "../services/jobs/state";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
@@ -83,6 +85,20 @@ export function pairExpiry(
 	return Math.min(job.expires_at ?? Infinity, reply.expiresAt);
 }
 
+function completionCandidates(job: ImageJob, reply: TaskObservation, taskId: string) {
+	if (!isSeedancePairModel(job.model)) return observedHappyWanPair(reply, taskId);
+	if (job.business_id === null || job.business_id === "")
+		throw Error("Missing Seedance business ID");
+	const delivery = observedSeedancePair(reply, {
+		model: job.model,
+		business: job.business_id,
+		taskId,
+	});
+	// A matched but unusable result has pair:null and keeps the charge.
+	if (!delivery) throw Error("Missing Seedance pair completion");
+	return delivery.pair;
+}
+
 // Called inside the authenticated status transaction. Jobs may retain
 // alternates, but only the original observation can arm a primary.
 export async function recordPairIntents(
@@ -92,7 +108,7 @@ export async function recordPairIntents(
 	now: number,
 ) {
 	if (!job.task_id || reply.kind !== "observed") return;
-	const candidates = observedHappyWanPair(reply, job.task_id);
+	const candidates = completionCandidates(job, reply, job.task_id);
 	const retryUntil = resultExpiresAt(job) ?? 0;
 	const armed: { position: 1 | 2; due: number }[] = [];
 	// The global FIFO rank is assigned by insertion order.

@@ -55,7 +55,7 @@ function matches(job: Row, binding: string, sign: Sign) {
 			task === null && recorded !== null && (job.skipped === null) !== (job.rejection === null)
 		);
 	if (job.skipped !== null || job.rejection !== null) return false;
-	if (task !== null) return state === "waiting";
+	if (task !== null) return ["waiting", "running", "completed", "failed"].includes(state);
 	return state === "unknown" || (state === "submitting" && recorded === null);
 }
 
