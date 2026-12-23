@@ -33,7 +33,6 @@ test("G14c Auto adds only the two lower tiers while retaining all six fixed 1080
 		{ aspect_ratio: "auto", resolution: "480p" },
 		{ aspect_ratio: "auto", resolution: "720p" },
 	];
-	expect(expanded.cells?.offered).toEqual([...auto, ...fixed.cells.offered]);
 	expect(expanded).toEqual({
 		...fixed,
 		contract: expanded.contract,

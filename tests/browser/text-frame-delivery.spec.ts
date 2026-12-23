@@ -4,7 +4,11 @@ import { expect } from "@playwright/test";
 import { reportTextFrame, rssUnit } from "../../scripts/gallery/text-frame-measurement";
 import { generateGalleryBounds } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
-import { candidateFor, measurementModels } from "../fixtures/video/text-frame-candidate";
+import {
+	candidateFor,
+	measureAuto,
+	measurementModels,
+} from "../fixtures/video/text-frame-candidate";
 import { allMaxima } from "../fixtures/video/text-frame-cases";
 import { startStudio } from "./built-studio";
 import { claimOwner } from "./owner-session";
@@ -94,35 +98,37 @@ for (const model of measurementModels)
 				}
 			});
 
-test("G14c Gallery reserves real mixed downloads at the 337 MiB share boundary", async ({
-	page,
-}) => {
-	test.setTimeout(150_000);
-	const scratch = await createOwnerDirectory("siluet-text-tab-");
-	const directory = join(scratch, "studio");
-	const provider = clipProvider("");
-	provider.goOffline();
-	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
-	try {
-		const { verifyGalleryTab } = await import("./text-frame-tab");
-		const fixture = await seedDelivery(
-			directory,
-			join(scratch, "video.mp4"),
-			allMaxima("seedance-2"),
-			bounds?.files.png67,
-			4,
-		);
-		server = await startStudio(directory, "0", false, provider.env, buildRoot());
-		await claimOwner(page, server, crypto.randomUUID());
-		await verifyGalleryTab(
-			page,
-			server.origin.origin,
-			fixture.images.map(({ id }) => id),
-			fixture.videos,
-		);
-	} finally {
-		await server?.stop();
-		await provider.stop();
-		await rm(scratch, { recursive: true, force: true });
-	}
-});
+// This tab boundary uses stored files directly, independent of the candidate row.
+if (!measureAuto)
+	test("G14c Gallery reserves real mixed downloads at the 337 MiB share boundary", async ({
+		page,
+	}) => {
+		test.setTimeout(150_000);
+		const scratch = await createOwnerDirectory("siluet-text-tab-");
+		const directory = join(scratch, "studio");
+		const provider = clipProvider("");
+		provider.goOffline();
+		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+		try {
+			const { verifyGalleryTab } = await import("./text-frame-tab");
+			const fixture = await seedDelivery(
+				directory,
+				join(scratch, "video.mp4"),
+				allMaxima("seedance-2"),
+				bounds?.files.png67,
+				4,
+			);
+			server = await startStudio(directory, "0", false, provider.env, buildRoot());
+			await claimOwner(page, server, crypto.randomUUID());
+			await verifyGalleryTab(
+				page,
+				server.origin.origin,
+				fixture.images.map(({ id }) => id),
+				fixture.videos,
+			);
+		} finally {
+			await server?.stop();
+			await provider.stop();
+			await rm(scratch, { recursive: true, force: true });
+		}
+	});

@@ -2,6 +2,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { measureAuto } from "../fixtures/video/text-frame-candidate";
 import { allMaxima } from "../fixtures/video/text-frame-cases";
 import { writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { test } from "./studio-test";
@@ -9,7 +10,8 @@ import { clipProvider, connectVideo, queueClip } from "./text-frame-studio";
 
 test.skip(process.env.SILUET_G14C_SAVE_BUDGET !== "1", "Runs with the dedicated G14c Save checks.");
 
-for (const shortBody of [false, true])
+// The ordinary pass already exercises the shared transfer retry. Check the adjacent frame on both.
+for (const shortBody of measureAuto ? [false] : [false, true])
 	test(`G14c ${shortBody ? "short transfer enables only Retry download" : "complete adjacent frame stays held"}`, async ({
 		page,
 	}) => {
