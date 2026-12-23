@@ -8,7 +8,7 @@ import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { validPairClaim } from "./contracts/happywan-pair-claim";
-import { validSeedancePairAgreement } from "./contracts/seedance-pair-v4";
+import { validSeedancePairAgreement } from "./contracts/seedance-pair-claim";
 import { sharedClosed } from "./contracts/shared-video-binding";
 import { sealSharedJob } from "./contracts/shared-video-claim";
 import { parseDerivedVideoRequest } from "./derived-video/request";
@@ -114,7 +114,8 @@ test.each(models)(
 			expect(parseDerivedVideoRequest({ ...submit, draft }, "submit")).toBeNull();
 		}
 		const job = issueSeedanceTextPair(accepted, context);
-		if (!job) throw Error("Missing v4 claim");
+		if (!job) throw Error("Missing paired claim");
+		const version = model === "seedance-2-fast" ? 5 : 4;
 		expect(validSeedancePairAgreement(job, sign)).toBeTrue();
 		expect(job.binding).toStartWith("original-shared-pair-v1:");
 		expect(job.business_id).toBe(`siluet-${job.id}`);
@@ -140,7 +141,7 @@ test.each(models)(
 			inputTags: [],
 			delivery: {
 				kind: "video-and-last-frame",
-				version: 4,
+				version,
 				operationKey: live.key,
 				correlation: job.business_id,
 				inputs: { frames: 0, images: 0, videos: 0, audio: 0 },
@@ -156,7 +157,7 @@ test.each(models)(
 			prompt,
 			client_business_id: job.business_id,
 		};
-		expect(stored.targetDigest).toBe(sign("seedance-pair-target-v4", job.id, body));
+		expect(stored.targetDigest).toBe(sign(`seedance-pair-target-v${version}`, job.id, body));
 		for (const change of [
 			{ acceptTerms: false },
 			{ draft: plain.draft },
@@ -300,6 +301,43 @@ test("Fast consumes a paired Review once and authenticates replay offline after 
 		await change(Reflect.get(stored, field));
 		expect(await claim()).toEqual({ jobId: id, replay: true });
 	}
+});
+
+test("Fast v4 pairs replay after withdrawal but reject mixed versions and evidence", async () => {
+	await using f = await openDelivery();
+	const { id, claim, job, fixture } = await storedReview(f, models[0]);
+	expect(await claim()).toEqual({ jobId: id, replay: false });
+	const current = await job();
+	if (!current?.contract) throw Error("Missing Fast pair");
+	const sign = await f.db.use(reviewSignerIn);
+	const { seal: _, ...stored } = JSON.parse(current.contract);
+	const prior = {
+		...stored.delivery,
+		version: 4,
+		rowDigest: "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a",
+		evidence: "6ba6c2e4664af14efdd5b02842101831571ae8273d4b38dec9b1739e06c15257",
+	};
+	const targetDigest = sign("seedance-pair-target-v4", id, {
+		...prior.settings,
+		prompt,
+		client_business_id: current.business_id,
+	});
+	const sealed = (delivery: typeof prior) => {
+		const agreement = { ...stored, rowDigest: delivery.rowDigest, delivery, targetDigest };
+		const seal = sealSharedJob(sign, current, agreement, "shared-pair-claim-v1");
+		return JSON.stringify({ ...agreement, seal });
+	};
+	for (const field of ["version", "rowDigest", "evidence"]) {
+		const contract = sealed({ ...prior, [field]: stored.delivery[field] });
+		expect(validSeedancePairAgreement({ ...current, contract }, sign)).toBeFalse();
+	}
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET contract=${sealed(prior)} WHERE id=${id}`),
+	);
+	await f.reopenInstallation();
+	fixture.enabled = () => false;
+	fixture.rows = { ...derivedVideoRows, row: () => undefined };
+	expect(await claim()).toEqual({ jobId: id, replay: true });
 });
 
 test("Mini checks current evidence and the exact listing under the claim lock and rolls back a late withdrawal", async () => {

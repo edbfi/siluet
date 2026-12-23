@@ -9,7 +9,7 @@ import { type SharedAgreement, sealSharedJob } from "./shared-video-claim";
 
 // Issued profiles are independent of the current inventory, limits and active pair issuer.
 // Each evidence digest covers its single row, generation record and six extra guides.
-const pins = {
+const pinsV4 = {
 	"seedance-2-fast": {
 		rowDigest: "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a",
 		evidence: "6ba6c2e4664af14efdd5b02842101831571ae8273d4b38dec9b1739e06c15257",
@@ -18,6 +18,11 @@ const pins = {
 		rowDigest: "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
 		evidence: "079e4770664d2ba0ec21f9817382608ead96e9bb10ba429746e26635a5a0a988",
 	},
+};
+// Only the Fast descriptor changed. Fixed settings and delivery limits remain unchanged.
+const fastV5 = {
+	rowDigest: "82e9946f671b2c9a69d6590759596ff23a3eefba973f41f7aa4baaf800a570a0",
+	evidence: "fcd43f820a454abaa25963511baa07e2c332a023703458d681021a8cf8230dee",
 };
 const guide = "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950";
 const binding = new RegExp(`^${pairBindingPrefix}v1:[0-9a-f]{64}$`);
@@ -39,7 +44,7 @@ export const pairQuote = Object.freeze({
 	maxAttempts: 1,
 } as const);
 
-export function seedancePairProfile(id: string, settings: unknown) {
+function profileFor(id: string, settings: unknown, storedVersion?: 4 | 5) {
 	if (!isSharedOriginal(id) || !isRecord(settings)) return null;
 	const {
 		model,
@@ -52,8 +57,10 @@ export function seedancePairProfile(id: string, settings: unknown) {
 		tools,
 		...fixed
 	} = settings;
+	const version = storedVersion ?? (model === "seedance-2-fast" ? 5 : 4);
 	if (
 		(model !== "seedance-2-fast" && model !== "seedance-2-mini") ||
+		(version === 5 && model !== "seedance-2-fast") ||
 		typeof duration !== "number" ||
 		!Number.isInteger(duration) ||
 		duration < 4 ||
@@ -72,20 +79,25 @@ export function seedancePairProfile(id: string, settings: unknown) {
 	return {
 		issuer: "shared-original",
 		kind: "video-and-last-frame",
-		version: 4,
+		version,
 		operationKey: {
 			provider: "toapis",
 			model,
 			route: "POST /v1/videos/generations",
 			operation: "text-to-video",
 		},
-		...pins[model],
+		...(version === 4 ? pinsV4[model] : fastV5),
 		correlation: `siluet-${id}`,
 		settings: structuredClone(settings),
 		inputs: { frames: 0, images: 0, videos: 0, audio: 0 },
 		result: { count: 1, roles: ["video", "last-frame"] },
 		delivery: { ...pairDeliveryV1(), video },
 	} as const;
+}
+
+// A fresh Review can never request Fast v4. Only authenticated replay selects a stored version.
+export function seedancePairProfile(id: string, settings: unknown) {
+	return profileFor(id, settings);
 }
 
 type Profile = NonNullable<ReturnType<typeof seedancePairProfile>>;
@@ -121,7 +133,8 @@ export function validSeedancePairAgreement(
 		return false;
 	try {
 		const { delivery, targetDigest } = JSON.parse(job.contract);
-		const profile = seedancePairProfile(job.id, delivery.settings);
+		if (delivery.version !== 4 && delivery.version !== 5) return false;
+		const profile = profileFor(job.id, delivery.settings, delivery.version);
 		if (
 			!profile ||
 			job.model !== profile.operationKey.model ||

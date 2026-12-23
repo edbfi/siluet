@@ -1254,72 +1254,94 @@ test("Flash text accepts exact Smart duration but refuses fractions rounded to i
 	expect(await parse("-1.00000000000000001")).toBeNull();
 });
 
-test.each([
-	["16:9", -1],
-	["adaptive", 5],
-	["adaptive", -1],
-] as const)(
-	"Flash text %s at duration %i binds both tiers with or without search",
-	async (aspect_ratio, duration) => {
-		runtime = await open(derivedVideoRows, pricedFrames);
-		const expected: string[] = [];
-		for (const resolution of ["480p", "720p"]) {
-			for (const search of [false, true]) {
-				const draft = textRequest(flash, {
-					...flashRequest.draft.options,
-					resolution,
-					duration,
-					aspect_ratio,
-					...(search && { tools: "web_search" }),
-				});
-				const { reviewed, click } = await review(runtime, draft);
-				expect(reviewed).toMatchObject({
-					requiresConsent: true,
-					acceptUnknown: false,
-					quote: { status: "unknown" },
-					preview: { duration, aspect_ratio },
-				});
-				expect(reviewed.quote).not.toHaveProperty("advertisedUnitRate");
-				if (aspect_ratio === "adaptive") {
-					expect(reviewed.wording.framing).toMatch(
-						/Siluet infers from BytePlus.*prompt.*ToAPIs.*guarantee/,
-					);
-					expect(reviewed.wording.framing).toMatch(
-						resolution === "480p"
-							? /480p.*992 px.*428,544 pixels/
-							: /720p.*1,470 px.*927,408 pixels/,
-					);
-				} else expect(reviewed.wording.framing).toBeNull();
-				if (duration === -1)
-					expect(reviewed.wording.price).toMatch(
-						/Smart.*BytePlus.*4–30.*30 seconds.*10%.*actual token/,
-					);
-				expect(reviewed.wording.price?.includes("No web search rate") ?? false).toBe(search);
-				const claim = await runtime.queue.submit("owner", click);
-				if (!("jobId" in claim) || !claim.jobId) throw Error(JSON.stringify(claim));
-				expect((await jobRow(db, claim.jobId))?.save_seconds).toBe(30);
-				expect(await runtime.queue.submit("owner", click)).toEqual(claim);
-				expected.push(
-					JSON.stringify({
-						duration,
+for (const [id, base] of [
+	[flash, flashRequest],
+	[fast, fastText],
+] as const) {
+	test.each([
+		["16:9", -1],
+		["adaptive", 5],
+		["adaptive", -1],
+	] as const)(
+		`${id} text %s at duration %i binds both tiers with or without search`,
+		async (aspect_ratio, duration) => {
+			runtime = await open(derivedVideoRows, pricedFrames);
+			const expected: string[] = [];
+			for (const resolution of ["480p", "720p"] as const) {
+				for (const search of [false, true]) {
+					const draft = textRequest(id, {
+						...base.draft.options,
 						resolution,
+						duration,
 						aspect_ratio,
-						generate_audio: true,
-						watermark: false,
-						...(search && { tools: [{ type: "web_search" }] }),
-						output_format: "mp4",
-						return_last_frame: false,
-						disable_nsfw: false,
-						model: flash,
-						prompt,
-						client_business_id: `siluet-${claim.jobId}`,
-					}),
-				);
+						...(search && { tools: "web_search" }),
+					});
+					const { reviewed, click } = await review(runtime, draft);
+					expect(reviewed).toMatchObject({
+						requiresConsent: true,
+						...(id === fast && { requiresTerms: true, acceptTerms: false }),
+						acceptUnknown: false,
+						quote: { status: "unknown" },
+						preview: { duration, aspect_ratio },
+					});
+					if (id === fast && duration === 5 && !search)
+						expect(reviewed.quote).toMatchObject({
+							advertisedUnitRate: { usd: frameRates[fast][resolution] },
+						});
+					else expect(reviewed.quote).not.toHaveProperty("advertisedUnitRate");
+					if (aspect_ratio === "adaptive") {
+						expect(reviewed.wording.framing).toMatch(
+							/Siluet infers from BytePlus.*prompt.*ToAPIs.*guarantee/,
+						);
+						expect(reviewed.wording.framing).toMatch(
+							resolution === "480p"
+								? /480p.*992 px.*428,544 pixels/
+								: /720p.*1,470 px.*927,408 pixels/,
+						);
+					} else if (id === flash) expect(reviewed.wording.framing).toBeNull();
+					if (duration === -1) {
+						expect(reviewed.wording.price).toMatch(
+							id === fast
+								? /Smart.*BytePlus.*4–15.*15 seconds.*10%.*actual token/
+								: /Smart.*BytePlus.*4–30.*30 seconds.*10%.*actual token/,
+						);
+						if (id === fast) {
+							expect(reviewed.wording.save).toContain(
+								"upstream model's documented maximum for this mode, unverified on this route",
+							);
+							expect(reviewed.wording.scalarOptions?.join(" ")).toContain(
+								"Smart duration · 24 fps · Audio",
+							);
+						}
+					}
+					expect(reviewed.wording.price?.includes("No web search rate") ?? false).toBe(search);
+					const claim = await runtime.queue.submit("owner", click);
+					if (!("jobId" in claim) || !claim.jobId) throw Error(JSON.stringify(claim));
+					expect((await jobRow(db, claim.jobId))?.save_seconds).toBe(id === fast ? 15 : 30);
+					expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+					expected.push(
+						JSON.stringify({
+							duration,
+							resolution,
+							aspect_ratio,
+							generate_audio: id === flash,
+							...(id === fast && { seed: 0 }),
+							watermark: false,
+							...(search && { tools: [{ type: "web_search" }] }),
+							...(id === flash
+								? { output_format: "mp4", return_last_frame: false, disable_nsfw: false }
+								: { disable_nsfw: false, return_last_frame: false }),
+							model: id,
+							prompt,
+							client_business_id: `siluet-${claim.jobId}`,
+						}),
+					);
+				}
 			}
-		}
-		expect(rawPosts).toEqual(expected);
-	},
-);
+			expect(rawPosts).toEqual(expected);
+		},
+	);
+}
 
 test("Flash text Smart cannot reuse fixed-duration consent or queue after access withdrawal", async () => {
 	runtime = await open();
@@ -1338,36 +1360,40 @@ test("Flash text Smart cannot reuse fixed-duration consent or queue after access
 	expect(requests).toEqual([]);
 });
 
-test("Flash text Adaptive rejects changed terms and survives withdrawal only for claimed replay", async () => {
-	const current = derivedVideoRows.row(key(flash));
-	if (!current) throw Error("Missing Flash text");
-	const rows = { ...derivedVideoRows };
-	runtime = await open(rows);
-	const draft = textRequest(flash, { ...flashRequest.draft.options, aspect_ratio: "adaptive" });
-	const { click } = await review(runtime, draft);
-	const fixed = await review(runtime, flashRequest);
-	for (const invalid of [
-		{ ...click, token: fixed.click.token },
-		{ ...click, draft: fixed.click.draft },
-	])
-		expect(await runtime.queue.submit("owner", invalid)).toEqual({ error: "invalid" });
-	const claimed = await runtime.queue.submit("owner", click);
-	expect(claimed).toHaveProperty("jobId");
-	const unused = await review(runtime, draft);
-	for (const patch of [
-		{ adaptiveLimits: undefined },
-		{ adaptiveLimits: { "720p": { edge: 992, area: 428_544 } } },
-		{ smartDuration: undefined },
-	]) {
-		rows.row = () => ({ ...current, ...patch });
-		expect(await runtime.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
-	}
-	const reopened = await restart();
-	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
-	expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
-	expect(await reopened.queue.submit("owner", click)).toEqual(claimed);
-	expect(posts).toHaveLength(1);
-});
+test.each([flash, fast])(
+	"%s text Adaptive rejects changed terms and survives withdrawal only for claimed replay",
+	async (id) => {
+		const base = id === flash ? flashRequest : fastText;
+		const current = derivedVideoRows.row(key(id));
+		if (!current) throw Error("Missing Seedance text");
+		const rows = { ...derivedVideoRows };
+		runtime = await open(rows);
+		const draft = textRequest(id, { ...base.draft.options, aspect_ratio: "adaptive" });
+		const { click } = await review(runtime, draft);
+		const fixed = await review(runtime, base);
+		for (const invalid of [
+			{ ...click, token: fixed.click.token },
+			{ ...click, draft: fixed.click.draft },
+		])
+			expect(await runtime.queue.submit("owner", invalid)).toEqual({ error: "invalid" });
+		const claimed = await runtime.queue.submit("owner", click);
+		expect(claimed).toHaveProperty("jobId");
+		const unused = await review(runtime, draft);
+		for (const patch of [
+			{ adaptiveLimits: undefined },
+			{ adaptiveLimits: { "720p": { edge: 992, area: 428_544 } } },
+			{ smartDuration: undefined },
+		]) {
+			rows.row = () => ({ ...current, ...patch });
+			expect(await runtime.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+		}
+		const reopened = await restart();
+		await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+		expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+		expect(await reopened.queue.submit("owner", click)).toEqual(claimed);
+		expect(posts).toHaveLength(1);
+	},
+);
 
 test.each(["December 9", "Smart"] as const)(
 	"Flash text reconciles a claim from the %s pin and refreshes unused Reviews",

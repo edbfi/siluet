@@ -30,7 +30,7 @@ import { expiry, type ToapisJobCredential } from "./image";
 import { submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisOutput } from "./result-links";
 import { decodeHappyWanPair } from "./video/happywan-pair";
-import { isSeedancePairModel } from "./video/seedance-2-pair";
+import { fixedSeedancePair, isSeedancePairModel } from "./video/seedance-2-pair";
 import { isViduFrameBody } from "./video/vidu-frames";
 
 import {
@@ -236,6 +236,7 @@ export function submitOfflineSeedancePair(
 ) {
 	if (
 		!isSeedancePairModel(body.model) ||
+		!fixedSeedancePair(body) ||
 		body.return_last_frame !== true ||
 		body.disable_nsfw !== false ||
 		"client_business_id" in body ||

@@ -1083,20 +1083,24 @@ const seedance2Prompt: DerivedOption = {
 // here even where Siluet starts with explicit choices to keep the output bounded.
 function seedance2Options(model: string, text = false): DerivedOption[] {
 	const standard = model === "seedance-2";
+	const fastText = text && model === "seedance-2-fast";
 	const higherTiers = standard ? ["1080p", "4k"] : [];
 	return [
 		seedance2Prompt,
 		{
 			field: "duration",
 			kind: "integer",
-			domain: { minimum: 4, maximum: 15 },
+			// Fast text sends only -1 for Auto. The documented 0 default is its alias.
+			domain: fastText ? { values: [-1, ...integers(4, 15)] } : { minimum: 4, maximum: 15 },
 			default: resolved(0),
-			unlisted: {
-				values: "-1, 0",
-				state: "unknown",
-				reason: "the guide gives no maximum output length for Auto duration",
-				question: 11,
-			},
+			unlisted: fastText
+				? undefined
+				: {
+						values: "-1, 0",
+						state: "unknown",
+						reason: "the guide gives no maximum output length for Auto duration",
+						question: 11,
+					},
 		},
 		{
 			field: "resolution",
@@ -1122,9 +1126,11 @@ function seedance2Options(model: string, text = false): DerivedOption[] {
 		{
 			field: "aspect_ratio",
 			kind: "enum",
-			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] },
+			domain: {
+				values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", ...(fastText ? ["adaptive"] : [])],
+			},
 			default: resolved(standard ? "adaptive" : "16:9"),
-			unlisted: adaptive,
+			unlisted: fastText ? undefined : adaptive,
 		},
 		{
 			field: "generate_audio",

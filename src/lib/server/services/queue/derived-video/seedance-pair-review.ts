@@ -25,7 +25,7 @@ import {
 	pairQuote,
 	seedancePairEnvelope,
 	seedancePairProfile,
-} from "../contracts/seedance-pair-v4";
+} from "../contracts/seedance-pair-claim";
 import { sealSharedJob } from "../contracts/shared-video-claim";
 import { sameContract, sharedReviewId, sharedToken } from "../review-signature";
 import type { DerivedVideoRequest } from "./request";
@@ -142,7 +142,7 @@ function terms(
 		terms:
 			"I accept Gallery’s Save limits and the risk of a charge even if either file is missing or cannot be saved. I authorize one submission with no uploads and no submission retries.",
 	};
-	const targetDigest = sign("seedance-pair-target-v4", id, {
+	const targetDigest = sign(`seedance-pair-target-v${profile.version}`, id, {
 		...body,
 		client_business_id: profile.correlation,
 	});

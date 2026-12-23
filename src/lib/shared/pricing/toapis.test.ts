@@ -1243,7 +1243,7 @@ for (const [model, low, high] of [
 		for (const tier of ["480p", "720p", "1080p", "4k"])
 			for (const ratio of ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"]) {
 				const rate =
-					ratio === "adaptive" || tier === "4k"
+					(ratio === "adaptive" && model === "seedance-2") || tier === "4k"
 						? undefined
 						: tier === "1080p"
 							? model === "seedance-2" && ["16:9", "9:16", "1:1"].includes(ratio)
@@ -1261,6 +1261,7 @@ for (const [model, low, high] of [
 				else expect(quote(tier, ratio)).not.toHaveProperty("advertisedUnitRate");
 			}
 		for (const invalid of [
+			quote("720p", "adaptive", -1),
 			quote("720p", "16:9", 4),
 			quote("720p", "16:9", 15),
 			quote("720p", "16:9", 5, ["video"]),

@@ -1188,15 +1188,20 @@ test("seedance-2 text-to-video Run again clears both approvals after refusal", a
 	await checkRefusedVideo(page, "seedance-2", true);
 });
 
-test("Seedance 2.5 Flash text Smart and Adaptive restore without approval and stay out of frames", async ({
-	page,
-}) => {
-	await checkRefusedVideo(page, "seedance-2-5-flash", true);
-});
+for (const [model, edition] of [
+	["seedance-2-5-flash", "2.5 Flash"],
+	["seedance-2-fast", "2 Fast"],
+])
+	test(`Seedance ${edition} text Smart and Adaptive restore without approval and stay out of frames`, async ({
+		page,
+	}) => {
+		await checkRefusedVideo(page, model, true);
+	});
 
 async function checkRefusedVideo(page: Page, model: string, text = false) {
-	const smart = text && model === "seedance-2-5-flash";
 	const flash = model === "seedance-2-5-flash";
+	const smart = text && (flash || model === "seedance-2-fast");
+	const separateApprovals = text && !flash;
 	const grok = model === "grok-video-1.5";
 	const omni = model === "kling-v3-omni";
 	const kling = model === "kling-v3";
@@ -1272,15 +1277,20 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 		}
 		await review.click();
 		const consent = page.getByRole("checkbox", {
-			name:
-				text && !smart
-					? "I accept the unknown total charge."
-					: "I accept the unknown price and Gallery Save limitations.",
+			name: separateApprovals
+				? "I accept the unknown total charge."
+				: "I accept the unknown price and Gallery Save limitations.",
 		});
 		const saveRisk = page.getByRole("checkbox", { name: /I accept Gallery’s Save limits/ });
 		if (smart) {
 			const panel = page.getByRole("region", { name: "Review", exact: true });
-			await expect(panel.getByText(/Smart.*BytePlus.*30 seconds.*10%.*actual token/)).toBeVisible();
+			await expect(
+				panel.getByText(
+					flash
+						? /Smart.*BytePlus.*30 seconds.*10%.*actual token/
+						: /Smart.*BytePlus.*4–15.*15 seconds.*10%.*actual token/,
+				),
+			).toBeVisible();
 			await expect(
 				panel.getByText(
 					/Siluet infers from BytePlus.*prompt.*480p.*992 px.*428,544 pixels.*ToAPIs.*guarantee/,
@@ -1289,11 +1299,16 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await expect(
 				panel.locator("details").filter({ hasText: "Outgoing request" }),
 			).toHaveJSProperty("open", false);
-			await expect(panel.getByRole("checkbox")).toHaveCount(1);
+			await expect(panel.getByRole("checkbox")).toHaveCount(separateApprovals ? 2 : 1);
 			await expect(consent).not.toBeChecked();
-		} else if (text) await saveRisk.check();
-		await consent.check();
+		}
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		if (separateApprovals) {
+			await expect(saveRisk).not.toBeChecked();
+			await saveRisk.check();
+			await expect(queue).toBeDisabled();
+		}
+		await consent.check();
 		await queue.click();
 		await viewQueuedJob(page);
 		if (frameRefusal)
@@ -1337,19 +1352,21 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await end.fill(last);
 		}
 		await review.click();
-		if (text && !smart) await expect(saveRisk).not.toBeChecked();
+		if (separateApprovals) await expect(saveRisk).not.toBeChecked();
 		await expect(consent).toBeVisible();
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
 		if (smart) {
 			await expect(duration).toHaveValue("-1");
 			await expect(adaptive).toBeChecked();
-			expect(posts[0]).toMatchObject({ duration: -1, aspect_ratio: "adaptive" });
+			expect(posts[0]).toMatchObject({ model, duration: -1, aspect_ratio: "adaptive" });
+			if (separateApprovals) await saveRisk.check();
 			await consent.check();
 			await ratio.check();
 			await expect(consent).toHaveCount(0);
 			await adaptive.check();
 			await review.click();
+			if (separateApprovals) await expect(saveRisk).not.toBeChecked();
 			await expect(consent).not.toBeChecked();
 			await consent.check();
 			await duration.selectOption("5");
@@ -1358,7 +1375,7 @@ async function checkRefusedVideo(page: Page, model: string, text = false) {
 			await picker.selectOption("toapis:seedance-2");
 			await expect(adaptive).toHaveCount(0);
 			await expect(duration).toHaveValue("5");
-			await picker.selectOption("toapis:seedance-2-5-flash");
+			await picker.selectOption(`toapis:${model}`);
 			await adaptive.check();
 			await duration.selectOption("-1");
 			await page.getByRole("radio", { name: "First and last frame", exact: true }).check();

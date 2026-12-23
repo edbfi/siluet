@@ -29,7 +29,7 @@ import {
 import { seedance2Generation } from "./seedance-mini";
 
 // BytePlus 2.0 column, 504–576. At 1080p 4:3 and 3:4 use 2,076,672 pixels,
-// and 21:9 uses 2,206 × 946. Neither edition qualifies Adaptive by inference.
+// and 21:9 uses 2,206 × 946. Standard keeps Adaptive held at every tier.
 function heldSizes(model: string) {
 	const resolution = model === "seedance-2" ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p"];
 	const grid = rectangular({ resolution, aspect_ratio: [...seedance2Ratios, "adaptive"] });
@@ -56,6 +56,15 @@ function heldSizes(model: string) {
 		);
 }
 
+// Fast text only, 2026-12-23. Generation 60–85 and 289–293 describe one
+// Auto choice. Use -1 for the 15 s deposit (line 70, pricing 7–11) and the
+// BytePlus 4–15 s bound (592–608). Infer prompt framing from the 2.0
+// column (528–542, 551–564, 622). The guide does not guarantee these sizes.
+export const fastAdaptiveLimits = {
+	"480p": { edge: 992, area: 428_544 },
+	"720p": { edge: 1470, area: 927_408 },
+} as const;
+
 export const seedance2TextCandidates = seedance2TextComposers.map((composer) => {
 	const { key } = composer;
 	const generation = seedance2Generation(key.model);
@@ -76,6 +85,14 @@ export const seedance2TextCandidates = seedance2TextComposers.map((composer) => 
 			statusLines: [395, 397, 501],
 		},
 		framingNote: { ...note, lines: [72, 85, 193, 201], maker: extensionFramingGuide },
+		...(key.model === "seedance-2-fast" && {
+			smartDuration: {
+				maker: extensionFramingGuide,
+				pricing: seedancePricingGuide.sha256,
+				maximum: 15,
+			},
+			adaptiveLimits: fastAdaptiveLimits,
+		}),
 		submitObjects: ["generation.task"],
 	} as const;
 	return { ...descriptor, contract: contractDigest(descriptor) };
@@ -106,7 +123,7 @@ const pins: Readonly<Record<string, string>> = {
 	"seedance-2-mini": "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
 	"seedance-2-5-flash": "b78d81f4a20acaf35b5a760ec5d88e7b06e4223664506f9c45981d60db3db0be",
 	"seedance-2": "c429be02898e5b7e57cf189ce01dc523c4f854b6a7946a3acd1f867d1589b5a3",
-	"seedance-2-fast": "a29f110da67e67b0d2a1e2a0151af0d548092ae2c25af06deb0850e8bd51f82a",
+	"seedance-2-fast": "82e9946f671b2c9a69d6590759596ff23a3eefba973f41f7aa4baaf800a570a0",
 };
 export function isDerivedSeedanceText(key: QueueKey) {
 	return (
