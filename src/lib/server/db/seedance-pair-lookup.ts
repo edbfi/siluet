@@ -230,9 +230,11 @@ export async function recordSeedancePairRead(
 				: job.task_id === null || reserved.closesAt !== undefined || update.note === "authorization"
 					? update.note
 					: job.pause_reason;
-		return tx.get<ImageJob>(sql`UPDATE image_job SET pause_reason=${pause}, read_token=NULL,
+		const row =
+			await tx.get<ImageJob>(sql`UPDATE image_job SET pause_reason=${pause}, read_token=NULL,
 			read_failures=${update.failures}, next_read_at=${update.nextReadAt}, updated_at=${now}
 			WHERE ${sameDelivery(job)} AND read_token=${reserved.token} RETURNING *`);
+		return row && { row };
 	}
 	// A receipt or prior lookup already fixed the task and its polling span.
 	let attach = sql.empty();
@@ -257,9 +259,10 @@ export async function recordSeedancePairRead(
 		WHERE ${sameDelivery(job)} AND read_token=${reserved.token} RETURNING *`);
 	if (!row) return;
 	if (isolated && update.completedObservation) {
-		await recordPairIntents(tx, row, reply, now);
+		const armed = await recordPairIntents(tx, row, reply, now);
 		if (!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${row.id} AND ${undisputed}`)))
 			throw Error("Pair staging lost Gallery ownership");
+		return { row, completion: { armed } };
 	}
-	return row;
+	return { row };
 }

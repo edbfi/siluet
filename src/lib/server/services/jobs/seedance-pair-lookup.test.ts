@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { imageJobStore } from "../../db/image-job-store";
+import type { PairSlot } from "../../db/pair-staging";
 import { reviewSignerIn } from "../../db/review-signature";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { validSeedancePairAgreement } from "../queue/contracts/seedance-pair-claim";
 import { claimOfflineSeedancePair } from "../queue/derived-video/seedance-pair-lock";
 import { models, owner, storedReview } from "../queue/seedance-pair.fixture";
+import { seedanceReadiness } from "./pair-handoff";
 import { queryHolds } from "./query-holds";
 import { lookupOfflineSeedancePair, pollOfflineSeedancePair } from "./seedance-pair-lookup";
 
@@ -43,6 +45,26 @@ async function setup(f: DeliveryFixture, model = models[0]) {
 		result: { type: "video", data: [item] },
 	};
 	const holdQuery = queryHolds();
+	const wakes: string[] = [];
+	const timers = new Map<() => Promise<void>, number>();
+	const tracker = seedanceReadiness(
+		() => controls.enabled,
+		clock,
+		(run, delay) => {
+			timers.set(run, controls.time + delay);
+			return () => timers.delete(run);
+		},
+		(jobId) => wakes.push(jobId),
+	);
+	const slots = () =>
+		f.db.use((db) =>
+			db.all<PairSlot>(
+				sql`SELECT m.position,m.generation,m.cause,m.due,m.tries,s.position AS rank
+			FROM gallery_pair_member m JOIN gallery_staging s
+			ON s.job_id=m.job_id AND s.media_position=m.position
+			WHERE m.job_id=${id} ORDER BY s.position`,
+			),
+		);
 	const read =
 		(reader: typeof lookupOfflineSeedancePair) =>
 		(reply: () => Response | Promise<Response> = () => Response.json(task), readTime = clock) =>
@@ -50,6 +72,7 @@ async function setup(f: DeliveryFixture, model = models[0]) {
 				enabled: () => controls.enabled,
 				now: readTime,
 				random: () => 0,
+				committed: tracker.committed,
 				holdQuery,
 				respond(target) {
 					controls.reads.push(target);
@@ -64,12 +87,107 @@ async function setup(f: DeliveryFixture, model = models[0]) {
 		job,
 		record,
 		claim,
+		wakes,
+		timers,
+		tracker,
+		slots,
 		lookup: read(lookupOfflineSeedancePair),
 		poll: read(pollOfflineSeedancePair),
 		controls,
 		ranks,
 	};
 }
+
+test.each(["lookup", "poll"] as const)(
+	"only the first %s completion arms the two stored positions",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { id, task, claim, controls, lookup, poll, job, slots, tracker, timers, wakes } =
+			await setup(f, mode === "lookup" ? models[1] : models[0]);
+		if (mode === "poll")
+			await claim(() => Response.json({ id: task.id, model: task.model, object: task.object }));
+		else await claim();
+		controls.time += 5000;
+		const complete = mode === "poll" ? poll : lookup;
+		await Promise.all([complete(), complete()]);
+		const row = await job();
+		if (!row) throw Error("No completed pair");
+		const pending = await slots();
+		expect(pending.map((m) => m.position)).toEqual([2, 1]);
+		expect(wakes).toEqual([id]);
+		expect([...timers.values()]).toEqual([task.expires_at * 1000]);
+		for (const slot of pending) {
+			expect(tracker.ready(row, slot, controls.time)).toBeTrue();
+			expect(tracker.ready({ ...row, task_id: "other" }, slot, controls.time)).toBeFalse();
+			expect(tracker.ready({ ...row, business_id: "other" }, slot, controls.time)).toBeFalse();
+			expect(tracker.ready(row, { ...slot, generation: 2 }, controls.time)).toBeFalse();
+		}
+		controls.enabled = false;
+		expect(tracker.ready(row, pending[0], controls.time)).toBeFalse();
+		controls.enabled = true;
+		controls.time = task.expires_at * 1000;
+		for (const run of [...timers.keys()]) await run();
+		expect(timers.size).toBe(0);
+		for (const slot of pending) expect(tracker.ready(row, slot, controls.time - 1)).toBeFalse();
+		expect(controls.posts).toBe(1);
+		expect(controls.reads).toHaveLength(1);
+	},
+);
+
+test("closing the offline tracker cancels a queued wake and rejects a late handoff", async () => {
+	await using f = await openDelivery();
+	const { claim, controls, lookup, tracker, timers, wakes } = await setup(f);
+	const publish = tracker.committed;
+	tracker.committed = (result) => {
+		publish(result);
+		tracker.clear();
+		publish(result);
+	};
+	await claim();
+	controls.time += 5000;
+	await lookup();
+	expect(wakes).toBeEmpty();
+	expect(timers.size).toBe(0);
+});
+
+test("a copied or crossed observation cannot wake the tracker", async () => {
+	await using f = await openDelivery();
+	const { claim, controls, lookup, tracker, timers, wakes, slots } = await setup(f);
+	const publish = tracker.committed;
+	tracker.committed = (result) => {
+		publish({ ...result, reply: { ...result.reply } });
+		for (const change of [{ task_id: "other" }, { business_id: "other" }, { model: models[1] }])
+			publish({ ...result, row: { ...result.row, ...change } });
+	};
+	await claim();
+	controls.time += 5000;
+	await lookup();
+	expect(await slots()).toHaveLength(2);
+	expect(timers.size).toBe(0);
+	expect(wakes).toBeEmpty();
+});
+
+test.each([
+	["held video", { ...item, format: "mov", fallback_url: "https://cdn.example.net/other" }, 2],
+	["missing frame", { url: item.url, fallback_last_frame_url: item.last_frame_url }, 1],
+] as const)("a %s leaves only the sibling primary ready", async (_, result, position) => {
+	await using f = await openDelivery();
+	const { task, claim, controls, lookup, job, slots, tracker, timers } = await setup(f);
+	await claim();
+	controls.time += 5000;
+	await lookup(() => Response.json({ ...task, result: { type: "video", data: [result] } }));
+	const row = await job();
+	if (!row) throw Error("No completed pair");
+	const pending = await slots();
+	expect(pending.map((m) => m.position)).toEqual([position]);
+	expect(tracker.ready(row, pending[0], controls.time)).toBeTrue();
+	expect(
+		tracker.ready(row, { ...pending[0], position: position === 1 ? 2 : 1 }, controls.time),
+	).toBeFalse();
+	tracker.clear();
+	expect(timers.size).toBe(0);
+	expect(tracker.ready(row, pending[0], controls.time)).toBeFalse();
+});
 
 test.each(models)(
 	"%s attaches the matching business lookup and both positions once after restart",
@@ -349,7 +467,7 @@ test.each(["listing", "signer", "provider", "clock", "key", "superseded"] as con
 
 test("a failed second staging reservation rolls back the task seal, charge, expiry and both members", async () => {
 	await using f = await openDelivery();
-	const { claim, job, controls, lookup, ranks, task } = await setup(f);
+	const { claim, job, controls, lookup, ranks, task, timers, wakes } = await setup(f);
 	await claim();
 	controls.time += 5000;
 	const contract = (await job())?.contract;
@@ -367,6 +485,8 @@ test("a failed second staging reservation rolls back the task seal, charge, expi
 		completion_seen: 0,
 	});
 	expect(await ranks()).toBeEmpty();
+	expect(timers.size).toBe(0);
+	expect(wakes).toBeEmpty();
 	expect(await f.db.use((db) => db.all(sql`SELECT position FROM gallery_pair_member`))).toBeEmpty();
 	await f.db.use((db) => db.run(sql`DROP TRIGGER stop_clip`));
 	controls.time += 15000;
@@ -435,7 +555,7 @@ test.each(["key", "job", "ownership"] as const)(
 
 test("a failed lookup result attaches the refund without scheduling either file", async () => {
 	await using f = await openDelivery();
-	const { id, claim, controls, lookup, task, job, ranks } = await setup(f);
+	const { id, claim, controls, lookup, task, job, ranks, timers, wakes } = await setup(f);
 	await claim();
 	controls.time += 5000;
 	await lookup(() =>
@@ -455,11 +575,13 @@ test("a failed lookup result attaches the refund without scheduling either file"
 	expect(await ranks()).toBeEmpty();
 	expect(await claim()).toEqual({ jobId: id, replay: true });
 	expect(controls.posts).toBe(1);
+	expect(timers.size).toBe(0);
+	expect(wakes).toBeEmpty();
 });
 
 test("an ambiguous Fast result attaches the charge but grants neither file", async () => {
 	await using f = await openDelivery();
-	const { task, claim, controls, lookup, job, ranks } = await setup(f);
+	const { task, claim, controls, lookup, job, ranks, timers, wakes } = await setup(f);
 	await claim();
 	controls.time += 5_000;
 	await lookup(() => Response.json({ ...task, result: { type: "video", data: [item, item] } }));
@@ -469,6 +591,8 @@ test("an ambiguous Fast result attaches the charge but grants neither file", asy
 		billing: expect.stringContaining("settled"),
 	});
 	expect(await ranks()).toBeEmpty();
+	expect(timers.size).toBe(0);
+	expect(wakes).toBeEmpty();
 	expect(
 		await f.db.use((db) =>
 			db.all(sql`SELECT position,hold FROM gallery_pair_member ORDER BY position`),
@@ -481,7 +605,7 @@ test("an ambiguous Fast result attaches the charge but grants neither file", asy
 
 test.each(models)("%s polls its attached task through first completion only", async (model) => {
 	await using f = await openDelivery();
-	const { task, claim, controls, job, lookup, poll, ranks } = await setup(f, model);
+	const { task, claim, controls, job, lookup, poll, ranks, timers } = await setup(f, model);
 	const { id, object, client_business_id } = task;
 	const receipt = { id, object, model, client_business_id };
 	const running = { ...receipt, status: "in_progress", progress: 35, expires_at: now / 1000 + 120 };
@@ -525,6 +649,7 @@ test.each(models)("%s polls its attached task through first completion only", as
 		save_due: null,
 	});
 	expect(await ranks()).toEqual([{ media_position: 2 }, { media_position: 1 }]);
+	expect([...timers.values()]).toEqual([now + 120000]);
 	controls.time += 20000;
 	await poll();
 	expect(controls.reads).toEqual(direct ? [id, id] : [client_business_id, id, id]);
@@ -570,7 +695,7 @@ test("a Seedance poll must start in its reserved span, but the reply may arrive 
 
 test("a completion arriving at the earlier task expiry settles billing but arms neither file", async () => {
 	await using f = await openDelivery();
-	const { task, claim, controls, job, poll, ranks } = await setup(f);
+	const { task, claim, controls, job, poll, ranks, timers, wakes } = await setup(f);
 	const { id, model, object } = task;
 	await claim(() => Response.json({ id, model, object }));
 	controls.time += 5000;
@@ -589,6 +714,8 @@ test("a completion arriving at the earlier task expiry settles billing but arms 
 		billing: expect.stringContaining("settled"),
 	});
 	expect(await ranks()).toBeEmpty();
+	expect(timers.size).toBe(0);
+	expect(wakes).toBeEmpty();
 });
 
 test("a conflicting status echo pauses the attached task before settlement", async () => {
@@ -657,7 +784,7 @@ test.each(["poll", "lookup"])(
 	"a Gallery conflict during %s preserves the charge and freezes Save",
 	async (mode) => {
 		await using f = await openDelivery();
-		const { id, task, controls, claim, job, poll, lookup, ranks } = await setup(f);
+		const { id, task, controls, claim, job, poll, lookup, ranks, timers, wakes } = await setup(f);
 		if (mode === "poll")
 			await claim(() => Response.json({ id: task.id, model: task.model, object: task.object }));
 		else await claim();
@@ -675,6 +802,8 @@ test.each(["poll", "lookup"])(
 			read_token: null,
 		});
 		expect(await ranks()).toBeEmpty();
+		expect(timers.size).toBe(0);
+		expect(wakes).toBeEmpty();
 		expect(await f.db.use((db) => db.all(sql`SELECT * FROM gallery_pair_member`))).toBeEmpty();
 	},
 );

@@ -11,6 +11,7 @@ import {
 } from "../../db/seedance-pair-lookup";
 import { statusTimeoutMs } from "../../providers/image-job";
 import { readOfflineSeedancePair } from "../../providers/toapis/video";
+import type { seedanceReadiness } from "./pair-handoff";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
 import type { queryHolds } from "./query-holds";
@@ -20,6 +21,7 @@ type Fixture = {
 	now: () => number;
 	random: () => number;
 	holdQuery: ReturnType<typeof queryHolds>;
+	committed?: ReturnType<typeof seedanceReadiness>["committed"];
 	respond: (target: string) => Response | Promise<Response>;
 };
 
@@ -40,7 +42,7 @@ async function readPair(
 	installation: Installation,
 	id: string,
 	purpose: "lookup" | "automatic",
-	{ enabled, now, random, holdQuery, respond }: Fixture,
+	{ enabled, now, random, holdQuery, respond, committed }: Fixture,
 ) {
 	if (!enabled()) return;
 	const credentials = providerStore(installation);
@@ -102,8 +104,8 @@ async function readPair(
 	if (!valid || !enabled()) return;
 	const withdrawn = new Error("Seedance read withdrawn");
 	try {
-		await installation.use((db) =>
-			db.transaction(
+		await installation.use(async (db) => {
+			const staged = await db.transaction(
 				async (tx) => {
 					const time = now();
 					if (!Number.isSafeInteger(time) || time < finished || !enabled()) return;
@@ -116,7 +118,7 @@ async function readPair(
 						interval,
 					);
 					if (!result) return;
-					const access = await recheckSeedanceRead(tx, credentials, result, time);
+					const access = await recheckSeedanceRead(tx, credentials, result.row, time);
 					const end = now();
 					if (
 						!access ||
@@ -126,10 +128,15 @@ async function readPair(
 						!isFresh(access.checkedAt, end)
 					)
 						throw withdrawn;
+					if (result.completion?.armed?.length) return { ...result, latest: end };
 				},
 				{ behavior: "immediate" },
-			),
-		);
+			);
+			// Keep the original observation private. Publish only after commit,
+			// before a queued reader can see either staging rank.
+			if (staged && enabled())
+				committed?.({ ...staged, previous: request.reserved.job, observedAt: finished, reply });
+		});
 	} catch (error) {
 		if (error !== withdrawn) throw error;
 	}
