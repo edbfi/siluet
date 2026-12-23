@@ -432,13 +432,14 @@ export function createDraftHandoff(
 		let withdrawn = false;
 		let restoreBinding: Awaited<ReturnType<typeof sealInputHandoff>>;
 		const attempt = async () => {
-			const remaining = nano
-				? Math.floor(Math.min(monotonicUntil - performance.now(), modelUntil - now()))
-				: submitTimeoutMs;
-			if (remaining <= 0) return { stop: check() ?? unconfirmed };
+			if (nano) {
+				const stop = check();
+				if (stop) return { stop };
+			}
 			let read: Awaited<ReturnType<typeof pin>>;
 			try {
-				read = await pin(request.url, remaining);
+				// The handoff deadline gates sending. A prior wait must not cut short the reply.
+				read = await pin(request.url, submitTimeoutMs);
 			} catch {
 				return { stop: (nano && check()) ?? ({ reason: "destination" } as const) };
 			}

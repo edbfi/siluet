@@ -34,6 +34,7 @@ async function fixture() {
 	const events: string[] = [];
 	const posts: unknown[] = [];
 	const waits: number[] = [];
+	const pinLimits: number[] = [];
 	let onUpload: () => Promise<Response | undefined> | Promise<void> = async () => {};
 	let onPin = async (_model: boolean) => {};
 	let onEdit = async () => `tsk_img_edit_${posts.length}`;
@@ -54,6 +55,7 @@ async function fixture() {
 						h.advance(ms);
 					},
 					pin: async (endpoint, bound) => {
+						if (typeof bound === "number") pinLimits.push(bound);
 						await onPin(typeof bound === "number");
 						return async (url, init) => {
 							if (init.method !== "POST" || url !== endpoint) throw Error("Unexpected transport");
@@ -159,11 +161,12 @@ async function fixture() {
 			),
 		};
 	}
+	const secondAttachment = crypto.randomUUID();
 	async function prepare(file: unknown, extra?: unknown) {
 		const request = body(file);
 		if (extra) {
 			request.draft.references.push(extra);
-			request.batch = { ...editor, attachments: [...editor.attachments, crypto.randomUUID()] };
+			request.batch = { ...editor, attachments: [...editor.attachments, secondAttachment] };
 		}
 		const review = await post(request);
 		expect(review).toMatchObject({
@@ -203,6 +206,7 @@ async function fixture() {
 	return {
 		h,
 		waits,
+		pinLimits,
 		parent,
 		events,
 		posts,
@@ -451,6 +455,7 @@ test("the next Review shares an in-flight copy and reuses a stored one, each che
 	const first = await queue(click);
 	await uploading.promise;
 	let second: { status: number; jobId: string };
+	let cancelled: string;
 	try {
 		const next = await a.prepare(file);
 		expect(next.batch.terms).toMatchObject({
@@ -459,12 +464,20 @@ test("the next Review shares an in-flight copy and reuses a stored one, each che
 			slots: [{ position: 2, copy: 1, transfer: "share" }],
 		});
 		second = await queue(next);
+		cancelled = (await queue(await a.prepare(file))).jobId;
+		expect(await a.leave(cancelled)).toBe("left");
+		expect(await a.settled(cancelled)).toMatchObject({
+			dispatch_started_at: null,
+			file_stop: "cancelled",
+			task_id: null,
+		});
 		expect(second.status).toBe(200);
 		expect(a.events).toEqual(["read", "upload"]);
 	} finally {
 		release.resolve();
 	}
 	const initial = await Promise.all([a.settled(first.jobId), a.settled(second.jobId)]);
+	expect(await a.message(cancelled)).toBe("Left the upload line. Nothing was sent.");
 	expect(initial.map((x) => x.file_stop)).toEqual([null, null]);
 	const third = await queue(await a.prepare(file));
 	expect((await a.settled(third.jobId)).task_id).toBe("tsk_img_edit_3");
@@ -472,6 +485,57 @@ test("the next Review shares an in-flight copy and reuses a stored one, each che
 	expect(a.h.reads).toEqual(Array(5).fill("tsk_img_kite_1"));
 	expect(a.posts).toHaveLength(3);
 });
+
+test.each(["receipt expiry", "shutdown after grant"])(
+	"a stopped job does not warn about another job’s upload cost (%s)",
+	async (reason) => {
+		await using a = await fixture();
+		const { h } = a;
+		// Receipt parsing uses the wall clock.
+		using _clock = spyOn(Date, "now").mockImplementation(h.clock);
+		const first = await a.stage();
+		const second = await a.stage(6);
+		const start = h.clock();
+		let uploads = 0;
+		a.onUpload(async () => {
+			uploads++;
+			return Response.json({
+				success: true,
+				data: {
+					id: `file_${uploads}`,
+					url: `https://storage.example.org/${uploads}`,
+					size: 1,
+					mime_type: "image/jpeg",
+					expires_at: new Date(start + (uploads === 1 ? 60_000 : 120_000)).toISOString(),
+				},
+			});
+		});
+		const queue = async () => a.post(await a.prepare(first, second), "submit");
+		const original = await queue();
+		expect((await a.settled(original.jobId)).task_id).toBe("tsk_img_edit_1");
+		// Only the first copy needs a new upload. The second is still reusable.
+		h.advance(start + 110_000 - h.clock());
+		if (reason === "receipt expiry") {
+			h.onRead(async () => {
+				h.advance(start + 120_000 - h.clock());
+				return undefined;
+			});
+		} else a.onPin(async () => a.shutdown.abort());
+		const { jobId } = await queue();
+		const stopped = await a.settled(jobId);
+		if (reason === "receipt expiry") {
+			expect(stopped).toMatchObject({ file_stop: "expired-link", file_stop_slot: 3 });
+		} else {
+			expect(stopped).toMatchObject({
+				file_stop: "interrupted",
+				dispatch_started_at: expect.any(Number),
+			});
+		}
+		expect(await a.message(jobId)).not.toContain("Uploads may still cost");
+		expect(uploads).toBe(2);
+		expect(a.posts).toHaveLength(1);
+	},
+);
 
 test("Leave remains available during the first GET and cancels all transfers", async () => {
 	await using a = await fixture();
@@ -652,7 +716,7 @@ test.each(["live", "overdue", "replaced", "lost write"])(
 	},
 );
 
-test.each(["second grant", "retry pin", "model pin", "shorter cutoff"])(
+test.each(["second grant", "retry pin", "model pin", "model deadline", "shorter cutoff"])(
 	"a sibling read must settle before another send (%s)",
 	async (phase) => {
 		await using a = await fixture();
@@ -664,10 +728,16 @@ test.each(["second grant", "retry pin", "model pin", "shorter cutoff"])(
 			if (phase === "retry pin" && a.events.filter((e) => e === "upload").length === 1)
 				return new Response("Lost acknowledgement");
 		});
-		let modelPins = 0;
+		const repin = phase === "model pin" || phase === "model deadline";
+		if (phase === "model pin")
+			a.onEdit(async () => {
+				h.advance(26000);
+				return "tsk_img_edit_1";
+			});
 		a.onPin(async (model) => {
-			if (model) modelPins++;
-			if (model ? phase === "model pin" : phase === "retry pin" && a.events.includes("upload"))
+			if (model && repin)
+				h.advance(a.pinLimits.length === 1 ? 5000 : phase === "model deadline" ? 25000 : 0);
+			if (model ? repin : phase === "retry pin" && a.events.includes("upload"))
 				await sibling.check();
 		});
 		const { jobId } = await a.post(click, "submit");
@@ -680,12 +750,17 @@ test.each(["second grant", "retry pin", "model pin", "shorter cutoff"])(
 			await sibling.finish();
 		}
 		const job = await a.settled(jobId);
-		if (phase === "shorter cutoff") {
+		if (phase === "model deadline") {
+			expect(job.file_stop).toBe("continuation-unconfirmed");
+			expect(a.pinLimits).toHaveLength(2);
+			expect(a.posts).toBeEmpty();
+			expect(await a.message(jobId)).toContain("Uploads may still cost");
+		} else if (phase === "shorter cutoff") {
 			expect(job.file_stop).toBe("continuation-unconfirmed");
 			expect(a.events).toEqual(["read", "upload"]);
 		} else {
 			expect(job.task_id).toBe("tsk_img_edit_1");
-			expect(modelPins).toBe(phase === "model pin" ? 2 : 1);
+			expect(a.pinLimits).toEqual(repin ? [30000, 30000] : [30000]);
 			expect(a.events.filter((e) => e === "upload")).toHaveLength(phase === "retry pin" ? 3 : 2);
 			expect(a.posts).toHaveLength(1);
 		}

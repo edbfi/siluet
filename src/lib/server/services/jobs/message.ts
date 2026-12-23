@@ -219,7 +219,7 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 
 /** A file stop takes precedence over a submission note. Later outcomes can supersede both. */
 export function jobMessage(
-	job: ImageJob & { dispatch_started_at?: number | null },
+	job: ImageJob,
 	media: JobMedia,
 	slots: readonly FileSlotSummary[],
 	note: StatusNote | null,
@@ -301,9 +301,8 @@ export function jobMessage(
 		(reason === "continuation-refused" ||
 			reason === "continuation-unconfirmed" ||
 			(job.file_stop && job.binding?.startsWith(nanoBindingPrefix))) &&
-		// Before dispatch, a shared copy can only be another job's upload.
-		job.dispatch_started_at !== null &&
-		slots.some((slot) => slot.outcome !== "unsent")
+		// A stored copy may belong to another job. A grant alone sends nothing.
+		slots.some((slot) => slot.assignment?.grantedTo === job.id && slot.attempts > 0)
 	) {
 		if (reason === "cancelled")
 			message = "A required upload was cancelled. No generation request was sent.";
