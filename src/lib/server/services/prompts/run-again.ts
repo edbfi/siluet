@@ -29,7 +29,8 @@ export async function loadRunAgain(
 	)
 		return missing;
 	try {
-		if (!(await jobs.runAgainTarget(studio, id, slot))) return missing;
+		const target = await jobs.runAgainTarget(studio, id, slot);
+		if (!target) return missing;
 		const { value, revision, state } = await prompts.prefill(id);
 		if (state === "unavailable") return { message: promptsUnavailable };
 		if (!value || value.studio !== studio) return missing;
@@ -43,7 +44,12 @@ export async function loadRunAgain(
 			!record(draft.text)
 		)
 			return missing;
-		return { revision, prompt: value.prompt ?? "", draft: draft as PromptDraft };
+		return {
+			revision,
+			prompt: value.prompt ?? "",
+			draft: draft as PromptDraft,
+			elements: target.elements,
+		};
 	} catch {
 		return { message: promptsUnavailable };
 	}

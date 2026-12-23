@@ -19,9 +19,13 @@ export function isKlingImageEdit(key: InventoryKey) {
 	);
 }
 
-/** O1 and O3 edits send `elements` with a named frontal view. Its other views are optional. */
-const namedEdits = ["kling-o1-image-edit", "kling-o3-image-edit"];
-export function isKlingNamedEdit(key: {
+/** O1 and O3 send `elements` with a named frontal view. Its other views are optional. */
+const namedOperations: Readonly<Record<string, string | undefined>> = {
+	"kling-o1-image-edit": "reference-image-edit",
+	"kling-o3-image-edit": "reference-image-edit",
+	"kling-o3-image": "text-to-image",
+};
+export function isKlingNamed(key: {
 	provider?: string;
 	model?: string;
 	route?: string;
@@ -29,20 +33,21 @@ export function isKlingNamedEdit(key: {
 }) {
 	return (
 		key.provider === klingSetKey.provider &&
-		namedEdits.includes(key.model ?? "") &&
 		(key.route === undefined || key.route === klingSetKey.route) &&
-		key.operation === "reference-image-edit"
+		typeof key.operation === "string" &&
+		namedOperations[key.model ?? ""] === key.operation
 	);
 }
 
-/** The fewest views one element takes. */
-export const minElementViews = (key: InventoryKey) => (isKlingNamedEdit(key) ? 1 : 2);
+/** The fewest views one element takes, then the fewest ordinary images beside elements. */
+export const elementLimits = (key: InventoryKey): [views: number, images: number] =>
+	isKlingNamed(key) ? [1, key.operation === "text-to-image" ? 0 : 1] : [2, 1];
 
 /** Unlike a job identity, an element request must include the exact route. */
 export function isKlingElementKey(key: InventoryKey) {
 	return (
 		isKlingImageEdit(key) ||
-		(key.route === klingSetKey.route && (isKlingSet(key) || isKlingNamedEdit(key)))
+		(key.route === klingSetKey.route && (isKlingSet(key) || isKlingNamed(key)))
 	);
 }
 
@@ -53,7 +58,7 @@ export const isKlingElementJob = (job: {
 	operation?: string | null;
 }) =>
 	isKlingSet(job) ||
-	isKlingNamedEdit(job) ||
+	isKlingNamed(job) ||
 	(job.provider === klingSetKey.provider &&
 		job.model === klingSetKey.model &&
 		job.operation === "reference-image-edit");

@@ -9,6 +9,7 @@ import { sentAttemptLimit } from "#lib/shared/activity/activity.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
 import { priceCopy } from "#lib/shared/image-studio/price-copy.ts";
+import { sentNoun } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
 import { jobSuffix } from "#lib/shared/jobs/short-id.ts";
@@ -219,9 +220,7 @@ function billing(job: Job, provider: string) {
 	rows.push({
 		label: join([
 			job.filePhase
-				? job.video
-					? "Accepted video estimate"
-					: "Accepted edit estimate"
+				? `Accepted ${sentNoun(job.file?.sources, job.video)} estimate`
 				: "Accepted estimate",
 			fallback && "standard route",
 		]),
@@ -552,7 +551,7 @@ export function jobDetails(
 		notes.push(
 			file?.slots.some((slot) => slot.assignment)
 				? "Review a new request to try again. Review shows which uploads it can reuse and which may incur new charges."
-				: `To try again, attach the ${one ? "file" : "files"} and review a new request. Queue will upload ${one ? "it" : "them"} and can incur ${job.provider === "toapis" ? "upload and " : ""}${video ? "video" : "edit"} charges.`,
+				: `To try again, attach the ${one ? "file" : "files"} and review a new request. Queue will upload ${one ? "it" : "them"} and can incur ${job.provider === "toapis" ? "upload and " : ""}${sentNoun(file?.sources, video)} charges.`,
 		);
 	}
 	if (tracking === "resting" && checksResumeAt)

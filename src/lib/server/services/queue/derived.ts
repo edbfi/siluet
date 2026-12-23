@@ -6,12 +6,12 @@
 
 import { createHash } from "node:crypto";
 import {
+	elementLimits,
 	isKlingElementKey,
 	isKlingImageEdit,
-	isKlingNamedEdit,
+	isKlingNamed,
 	isKlingSet,
 	klingSetKey,
-	minElementViews,
 } from "../../../shared/gallery/kling-image-set";
 import { layerOperation, poyoLayerModel } from "../../../shared/gallery/positioned-layers";
 import {
@@ -247,8 +247,11 @@ export function derivedShape(
 	// and schemas; replay reads only the signed claim, so no admission is looked up here.
 	const orderedSet = key.operation === klingSetKey.operation;
 	// A series may carry references like an edit (S9); one claimed before S9 carries none.
+	// O3 text carries its element views there too, and nothing else.
 	const edit =
-		key.operation !== "text-to-image" && (!orderedSet || Object.hasOwn(draft, "references"));
+		key.operation === "text-to-image"
+			? isKlingNamed(key) && Object.hasOwn(draft, "elementViews")
+			: !orderedSet || Object.hasOwn(draft, "references");
 	// An edit may carry a guides list beside its references; only its row decides whether it may.
 	const keys = edit ? [...draftKeys, "references"] : draftKeys;
 	if (Object.hasOwn(draft, "elementViews")) {
@@ -258,7 +261,7 @@ export function derivedShape(
 			!elementSources(
 				draft.references.length,
 				draft.elementViews,
-				minElementViews(key as QueueKey),
+				...elementLimits(key as QueueKey),
 			) ||
 			Object.hasOwn(draft, "guides")
 		)
@@ -393,7 +396,7 @@ export function resolveDerived(
 		)
 			return null;
 	}
-	const named = live.draft.elementViews && isKlingNamedEdit(live.key);
+	const named = live.draft.elementViews && isKlingNamed(live.key);
 	if (
 		named &&
 		(!sameQueueKey(found.key, live.key) ||
@@ -412,7 +415,7 @@ export function resolveDerived(
 	const total = validated.draft.references?.length ?? 0;
 	const sources = isLocalizedKey(live.key)
 		? maskSources(validated.draft.guides?.length ?? 0)
-		: elementSources(total, validated.draft.elementViews, minElementViews(live.key));
+		: elementSources(total, validated.draft.elementViews, ...elementLimits(live.key));
 	return validDerivedBody(live.key, schemas, request)
 		? { row, schemas, request, options: validated.draft.options, sources }
 		: null;
@@ -425,6 +428,18 @@ function matchesSchema(source: RowSchemas["rest"], sha256: string) {
 		createHash("sha256").update(canonicalJson(source.schema)).digest("hex") === sha256
 	);
 }
+
+/** Everything Siluet sends beside `elements` on Kling O1 and O3. */
+const namedFields = [
+	"prompt",
+	"output_format",
+	"resolution",
+	"size",
+	"image_urls",
+	"elements",
+	"n",
+	"enable_safety_checker",
+];
 
 /** Check the exact provider request at Review and again after filling staged references. */
 export function validDerivedBody(
@@ -493,13 +508,21 @@ export function validDerivedBody(
 				!matchesSchema(schemas.rest, klingSchema))
 		)
 			return false;
+		if (
+			isKlingNamed(key) &&
+			key.operation === "text-to-image" &&
+			Object.hasOwn(input, "image_urls")
+		)
+			return false;
 		if (Object.hasOwn(input, "elements")) {
 			const pins = namedEvidenceFor(key.model);
 			if (
 				!pins ||
-				!isKlingNamedEdit(key) ||
+				!isKlingNamed(key) ||
 				request.method !== "POST" ||
 				!exactly(request.body, ["model", "input"]) ||
+				// These schemas are open, so they would let any other field through.
+				!Object.keys(input).every((field) => namedFields.includes(field)) ||
 				!matchesSchema(schemas.catalog, pins.catalog) ||
 				!matchesSchema(schemas.rest, pins.rest)
 			)

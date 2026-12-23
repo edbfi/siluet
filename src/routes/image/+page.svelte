@@ -119,7 +119,7 @@ const elements = $derived(composer.model === "derived" ? composer.references.ele
 const editSources = (): readonly SeedreamReference[] | null => {
 	if (composer.model === "seedream-5.5")
 		return composer.request.operation === "edit" ? composer.request.references : null;
-	if (composer.model !== "derived" || !composer.request.references) return null;
+	if (composer.model !== "derived" || !(composer.request.references || elements)) return null;
 	return [
 		...composer.sources,
 		...(elements?.flatMap((group) => group.views) ?? composer.guideSources),
@@ -221,6 +221,7 @@ const editing = $derived(
 // The composer previews references on an edit, and on a series once it carries some (S9).
 const withReferences = $derived(
 	editing ||
+		!!elementViews ||
 		(composer.model === "derived" &&
 			composer.request.operation === "sequential-image-set" &&
 			composer.sources.length > 0),
@@ -328,7 +329,7 @@ const derivedOffered = $derived.by(() => {
 // The derived draft as signed: each reference and guide a public URL, or a file slot by position.
 const derivedDraft = $derived.by((): DerivedDraft | null => {
 	if (composer.model !== "derived") return null;
-	if (!composer.request.references) return composer.request;
+	if (!composer.request.references && !elementViews) return composer.request;
 	const signed = (list: readonly SeedreamReference[]) =>
 		list.map((source): NonNullable<DerivedDraft["references"]>[number] =>
 			source.kind === "url" ? { kind: "url", url: source.url } : { kind: "file" },
@@ -445,7 +446,10 @@ const preview = $derived.by(() => {
 	if (composer.model !== "derived" || !composer.request.guides)
 		return {
 			reference: editSources()?.[previewIndex],
-			name: capitalised(elementLabel(previewIndex + 1, roleCounts) ?? "") || undefined,
+			name:
+				capitalised(elementLabel(previewIndex + 1, roleCounts) ?? "") ||
+				// Without any view the pane shows the first element's empty slot.
+				(elementViews && derivedRow?.references?.max === 0 ? "@Element1 frontal view" : undefined),
 		};
 	if (linksOnly)
 		return {

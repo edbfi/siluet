@@ -40,7 +40,9 @@ export function poyoPagePath({ host, href, pathname }: URL) {
 
 // fal.ai answers one endpoint per query string, so only these exact URLs are read.
 const falImage = "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image/";
-const falSchemas = new Set(["o1", "o3/image-to-image"].map((endpoint) => falImage + endpoint));
+const falSchemas = new Set(
+	["o1", "o3/image-to-image", "o3/text-to-image"].map((endpoint) => falImage + endpoint),
+);
 
 /** The mirror path of a reviewed host schema, whose URL needs its query. */
 export const poyoSchemaPath = (url: string) =>

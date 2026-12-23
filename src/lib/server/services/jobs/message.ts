@@ -1,6 +1,6 @@
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { layerCountText, layerOperation } from "../../../shared/gallery/positioned-layers";
-import { labelInSentence, slotLabel } from "../../../shared/image-studio/references";
+import { labelInSentence, sentNoun, slotLabel } from "../../../shared/image-studio/references";
 import { isGeminiOmniModel } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { isLegacyKlingFrameJob } from "../../../shared/media-catalog/legacy-kling-frames";
@@ -20,12 +20,12 @@ import type { FileSlotSummary, JobMedia, MediaKind } from "./media";
 
 /**
  * Why a file job stopped before its edit, naming the slots it concerns, by role where it has them.
- * A local-frame video's (G8c) names its frames and says "video" for "edit".
+ * A local-frame video's (G8c) names its frames and says "video" for "edit". Elements alone say "generation".
  */
 function fileStopMessage(job: ImageJob, media: JobMedia) {
 	const { local: references, sources, uploadLabel, referenceCount } = media;
 	const slot = job.file_stop_slot;
-	const what = references || (sources && "frames" in sources) ? "video" : "edit";
+	const what = sentNoun(sources, !!references || (!!sources && "frames" in sources));
 	const slotName = (position: number | null) => {
 		if (position === null) return "the file";
 		if (references === "source") return "the source clip";

@@ -6,6 +6,7 @@ import {
 	jobAnnouncement,
 	jobUpdate,
 	libraryText,
+	stateText,
 } from "./presentation";
 
 type TestJob = Parameters<typeof jobUpdate>[0] & Parameters<typeof announcementLabel>[0];
@@ -119,4 +120,16 @@ test("a single captured status is already the job announcement", () => {
 			status("Original saved · Verification pending"),
 		),
 	).toBe("Z-Image job job-01. Original saved · Verified.");
+});
+
+test("a cancelled elements request says that the generation was not sent", () => {
+	const unsent = (sources: object) =>
+		stateText({
+			...completed,
+			state: "unsent",
+			filePhase: "unsent",
+			file: { sources, slots: [{ assignment: {} }] },
+		} as unknown as Parameters<typeof stateText>[0]);
+	expect(unsent({ references: 0, elementViews: [1] })).toBe("Generation not sent");
+	expect(unsent({ references: 1, elementViews: [1] })).toBe("Edit not sent");
 });

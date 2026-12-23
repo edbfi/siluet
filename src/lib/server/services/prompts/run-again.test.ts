@@ -17,7 +17,7 @@ const saved = {
 } as const;
 
 test("missing and wrong-route requests never read stored prompts", async () => {
-	const target = mock(async () => false);
+	const target = mock(async () => false as const);
 	const prefill = mock(async () => ({ value: saved, revision: 3, state: "available" as const }));
 	const studio = { jobs: { runAgainTarget: target }, prompts: { prefill } };
 	for (const [media, search] of [
@@ -36,13 +36,14 @@ test("missing and wrong-route requests never read stored prompts", async () => {
 });
 
 test("prefill reads the claim ID with its revision and keeps finite number values", async () => {
-	const target = mock(async () => true);
+	const target = mock(async () => ({ elements: true }));
 	const prefill = mock(async () => ({ value: saved, revision: 3, state: "available" as const }));
 	const studio = { jobs: { runAgainTarget: target }, prompts: { prefill } };
 	expect(await loadRunAgain(studio, "image", new URLSearchParams("from=batch&slot=2"))).toEqual({
 		revision: 3,
 		prompt: saved.prompt,
 		draft: JSON.parse(saved.draft),
+		elements: true,
 	});
 	expect(target).toHaveBeenCalledWith("image", "batch", 2);
 	expect(prefill).toHaveBeenCalledWith("batch");

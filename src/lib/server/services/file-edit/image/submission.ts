@@ -93,14 +93,14 @@ export function derivedSend(
 			if (!elements) return request;
 			if (!request || request.url !== poyoImageUrl || urls.length !== live.slots.length)
 				return null;
-			const { image_urls } = request.body.input;
+			const { image_urls = [] } = request.body.input;
 			const groups: (readonly string[])[] = [];
 			mapElements(request.body.input, (views) => {
 				groups.push(views);
 				return [...views];
 			});
 			if (
-				image_urls?.length !== elements.references ||
+				image_urls.length !== elements.references ||
 				groups.length !== elements.elementViews.length ||
 				groups.some((views, i) => views.length !== elements.elementViews[i])
 			)

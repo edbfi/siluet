@@ -22,7 +22,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		saved &&
 		("draft" in saved
 			? {
-					...imagePrefill(saved.draft, saved.prompt, availability.eligibleProviders[0] ?? null),
+					...imagePrefill(
+						saved.draft,
+						saved.prompt,
+						availability.eligibleProviders[0] ?? null,
+						saved.elements,
+					),
 					revision: saved.revision,
 					startupId: locals.studio.startupId,
 					sessionId: locals.session?.sessionId,

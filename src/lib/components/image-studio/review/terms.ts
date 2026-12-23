@@ -80,7 +80,9 @@ export function hasDisclosure(
 			JSON.stringify(wording.priceNotes) !== JSON.stringify(bound.priceNotes))
 	)
 		return false;
-	if (!catalogRow.references) return true;
+	// Only plain O3 text has optional elements and no edit terms. Every other row needs its terms.
+	if (!catalogRow.references || (catalogRow.references.max === 0 && bound && !bound.edit))
+		return true;
 	const edit = wording.edit;
 	return (
 		!!edit &&

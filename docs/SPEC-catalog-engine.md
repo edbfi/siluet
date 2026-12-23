@@ -1438,7 +1438,7 @@ Bind [set v2](SPEC-multi-output-image-sets.md#result-save-and-gallery) to n orde
 
 ### Kling O1 and O3 image elements on Poyo.ai
 
-**2026-12-22 (council).** Slice 1 is implemented. Slice 2 is not. Extend the class qualified on [Kling Image 4.0](#kling-image-40-elements-on-poyoai) to three keys on `POST /api/generate/submit`. Its upload, claim, privacy and recovery rules apply unless changed here. Its wording on public upload access and 72-hour deletion does not, because the [owner’s decision of December 6](decisions.md#provider-privacy-notices) keeps provider storage notices in the README. The 4.0 edit is their offline representative. Requests without elements keep their draft, body, price and claims.
+**2026-12-22 (council).** Both slices are implemented. Extend the class qualified on [Kling Image 4.0](#kling-image-40-elements-on-poyoai) to three keys on `POST /api/generate/submit`. Its upload, claim, privacy and recovery rules apply unless changed here. Its wording on public upload access and 72-hour deletion does not, because the [owner’s decision of December 6](decisions.md#provider-privacy-notices) keeps provider storage notices in the README. The 4.0 edit is their offline representative. Requests without elements keep their draft, body, price and claims.
 
 | Key | Elements | Views each | Ordinary images |
 | --- | --- | --- | --- |
@@ -1461,16 +1461,16 @@ The fal.ai digests cover only `elements`, `ElementInput` and `image_urls`, with 
 
 **Files.** The 4.0 limit of 30 MB does not apply. Show 10 MB, at least 300 px per side and a ratio from 0.4 to 2.5 as guidance from Kling for O1 and fal.ai for O3. Never refuse on it. Siluet’s own preparation and upload limits stay.
 
-**Wire.** Add `elements` after `image_urls` and before `n`. Each is `{"frontal_image_url", "reference_image_urls"}`, without the second field when it is empty. O3 text omits `image_urls`. Refuse other fields, repeated links and blank slots.
+**Wire.** Add `elements` after `image_urls` and before `n`. Each is `{"frontal_image_url", "reference_image_urls"}`, without the second field when it is empty. O3 text omits `image_urls`. Refuse other fields in an element and beside `elements`, repeated links and blank slots. O3 text refuses `image_urls` with or without elements.
 
-**Compose and Review.** Reuse the 4.0 editor and `@Element1` tags, and permit a frontal view alone. Neither model documents a tag for an ordinary image, so call it “Reference image 1” everywhere. Review says that Poyo.ai gives no count and that links are unchecked. On O1 it adds that Kling asks for a second view. On O3 text it says that Siluet infers elements work without an ordinary image, that Poyo.ai calls the model “Prompt-only”, and that it could ignore them and still charge. If Poyo.ai rejects that request without a task, hold elements on O3 text.
+**Compose and Review.** Reuse the 4.0 editor and `@Element1` tags, and permit a frontal view alone. Neither model documents a tag for an ordinary image, so call it “Reference image 1” everywhere. Review says that Poyo.ai gives no count and that links are unchecked. On O1 it adds that Kling asks for a second view. On O3 text it says that Siluet infers elements work without an ordinary image, that Poyo.ai calls the model “Prompt-only”, and that it could ignore them and still charge. There one “Elements” group holds the rules, that caveat, the elements and Add element. Review still calls the request “Text to image”. If Poyo.ai rejects that request without a task, hold elements on O3 text. Run again reads the job’s stored view counts, never the prompt, to say that elements must be attached again.
 
 **Price and Save.** Elements add no documented charge. O1 stays 3.5 credits and O3 3.5, or 7 at 4K. Several images stay unknown. A missing or stale feed makes any total unknown under the [ordinary rules](decisions.md#credit-estimates). Keep each key’s Save terms. Store ordered view counts. No new layout. A changed pin withdraws elements alone.
 
 | Slice, one PR each | [Tier](decisions.md#testing-by-contract-family) and proof | Client bytes | Count |
 | --- | --- | ---: | ---: |
 | 1. O1 and O3 edits | 1, plus 4 for the new shape: mixed upload, replay, regrouped views, the control in a browser | +1,337 on `49b8563a7` | −2 C |
-| 2. O3 text | 4: elements alone, upload from a text operation, replay. A plain draft gains no `references` list. First watch Poyo.ai’s O3 model page and fal.ai’s O3 text schema, which no pin covers yet | +214 | −1 C |
+| 2. O3 text | 4: elements alone, upload from a text operation, replay. A plain draft gains no `references` list. `catalog:drift` watches Poyo.ai’s O3 model page and fal.ai’s O3 text schema | +1,054 on `5446aa567` | −1 C |
 
 ### Kling 3.0 Standard pair subjects on Poyo.ai
 

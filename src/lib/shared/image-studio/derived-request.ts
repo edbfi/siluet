@@ -80,8 +80,14 @@ export function fillTemplate(
 			return image_urls && { ...template, body: Object.assign({}, template.body, { image_urls }) };
 		}
 		case poyoImageUrl: {
-			const { image_urls: urls, reference_image_urls: guides } = template.body.input;
-			if (!urls) return template;
+			const {
+				image_urls: ordinary,
+				reference_image_urls: guides,
+				elements: named,
+			} = template.body.input;
+			// Elements alone still have views to fill.
+			if (!ordinary && !named) return template;
+			const urls = ordinary ?? [];
 			const image_urls = fill(urls, 0);
 			const reference_image_urls = guides && fill(guides, urls.length);
 			if (!image_urls || reference_image_urls === null) return null;
@@ -100,7 +106,7 @@ export function fillTemplate(
 					...template.body,
 					input: {
 						...template.body.input,
-						image_urls,
+						...(ordinary && { image_urls }),
 						...(reference_image_urls && { reference_image_urls }),
 						...elements,
 					},

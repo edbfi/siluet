@@ -42,10 +42,12 @@ let objectUrl = $state<string>();
 let failed = $state(false);
 let figure: HTMLElement;
 let file = $derived(reference?.kind === "file" ? reference.file : null);
+// A new element's slot has its tag before it has a view.
+let empty = $derived(!reference && name?.startsWith("@"));
 let label = $derived(
 	operation === "generate"
 		? "Sample preview"
-		: reference
+		: reference || empty
 			? (name ?? (urlOnly ? "Reference image" : `Reference image ${index + 1}`))
 			: "Source preview",
 );
@@ -54,7 +56,7 @@ let title = $derived(
 		? "Tide study"
 		: reference?.kind === "url"
 			? "Public URL"
-			: (file?.name ?? "No source selected"),
+			: (file?.name ?? (empty ? "No view chosen" : "No source selected")),
 );
 
 $effect(() => {

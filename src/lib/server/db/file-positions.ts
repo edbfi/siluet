@@ -1,10 +1,10 @@
 import { readSetSave, sameSetSave } from "../../shared/gallery/image-set";
 import {
+	elementLimits,
 	isKlingElementJob,
 	isKlingElementKey,
 	isKlingSet,
 	klingSeriesSave,
-	minElementViews,
 } from "../../shared/gallery/kling-image-set";
 import {
 	elementSources,
@@ -88,7 +88,7 @@ export function contractSources(
 				if (!save || save.count > 10 || !sameSetSave(save, klingSeriesSave(save.count)))
 					return undefined;
 			}
-			const roles = elementSources(references, stored.sources.elementViews, minElementViews(key));
+			const roles = elementSources(references, stored.sources.elementViews, ...elementLimits(key));
 			return roles && roles.references === stored.sources.references ? roles : undefined;
 		}
 		const sources = validSources(stored.sources);
@@ -98,13 +98,14 @@ export function contractSources(
 	}
 }
 
-/** Count local slots before copy sharing. Only a grouped edit or series can use the extended layout. */
+/** Count local slots before copy sharing. Only a request with grouped elements can use the extended layout. */
 export function validFilePositions(job: FileOperation, total: number, files: number) {
 	if (job.operation === "localized-mask-image-edit") return false;
 	if (!Number.isSafeInteger(total) || total < 1 || files > localReferenceLimit(job.provider))
 		return false;
 	if (!isKlingElementJob(job)) return total <= maxReferenceSlots;
-	if (total <= referenceCap) return true;
+	// O3 text uploads views alone, so its files always need their grouping.
+	if (total <= referenceCap && job.operation !== "text-to-image") return true;
 	const sources = contractSources(job.contract, total, job.operation);
 	return !!sources && "elementViews" in sources;
 }

@@ -118,7 +118,7 @@ test("the image composer's and Review's helpers never write to a row", () => {
 			...(row.key.operation === "image-translation" && {
 				options: { ...empty.options, target_language: "ja" },
 			}),
-			...(row.references && { references: links(row.references.min) }),
+			...(row.references?.max && { references: links(row.references.min) }),
 			...(row.guides && { guides: links(row.guides.min) }),
 		};
 		expect([row.key.model, validateDerivedDraft(row, draft).ok]).toEqual([row.key.model, true]);

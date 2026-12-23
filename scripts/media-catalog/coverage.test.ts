@@ -2351,7 +2351,7 @@ test.each(["series-elements-rest", "series-elements-catalog", "elements-rest"])(
 	},
 );
 
-test("Kling image elements leave only O3 text pending", () => {
+test("Kling image elements leave no key pending", () => {
 	const all = result.items.filter(
 		(item) => item.option === "elements" || item.option === "kling_elements",
 	);
@@ -2420,8 +2420,15 @@ test("Kling image elements leave only O3 text pending", () => {
 			"kling-o3-image",
 			"text-to-image",
 			"elements",
-			"pending",
-			"P3 · character and object elements",
+			"contract-covered",
+			"Kling Image 4.0 edit elements, sent with named views",
+		],
+		[
+			"kling-o3-image",
+			"text-to-image",
+			"elements",
+			"unknown",
+			"Poyo.ai does not document how many elements this model accepts",
 		],
 		[
 			"kling-o3-image-edit",
@@ -2535,13 +2542,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1489,
+		pending: 1488,
 		envelope: 277,
-		withoutPath: 792,
+		withoutPath: 793,
 		total: 2558,
 	});
-	expect(result.tagBlocking).toBe(652);
-	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 111, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(651);
+	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 110, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2652,8 +2659,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1495,
-		withoutPath: 792,
+		pending: 1494,
+		withoutPath: 793,
 		total: 2564,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -4416,9 +4423,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	// Gemini Omni clips leave two pending options.
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
-	// Kling O1 and O3 edits cover elements and leave their undocumented count unknown.
+	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3983 (Poyo.ai 2363, ToAPIs 1620); verified 388, contract-covered 1466, pending 1411, unsupported 0, unknown 718.",
+		"3984 (Poyo.ai 2364, ToAPIs 1620); verified 388, contract-covered 1467, pending 1410, unsupported 0, unknown 719.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

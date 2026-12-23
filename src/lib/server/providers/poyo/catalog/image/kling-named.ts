@@ -3,10 +3,21 @@ import { elementSources, parseReferenceUrl } from "../../../../../shared/image-s
 import { canonicalJson } from "../../../../../shared/media-catalog/canonical";
 import type { Body, ReviewedRule } from "../../../../../shared/media-catalog/schema";
 
-// Elements on Kling O1 and O3 edits. The manuals (kling-o1.md:33,193–219, kling-o3.md:34,87–93)
+// Elements on Kling O1 and O3. The manuals (kling-o1.md:33,193–219, kling-o3.md:34,87–93)
 // name a frontal view and optional others, and state no counts or file limits. The spec names the
 // source of each Siluet limit. Every pin here binds requests with elements alone.
 const fal = "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/kling-image";
+const o3 = {
+	catalog: "26cc8c186945c63718b5f9920dcb66caf693027fcb69d45c317d0bba5a5ce8b4",
+	rest: "09be1f794c0bc319d6cb20d10c4efeef1a647763989729f138e898819b946343",
+	basis: "3ad367d62f1360f17e698e147babb29ffac63fafe144d34123b2b79c71b826dd",
+	spec: "/api-manual/image-series/kling-o3.json",
+	document: "d1d35020bf9e8573a477ca2b5067f96570676bfe50b250c5e67fd2ce75e4fff1",
+};
+const o3Manual = {
+	"https://docs.poyo.ai/api-manual/image-series/kling-o3.md":
+		"291dba58aba0677f5704cd322373af7f9f3641c483feea4ed6827442993132f4",
+};
 export const klingNamedEvidence = {
 	"kling-o1-image-edit": {
 		catalog: "b310747557e44f8df9a2953af9f32858abfad4f4ce31fc24d56abdcf7ac71b45",
@@ -25,16 +36,22 @@ export const klingNamedEvidence = {
 		},
 	},
 	"kling-o3-image-edit": {
-		catalog: "26cc8c186945c63718b5f9920dcb66caf693027fcb69d45c317d0bba5a5ce8b4",
-		rest: "09be1f794c0bc319d6cb20d10c4efeef1a647763989729f138e898819b946343",
-		basis: "3ad367d62f1360f17e698e147babb29ffac63fafe144d34123b2b79c71b826dd",
-		spec: "/api-manual/image-series/kling-o3.json",
-		document: "d1d35020bf9e8573a477ca2b5067f96570676bfe50b250c5e67fd2ce75e4fff1",
+		...o3,
 		pages: {
-			"https://docs.poyo.ai/api-manual/image-series/kling-o3.md":
-				"291dba58aba0677f5704cd322373af7f9f3641c483feea4ed6827442993132f4",
+			...o3Manual,
 			[`${fal}/o3/image-to-image`]:
 				"b6cea4c7406d0df3ef1bd0ab62ec4b44e91c38210c0638a674152d29555b245f",
+		},
+	},
+	// The manual calls this model “Prompt-only” (24) and still lists elements (34).
+	"kling-o3-image": {
+		...o3,
+		pages: {
+			...o3Manual,
+			"https://poyo.ai/models/kling-o3-image/llms.txt":
+				"73eda60b86bc92c6904100f56151bd1d47790b5e8817f6a5a7f873afcab10bb5",
+			[`${fal}/o3/text-to-image`]:
+				"47c6ff4148af50e912ecb12a4c66c56069f54570531df9b2a40a34ab0088beba",
 		},
 	},
 } as const;
@@ -56,7 +73,7 @@ export const klingNamedRules = Object.entries(klingNamedEvidence).flatMap(([mode
 		(source): ReviewedRule => ({
 			id: `${model}-elements-${source}`,
 			model,
-			operations: ["reference-image-edit"],
+			operations: [model === "kling-o3-image" ? "text-to-image" : "reference-image-edit"],
 			source,
 			schemaSha256: pins[source],
 			field: "elements",
@@ -64,8 +81,10 @@ export const klingNamedRules = Object.entries(klingNamedEvidence).flatMap(([mode
 			quote: "Recommended fields are `frontal_image_url` and optional `reference_image_urls`.",
 			check(value, body) {
 				const { image_urls } = body as Body;
-				if (!Array.isArray(image_urls) || !Array.isArray(value)) return "needs a reference image";
-				const urls: unknown[] = [...image_urls];
+				const text = model === "kling-o3-image";
+				if (!text && !Array.isArray(image_urls)) return "needs a reference image";
+				if (!Array.isArray(value)) return "invalid elements";
+				const urls: unknown[] = Array.isArray(image_urls) ? [...image_urls] : [];
 				const views: number[] = [];
 				for (const item of value) {
 					if (
@@ -80,7 +99,7 @@ export const klingNamedRules = Object.entries(klingNamedEvidence).flatMap(([mode
 					views.push(group.length);
 					urls.push(...group);
 				}
-				return elementSources(urls.length, views, 1) &&
+				return elementSources(urls.length, views, 1, text ? 0 : 1) &&
 					new Set(urls).size === urls.length &&
 					urls.every((url) => typeof url === "string" && parseReferenceUrl(url)?.url === url)
 					? null

@@ -696,3 +696,42 @@ test("Run again restores only the exact Seedance 2.5 web search tool on its text
 		expect(restored.message).toContain(optionsChanged);
 	}
 });
+
+test("Run again on Kling O3 text asks for files when the job sent elements, whatever its prompt", () => {
+	const saved = {
+		v: 1 as const,
+		provider: "poyo",
+		model: "kling-o3-image",
+		operation: "text-to-image",
+		options: { output_format: "png", resolution: "4K", size: "16:9", n: 1 },
+		text: {},
+	};
+	const plain = imagePrefill(saved, "Put @Element1 at dusk", "poyo");
+	expect(plain.message).toBe("");
+	expect(plain.composer.request).not.toHaveProperty("references");
+	expect(imagePrefill(saved, "A crane at dusk", "poyo", true).message).toBe(
+		"Attach the files or links again. Siluet doesn't keep them.",
+	);
+});
+
+test("Run again says so when the model no longer takes the elements a job sent", () => {
+	for (const [model, operation, attach] of [
+		["kling-o3-image", "text-to-image", ""],
+		["kling-o3-image-edit", "reference-image-edit", "Attach the files or links again."],
+	]) {
+		const saved = { v: 1 as const, provider: "poyo", model, operation, options: {}, text: {} };
+		const row = queueRows.find(sameModel(saved)) as { references?: object };
+		const { references } = row;
+		if (!references) throw new Error("Missing references.");
+		// A changed source withdraws the offer and leaves the rest of the row.
+		row.references = attach ? { ...references, elements: undefined } : undefined;
+		try {
+			const { message } = imagePrefill(saved, "A crane at dusk", "poyo", true);
+			expect(message).toContain(attach);
+			expect(message).toEndWith("This model does not take elements now, so they are left out.");
+			expect(imagePrefill(saved, "A crane at dusk", "poyo").message).not.toContain("elements");
+		} finally {
+			row.references = references;
+		}
+	}
+});

@@ -272,7 +272,8 @@ export async function activityRows(
     AND ((visible.model='kling-4.0-image'
       AND visible.operation IN ('reference-image-edit','sequential-image-set'))
      OR (visible.model IN ('kling-o1-image-edit','kling-o3-image-edit')
-      AND visible.operation='reference-image-edit'))
+      AND visible.operation='reference-image-edit')
+     OR (visible.model='kling-o3-image' AND visible.operation='text-to-image'))
    WHERE visible.draft IS NULL OR visible.ordinal<=${limit}
    ORDER BY visible.started,visible.group_id,CASE WHEN visible.draft IS NOT NULL THEN visible.ordinal END,visible.slot,visible.attempt,visible.id`);
 		const drafts = items.filter((item) => item.draft && item.phase);

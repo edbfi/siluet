@@ -60,7 +60,7 @@ import {
 } from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import {
 	isKlingImageEdit,
-	isKlingNamedEdit,
+	isKlingNamed,
 	isKlingSet,
 	klingSetKey,
 } from "../../src/lib/shared/gallery/kling-image-set";
@@ -165,20 +165,22 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export const imagePromptEnvelope = 5000;
 
 /**
- * Whether O1 or O3 may offer elements: the class is qualified, and each source is still pinned at
- * the digest its review read. A changed pin leaves the plain edit as it was.
+ * Whether an O1 or O3 operation may offer elements: the class is qualified, and each source is
+ * still pinned at the digest its review read. A changed pin leaves the plain request as it was.
  */
 function klingNamedReady(row: DerivedRow, key: QueueKey) {
-	const pins = isKlingNamedEdit(key) ? namedEvidenceFor(row.model) : undefined;
+	const pins = isKlingNamed(key) ? namedEvidenceFor(row.model) : undefined;
 	return (
 		!!pins &&
 		imageVerifiedOperations.some(
 			({ key, classes }) => isKlingImageEdit(key) && classes.includes("elements"),
 		) &&
 		row.inputs.includes("elements") &&
-		row.references?.wire === "image_urls" &&
-		row.references.min === 1 &&
-		row.references.max === 10 &&
+		// O3 text sends elements alone. The edits send them beside 1–10 images.
+		(key.operation === "text-to-image" ||
+			(row.references?.wire === "image_urls" &&
+				row.references.min === 1 &&
+				row.references.max === 10)) &&
 		row.d4.d4 === "open-absent" &&
 		row.catalog === pins.catalog &&
 		row.rest === pins.rest &&
@@ -190,6 +192,15 @@ function klingNamedReady(row: DerivedRow, key: QueueKey) {
 		)
 	);
 }
+
+/** O3 text takes no ordinary image. */
+const elementsAlone = {
+	wire: "image_urls",
+	min: 0,
+	max: 0,
+	documentedMax: 0,
+	order: { caveat: true },
+} as const;
 
 const route = "POST /api/generate/submit";
 
@@ -1133,8 +1144,8 @@ function buildQueueRow(
 						file: klingReferenceFile,
 						...(elements && { elements: true as const }),
 					}
-				: sentReferences && klingNamedReady(row, key)
-					? { ...sentReferences, elements: "named" as const }
+				: klingNamedReady(row, key)
+					? { ...(sentReferences ?? elementsAlone), elements: "named" as const }
 					: sentReferences;
 	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
@@ -1395,11 +1406,13 @@ function buildQueueRow(
 			}),
 		...(slots && !happy && classes.includes(localFramesClass) && { localFrames: true as const }),
 	};
-	// Plain O1 and O3 edits keep their digest. A request with elements binds its evidence itself.
-	const hashed =
-		isKlingNamedEdit(key) && sentReferences
-			? { ...contract, references: sentReferences }
-			: contract;
+	// Plain O1 and O3 requests, edits and text, keep their digest. A request with elements binds its evidence itself.
+	const { references: _references, ...withoutReferences } = contract as typeof contract & {
+		references?: unknown;
+	};
+	const hashed = isKlingNamed(key)
+		? { ...withoutReferences, ...(sentReferences && { references: sentReferences }) }
+		: contract;
 	return {
 		...contract,
 		contract: sha256(
