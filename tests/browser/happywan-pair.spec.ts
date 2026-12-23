@@ -93,9 +93,9 @@ async function savedPair(archive: string, directory: string, id: string, digests
 				inputTags: [],
 				delivery: {
 					issuer: "shared-original",
-					version: 2,
+					version: 3,
 					kind: "video-and-last-frame",
-					rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
+					rowDigest: "be301e1dae3a67278dd3490acd4b8ddca2be4dcc16439acdac6468d57acb5535",
 					settings: {
 						duration: 5,
 						ratio: "16:9",

@@ -1,15 +1,16 @@
 import { expect, test } from "bun:test";
 import { coverage } from "./coverage";
 
-test("all fourteen M8 keys name an evidence hold and still block D11(A)", () => {
+test("all fifteen M8 keys name an evidence hold and still block D11(A)", () => {
 	const result = coverage();
 	const slice = "P3 · video extension";
 	const keys = result.items.filter((item) => item.slice === slice && !item.option);
-	expect(keys).toHaveLength(14);
-	expect(keys.filter(({ provider }) => provider === "toapis")).toHaveLength(10);
-	expect(
-		keys.find(({ provider, model }) => provider === "toapis" && model === "seedance-2-6")?.reason,
-	).toContain("adaptive output");
+	expect(keys).toHaveLength(15);
+	expect(keys.filter(({ provider }) => provider === "toapis")).toHaveLength(11);
+	for (const id of ["seedance-2-6", "seedance-2-6-flash"])
+		expect(
+			keys.find(({ provider, model }) => provider === "toapis" && model === id)?.reason,
+		).toContain("adaptive output");
 	const muse = keys.filter(({ model }) => model === "muse-video-2");
 	expect(muse.find(({ provider }) => provider === "poyo")?.reason).toContain(
 		"source video, price and Save",

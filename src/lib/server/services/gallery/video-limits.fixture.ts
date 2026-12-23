@@ -172,7 +172,7 @@ export function otherVideoLimits() {
 	test("a captured HappyWan file keeps its own frame and length limits", async () => {
 		await using f = await openDelivery();
 		const id = await completedHappyWan(f);
-		expect(sharedVersion((await imageJobStore(f.db).get(id))?.binding)).toBe(7);
+		expect(sharedVersion((await imageJobStore(f.db).get(id))?.binding)).toBe(8);
 		const shape = { ...happyWanClips.control, width: 2206, height: 946 };
 		const { original, saved } = await classified(f, id, await writeClip(f, shape), now);
 		expect(original).toMatchObject(verified);

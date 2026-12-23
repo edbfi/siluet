@@ -116,10 +116,10 @@ export function kling4MediaEvidenceProblem(row: VideoQueueRow, statusGuide?: str
 				record: "06cfdb60d7954e224b07278986f92b0fc7dee25ea7106f23ddccd2c2cf286894",
 			};
 	const expected = standard
-		? "10b595edd7c464665101db3e59eaf37f71b27af5267165a26bc4988e260006b9"
+		? "82f9b85e671a768fed6f6af8b1f3039dc1f6c98d6b18fa3accbb1c344e0d4668"
 		: frame
-			? "cfaa52a55e231003f575c433da21501e908a9c094b897a291eb6a789fe8dc546"
-			: "b363cece297579d331ac976642a4c50942361d8bc539b5caeb30d56d1f5be392";
+			? "64284740d520eba154e78978207c3351b1ac5beb453140481a59a41f4fec7edf"
+			: "ae86daa2d550e480a5bd984bfb93fc027cd1a7c82976fd270a881d90b0a62b6e";
 	if (
 		inventory.text.find((entry) => entry.model === model)?.accessed !== row.page?.accessed ||
 		frameEvidenceChanged(row, evidence, expected, statusGuide) ||

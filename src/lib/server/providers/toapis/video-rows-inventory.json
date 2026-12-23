@@ -299,6 +299,14 @@
 			"firstMissing": "request: settings and output limits await qualification"
 		},
 		{
+			"model": "seedance-2-6-flash",
+			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-6-flash/generation",
+			"accessed": "2026-12-23",
+			"sha256": "619bde75ef0404012e84e194c2f819573a65bc2f6db4a6d6286e186e84762430",
+			"disposition": "request",
+			"firstMissing": "request: settings and output limits await qualification"
+		},
+		{
 			"model": "seedance-2-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
 			"accessed": "2026-12-09",

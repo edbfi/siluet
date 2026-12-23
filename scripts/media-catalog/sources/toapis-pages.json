@@ -8,8 +8,8 @@
 			"note": "the model-key inventory endpoint (sources.keyList)"
 		},
 		"catalog": {
-			"accessed": "2026-12-19",
-			"sha256": "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
+			"accessed": "2026-12-23",
+			"sha256": "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111",
 			"note": "the public catalog (sources.snapshot)"
 		},
 		"index": {
@@ -21,8 +21,8 @@
 		"llms": {
 			"url": "https://docs.toapis.com/llms.txt",
 			"accessed": "2026-12-23",
-			"sha256": "9effaa86b8bb750160fdb4c9f90f8be7b32a13c948c50b792c20806d377df786",
-			"note": "The page list updates Muse Image 2 at line 71. Muse Video 2 is at line 140 and Seedance 2.6 at line 101. The new Gemini 4 and Gemini 3.1 Pro Chat pages fall outside the media catalog. There is still no seedance-2-fast-ext page."
+			"sha256": "e06b1b24c1ec6f8a165ef13b96d7036627adc3d560c8b329cf2172d45a1d8745",
+			"note": "Seedance 2.6 Flash at line 102 is the only new entry. Seedance 2.6 remains at line 101. There is still no seedance-2-fast-ext page."
 		}
 	}
 }

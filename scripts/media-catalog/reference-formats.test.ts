@@ -100,16 +100,19 @@ test("ToAPIs WebP slots follow operation and transport eligibility on their own 
 				["multimodal-reference-to-video", "image_urls"],
 			],
 		],
-		[
-			"seedance-2-6",
-			"videos/seedance-2-6",
-			[
-				["first-frame-to-video", "image_with_roles"],
-				["first-and-last-frame-to-video", "image_with_roles"],
-				["multimodal-reference-to-video", "image_with_roles"],
-				["video-edit", "image_with_roles"],
-			],
-		],
+		...["seedance-2-6", "seedance-2-6-flash"].map(
+			(id) =>
+				[
+					id,
+					`videos/${id}`,
+					[
+						["first-frame-to-video", "image_with_roles"],
+						["first-and-last-frame-to-video", "image_with_roles"],
+						["multimodal-reference-to-video", "image_with_roles"],
+						["video-edit", "image_with_roles"],
+					],
+				] as const,
+		),
 		[
 			"magi-2",
 			"videos/magi-2",

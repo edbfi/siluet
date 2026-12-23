@@ -19,7 +19,7 @@ import { referenceStatements } from "../derived-video/review/poyo/references";
 import { happyWanFraming } from "../derived-video/review/toapis/happywan";
 import type { ResolvedVideo } from "../derived-video/rows";
 import { generationSettings, inputCounts } from "./happywan-generation-v1";
-import { generationV7 } from "./happywan-generation-v7";
+import { generationV8 } from "./happywan-generation-v8";
 import { capture, MiB, qualifiedBudget } from "./original-delivery";
 import { currentSharedVersion } from "./shared-video-binding";
 
@@ -27,7 +27,7 @@ import { currentSharedVersion } from "./shared-video-binding";
 // those rows. Require the complete table even for an Adaptive request.
 const dimensionsDigest = "a0a5c3de242561ed1f20efae4da048ecbcae546460d504b7b2f29bf0fd9ef75c";
 
-const { rows, delivery, providerEvidence, primeReferences } = generationV7;
+const { rows, delivery, providerEvidence, primeReferences } = generationV8;
 const { preview } = delivery;
 
 function compatiblePreview() {
@@ -115,7 +115,7 @@ export function sharedVideoReview(resolved: ResolvedVideo, issue = true) {
 	if (poyo) {
 		if (
 			route !== "POST /api/generate/submit" ||
-			videoQueueRevision !== generationV7.poyoRevision ||
+			videoQueueRevision !== generationV8.poyoRevision ||
 			poyoVideoSubmitUrl !== evidence.submit ||
 			new URL(poyoVideoSubmitUrl).origin !== evidence.origin ||
 			happyWanManual.sha256 !== evidence.guide ||

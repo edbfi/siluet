@@ -11,6 +11,7 @@ import { generationV3 } from "./happywan-generation-v3";
 import { generationV4 } from "./happywan-generation-v4";
 import { generationV5 } from "./happywan-generation-v5";
 import { generationV7 } from "./happywan-generation-v7";
+import { generationV8 } from "./happywan-generation-v8";
 import {
 	matchesSeedanceGeneration,
 	seedanceEnvelope,
@@ -194,6 +195,7 @@ const readers = {
 		5: { "single-video": generationV5, set: null, layer: null },
 		6: { "single-video": seedanceEnvelope, set: null, layer: null },
 		7: { "single-video": generationV7, set: null, layer: null },
+		8: { "single-video": generationV8, set: null, layer: null },
 	},
 } as const;
 

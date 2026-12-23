@@ -29,7 +29,7 @@ export const museImagePage: ToapisPage = {
 // models.md:169 lists this exact ID. image-status.md:5,317–404,431–468,514–530
 // covers polling, results, errors and billing. Recheck both before changing a pin.
 export const museImage2Evidence = {
-	catalog: "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
+	catalog: "d8d9ce3063377198778c00a60863c0fea6dbfc43d367d4f94ade7b33f7193111",
 	imageStatus: "6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f",
 } as const;
 

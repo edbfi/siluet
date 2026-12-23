@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { standardProfile } from "../../../../shared/gallery/limits";
 import { happyWanPairKey } from "../../../../shared/video-studio/happywan-pair";
 import { generationV5 } from "../contracts/happywan-generation-v5";
-import { happyWanPairProfile } from "../contracts/happywan-pair-v2";
+import { happyWanPairProfile } from "../contracts/happywan-pair-v3";
 import { originalWording, sharedVideoReview } from "../contracts/shared-video-review";
 import type { DerivedVideoRequest } from "./request";
 import type { DerivedVideoWording } from "./review/common";
@@ -25,7 +25,7 @@ export function resolveHappyWanPair(live: DerivedVideoRequest, rows: DerivedVide
 	const base = sharedVideoReview(single);
 	if (
 		!base ||
-		// The pair takes its limits from v5. Close it if the current single video moves away.
+		// Pair v3 inherits v2’s frozen v5 limits. Close it if the current single video moves away.
 		!isDeepStrictEqual(base.delivery, generationV5.delivery) ||
 		!("return_last_frame" in single.body) ||
 		single.body.return_last_frame !== false

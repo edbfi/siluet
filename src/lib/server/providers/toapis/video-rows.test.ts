@@ -78,7 +78,7 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		"output-count": 1,
 		redirected: 2,
 		availability: 4,
-		request: 3,
+		request: 4,
 		unsupported: 1,
 		"exact-global-contract": 4,
 		covered: 30,
