@@ -22,7 +22,7 @@ import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { observedSeedancePair } from "../../providers/toapis/video/pair-result";
 import { pairCaptures, seedancePairCaptures } from "../gallery/pair-capture";
-import { seedanceTerminalCleanup } from "../gallery/pair-retirement";
+import { seedanceCleanup } from "../gallery/pair-retirement";
 import { inspectPairFile, seedancePairVerification } from "../gallery/pair-verification";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
@@ -68,6 +68,7 @@ export function seedancePairHandoffs(
 		clear,
 		committed,
 		captureStart,
+		capturedWindow,
 		available,
 		bind,
 		dropCaptured,
@@ -127,7 +128,14 @@ export function seedancePairHandoffs(
 			);
 		},
 		capture: seedancePairCaptures(installation, enabled, now, ready, captureStart),
-		retirements: () => seedanceTerminalCleanup(installation, enabled, dropCaptured),
+		retirements: () => seedanceCleanup(installation, enabled, dropCaptured),
+		retryRetirements: () =>
+			seedanceCleanup(installation, enabled, dropCaptured, {
+				now,
+				available,
+				bind,
+				capturedWindow,
+			}),
 		verification(slots: Parameters<typeof seedancePairVerification>[3]) {
 			const { pending, finish } = seedancePairVerification(
 				installation,
@@ -172,6 +180,7 @@ export function pairHandoffs(
 	const {
 		captureStart,
 		dropCaptured: _,
+		capturedWindow: _window,
 		reconcileCandidate: _reconcile,
 		retryLink: _retry,
 		...tracker
@@ -290,6 +299,27 @@ function handoffs(
 		}
 		entry.cancel?.();
 		entry.cancel = schedule(async () => arm(entry), delay);
+	}
+	// Inspect the exact private capture without advancing the clock or consuming a link.
+	function capturedWindow(
+		job: ImageJob,
+		position: 1 | 2,
+		revision: string,
+		generation: number,
+		cause: PairSlot["cause"],
+	) {
+		const entry = pending.get(job.id);
+		const source = entry?.urls.get(position);
+		const captured = source?.captured;
+		if (
+			entry &&
+			source &&
+			captured?.revision === revision &&
+			captured.generation === generation &&
+			captured.cause === cause &&
+			isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
+		)
+			return { latest: entry.latest, cutoff: source.cutoff };
 	}
 	function current(entry: Pending, position: 1 | 2, time: number) {
 		if (!Number.isSafeInteger(time) || time < entry.latest || pending.get(entry.job.id) !== entry)
@@ -534,6 +564,7 @@ function handoffs(
 			entry.urls.delete(position);
 			arm(entry);
 		},
+		capturedWindow,
 		available(
 			job: ImageJob,
 			position: 1 | 2,
@@ -550,17 +581,10 @@ function handoffs(
 			if (row?.revision === revision && row.generation === generation && row.cause === cause)
 				return time >= (eligible.get(job.id) ?? 0);
 			const entry = pending.get(job.id);
-			const source = entry?.urls.get(position);
-			if (!entry || !source) return false;
-			if (access.family === "seedance" && (due === undefined || due >= source.cutoff)) return false;
-			const captured = source.captured;
-			return (
-				captured?.revision === revision &&
-				captured.generation === generation &&
-				captured.cause === cause &&
-				isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job)) &&
-				current(entry, position, time)
-			);
+			const window = capturedWindow(job, position, revision, generation, cause);
+			if (!entry || !window) return false;
+			if (access.family === "seedance" && (due === undefined || due >= window.cutoff)) return false;
+			return current(entry, position, time);
 		},
 		bind(
 			id: string,

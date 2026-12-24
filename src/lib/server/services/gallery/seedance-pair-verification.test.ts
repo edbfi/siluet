@@ -212,6 +212,129 @@ async function pendingReplacement(
 	return { ...state, writer, row, read };
 }
 
+test.each(models)(
+	"%s releases a timed replacement at its original due time after the clock catches up",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, prior, row, verify, read, charged, writer } = await pendingReplacement(
+			f,
+			undefined,
+			model,
+		);
+		await verify.finish(row, signal);
+		const due = h.clock() + 120_000;
+		const cleanup = h.tracker.retryRetirements();
+		const [item] = await cleanup.pending();
+		h.controls.time += 2_000;
+		const [wake] = h.timers.keys();
+		await wake();
+		h.controls.time--;
+		await expect(cleanup.finish(item, signal)).rejects.toThrow();
+		expect(await charged()).toEqual({ bytes, attempt: writer.token });
+		expect(await cleanup.pending()).toEqual([item]);
+		h.controls.time++;
+		await cleanup.finish(item, signal);
+		expect(await cleanup.pending()).toBeEmpty();
+		expect(await charged()).toBeUndefined();
+		expect(await read()).toMatchObject({ original: prior.revision, tries: 2, due, hold: null });
+		const [next] = await h.slots();
+		expect(next.rank).toBeGreaterThan(item.retirement.rank);
+		h.controls.time = due;
+		const retry = await h.take(
+			{ ...next, previousRevision: prior.revision },
+			h.tracker.claimReplacement,
+		);
+		expect(retry.tries).toBe(2);
+		expect(h.controls.posts).toBe(1);
+		expect(h.controls.reads).toHaveLength(1);
+	},
+);
+
+test("losing the prior before release keeps the damaged candidate and the cleanup charge", async () => {
+	await using f = await openDelivery();
+	const { h, prior, row, verify, read, charged, writer, body } = await pendingReplacement(f);
+	await verify.finish(row, signal);
+	const cleanup = h.tracker.retryRetirements();
+	const [item] = await cleanup.pending();
+	await fs.unlink(prior.path);
+	await cleanup.finish(item, signal);
+	expect(await read()).toMatchObject({
+		original: row.revision,
+		tries: 2,
+		hold: "failed",
+		due: null,
+		retirement: { kind: "promoted", revision: prior.revision },
+	});
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	expect(await fs.readFile(`${f.db.directory}/original-${row.revision}`)).toEqual(body);
+	expect(h.timers.size).toBe(0);
+	const terminal = h.tracker.retirements();
+	const [displaced] = await terminal.pending();
+	await terminal.finish(displaced, signal);
+	expect(await charged()).toBeUndefined();
+	expect(await h.slots()).toBeEmpty();
+});
+
+test("survivor loss during directory sync keeps the charge until both losses are confirmed", async () => {
+	await using f = await openDelivery();
+	const { h, row, verify, prior, read, charged, writer } = await pendingReplacement(f);
+	await verify.finish(row, signal);
+	const cleanup = h.tracker.retryRetirements();
+	const [item] = await cleanup.pending();
+	const open = fs.open;
+	{
+		using _sync = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+			if (path === f.db.directory) await fs.unlink(prior.path);
+			return open(path, ...args);
+		});
+		await expect(cleanup.finish(item, signal)).rejects.toThrow("Pair retirement changed");
+	}
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	expect(await cleanup.pending()).toEqual([item]);
+	expect(await Bun.file(`${f.db.directory}/original-${row.revision}`).exists()).toBeFalse();
+	await cleanup.finish(item, signal);
+	expect(await charged()).toBeUndefined();
+	expect(await read()).toMatchObject({
+		available: 0,
+		outcome: "unavailable",
+		hold: null,
+		due: null,
+		rank: null,
+		tries: 2,
+	});
+	expect(h.timers.size).toBe(0);
+});
+
+test("withdrawal during release settles locally without a second unlink or sync", async () => {
+	await using f = await openDelivery();
+	const { h, row, verify, prior, read, charged } = await pendingReplacement(f);
+	await verify.finish(row, signal);
+	const cleanup = h.tracker.retryRetirements();
+	const [item] = await cleanup.pending();
+	await f.db.use((db) =>
+		db.run(
+			sql`CREATE TRIGGER unlist AFTER DELETE ON gallery_staging BEGIN DELETE FROM provider_inventory; END`,
+		),
+	);
+	let syncs = 0;
+	const open = fs.open;
+	using _sync = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+		if (path === f.db.directory) syncs++;
+		return open(path, ...args);
+	});
+	await cleanup.finish(item, signal);
+	expect(syncs).toBe(1);
+	expect(await charged()).toBeUndefined();
+	expect(await read()).toMatchObject({
+		original: prior.revision,
+		tries: 2,
+		due: null,
+		hold: "failed",
+		rank: null,
+	});
+	expect(h.timers.size).toBe(0);
+});
+
 test.each(["persistent", "post-write"])(
 	"temporary key read failure (%s) keeps a verified replacement pending until local recheck",
 	async (mode) => {
