@@ -274,6 +274,7 @@ async function readPairWork(
 	const work = await validatePairMembers(tx, job, members, candidates, tombstones, sign);
 	// A stopped replacement can still own the cleanup charge even if the
 	// prior was lost. Only synced cleanup can retire that terminal rank.
+	// Require canonical details because json_remove drops only the first duplicate key.
 	if (
 		profile === "seedance" &&
 		work?.members.some(

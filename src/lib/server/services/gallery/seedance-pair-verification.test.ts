@@ -79,24 +79,24 @@ async function damaged(f: DeliveryFixture, model = models[0]) {
 	if (!rank) throw Error("No replacement rank");
 	const slot = { ...rank, previousRevision: prior.revision };
 	h.controls.time = slot.due;
-	return { ...setupPair, slot, prior, body, rank };
+	const charged = () =>
+		f.db.use((db) =>
+			db.get(sql`SELECT bytes,attempt FROM gallery_staging WHERE position=${slot.rank}`),
+		);
+	return { ...setupPair, slot, prior, body, rank, charged };
 }
 
 test.each(models)(
 	"%s inspects the damaged original before reserving a replacement",
 	async (model) => {
 		await using f = await openDelivery();
-		const { h, save, finish, slot, prior, body, rank } = await damaged(f, model);
+		const { h, save, finish, slot, prior, body, rank, charged } = await damaged(f, model);
 		const { claimReplacement } = h.tracker;
 		const sibling = slot.position === 1 ? 2 : 1;
 		await fs.rename(prior.path, `${prior.path}.old`);
 		await fs.writeFile(prior.path, body);
 		const writer = await h.take(slot, claimReplacement);
-		expect(
-			await f.db.use((db) =>
-				db.get(sql`SELECT bytes,attempt FROM gallery_staging WHERE position=${slot.rank}`),
-			),
-		).toEqual({ bytes, attempt: writer.token });
+		expect(await charged()).toEqual({ bytes, attempt: writer.token });
 		await save(sibling);
 		await finish(sibling);
 		expect((await states(f))[sibling - 1]).toMatchObject({ outcome: "saved" });
@@ -123,6 +123,56 @@ test.each(models)(
 		expect(h.controls.reads).toHaveLength(1);
 	},
 );
+
+test.each([
+	[undefined, "deferred", 2],
+	["close", "released", 1],
+	["disk", "held", 1],
+	["destination", "held", 2],
+] as const)(
+	"a replacement stopped without cleanup (%s) releases its charge",
+	async (reason, kind, tries) => {
+		await using f = await openDelivery();
+		const { h, slot, prior, charged } = await damaged(f);
+		const writer = await h.take(slot, h.tracker.claimReplacement);
+		writer.releaseWriter();
+		expect((await h.store.settlePairStaged(writer, h.clock, reason)).kind).toBe(kind);
+		const held = kind === "held";
+		const member = await f.db.use((db) =>
+			db.get(sql`SELECT tries,json_extract(details,'$.previousRevision') AS prior
+			FROM gallery_pair_member WHERE job_id=${h.row.id} AND position=${slot.position}`),
+		);
+		expect(member).toEqual({ tries, prior: held ? null : prior.revision });
+		expect((await charged()) ?? null).toEqual(held ? null : { bytes: 0, attempt: null });
+	},
+);
+
+test("ambiguous or ignored binding removal keeps the replacement charge", async () => {
+	await using f = await openDelivery();
+	const { h, slot, charged } = await damaged(f, models[1]);
+	const writer = await h.take(slot, h.tracker.claimReplacement);
+	writer.releaseWriter();
+	expect(await h.store.settlePairStaged(writer, h.clock, "disk", true)).toEqual({ kind: "held" });
+	const details = (value: ReturnType<typeof sql>) =>
+		f.db.use((db) => db.run(sql`UPDATE gallery_pair_member SET details=${value} WHERE position=1`));
+	await details(
+		sql`replace(details,'"previousRevision":','"previousRevision":"wrong","previousRevision":')`,
+	);
+	expect(await h.store.reconcilePairCleanup(writer)).toBeFalse();
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	await details(sql`json_remove(details,'$.previousRevision')`);
+	await f.db.use((db) =>
+		db.run(
+			sql`CREATE TRIGGER skip_binding BEFORE UPDATE OF details ON gallery_pair_member BEGIN SELECT RAISE(IGNORE); END`,
+		),
+	);
+	await expect(h.store.reconcilePairCleanup(writer)).rejects.toThrow(
+		"Pair cleanup binding was not released",
+	);
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	await f.db.use((db) => db.run(sql`DROP TRIGGER skip_binding`));
+	expect(await h.store.reconcilePairCleanup(writer)).toBeTrue();
+});
 
 test("a cancelled replacement cannot inspect a missing original until cleanup finishes", async () => {
 	await using f = await openDelivery();
@@ -155,7 +205,7 @@ test.each(["shortage", "expiry", "local loss"] as const)(
 	"a failed replacement keeps its exact charge until sync after %s",
 	async (stop) => {
 		await using f = await openDelivery();
-		const { h, slot, prior, body, save, finish } = await damaged(f, models[1]);
+		const { h, slot, prior, body, save, finish, charged } = await damaged(f, models[1]);
 		const writer = await h.take(slot, h.tracker.claimReplacement);
 		writer.releaseWriter();
 		expect(
@@ -177,37 +227,10 @@ test.each(["shortage", "expiry", "local loss"] as const)(
 			await fs.rm(prior.path);
 			await inspectPairFile(f.db, records, row);
 		}
-		const charged = () =>
-			f.db.use((db) =>
-				db.get(sql`SELECT bytes,attempt FROM gallery_staging WHERE position=${slot.rank}`),
-			);
 		expect(await charged()).toEqual({ bytes, attempt: writer.token });
 		await save(2);
 		await finish(2);
 		expect((await states(f))[1]).toMatchObject({ outcome: "saved" });
-		if (stop === "shortage") {
-			// SQLite would remove only the first key. Keep the charge on ambiguous input.
-			const details = (value: ReturnType<typeof sql>) =>
-				f.db.use((db) =>
-					db.run(sql`UPDATE gallery_pair_member SET details=${value} WHERE position=1`),
-				);
-			await details(
-				sql`replace(details,'"previousRevision":','"previousRevision":"wrong","previousRevision":')`,
-			);
-			expect(await h.store.reconcilePairCleanup(writer)).toBeFalse();
-			expect(await charged()).toEqual({ bytes, attempt: writer.token });
-			await details(sql`json_remove(details,'$.previousRevision')`);
-			await f.db.use((db) =>
-				db.run(
-					sql`CREATE TRIGGER skip_binding BEFORE UPDATE OF details ON gallery_pair_member BEGIN SELECT RAISE(IGNORE); END`,
-				),
-			);
-			await expect(h.store.reconcilePairCleanup(writer)).rejects.toThrow(
-				"Pair cleanup binding was not released",
-			);
-			expect(await charged()).toEqual({ bytes, attempt: writer.token });
-			await f.db.use((db) => db.run(sql`DROP TRIGGER skip_binding`));
-		}
 		h.controls.enabled = false;
 		expect(await h.store.reconcilePairCleanup(writer)).toBeTrue();
 		expect(await h.store.reconcilePairCleanup(writer)).toBeFalse();
