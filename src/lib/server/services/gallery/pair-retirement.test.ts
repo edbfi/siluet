@@ -638,6 +638,28 @@ test("joint removal during survivor inspection retires the candidate and suppres
 	await h.jobs.close();
 });
 
+test.each(["missing", "restored"])(
+	"an attachment leaves the held frame unchanged when its file is %s",
+	async (kind) => {
+		await using f = await openDelivery();
+		const { h, prior } = await retiredFrame(f);
+		try {
+			const gallery = offlineGallery(f, h);
+			const ref = { position: 2, revision: prior.revision } as const;
+			const before = await originalStorage(f.db).list(h.id);
+			const bytes = await readFile(prior.path);
+			await fs.rename(prior.path, `${prior.path}.old`);
+			if (kind === "restored") await writeFile(prior.path, bytes);
+			const response = await gallery.downloadCapture(h.id, ref, new AbortController().signal);
+			if (!response) throw Error("Missing attachment");
+			await expect(response.arrayBuffer()).rejects.toThrow("Saved file unavailable.");
+			expect(await originalStorage(f.db).list(h.id)).toEqual(before);
+		} finally {
+			await h.jobs.close();
+		}
+	},
+);
+
 test.each(["live", "restart"])(
 	"a missing survivor defers terminal cleanup without blocking the clip (%s)",
 	async (mode) => {

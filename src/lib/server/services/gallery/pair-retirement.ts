@@ -160,10 +160,7 @@ export async function retireTerminalPair(
 	const closing = isRuntimeInstallation(installation)
 		? runtimeEntry(installation).closing.signal
 		: undefined;
-	const stop =
-		signal && closing
-			? AbortSignal.any([signal, closing])
-			: (signal ?? closing ?? new AbortController().signal);
+	const stop = AbortSignal.any([signal, closing].filter((s) => s !== undefined));
 	const live = () => !stop.aborted && enabled();
 	const row = structuredClone(expected);
 	if (!live() || row.retirement.candidate) throw Error("Pair cleanup stopped");
