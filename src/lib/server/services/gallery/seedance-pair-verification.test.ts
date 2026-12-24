@@ -494,7 +494,7 @@ test("a competing verifier cannot lose the rejected frame's timed retry or relea
 	expect(await h.tracker.retirements().pending()).toBeEmpty();
 	expect(await charged()).toEqual({ bytes, attempt: writer.token });
 	const unlink = mock(async () => {});
-	await discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink);
+	await discardSeedanceCapture(f.db, h.row.id, "0123456789abcdef0123456789abcdef", unlink);
 	expect(unlink).toHaveBeenCalledTimes(1);
 });
 
