@@ -1,5 +1,4 @@
 import { sql } from "drizzle-orm";
-import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
 import { isSharedOriginal } from "../services/queue/review-signature";
 import type { OriginalRow } from "./gallery-original";
 import type { ImageJob } from "./image-job-store";
@@ -10,6 +9,7 @@ import {
 	pairJobs,
 	pairMembers,
 	validatePairMembers,
+	validPairWork,
 } from "./pair-completion";
 import type { Retirement } from "./pair-retirement";
 import { availableReviewSignerIn } from "./review-signature";
@@ -95,7 +95,11 @@ async function ownership(db: Reader, ids: readonly string[], originals: Original
 }
 
 // Read under one installation.use. No transfer or retry authority.
-export async function settledPairBatch(
+// Jobs and ordinary cleanup keep their HappyWan-only reader.
+export const settledPairBatch = readPairBatch.bind(null, "happywan");
+
+async function readPairBatch(
+	profile: "happywan" | "seedance",
 	db: Reader,
 	ids: readonly string[],
 	now: number,
@@ -114,7 +118,7 @@ export async function settledPairBatch(
 			job.task_id &&
 			job.submission_recorded_at !== null &&
 			now >= job.submission_recorded_at &&
-			validPairClaim(job, sign),
+			validPairWork(job, sign, profile),
 	);
 	if (!jobs.length) return result;
 	const targets = jobs.map((job) => job.id);
@@ -152,8 +156,13 @@ export async function pairTileIds(db: Reader) {
 	return rows.map(({ job_id }) => job_id);
 }
 
-export async function pairTileBatch(db: Reader, ids: readonly string[], enabled: () => boolean) {
+export async function pairTileBatch(
+	db: Reader,
+	ids: readonly string[],
+	enabled: () => boolean,
+	profile: "happywan" | "seedance",
+) {
 	if (!enabled()) return null;
-	const result = await settledPairBatch(db, ids, Number.MAX_SAFE_INTEGER);
+	const result = await readPairBatch(profile, db, ids, Number.MAX_SAFE_INTEGER);
 	return enabled() ? result : null;
 }
