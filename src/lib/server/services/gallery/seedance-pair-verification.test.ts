@@ -251,7 +251,7 @@ test("a hard link blocks verification until the prior is restored as a separate 
 	const { prior, body, row, verify, read } = await pendingFrame(f);
 	await fs.unlink(prior.path);
 	await fs.link(`${f.db.directory}/original-${row.revision}`, prior.path);
-	await expect(verify.finish(row, signal)).rejects.toThrow();
+	await expect(verify.finish(row, signal)).rejects.toThrow("Pair file changed");
 	expect(await verify.pending()).toEqual([row]);
 
 	const copy = `${prior.path}.new`;
