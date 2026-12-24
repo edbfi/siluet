@@ -172,7 +172,8 @@ async function pairClaims(
 		WHERE instr(details,'retirement') OR instr(details,'previousRevision') OR instr(details,'\\u')`)) {
 		const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
 		if (!work && mode === "seedance-discard") {
-			// A damaged prior can still own a cleanup rank after local file loss.
+			// firstPairWork only reads HappyWan pairs. A Seedance replacement
+			// reserves its damaged original while waiting, writing or cleaning up.
 			const pair = await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
 			const prior = pair?.members.find((m) => m.position === position);
 			if (
