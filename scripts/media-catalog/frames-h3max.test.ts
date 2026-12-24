@@ -129,11 +129,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Seedance 2.5 Flash text offers Auto at both tiers (62d48f42… before).
 		// Seedance 2 Fast and Mini text offer it too (8fd18882… before).
 		// Seedance 2 Standard text adds both tiers under its own G14c digest (39430179… before).
+		// Both FLUX 3.1 text rows add Auto at 720p (a86277bf… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("a86277bfdf767ca43665f1f96c44c585bdd4abf3ff4db61b643bb871e66e9b9d");
+		).toBe("1780d87b8d7d71715f15ddb2a0ee4f2aebd9c64a4f2791deeda7f5fda867c94b");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {
