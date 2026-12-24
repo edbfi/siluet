@@ -1,4 +1,4 @@
-import { readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { clientBudgetBytes } from "../../scripts/bundle-budget";
 import { deriveRows } from "../../scripts/media-catalog/derive";
@@ -13,7 +13,9 @@ import {
 } from "../../src/lib/shared/media-catalog/video-queue";
 import {
 	candidateFor,
+	flux3AutoFixture,
 	measureAuto,
+	measureFluxAuto,
 	standardFixedFixture,
 } from "../fixtures/video/text-frame-candidate";
 import { textFrameKey, textFrameModels } from "../fixtures/video/text-frame-cases";
@@ -51,12 +53,12 @@ const [archived, extracted] = await Promise.all([archive.exited, extract.exited]
 if (archived || extracted) throw new Error("Cannot extract qualification checkout.");
 
 await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
-// Use the checked-in application for Auto. Only the historical pass replaces
-// Standard's row, keeping the real calibrations and both sets of Save permissions.
+// Standard Auto uses the checked-in application. The other passes replace just one row.
 const server = join(root, "src/lib/server/providers/poyo/video-queue.json");
 const browser = join(root, "src/lib/shared/media-catalog/poyo-video-queue.json");
 const projection: VideoProjection<VideoQueueRow> = JSON.parse(await readFile(server, "utf8"));
-const row = standardFixedFixture();
+const flux = measureFluxAuto ? flux3AutoFixture() : undefined;
+const row = flux?.row ?? standardFixedFixture();
 const matches = projection.rows.filter(({ key }) => sameQueueKey(key, row.key));
 if (
 	matches.length !== 1 ||
@@ -64,15 +66,29 @@ if (
 	renderVideoComposerProjection(projection) !== (await readFile(browser, "utf8"))
 )
 	throw Error("Unexpected G14c production projection.");
-if (!measureAuto) {
-	const fixed = {
+if (!measureAuto || flux) {
+	const fixture = {
 		...projection,
 		rows: projection.rows.map((original) => (original === matches[0] ? row : original)),
 	};
-	await writeFile(server, `${canonicalJson(fixed)}\n`);
-	await writeFile(browser, renderVideoComposerProjection(fixed));
+	await writeFile(server, `${canonicalJson(fixture)}\n`);
+	await writeFile(browser, renderVideoComposerProjection(fixture));
 }
-console.log(`G14c build uses ${measureAuto ? "production" : "historical fixed"} projections.`);
+if (flux) {
+	// The disposable checkout may save the four fixed exceptions under the new
+	// digest. Deriving again would replace its projections with the shipped row.
+	await appendFile(
+		join(root, "src/lib/server/providers/poyo/text-frame-calibrations.ts"),
+		`
+const fixtureIssuer: TextFrameIssuer = ${JSON.stringify(flux.issuer)};
+g14cTextFrameIssuers.push(fixtureIssuer);
+(textFrameIssuers as TextFrameIssuer[]).push(fixtureIssuer);
+`,
+	);
+}
+console.log(
+	`G14c build uses ${flux ? "FLUX 3 Auto fixture" : measureAuto ? "production" : "historical fixed"} projections.`,
+);
 for (const args of [
 	["run", "--bun", "prepare"],
 	["run", "--bun", "build"],

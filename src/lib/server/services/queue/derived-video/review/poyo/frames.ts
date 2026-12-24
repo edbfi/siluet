@@ -26,6 +26,7 @@ import {
 	klingTurboFrameNote,
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
 import { c2TextBounds, flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
+import { flux3TextBounds } from "../../../../../providers/poyo/catalog/frames/flux3-text";
 import { isFlux31Text } from "../../../../../providers/poyo/catalog/frames/flux31-text";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import {
@@ -60,6 +61,8 @@ export function inputVerdict(
 	if (offeredAuto) {
 		if (sameQueueKey(row.key, c2Key))
 			return cellVerdict(row.key.model, cell, { bounds: c2TextBounds }, row.key.operation);
+		if (textFrameModel(row.key) === "flux-3/text-to-video")
+			return cellVerdict(row.key.model, cell, { bounds: flux3TextBounds }, row.key.operation);
 		if (textFrameModel(row.key) === "seedance-2")
 			return cellVerdict(row.key.model, cell, { bounds: standardTextBounds }, row.key.operation);
 	}
@@ -297,6 +300,12 @@ export function documentedFrame(
 				);
 			details.push(...statedFrameDetails(verdict.frame, basis.sources));
 			if (isSeedance26Text(row.key)) details.push("Poyo.ai may return a different size.");
+		} else if (basis.kind === "bound" && textFrameModel(row.key) === "flux-3/text-to-video") {
+			details.push(
+				"Poyo.ai does not explain Auto.",
+				`Siluet assumes 720p means HD and the prompt selects one of eight sizes listed by Black Forest Labs, up to ${count(basis.edge)} px per edge and ${count(basis.area)} pixels in total.`,
+				"Actual dimensions may differ.",
+			);
 		} else if (basis.kind === "bound" && isFlux31Text(row.key)) {
 			details.push(
 				"Poyo.ai says the model chooses the aspect ratio.",

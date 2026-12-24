@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+	flux3TextBounds,
+	flux3TextSources,
+	flux3TextSpec,
+} from "../../src/lib/server/providers/poyo/catalog/frames/flux3-text";
+import {
 	klingElementEvidence,
 	klingSchema as klingImageSchema,
 	klingSeriesInference,
@@ -60,6 +65,7 @@ import { g14cTextFrameIssuers } from "../../src/lib/server/providers/poyo/text-f
 import { textFrameEvidence } from "../../src/lib/server/providers/poyo/text-frame-evidence";
 import {
 	historicalSeedanceAllowances,
+	isTextFrameModel,
 	matchesTextFrameIssuer,
 	seedance2TextSources,
 	standardAutoDigest,
@@ -172,7 +178,7 @@ import {
 	localizedMediaProbe,
 	maskManualBinds,
 } from "./providers/poyo/references";
-import { guidePages } from "./providers/poyo/row-sources";
+import { guidePages, pinned } from "./providers/poyo/row-sources";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-51e1b35.json";
@@ -913,9 +919,9 @@ export function queueRow(
 	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
 		return "reference guide needs review";
 	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
-	// Only the separately measured expansion may use Standard's text Auto bounds.
+	// Keep Auto bounds out of fixed G14c rows and their unqualified fallbacks.
 	const bounds = records?.bounds;
-	if (row.model === "seedance-2" && operation === "text-to-video")
+	if (operation === "text-to-video" && isTextFrameModel(row.model))
 		records = { ...records, bounds: [] };
 	if (model && textFrameIssuers.some((issuer) => issuer.model === model)) {
 		const issued = (digest: string) =>
@@ -1043,7 +1049,7 @@ export function textFrameCandidate(row: DerivedRow, records?: FrameRecords) {
 	return buildTextFrameCandidate(
 		row,
 		model,
-		model === "seedance-2" ? { ...records, bounds: [] } : records,
+		{ ...records, bounds: [] },
 		videoQualifiedClasses(),
 		true,
 		guidePages,
@@ -1055,20 +1061,43 @@ export function standardAutoCandidate(
 	row: DerivedRow,
 	pages: readonly GuidePage[] = guidePages,
 	bounds: readonly FrameBound[] = standardTextBounds,
+	options: Pick<QueueRowOptions, "records" | "classes" | "largest"> = {},
+) {
+	return buildAutoCandidate(row, "seedance-2", pages, bounds, options);
+}
+
+/** Offline qualification only. No entry in the production issuers or projections. */
+export function flux3AutoCandidate(
+	row: DerivedRow,
+	pages: readonly GuidePage[] = guidePages,
+	bounds: readonly FrameBound[] = flux3TextBounds,
+	manifest = pinned.manifest,
+) {
+	if (row.spec !== "/api-manual/video-series/flux-3.json" || manifest?.[row.spec] !== flux3TextSpec)
+		return;
+	return buildAutoCandidate(row, "flux-3/text-to-video", pages, bounds, {});
+}
+
+function buildAutoCandidate(
+	row: DerivedRow,
+	model: TextFrameModel,
+	pages: readonly GuidePage[],
+	bounds: readonly FrameBound[],
 	{
 		records,
 		classes = videoQualifiedClasses(),
 		largest = true,
-	}: Pick<QueueRowOptions, "records" | "classes" | "largest"> = {},
+	}: Pick<QueueRowOptions, "records" | "classes" | "largest">,
 ) {
-	const { input, guides } = seedance2TextSources;
+	const standard = model === "seedance-2";
+	const { input, guides } = standard ? seedance2TextSources : flux3TextSources;
 	if (
-		row.model !== "seedance-2" ||
+		row.model !== model ||
 		row.route !== textFrameRoute ||
 		row.catalog !== input ||
 		row.rest !== input ||
 		!guidesMatch(guides, pages) ||
-		!isDeepStrictEqual(bounds, standardTextBounds)
+		!isDeepStrictEqual(bounds, standard ? standardTextBounds : flux3TextBounds)
 	)
 		return;
 	const { catalog, rest } = rowSchemas(row);
@@ -1079,7 +1108,7 @@ export function standardAutoCandidate(
 		return;
 	const candidate = buildTextFrameCandidate(
 		row,
-		"seedance-2",
+		model,
 		{ ...records, bounds },
 		classes,
 		largest,
@@ -1088,7 +1117,14 @@ export function standardAutoCandidate(
 	if (!candidate) return;
 	return {
 		...candidate,
-		contract: sha256(canonicalJson({ contract: candidate.contract, guides, bounds })),
+		contract: sha256(
+			canonicalJson({
+				contract: candidate.contract,
+				guides,
+				bounds,
+				...(!standard && { spec: flux3TextSpec }),
+			}),
+		),
 	};
 }
 

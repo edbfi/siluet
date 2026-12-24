@@ -3,6 +3,7 @@ import {
 	textFrameCalibrations,
 } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
 import type { TextFrameModel } from "../../src/lib/server/providers/poyo/text-frame-qualification";
+import { flux3AutoDigest } from "../../tests/fixtures/video/flux3-auto";
 import { calibrate, isolated, report } from "./measure-video-save";
 
 export type Scenario = keyof ReturnType<typeof textFrameBudgets>;
@@ -46,6 +47,10 @@ export function textFrameMeasurementLimits(
 	const matching = textFrameCalibrations.find(
 		(entry) => entry.model === model && entry.digest === digest,
 	);
+	// Only the held FLUX 3 row lacks a calibration. D6 caps the raw verifier peak
+	// here. Admission must also fit 1.5 times the larger Linux peak within 128 MiB.
+	if (!matching && model === "flux-3/text-to-video" && digest === flux3AutoDigest)
+		return { calibrated: false, budgetBytes: scenario === "verifier" ? 128 * 1024 * 1024 : null };
 	if (!matching) throw new Error(`Missing G14c calibration for ${model} ${digest}.`);
 	return { calibrated: true, budgetBytes: textFrameBudgets(matching)[scenario] };
 }
@@ -74,6 +79,6 @@ export async function reportTextFrame(
 			...record,
 		})}`,
 	);
-	if (peakBytes > budgetBytes)
+	if (budgetBytes !== null && peakBytes > budgetBytes)
 		throw new Error(`${model} ${scenario} exceeded the ${budgetBytes}-byte ceiling.`);
 }
