@@ -34,8 +34,8 @@ test.each(models)(
 		expect(await happy.hasPending()).toBeFalse();
 		expect(await happy.finish(id, () => true, unlink)).toBe("quarantined");
 		expect(unlink).not.toHaveBeenCalled();
-		expect(await f.db.use((db) => stagingWriters(db, "seedance-export"))).toBeEmpty();
-		expect(await f.db.use((db) => stagingWriters(db, "export"))).toHaveLength(1);
+		expect(await f.db.use((db) => stagingWriters(db))).toBeEmpty();
+		expect(await f.db.use((db) => stagingWriters(db, "recovery"))).toHaveLength(1);
 		await f.reopenInstallation();
 		expect(await removal().pending()).toEqual([{ id }]);
 		expect(await removal().fence(id, slot.position, prior.revision, "retry", revoke)).toEqual(
@@ -103,7 +103,7 @@ test("a fenced Seedance writer discards only its unpublished link and stays char
 		),
 	).rejects.toThrow("Pair removal did not commit");
 	expect(unlink).not.toHaveBeenCalled();
-	const writers = () => f.db.use((db) => stagingWriters(db, "seedance-export"));
+	const writers = () => f.db.use((db) => stagingWriters(db));
 	expect(await writers()).toHaveLength(1);
 	enabled = true;
 	expect(await removal.finish(id, () => true, unlink)).toBe("complete");
