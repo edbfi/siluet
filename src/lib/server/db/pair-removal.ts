@@ -223,11 +223,11 @@ async function reconcileFence(db: StudioDatabase, id: string, proposal: Proposal
 
 type Steps = ReturnType<typeof removalWrites>;
 
-/** Only the running Seedance fixture can bind a cleanup to its own removal. */
 export type FinishRemoval = (
 	live: () => boolean,
 ) => Promise<"pending" | "complete" | "quarantined">;
 
+/** Only the running Seedance fixture can bind a cleanup to its own removal. */
 export function seedanceRemoval(installation: Installation) {
 	const entry = isRuntimeInstallation(installation) ? runtimeEntry(installation) : undefined;
 	if (entry) entry.seedanceTrackers = entry.seedanceTrackers ? "multiple" : "single";

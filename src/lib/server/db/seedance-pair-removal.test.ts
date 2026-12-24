@@ -4,7 +4,11 @@ import { type SQL, sql } from "drizzle-orm";
 import { openDelivery } from "../services/gallery/original-delivery.fixture";
 import { originalStorage } from "../services/gallery/original-storage";
 import { frame } from "../services/gallery/pair-verification.fixture";
-import { pendingReplacement, setup } from "../services/gallery/seedance-pair-verification.fixture";
+import {
+	clip,
+	pendingReplacement,
+	setup,
+} from "../services/gallery/seedance-pair-verification.fixture";
 import {
 	seedanceTaskContract,
 	validSeedancePairAgreement,
@@ -15,7 +19,12 @@ import { discardSeedanceCapture, originalName } from "./gallery-original";
 import { stagingWriters } from "./gallery-staging";
 import { deliveryIdentity } from "./job-delivery";
 import { pairRemoval } from "./pair-removal";
-import { completedRemoval, pendingReceipt, removalReservations } from "./pair-removal-receipt";
+import {
+	type Charge,
+	completedRemoval,
+	pendingReceipt,
+	removalReservations,
+} from "./pair-removal-receipt";
 import { providerStore } from "./provider-store";
 import { reviewSignerIn } from "./review-signature";
 import { bytes } from "./seedance-pair-staging.fixture";
@@ -281,9 +290,70 @@ test.each(models)("%s a simulated unlink cannot release a service removal", asyn
 	expect(discard).toHaveBeenCalledTimes(2);
 });
 
-test("service removal validates the selection, charges and receipt seal on every read", async () => {
+test.each(models)(
+	"%s removes a promoted frame and pending video with both charges",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, save, finish } = await setup(f, model);
+		const { id } = h.row;
+		await save(2, frame.subarray(0, -2));
+		await finish(2);
+		await save(1, clip.subarray(0, -1));
+		await finish(1);
+		const originals = await originalStorage(f.db).list(id);
+		for (const position of [2, 1] as const) {
+			const prior = originals.find((x) => x.position === position);
+			const slot = (await h.slots()).find((x) => x.position === position);
+			if (!prior || !slot) throw Error("Missing replacement slot or original");
+			h.controls.time = Math.max(h.controls.time, slot.due);
+			const writer = await h.take(
+				{ ...slot, previousRevision: prior.revision },
+				h.tracker.claimReplacement,
+			);
+			expect(
+				await h.tracker.capture(writer, {
+					resolve: async () => "93.184.216.34",
+					request: async () => new Response(position === 2 ? frame : clip),
+				}),
+			).toBe("saved");
+			if (position === 2) await finish(position);
+		}
+		const video = originals.find((x) => x.position === 1);
+		if (!video) throw Error("Missing original video");
+		const remove = (mode: "remove-both" | "retry") =>
+			h.tracker.removePair(id, 1, video.revision, mode, new AbortController().signal);
+		{
+			using _busy = spyOn(fs, "rm").mockRejectedValueOnce(Error("busy"));
+			expect(await remove("remove-both")).toBe("pending");
+		}
+		const receipt = await f.db.use((db) => pendingReceipt(db, id, "seedance-service"));
+		if (!receipt) throw Error("Missing service receipt");
+		const { files, charges } = receipt.intent;
+		expect(files.map((file) => file.role)).toEqual([
+			"primary",
+			"displaced",
+			"primary",
+			"candidate",
+		]);
+		expect(charges).toMatchObject([
+			{ kind: "retirement", position: 2, token: files[0].attempt },
+			{ kind: "candidate", position: 1, token: files[3].attempt },
+		]);
+		const reserved = () => f.db.use((db) => stagingWriters(db, "recovery"));
+		expect(await reserved()).toHaveLength(2);
+		expect(await remove("retry")).toBe("complete");
+		expect(await reserved()).toBeEmpty();
+		for (const file of files)
+			expect(
+				await Bun.file(`${f.db.directory}/${originalName(file.revision)}`).exists(),
+			).toBeFalse();
+	},
+);
+
+test.each(models)("%s validates the service receipt on every read", async (model) => {
 	await using f = await openDelivery();
-	const { h, prior, slot, row, charged } = await pendingReplacement(f);
+	const { h, prior, slot, row, charged, finish } = await pendingReplacement(f, undefined, model);
+	if (model === models[1]) await finish(slot.position);
 	const { id, expires_at } = h.row;
 	const remove = (mode: "remove-both" | "retry") =>
 		h.tracker.removePair(id, slot.position, prior.revision, mode, new AbortController().signal);
@@ -303,11 +373,41 @@ test("service removal validates the selection, charges and receipt seal on every
 	const signed = (pairRemoval: unknown, purpose = "seedance-service-removal-v1") =>
 		JSON.stringify({ pairRemoval, seal: sign(purpose, identity, expiry, pairRemoval) });
 	expect(signed(body)).toBe(valid.raw);
-	const [charge] = body.charges;
+	const [charge] = valid.intent.charges;
+	const { files } = valid.intent;
+	const images = files.filter((file) => file.position === 2);
+	const videos = files.filter((file) => file.position === 1);
+	const extra = files.find((file) => file.role !== "primary");
+	if (!extra) throw Error("Missing replacement");
+	const sibling = slot.position === 2 ? videos[0] : images[0];
+	const changeSibling = (changes: Partial<typeof sibling>) =>
+		files.map((file) => (file === sibling ? { ...file, ...changes } : file));
+	const stage = ({ position, token }: Charge) =>
+		f.db.use((db) =>
+			db.run(
+				sql`UPDATE gallery_staging SET media_position=${position}, attempt=${token} WHERE job_id=${id}`,
+			),
+		);
+	// Keep staging consistent so only the link between charge and file can reject the receipt.
+	for (const wrong of [
+		{ ...charge, token: sibling.attempt },
+		{ ...charge, position: sibling.position },
+	]) {
+		await stage(wrong);
+		await store(signed({ ...body, charges: [wrong] }));
+		expect(await pending()).toBeUndefined();
+	}
+	await stage(charge);
 	for (const raw of [
 		signed(body, "pair-removal-v1"),
 		signed({ ...body, removalId: "invalid" }),
-		signed({ ...body, files: [...body.files].reverse() }),
+		signed({ ...body, files: changeSibling({ generation: 2 }) }),
+		signed({ ...body, files: changeSibling({ available: 2 }) }),
+		signed({ ...body, files: [...videos, ...images] }),
+		signed({
+			...body,
+			files: slot.position === 2 ? [images[0], videos[0], extra] : [images[0], extra, videos[0]],
+		}),
 		signed({ ...body, selected: { position: slot.position, revision: row.revision } }),
 		signed({ ...body, charges: [{ ...charge, kind: "transfer" }] }),
 		signed({ ...body, charges: [{ ...charge, generation: 2 }] }),
