@@ -9,7 +9,7 @@ import {
 	heldSeedance2FixtureRow,
 	qualifiedSeedance2FixtureRow,
 } from "../../../../../tests/fixtures/video/seedance-2-queue";
-import { standardAutoFixture } from "../../../../../tests/fixtures/video/text-frame-candidate";
+import { standardFixedFixture } from "../../../../../tests/fixtures/video/text-frame-candidate";
 import {
 	catalogOnlyNote,
 	d4Acknowledgement,
@@ -28,7 +28,10 @@ import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
 import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
-import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
+import {
+	historicalSeedanceIssuers,
+	textFrameIssuers,
+} from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createJobTracking } from "../jobs/tracking";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
@@ -367,6 +370,163 @@ describe("Review, claim and replay", () => {
 		]);
 	});
 
+	test.each(["fixed", "expanded"])(
+		"G14c %s retains the 21:9 claim across a projection switch, but stales an unused approval",
+		async (version) => {
+			const model = "seedance-2";
+			const seen = calls();
+			now = Date.parse(bundledFeed.confirmedAt) + 1000;
+			const fixed = standardFixedFixture();
+			const expanded = rowOf(model);
+			const row = version === "fixed" ? fixed : expanded;
+			const next = version === "fixed" ? expanded : fixed;
+			const { queue } = await connected(seen, {
+				rows: withRow(model, () => row),
+				feeds: currentPricing,
+			});
+			const start = reviewed(model);
+			expect(start.draft.options).toEqual({
+				aspect_ratio: "1:1",
+				duration: 4,
+				generate_audio: false,
+				resolution: "1080p",
+			});
+			expect(row.d4.d4).toBe("open-absent");
+			const unused = await reviewOf(queue, model);
+			expect(unused.quote).toMatchObject({ status: "known", perRequest: "360" });
+			const draft = { ...start.draft, options: { ...start.draft.options, aspect_ratio: "21:9" } };
+			const review = await queue.review("owner", { ...start, draft });
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			const tap = { ...click(model, review.token, { accept: false }), draft };
+			const claim = await queue.submit("owner", tap);
+			if (!("jobId" in claim)) throw new Error(JSON.stringify(claim));
+			jobs?.close();
+			jobs = undefined;
+			await db.close();
+			db = await openInstallation(directory);
+			const reopened = await studio(seen, {
+				rows: withRow(model, () => next),
+				feeds: currentPricing,
+			});
+			expect(
+				await reopened.queue.submit("owner", click(model, unused.token, { accept: false })),
+			).toMatchObject({ error: "stale" });
+			await reopened.store.remove("poyo");
+			expect(await reopened.queue.submit("owner", tap)).toEqual(claim);
+			const [job] = await imageJobStore(db).list();
+			expect(job.id).toBe(claim.jobId);
+			expect(JSON.parse(job.contract ?? "{}")).toMatchObject({
+				rowDigest: row.contract,
+				frameCell: { resolution: "1080p", aspect_ratio: "21:9" },
+			});
+			expect(contractFrameAllowance(job)).toBe("seedance-2-1080p-21x9-v1");
+			expect(seen.posts).toBe(1);
+		},
+	);
+
+	test.each(["fixed", "expanded"])(
+		"G14c %s requires the measured row, both schemas and a complete issuer even for a fixed choice",
+		async (version) => {
+			const seen = calls();
+			const model = "seedance-2";
+			const row = version === "fixed" ? standardFixedFixture() : rowOf(model);
+			const issuer = textFrameIssuers.find((i) => i.digest === row.contract);
+			if (!issuer || !row.save) throw new Error("Missing Standard issuer or Save limit.");
+			const schemas = derivedVideoRows.schemas(row.key);
+			if (!row.cells || !schemas?.rest) throw new Error("Missing Standard text evidence.");
+			let current = row;
+			let pins = schemas;
+			const frameIssuers = [...textFrameIssuers];
+			const { queue } = await connected(seen, {
+				rows: { row: () => current, schemas: () => pins },
+				frameIssuers,
+			});
+			const live = reviewed(model);
+			const review = await reviewOf(queue, model);
+			const check = async () => {
+				expect(await queue.review("owner", live)).toEqual({ error: "invalid" });
+				expect(await queue.submit("owner", click(model, review.token))).toEqual({ error: "stale" });
+			};
+			for (const change of [
+				{ contract: version === "fixed" ? rowOf(model).contract : standardFixedFixture().contract },
+				{ fixed: { aspect_ratio: "auto" } },
+				{ save: { ...row.save, seconds: 14 } },
+				{
+					cells: {
+						...row.cells,
+						offered: row.cells.offered.filter((cell) => cell.aspect_ratio !== "21:9"),
+					},
+				},
+			]) {
+				current = { ...row, ...change };
+				await check();
+			}
+			current = row;
+			for (const source of ["catalog", "rest"] as const) {
+				const entry = schemas[source];
+				if (!entry) throw new Error(source);
+				for (const changed of [
+					{ ...entry, sha256: "0".repeat(64) },
+					{ ...entry, schema: { ...entry.schema, description: "changed" } },
+				]) {
+					pins = { ...schemas, [source]: changed };
+					await check();
+				}
+			}
+			pins = { ...schemas, rest: null };
+			await check();
+			pins = schemas;
+			frameIssuers.length = 0;
+			for (const bad of [
+				{ ...issuer, model: "flux-3/text-to-video" as const },
+				{ ...issuer, allowances: issuer.allowances.slice(1) },
+				{ ...issuer, legacy: true as const },
+			]) {
+				frameIssuers[0] = bad;
+				await check();
+			}
+			frameIssuers.length = 0;
+			await check();
+			expect(await imageJobStore(db).list()).toEqual([]);
+			expect(seen.posts).toBe(0);
+		},
+	);
+
+	test("G14c Auto rechecks evidence after pricing before signing or claiming", async () => {
+		const seen = calls();
+		const model = "seedance-2";
+		const row = rowOf(model);
+		const issuer = textFrameIssuers.find((i) => i.digest === row.contract);
+		if (!issuer) throw new Error("Missing Standard issuer.");
+		const frameIssuers = [issuer];
+		let withdraw = true;
+		const { queue } = await connected(seen, {
+			rows: withRow(model, () => row),
+			frameIssuers,
+			feeds: async () => {
+				if (withdraw) frameIssuers.length = 0;
+				return {};
+			},
+		});
+		const start = reviewed(model);
+		const draft = {
+			...start.draft,
+			options: { ...start.draft.options, resolution: "720p", aspect_ratio: "auto" },
+		};
+		const live = { ...start, draft };
+		expect(await queue.review("owner", live)).toEqual({ error: "invalid" });
+		frameIssuers.push(issuer);
+		withdraw = false;
+		const review = await queue.review("owner", live);
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		withdraw = true;
+		expect(await queue.submit("owner", { ...click(model, review.token), draft })).toEqual({
+			error: "stale",
+		});
+		expect(await imageJobStore(db).list()).toEqual([]);
+		expect(seen.posts).toBe(0);
+	});
+
 	test.each([
 		["480p", "80", "992 px per edge and 428,544 px"],
 		["720p", "160", "1,470 px per edge and 927,408 px"],
@@ -376,12 +536,11 @@ describe("Review, claim and replay", () => {
 			const model = "seedance-2";
 			now = Date.parse(bundledFeed.confirmedAt) + 1000;
 			const seen = calls();
-			const { row, issuer } = standardAutoFixture();
+			const row = rowOf(model);
 			let current: VideoQueueRow | undefined = row;
 			let priced = false;
 			const { queue, store } = await connected(seen, {
 				rows: withRow(model, () => current),
-				frameIssuers: [issuer],
 				feeds: async () => (priced ? currentPricing() : {}),
 			});
 			const start = reviewed(model);
@@ -410,7 +569,7 @@ describe("Review, claim and replay", () => {
 			);
 			expect(review.wording.framing).toContain("still charged");
 			const tap = { ...click(model, review.token, { accept: false }), draft };
-			current = rowOf(model);
+			current = standardFixedFixture();
 			expect(await queue.submit("owner", tap)).toEqual({ error: "stale" });
 			expect(seen.posts).toBe(0);
 			current = row;
@@ -422,6 +581,7 @@ describe("Review, claim and replay", () => {
 			const contract = JSON.parse(job.contract ?? "{}");
 			expect(contract.rowDigest).toBe(row.contract);
 			expect(contract.frameAllowance).toBeUndefined();
+			expect(contractFrameAllowance(job)).toBeUndefined();
 			await store.remove("poyo");
 			current = undefined;
 			expect(await queue.submit("owner", tap)).toEqual(claim);

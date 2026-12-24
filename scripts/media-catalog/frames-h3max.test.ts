@@ -128,11 +128,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// HappyWan Standard and Prime add six choices each (cd6fd230… before).
 		// Seedance 2.5 Flash text offers Auto at both tiers (62d48f42… before).
 		// Seedance 2 Fast and Mini text offer it too (8fd18882… before).
+		// Seedance 2 Standard text adds both tiers under its own G14c digest (39430179… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("39430179b49288143edcd2575757ee8c814a0d4b6635bef9646b12330e84e8eb");
+		).toBe("92ace75ba76b28d78b5a4d35478771b694f5c894f4af6aa539dd28f4a0a70b9e");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

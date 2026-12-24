@@ -19,5 +19,5 @@ const textBounds = (model: string): FrameBound[] =>
 	}));
 
 export const seedance2TextBounds: readonly FrameBound[] = seedance2AutoModels.flatMap(textBounds);
-// Keep Standard outside the published bounds until its G14c requalification.
+// Standard has a separately calibrated fixed fallback when Auto evidence is unavailable.
 export const standardTextBounds: readonly FrameBound[] = textBounds("seedance-2");

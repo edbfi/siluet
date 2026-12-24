@@ -27,7 +27,10 @@ import {
 	geminiOmniTextKey,
 } from "../../../shared/media-catalog/toapis-video-rows";
 import { isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
-import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
+import {
+	type VideoComposerRow,
+	videoComposerRows,
+} from "../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { offersCell } from "../../../shared/video-studio/cells";
 import {
@@ -44,6 +47,7 @@ import {
 	videoRatios,
 } from "../../../shared/video-studio/seedance";
 import { extensionDuration } from "../../../shared/video-studio/seedance-extension";
+import { textFrameModel } from "../../providers/poyo/text-frame-qualification";
 import {
 	extensionCountNote,
 	extensionEvidence,
@@ -227,17 +231,7 @@ export function videoPrefill(
 	const row = matched && lastFrame ? offerLastFrame(matched) : matched;
 	const hold = row && videoHoldMessage(row.key);
 	if (row && (hold === undefined || toapisVideoQueueRowFor(row.key))) {
-		const request = createDerivedVideoDraft(row, prompt);
-		const { options, changed } = restoreOptions(
-			row.fields,
-			request.options,
-			saved,
-			(options) => {
-				const checked = validateDerivedVideoDraft(row, { ...request, options });
-				return checked.ok ? {} : checked.errors;
-			},
-			(options, wire, value) => chooseVideoOption(row, options, wire, value).options,
-		);
+		const { options, changed } = restoreVideoOptions(row, saved, prompt);
 		const model =
 			releasedVideoOperations.find(
 				({ key }) => key.provider === row.key.provider && key.model === row.key.model,
@@ -254,4 +248,27 @@ export function videoPrefill(
 		draft: { ...videoDefaults, prompt },
 		message: hold ?? unavailableModelMessage(saved),
 	};
+}
+
+export function restoreVideoOptions(row: VideoComposerRow, saved: PromptDraft, prompt: string) {
+	const request = createDerivedVideoDraft(row, prompt);
+	// The generic switch fallback can move tiers to preserve a ratio. Standard Auto is
+	// only a saved choice when this exact tier still offers it.
+	const { aspect_ratio, ...other } = saved.options;
+	const dropAuto =
+		textFrameModel(row.key) === "seedance-2" &&
+		aspect_ratio === "auto" &&
+		!row.cells?.offered.some(
+			(cell) => cell.aspect_ratio === "auto" && cell.resolution === other.resolution,
+		);
+	return restoreOptions(
+		row.fields,
+		request.options,
+		dropAuto ? { ...saved, options: other } : saved,
+		(options) => {
+			const checked = validateDerivedVideoDraft(row, { ...request, options });
+			return checked.ok ? {} : checked.errors;
+		},
+		(options, wire, value) => chooseVideoOption(row, options, wire, value).options,
+	);
 }

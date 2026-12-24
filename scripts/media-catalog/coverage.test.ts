@@ -2594,11 +2594,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1491,
 		envelope: 278,
-		withoutPath: 783,
-		total: 2552,
+		withoutPath: 781,
+		total: 2550,
 	});
-	expect(result.tagBlocking).toBe(651);
-	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 104, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(650);
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 103, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2710,8 +2710,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 278,
 		pending: 1497,
-		withoutPath: 783,
-		total: 2558,
+		withoutPath: 781,
+		total: 2556,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2887,10 +2887,10 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		expect(cells("pixverse-v6-max", [["21:9", "1080p"]])).toEqual(["W"]);
 		// seedance-1.5-pro's line left with its keys, provider unsupported since its retirement (31c3c39).
 		expect(cells("seedance-1.5-pro", [["21:9", "1080p"]])).toEqual(["none"]);
-		// Line 21: auto and adaptive without a text-16:9 note; text auto read as 16:9 is offered.
+		// Line 21: Standard has measured limits for Auto at the two lower tiers.
 		expect(cells("seedance-2", every(["auto"], ["480p", "720p", "1080p"]))).toEqual([
-			"W",
-			"W",
+			"none",
+			"none",
 			"W",
 		]);
 		expect(cells("wan3.0-text-to-video", every(["adaptive"], ["480p", "720p", "1080p"]))).toEqual([
@@ -4509,7 +4509,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3975 (Poyo.ai 2361, ToAPIs 1614); verified 391, contract-covered 1467, pending 1408, unsupported 0, unknown 709.",
+		"3973 (Poyo.ai 2359, ToAPIs 1614); verified 391, contract-covered 1467, pending 1408, unsupported 0, unknown 707.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

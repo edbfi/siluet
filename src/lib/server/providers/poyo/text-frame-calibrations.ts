@@ -1,6 +1,9 @@
 import { seedanceFrameIssuanceDigests } from "./seedance-frame-calibrations";
 import {
 	historicalSeedanceAllowances,
+	matchesTextFrameIssuer,
+	standardAutoDigest,
+	standardFixedDigest,
 	type TextFrameAllowance,
 	type TextFrameIssuer,
 	type TextFrameModel,
@@ -32,7 +35,7 @@ export type TextFrameCalibration = {
 const historical = [
 	{
 		model: "seedance-2",
-		digest: "c896ade93f1dd953bf572d2eb16bd35ffa7b0b5f0b9f38b006d1b6f3223f3a41",
+		digest: standardFixedDigest,
 		allowances: ["seedance-2-1080p-4x3-v1", "seedance-2-1080p-3x4-v1", "seedance-2-1080p-21x9-v1"],
 		verifier: { linuxArm64: 87_703_552, macOSArm64: 43_713_536 },
 		automaticSave: { linuxArm64: 195_420_160, macOSArm64: 112_527_360 },
@@ -55,8 +58,22 @@ const historical = [
 	},
 ] as const;
 
-// Only the original issued records use the former arm64 pair. Append Linux pins here.
-const linux: readonly TextFrameCalibration[] = [];
+// PR #724, run 51366406835 attempt 1, checkout 5883100fce1295a22bc5050ae0df25a9ebebdeac, Bun 1.5.0.
+// GALLERY-G14C bytes for the expanded row only. Verifier takes the four isolated clips' maximum.
+// Save and delivery use the 1440 × 1440 ordinary-frame control for each scenario.
+// Linux arm64: https://github.com/edbfi/siluet/actions/runs/51366406835/job/158699636421
+// Linux x64: https://github.com/edbfi/siluet/actions/runs/51366406835/job/158699635851
+const linux: readonly TextFrameCalibration[] = [
+	{
+		model: "seedance-2",
+		digest: standardAutoDigest,
+		allowances: ["seedance-2-1080p-4x3-v1", "seedance-2-1080p-3x4-v1", "seedance-2-1080p-21x9-v1"],
+		verifier: { linuxArm64: 82_362_368, linuxX64: 78_405_632 },
+		automaticSave: { linuxArm64: 204_230_656, linuxX64: 208_846_848 },
+		videoDelivery: { linuxArm64: 187_703_296, linuxX64: 193_273_856 },
+		mixedDelivery: { linuxArm64: 796_704_768, linuxX64: 808_177_664 },
+	},
+];
 type IssuedCalibration = TextFrameCalibration | (typeof historical)[number];
 export const textFrameCalibrations: readonly IssuedCalibration[] = [...historical, ...linux];
 
@@ -73,13 +90,8 @@ export function textFrameBudget(peaks: TextFramePeaks) {
 
 export function textFrameBudgets(calibration: IssuedCalibration) {
 	if (!/^[a-f0-9]{64}$/.test(calibration.digest)) throw new Error("Invalid text-frame digest.");
-	const { model, digest, allowances } = calibration;
-	const forModel = textFrameIssuer(model, digest).allowances;
-	if (
-		allowances.length !== forModel.length ||
-		new Set(allowances).size !== allowances.length ||
-		allowances.some((id) => !forModel.includes(id))
-	)
+	const { model, digest } = calibration;
+	if (!matchesTextFrameIssuer(calibration, model, digest))
 		throw new Error(`Invalid allowance scope for issued digest ${digest}.`);
 	const budget = (peaks: TextFramePeaks | { linuxArm64: number; macOSArm64: number }) =>
 		"linuxX64" in peaks ? textFrameBudget(peaks) : ceiling(peaks.linuxArm64, peaks.macOSArm64);

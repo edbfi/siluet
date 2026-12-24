@@ -1,11 +1,16 @@
 import { deriveRows } from "../../../scripts/media-catalog/derive";
-import { shippedRow, textFrameCandidate } from "../../../scripts/media-catalog/queue-build";
-import { standardAutoCandidate } from "../../../scripts/media-catalog/standard-text-auto";
 import {
-	textFrameIssuer,
-	textFrameIssuers,
-} from "../../../src/lib/server/providers/poyo/text-frame-calibrations";
-import type { TextFrameModel } from "../../../src/lib/server/providers/poyo/text-frame-qualification";
+	shippedRow,
+	standardAutoCandidate,
+	textFrameCandidate,
+} from "../../../scripts/media-catalog/queue-build";
+import { g14cTextFrameIssuers } from "../../../src/lib/server/providers/poyo/text-frame-calibrations";
+import {
+	matchesTextFrameIssuer,
+	standardAutoDigest,
+	standardFixedDigest,
+	type TextFrameModel,
+} from "../../../src/lib/server/providers/poyo/text-frame-qualification";
 import type { VideoQueueRow } from "../../../src/lib/shared/media-catalog/queue-row";
 import { textFrameModels } from "./text-frame-cases";
 
@@ -19,18 +24,16 @@ export function candidateFor(model: TextFrameModel, auto = measureAuto) {
 	const candidate = row && (auto ? standardAutoCandidate(row) : textFrameCandidate(row));
 	if (!candidate) throw new Error(`Missing exact G14c candidate for ${model}.`);
 	if (
-		auto &&
-		(candidate.contract !== "d3a22e9cbc3e6eca8f27d28ff42132019d90a6aa78c5d99d348188424e7861ac" ||
-			textFrameIssuers.some(({ digest }) => digest === candidate.contract))
+		(model === "seedance-2" &&
+			candidate.contract !== (auto ? standardAutoDigest : standardFixedDigest)) ||
+		!g14cTextFrameIssuers.some((issuer) =>
+			matchesTextFrameIssuer(issuer, model, candidate.contract),
+		)
 	)
-		throw new Error("Unexpected G14c Auto digest or production issuance.");
+		throw new Error(`Missing exact G14c issuance for ${model}.`);
 	return candidate;
 }
 
-export function standardAutoFixture() {
-	const candidate = candidateFor("seedance-2", true);
-	return {
-		row: shippedRow(candidate) as VideoQueueRow,
-		issuer: textFrameIssuer("seedance-2", candidate.contract),
-	};
+export function standardFixedFixture() {
+	return shippedRow(candidateFor("seedance-2", false)) as VideoQueueRow;
 }

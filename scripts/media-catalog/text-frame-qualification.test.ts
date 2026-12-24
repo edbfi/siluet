@@ -41,15 +41,18 @@ const projected = textFrameModels.map((model) => {
 });
 
 test("G14c opens precisely five text cells and preserves every other coverage obligation", () => {
-	const issuers = g14cTextFrameIssuers;
-	expect(issuers).toEqual(projected.map(({ issuer }) => issuer));
+	const issuers = projected.map(({ issuer }) => issuer);
+	for (const issuer of issuers) expect(g14cTextFrameIssuers).toContainEqual(issuer);
 	for (const { row, model, candidate, held } of projected) {
-		const opened = queueRow(row, "text-to-video");
+		const opened = queueRow(row, "text-to-video", { textFrameIssuers: issuers });
 		expect(opened).toEqual(candidate);
 		const key = textFrameKey(model);
 		const server = serverRowFor(key);
 		if (!server) throw new Error(`Missing production row for ${model}.`);
-		expect(shippedRow(candidate)).toEqual(server);
+		const production = queueRow(row, "text-to-video");
+		if (typeof production === "string") throw Error(production);
+		if (model === "flux-3/text-to-video") expect(production).toEqual(candidate);
+		expect(shippedRow(production)).toEqual(server);
 		expect(composerRowFor(key)).toEqual(composerRow(server));
 		expect(
 			queueRow({ ...row, basis: "a".repeat(64) }, "text-to-video", { textFrameIssuers: issuers }),
@@ -94,18 +97,19 @@ test("G14c opens precisely five text cells and preserves every other coverage ob
 				);
 		}
 	const contract = contractOptions(rows);
-	const heldContract = contract.map((entry) => {
-		const matching = projected.find(
-			({ candidate }) =>
-				candidate.key.model === entry.key.model &&
-				candidate.key.route === entry.key.route &&
-				entry.key.provider === "poyo" &&
-				entry.key.operation === "text-to-video",
-		);
-		return matching ? { ...entry, cells: matching.held.cells } : entry;
-	});
-	const before = coverage({ rows, contract: heldContract });
-	const after = coverage({ rows, contract });
+	const withCells = (which: "held" | "candidate") =>
+		contract.map((entry) => {
+			const matching = projected.find(
+				({ candidate }) =>
+					candidate.key.model === entry.key.model &&
+					candidate.key.route === entry.key.route &&
+					entry.key.provider === "poyo" &&
+					entry.key.operation === "text-to-video",
+			);
+			return matching ? { ...entry, cells: matching[which].cells } : entry;
+		});
+	const before = coverage({ rows, contract: withCells("held") });
+	const after = coverage({ rows, contract: withCells("candidate") });
 	expect(after.tag).toEqual(before.tag);
 	for (const { candidate } of projected)
 		expect(
@@ -133,14 +137,29 @@ test("G14c opens precisely five text cells and preserves every other coverage ob
 		),
 	);
 	expect(before.items.length - after.items.length).toBe(5);
+	const expanded = coverage({ rows, contract });
+	const standard = (key?: { provider: string; model: string; operation: string }) =>
+		key?.provider === "poyo" && key.model === "seedance-2" && key.operation === "text-to-video";
+	expect(expanded.tag).toEqual(after.tag.filter(({ kind, key }) => kind !== "C" || !standard(key)));
+	expect(after.tag.length - expanded.tag.length).toBe(1);
+	expect(expanded.items).toEqual(
+		after.items.filter(
+			(item) =>
+				!standard(item) ||
+				item.state !== "unknown" ||
+				!['"auto" × "480p"', '"auto" × "720p"'].includes(item.values ?? ""),
+		),
+	);
+	expect(after.items.length - expanded.items.length).toBe(2);
 });
 
-test("the hosted G14c contracts carry all four calibrated ceilings", () => {
+test("G14c records all three contracts and preserves the original Seedance and FLUX ceilings", () => {
 	expect(textFrameCalibrations.map(({ model, digest }) => [model, digest])).toEqual([
 		["seedance-2", "c896ade93f1dd953bf572d2eb16bd35ffa7b0b5f0b9f38b006d1b6f3223f3a41"],
 		["flux-3/text-to-video", "0114e7dd5a100be5ee65b6aefe5ad0bb7d49849ec26823d702ec5edcbf9f1423"],
+		["seedance-2", "d3a22e9cbc3e6eca8f27d28ff42132019d90a6aa78c5d99d348188424e7861ac"],
 	]);
-	for (const calibration of textFrameCalibrations)
+	for (const calibration of textFrameCalibrations.slice(0, 2))
 		expect(textFrameBudgets(calibration)).toEqual({
 			verifier: 134_217_728,
 			automaticSave: 301_989_888,

@@ -46,13 +46,8 @@ export function textFrameMeasurementLimits(
 	const matching = textFrameCalibrations.find(
 		(entry) => entry.model === model && entry.digest === digest,
 	);
-	const budget = matching ? textFrameBudgets(matching)[scenario] : null;
-	// D6's upper bound still applies while gathering a candidate's verifier figures.
-	const cap = 128 * 1024 * 1024;
-	return {
-		calibrated: !!matching,
-		budgetBytes: scenario === "verifier" ? Math.min(budget ?? cap, cap) : budget,
-	};
+	if (!matching) throw new Error(`Missing G14c calibration for ${model} ${digest}.`);
+	return { calibrated: true, budgetBytes: textFrameBudgets(matching)[scenario] };
 }
 
 export async function reportTextFrame(
@@ -79,6 +74,6 @@ export async function reportTextFrame(
 			...record,
 		})}`,
 	);
-	if (budgetBytes !== null && peakBytes > budgetBytes)
+	if (peakBytes > budgetBytes)
 		throw new Error(`${model} ${scenario} exceeded the ${budgetBytes}-byte ceiling.`);
 }

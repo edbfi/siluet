@@ -488,6 +488,31 @@ test("Wan 2.2 Fast binds its measured Save limit through replay and saves at the
 	]);
 });
 
+test("losing a Standard text schema after the insert rolls back even a fixed choice on the expanded row", async () => {
+	key = keyOf("seedance-2");
+	let current = true;
+	runtime = await open({
+		rows: {
+			...derivedVideoRows,
+			schemas: (key) => (current ? derivedVideoRows.schemas(key) : undefined),
+		},
+		afterWrite: () => {
+			current = false;
+		},
+	});
+	const options = { aspect_ratio: "1:1", duration: 4, generate_audio: false, resolution: "1080p" };
+	const live = parseDerivedVideoRequest(request(options), "review");
+	if (!live) throw new Error("Invalid Standard draft");
+	const review = await runtime.queue.review("owner", live);
+	if (!("token" in review)) throw new Error(JSON.stringify(review));
+	const click = parseDerivedVideoRequest(request(options, review.token), "submit");
+	if (!click) throw new Error("Invalid Standard click");
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(current).toBeFalse();
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(posts).toEqual([]);
+});
+
 describe.each([
 	["Muse Video 2, ordered public images", "muse-video-2", museOptions, "reference-to-video"],
 	["Muse Video 2, text", "muse-video-2", { ...museOptions, resolution: "720p" }],

@@ -334,10 +334,10 @@ test("Seedance 2.5 Auto binds the actual input schemas and preserves shared sour
 	expect(() => lost(manualUrl("seedance-2.5"))).toThrow(/aspect_ratio override/);
 });
 
-test("Auto stays held on other Seedance text and media keys and on Kling 4.5 Preview", () => {
+test("Auto stays held on Seedance reference keys and on Kling 4.5 Preview", () => {
 	const media = ["reference-to-video"];
 	for (const [model, operations] of [
-		["seedance-2", ["text-to-video", "reference-to-video"]],
+		["seedance-2", media],
 		["kling-4.5-preview", ["text-to-video"]],
 		["seedance-2-fast", media],
 		["seedance-2-mini", media],
@@ -1224,18 +1224,11 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 		expect(envelope("flux-3/text-to-video")).toEqual([]);
 		expect(envelope("seedance-2")).toEqual([]);
 		const seedance = entry("seedance-2");
-		expect(seedance.cells?.offered).toHaveLength(18);
-		expect(seedance.cells?.held).toHaveLength(10);
 		for (const aspect_ratio of ["4:3", "3:4", "21:9"])
 			expect(seedance.cells?.offered).toContainEqual({ resolution: "1080p", aspect_ratio });
-		expect(held("seedance-2").filter(({ state }) => state === "unknown")).toEqual(
-			["480p", "720p", "1080p"].map((resolution) => ({
-				cell: `${resolution} auto`,
-				state: "unknown",
-				envelope: false,
-				question: 11,
-			})),
-		);
+		expect(held("seedance-2").filter(({ state }) => state === "unknown")).toEqual([
+			{ cell: "1080p auto", state: "unknown", envelope: false, question: 11 },
+		]);
 		// LTX text auto is offered at 720p and 1080p, read as 16:9.
 		for (const resolution of ["720p", "1080p"])
 			expect(

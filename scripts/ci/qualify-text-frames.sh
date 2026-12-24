@@ -25,7 +25,5 @@ measure_text_frames() {
 
 unset SILUET_G14C_AUTO
 measure_text_frames "$1" "$2" "$3" text-frame
-if [ "$1" = linux ]; then
-  export SILUET_G14C_AUTO=1
-  measure_text_frames "$1" "$2" "$3" text-frame-auto
-fi
+export SILUET_G14C_AUTO=1
+measure_text_frames "$1" "$2" "$3" text-frame-auto

@@ -4,6 +4,7 @@ import {
 	geminiRecordings,
 	samplingRequest,
 } from "../../../../../tests/fixtures/gemini-sampling";
+import { standardFixedFixture } from "../../../../../tests/fixtures/video/text-frame-candidate";
 import { validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
 import { queueRowFor, queueRows } from "../../../shared/media-catalog/image-queue";
@@ -19,7 +20,7 @@ import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { imagePrefill } from "./image-prefill";
 import { attachAgain, optionsChanged, sameModel } from "./restore-options";
 import { bodySnapshot, fieldSnapshot, type PromptDraft } from "./snapshot";
-import { videoPrefill } from "./video-prefill";
+import { restoreVideoOptions, videoPrefill } from "./video-prefill";
 
 const prompt = "Picture a lighthouse in the rain";
 const savedImage: PromptDraft = {
@@ -509,6 +510,35 @@ test("Run again keeps blank, zero and positive HappyHorse seeds distinct", () =>
 			);
 			expect(result.options).toStrictEqual(options);
 		}
+	}
+});
+
+test("Run again never changes the saved Seedance 2 text tier to obtain Auto", () => {
+	const saved: PromptDraft = {
+		...savedImage,
+		provider: "poyo",
+		model: "seedance-2",
+		operation: "text-to-video",
+		options: { aspect_ratio: "auto", duration: 7, generate_audio: true },
+	};
+	for (const resolution of ["4k", undefined]) {
+		const options = resolution ? { ...saved.options, resolution } : saved.options;
+		expect(videoPrefill({ ...saved, options }, prompt)).toMatchObject({
+			options: { resolution: "1080p", aspect_ratio: "1:1", duration: 7, generate_audio: true },
+			message: optionsChanged,
+		});
+	}
+});
+
+test("Run again replaces Standard Auto after withdrawal but keeps the saved tier", () => {
+	const fixed = standardFixedFixture();
+	for (const resolution of ["480p", "720p"]) {
+		const options = { resolution, aspect_ratio: "auto", duration: 7, generate_audio: true };
+		const saved: PromptDraft = { v: 1, ...fixed.key, options, text: {} };
+		expect(restoreVideoOptions(fixed, saved, prompt)).toEqual({
+			options: { ...options, aspect_ratio: "1:1" },
+			changed: true,
+		});
 	}
 });
 
