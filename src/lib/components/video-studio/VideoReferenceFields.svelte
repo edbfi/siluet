@@ -111,6 +111,9 @@ const media = $derived(kind === "video" ? "video" : "image");
 const localVideo = $derived(kind === "video" && !!copies);
 // Mini keeps audio after the ordered images. One local WAV occupies the entire audio group.
 const mixed = $derived(kind === "image-audio" || !!clips);
+const singleImage = $derived(
+	!mixed && kind !== "video" && references.min === 1 && references.max === 1,
+);
 const soundStart = $derived(values.length - soundCount);
 const tailStart = $derived(mixed ? soundStart - tailCount : values.length);
 // Where the images, the tail and Ext's sounds start, then the end of the list.
@@ -292,7 +295,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 				: "Reference video"
 			: mixed
 				? (clips?.legend ?? "Reference images and audio")
-				: "Reference images"}
+				: singleImage
+					? "Reference image"
+					: "Reference images"}
 	</legend>
 	<p class={style.note} id={`${id}-count`} role={localVideo ? "status" : undefined}>
 		{localVideo
@@ -415,7 +420,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 								: "")}
 				</p>
 			{/if}
-			{#if clips || (kind !== "video" && !mixed) || count > 1}
+			{#if clips || (kind !== "video" && !mixed && !singleImage) || count > 1}
 				<div class={actions}>
 					{#each [-1, 1] as const as by (by)}
 						{@const way = by < 0 ? "up" : "down"}

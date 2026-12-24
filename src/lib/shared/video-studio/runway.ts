@@ -24,7 +24,6 @@ export function validRunwayReference(input: Readonly<Record<string, unknown>>) {
 		hasKeys(input, fields) &&
 		typeof prompt === "string" &&
 		prompt.length > 0 &&
-		prompt.length <= 3600 &&
 		prompt.trim() === prompt &&
 		prompt.isWellFormed() &&
 		!promptProblem(documentedPrompt(1800), prompt) &&

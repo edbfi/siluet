@@ -97,7 +97,7 @@ export const issuedClips = (key: Readonly<Record<string, unknown>>) =>
 
 const namedPair = (key: Key) => kling30PairTier(key as PricedKey) !== null;
 
-/** Preserve the issued maximum for each input profile, including linked subjects. */
+/** One Runway image, Omni images and clips, two frames plus subject links, or ten links otherwise. */
 function linkLimit(key: Key, clips: boolean) {
 	if (key.model === "runway-gen-4.5") return 1;
 	if (namedPair(key)) return 2 + issuedSubjects.subjects * issuedSubjects.views;
