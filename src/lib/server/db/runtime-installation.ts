@@ -24,6 +24,8 @@ type Entry = {
 	readonly pairReaders: Map<string, Set<AbortController>>;
 	/** Serialize foreground removal and worker cleanup across Gallery instances. */
 	readonly pairRemovals: Set<string>;
+	/** Direct Seedance fixtures with multiple trackers cannot coordinate file removal. */
+	seedanceTrackers?: "single" | "multiple";
 	/** Failed foreground or startup removals awaiting the worker retry delay. */
 	readonly pairRemovalFailures: Set<string>;
 	/** Exact stopped transfers awaiting authenticated joint cleanup. */

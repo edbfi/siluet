@@ -28,6 +28,7 @@ import { observedSeedancePair } from "../../providers/toapis/video/pair-result";
 import { pairCaptures, seedancePairCaptures } from "../gallery/pair-capture";
 import { seedanceCleanup } from "../gallery/pair-retirement";
 import { inspectPairFile, seedancePairVerification } from "../gallery/pair-verification";
+import { seedanceJointRemoval } from "../gallery/seedance-removal";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
 
@@ -79,12 +80,19 @@ export function seedancePairHandoffs(
 		dropLost,
 		reconcileCandidate,
 		retryLink,
+		discard,
 	} = handoffs(enabled, now, schedule, wake, {
 		installation,
 		family: "seedance",
 	});
 	const records = seedancePairOriginals(installation, enabled);
 	const writers = seedancePairWriters(installation, enabled, ready);
+	const capture = seedancePairCaptures(installation, enabled, now, ready, captureStart);
+	// Publication can release a charge before the capture returns its private source.
+	const active = new Set<{ id: string }>();
+	const removals = seedanceJointRemoval(installation, enabled, discard, (id) =>
+		[...active].some((writer) => writer.id === id),
+	);
 	return {
 		ready,
 		dropLost,
@@ -133,7 +141,17 @@ export function seedancePairHandoffs(
 				checked.unchanged,
 			);
 		},
-		capture: seedancePairCaptures(installation, enabled, now, ready, captureStart),
+		async capture(...args: Parameters<typeof capture>) {
+			const writer = { id: args[0].job.id };
+			active.add(writer);
+			try {
+				return await capture(...args);
+			} finally {
+				active.delete(writer);
+			}
+		},
+		removePair: removals.jobs,
+		removeGalleryPair: removals.gallery,
 		retirements: () => seedanceCleanup(installation, enabled, dropCaptured),
 		retryRetirements: () =>
 			seedanceCleanup(installation, enabled, dropCaptured, {
@@ -169,6 +187,7 @@ export function seedancePairHandoffs(
 		},
 		clear() {
 			closed = true;
+			removals.clear();
 			clear();
 		},
 	};
