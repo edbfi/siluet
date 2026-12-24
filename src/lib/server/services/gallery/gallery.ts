@@ -36,6 +36,7 @@ export function seedanceDelivery(
 	const reads = createSlots(imageReads);
 	const exports = originalExports(installation, scope);
 	return {
+		pairTiles: (signal: AbortSignal) => pairTiles(installation, scope, signal),
 		pairDetail: (id: string, signal: AbortSignal) => pairDetail(installation, scope, id, signal),
 		openPairMedia: (
 			id: string,
@@ -122,7 +123,7 @@ export function createGallery(
 				: undefined,
 		pendingPairRemoval: offlinePair ? pendingPairRemoval(installation, offlinePair) : undefined,
 		pairTiles: offlinePair
-			? (signal: AbortSignal) => pairTiles(installation, offlinePair, signal)
+			? (signal: AbortSignal) => pairTiles(installation, { offlinePair }, signal)
 			: undefined,
 		pairDetail: offlinePair
 			? (id: string, signal: AbortSignal, withPoster = false) =>

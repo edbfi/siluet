@@ -251,15 +251,7 @@ async function readPairWork(
 		return;
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign) return;
-	if (profile === "seedance") {
-		// An unsigned intent is valid only for generation one on both members.
-		if (
-			job.save_outcome !== null ||
-			!standaloneSharedJob(job) ||
-			!validSeedancePairAgreement(job, sign, "handoff")
-		)
-			return;
-	} else if (!validPairClaim(job, sign)) return;
+	if (!validPairWork(job, sign, profile)) return;
 	const members = await tx.all<PairMember>(
 		pairMembers(sql`m.job_id=${id}`, job.submission_recorded_at, now),
 	);
@@ -271,9 +263,22 @@ async function readPairWork(
 		sql`SELECT revision FROM gallery_original_removal WHERE job_id=${id}`,
 	);
 	const tombstones = new Set(removed.map((r) => r.revision));
-	const work = await validatePairMembers(tx, job, members, candidates, tombstones, sign);
-	if (profile === "seedance" && !work?.members.every(validSeedanceReplacement)) return;
-	return work;
+	return validatePairMembers(tx, job, members, candidates, tombstones, sign);
+}
+
+export function validPairWork(
+	job: ImageJob,
+	sign: NonNullable<Awaited<ReturnType<typeof availableReviewSignerIn>>>,
+	profile: "happywan" | "seedance",
+) {
+	if (profile === "happywan") return validPairClaim(job, sign);
+	// An unsigned intent is valid only for generation one on both members.
+	return (
+		profile === "seedance" &&
+		job.save_outcome === null &&
+		standaloneSharedJob(job) &&
+		validSeedancePairAgreement(job, sign, "handoff")
+	);
 }
 
 function validSeedanceReplacement(m: PairMember) {
@@ -409,6 +414,7 @@ export async function validatePairMembers(
 			return;
 	}
 	if (tombstones.size) return;
+	if (isSeedancePairModel(job.model) && !members.every(validSeedanceReplacement)) return;
 	return { job, members };
 }
 
