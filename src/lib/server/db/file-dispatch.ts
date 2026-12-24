@@ -6,6 +6,7 @@ import { markWalletOverlap } from "./image-batch-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { submitCooldown } from "./provider-gate";
 import { originalWorkEnabled } from "./set-retry";
+import { localSubmitHold, storedSubmitHold } from "./submit-holds";
 
 const currentKey = sql`EXISTS(SELECT 1 FROM provider_credential AS key
 	WHERE key.provider=image_job.provider AND key.revision=image_job.revision AND key.ciphertext IS NOT NULL)`;
@@ -25,11 +26,11 @@ const onShutdown =
 		throw error;
 	};
 
-export function fileDispatchStore({ use }: Installation, owner: string) {
+export function fileDispatchStore({ use, id: installation }: Installation, owner: string) {
 	return {
 		waiting() {
-			return use((tx) =>
-				tx.all<{
+			return use(async (tx) => {
+				const queue = await tx.all<{
 					id: string;
 					provider: ProviderId;
 					current: number;
@@ -37,10 +38,13 @@ export function fileDispatchStore({ use }: Installation, owner: string) {
 					until: number;
 				}>(sql`
 					SELECT image_job.id, image_job.provider, ${currentKey} AS current,
-						NOT ${originalWorkEnabled} AS closed, provider_gate.submit_after AS until
-					FROM image_job JOIN provider_gate ON provider_gate.provider=image_job.provider
-					WHERE ${waitingFileJob(owner)} ORDER BY image_job.created_at, image_job.rowid`),
-			);
+						NOT ${originalWorkEnabled} AS closed, ${storedSubmitHold} AS until
+					FROM image_job LEFT JOIN provider_gate ON provider_gate.provider=image_job.provider
+					WHERE ${waitingFileJob(owner)} ORDER BY image_job.created_at, image_job.rowid`);
+				for (const job of queue)
+					job.until = Math.max(job.until, localSubmitHold(installation, job.provider));
+				return queue;
+			});
 		},
 		grant(id: string, provider: ProviderId, now: () => number, closing: () => boolean) {
 			return use((db) =>

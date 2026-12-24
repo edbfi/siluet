@@ -142,11 +142,7 @@ export function createSubmitGate(
 			if (result.kind === "throttled") {
 				const base = pair && !validPairTime(pair, finished) ? pair.latest : finished;
 				retryAt = submitRetryAt(result.retryAfter, base, attempt, random);
-				await installation.use((db) =>
-					db.run(
-						sql`UPDATE provider_gate SET submit_after=MAX(submit_after,${retryAt}) WHERE provider=${provider}`,
-					),
-				);
+				await installation.recordSubmitCooldown(provider, retryAt);
 			}
 			return { result, retryAt, finished } as const;
 		});

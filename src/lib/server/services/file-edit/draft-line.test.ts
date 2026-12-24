@@ -17,6 +17,7 @@ import type { UploadOutcome } from "../../providers/file-upload";
 import type { RecordInput } from "../diagnostics/redaction";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
+import { failSubmitHoldUntilReceipt } from "../queue/submit-hold.fixture";
 import { createDraftBatches, type DraftScope } from "./draft-batches";
 import { createDraftClaims } from "./draft-claim";
 import { createDraftDispatch } from "./draft-dispatch";
@@ -348,6 +349,21 @@ test("rotation stops a sharing waiter and a queued job but preserves the granted
 	expect(await assignments("waiter")).toMatchObject([
 		{ attempts: 2, uncertain: 1, retries_used: 1 },
 	]);
+});
+
+test("a pending submit cooldown keeps the draft head waiting while ToAPIs uploads", async () => {
+	const head = await (await request("poyo"))("head");
+	await failSubmitHoldUntilReceipt(db);
+	try {
+		await db.recordSubmitCooldown("poyo", time + 60_000);
+		await line.add(head);
+		await line.add(await (await request("toapis"))("other"));
+		expect(await job("head")).toMatchObject({ file_phase: "waiting", dispatch_started_at: null });
+		await until(() => uploads.length === 1);
+		expect(uploads).toEqual(["other"]);
+	} finally {
+		await db.use((tx) => tx.run(sql`DROP TRIGGER refused_hold`));
+	}
 });
 
 test("a cooled head yields the buffer, then an older large head wins before a later small one", async () => {

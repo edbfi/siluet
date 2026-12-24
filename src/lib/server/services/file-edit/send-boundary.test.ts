@@ -5,7 +5,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { openInstallation } from "../../db/installation";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { createSubmitGate } from "../queue/submit-gate";
-import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
+import { fileSendBoundary } from "./send-boundary";
 
 test.each(["poyo", "toapis"] as const)(
 	"%s shares cooldown across media while upload starts leave generation capacity intact",
@@ -35,7 +35,7 @@ test.each(["poyo", "toapis"] as const)(
 			expect(await db.use((tx) => tx.get(sql`SELECT * FROM fixture_start`))).toEqual({
 				value: "upload",
 			});
-			await recordEditCooldown(db, provider, time + 3000);
+			await db.recordSubmitCooldown(provider, time + 3000);
 			for (const kind of ["upload", "edit"] as const) {
 				const blocked = await fileSendBoundary(
 					db,
@@ -155,7 +155,7 @@ test.each(["poyo", "toapis"] as const)(
 			);
 			editResponse.resolve(until);
 			if (!file.receipt) throw new Error("Missing file handoff");
-			const recorded = recordEditCooldown(db, provider, await file.receipt);
+			const recorded = db.recordSubmitCooldown(provider, await file.receipt);
 			finish.resolve();
 			await Promise.all([first, recorded]);
 			expect(await queued).toEqual({ blocked: "cooldown", until });

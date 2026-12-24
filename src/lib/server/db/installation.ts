@@ -15,6 +15,7 @@ import {
 	lockFilename,
 } from "./recovery-lock";
 import { verifyInstallationSchema, verifyRecoverySchema } from "./recovery-schema";
+import { submitHolds } from "./submit-holds";
 
 const storageError = () =>
 	new Error(
@@ -162,17 +163,21 @@ export async function openInstallation(
 			);
 			return result;
 		}
+		const holds = submitHolds(id, use, !recovery);
 		return {
+			recordSubmitCooldown: holds.record,
 			id,
 			directory,
 			mode,
 			use,
 			hasOwner: () => use(hasOwner),
-			close: () =>
-				use(async () => {
+			async close() {
+				await holds.close();
+				await use(async () => {
 					await opened.close();
 					lock?.close();
-				}),
+				});
+			},
 		};
 	} catch (error) {
 		await client?.close().catch(() => {});

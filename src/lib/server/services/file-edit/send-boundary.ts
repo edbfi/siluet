@@ -68,13 +68,3 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 		}),
 	);
 }
-
-// Enqueue the observed throttle on the same connection as send-start decisions.
-// Waiting for the ordinary send's *receipt* lock would put this write behind already queued sends.
-export async function recordEditCooldown(db: Installation, provider: ProviderId, until: number) {
-	await db.use((tx) =>
-		tx.run(
-			sql`UPDATE provider_gate SET submit_after=MAX(submit_after,${until}) WHERE provider=${provider}`,
-		),
-	);
-}

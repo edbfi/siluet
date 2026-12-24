@@ -76,6 +76,10 @@ Agreed with the council on 2026-12-20. Several agents in parallel worktrees froz
 
 Slice 2 follows the approved D2 build order (`e31c98a`, [upload activity §9](SPEC-upload-activity.md#9-acceptance-and-slices)). The strip follows recorded jobs and Seedream dispatches to their Jobs anchors. Shared progress and batch detail links depend on slice 4’s numbered-copy store. Slice 2 filters the existing Jobs history. The indexed 20-group cursor pages belong to the batch overview in [upload activity §3](SPEC-upload-activity.md#3-activity). Slice 6 adds this tab’s Queue-when-ready intents. Save has a stage marker until measured download bytes are available.
 
+### Submit cooldowns
+
+**2026-12-24 (council).** Model submissions and file edits share the [same gate](SPEC-live-image-batches.md#when-an-extra-post-is-allowed). A failed deadline write used to lose the throttle or interrupt an authorized batch. Keep the deadline in memory and retry persistence even while idle to reduce the risk of losing it on restart. A failed receipt write still reaches the caller. Upload and query limits remain independent.
+
 ### Upload pricing check
 
 **2026-12-09, owner-requested, no generation.** Each provider received four uploads through its documented route: a 42,031-byte JPEG twice, a 31,452-byte MP4 and a 64,044-byte WAV. Balances were read before, right after and 7 minutes later.

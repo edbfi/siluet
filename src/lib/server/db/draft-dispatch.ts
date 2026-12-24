@@ -7,6 +7,7 @@ import type { InstallationTransaction as Tx } from "./installation";
 
 import { pendingHold } from "./provider-gate";
 import { originalWorkEnabled } from "./set-retry";
+import { pendingSubmitHolds, storedSubmitHold } from "./submit-holds";
 
 export type DraftDispatchAction =
 	| { kind: "grant"; key: CopyKey; registered?: (job: string) => boolean }
@@ -216,16 +217,20 @@ export async function reconcileDraftDispatch(
 
 /** Reserved copies retain their original FIFO position when their reserver
  * leaves. Both partial indexes contain only outstanding work. */
-export async function draftQueue(tx: Pick<Tx, "all">, owner: string) {
-	return tx.all<CopyKey & { provider: ProviderId; until: number }>(sql`
-		SELECT c.batch_id AS batch,c.file,c.copy,j.provider,g.submit_after AS until
+export async function draftQueue(tx: Pick<Tx, "all" | "get">, owner: string) {
+	const queue = await tx.all<CopyKey & { provider: ProviderId; until: number }>(sql`
+		SELECT c.batch_id AS batch,c.file,c.copy,j.provider,${storedSubmitHold} AS until
 		FROM draft_copy c INDEXED BY draft_reservations
-		CROSS JOIN draft_member m CROSS JOIN image_job j CROSS JOIN provider_gate g
+		CROSS JOIN draft_member m CROSS JOIN image_job j LEFT JOIN provider_gate g ON g.provider=j.provider
 		WHERE c.outcome='reserved' AND c.reserved_by=m.job_id AND m.owner=${owner}
-		AND j.id=m.job_id AND g.provider=j.provider AND NOT EXISTS (
+		AND j.id=m.job_id AND NOT EXISTS (
 			SELECT 1 FROM draft_copy a INDEXED BY draft_grants CROSS JOIN image_job b
 			WHERE a.outcome IN ('granted','uploading','retrying') AND b.id=a.granted_to AND b.provider=j.provider)
 		ORDER BY j.created_at,j.rowid,c.file`);
+	if (!queue.length) return queue;
+	const holds = await pendingSubmitHolds(tx);
+	for (const copy of queue) copy.until = Math.max(copy.until, holds?.get(copy.provider) ?? 0);
+	return queue;
 }
 
 export async function eligibleDraftGrant(tx: Tx, owner: string, key: CopyKey, now: number) {
