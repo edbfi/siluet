@@ -20,6 +20,7 @@ import { hailuoSchemaProblem } from "./hailuo";
 import { happyWanSchemaProblem } from "./happywan";
 import { klingStartSchemaProblem } from "./kling-start";
 import { kling4SchemaProblem } from "./kling4";
+import { kling25SchemaProblem } from "./kling25";
 import { klingFrameSchemaProblem } from "./kling30-pair";
 import { kling45SchemaProblem } from "./kling45";
 import { ideogramMaskSchemaProblem, localizedMediaProbe } from "./references";
@@ -141,6 +142,8 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 		perOperation.get(ideogramMaskEvidence.operation)?.push("Ideogram mask evidence changed");
 	if (klingStartSchemaProblem(bound))
 		perOperation.get("first-frame-to-video")?.push("video guide needs review");
+	if (kling25SchemaProblem(bound))
+		perOperation.get("text-to-video")?.push("video guide needs review");
 	if (klingFrameSchemaProblem(bound)) {
 		perOperation.get(flf)?.push("video guide needs review");
 		if (model === klingO3Start.model)

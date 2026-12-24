@@ -73,6 +73,19 @@ const rows = deriveRows();
 const byJson = (a: unknown, b: unknown) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 const verifiedOptions = optionsOf(rows);
 const result = coverage({ rows });
+test("Kling 2.5 Turbo Pro clears the text ratio and keeps question 11 on all three frame operations", () => {
+	const model = "kling-2.5-turbo-pro";
+	const frames = ["first-frame-to-video", "first-and-last-frame-to-video", "last-frame-to-video"];
+	expect(
+		result.items.filter((item) => item.model === model && item.option === "aspect_ratio"),
+	).toMatchObject([
+		{ operation: "text-to-video", state: "contract-covered", values: '"16:9", "9:16", "1:1"' },
+		...frames.map((operation) => ({ operation, state: "unknown", question: 11 })),
+	]);
+	expect(result.tag.filter((item) => item.key?.model === model)).toMatchObject(
+		frames.map((operation) => ({ kind: "A", key: { operation } })),
+	);
+});
 test.each(["wan-2.7-image", "wan-2.7-image-pro"])(
 	"%s covers both preset enums and holds only the custom ranges under C",
 	(model) => {
@@ -2593,11 +2606,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1489,
 		envelope: 278,
-		withoutPath: 779,
-		total: 2546,
+		withoutPath: 778,
+		total: 2545,
 	});
-	expect(result.tagBlocking).toBe(649);
-	expect(result.blocking).toEqual({ A: 390, B: 0, "B-local": 0, C: 103, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(648);
+	expect(result.blocking).toEqual({ A: 390, B: 0, "B-local": 0, C: 102, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2709,8 +2722,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 278,
 		pending: 1495,
-		withoutPath: 779,
-		total: 2552,
+		withoutPath: 778,
+		total: 2551,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4509,7 +4522,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3973 (Poyo.ai 2359, ToAPIs 1614); verified 391, contract-covered 1470, pending 1406, unsupported 0, unknown 706.",
+		"3973 (Poyo.ai 2359, ToAPIs 1614); verified 391, contract-covered 1471, pending 1406, unsupported 0, unknown 705.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

@@ -1,4 +1,5 @@
 import { heldTiers } from "../../../../src/lib/server/providers/poyo/catalog/image/tiers";
+import { kling25Text } from "../../../../src/lib/server/providers/poyo/catalog/video/kling25";
 import { recraftRasterModels } from "../../../../src/lib/shared/image-studio/recraft-colors";
 import { canonicalJson } from "../../../../src/lib/shared/media-catalog/canonical";
 import { offeredFormats } from "../../../../src/lib/shared/media-catalog/formats";
@@ -215,7 +216,12 @@ export function deriveOptions(schemas: BoundSchemas) {
 		// this model's own contract, so such a field is simply not one of its options.
 		if (!inCatalog && api?.shared && catalogSchema?.additionalProperties === false) continue;
 		const found = unsupported.filter((construct) => construct.field === field);
-		const bound = rules.filter((rule) => rule.field === field);
+		// The Kling text guide says nothing about frames. Keep the shared row at
+		// question 11 and apply the reviewed ratio in operationOptions only.
+		const bound =
+			model === kling25Text.model && field === "aspect_ratio"
+				? []
+				: rules.filter((rule) => rule.field === field);
 		// A rule that replaces a construct types the field. A construct-less rule only adds its check
 		// to a typed field, which keeps its kind; on a prose field it types the field.
 		const own = kindOf(model, field, declaration);

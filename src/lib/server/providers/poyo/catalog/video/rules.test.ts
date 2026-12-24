@@ -104,6 +104,33 @@ describe("rule domains and scoping", () => {
 });
 
 describe("reviewed video rules", () => {
+	test("Kling 2.5 Turbo Pro narrows the optional string only on text and on each reviewed schema", async () => {
+		const model = "kling-2.5-turbo-pro";
+		const schemas = await schemasOf(model);
+		for (const source of ["catalog", "rest"] as const) {
+			const side = schemas[source];
+			if (!side) throw new Error(source);
+			const rules = (operation: string, sha256 = side.sha256) =>
+				boundRules(side.schema, { model, operation, sha256, source, rules: videoRules }).filter(
+					(rule) => rule.field === "aspect_ratio",
+				);
+			expect(rules("text-to-video")).toMatchObject([
+				{ values: ["16:9", "9:16", "1:1"], preselect: "16:9" },
+			]);
+			expect(rules("text-to-video", "stale")).toEqual([]);
+			for (const op of [
+				"first-frame-to-video",
+				"last-frame-to-video",
+				"first-and-last-frame-to-video",
+			])
+				expect(rules(op)).toEqual([]);
+		}
+		const check = (aspect_ratio: unknown) =>
+			validate(model, { prompt: "Wave", duration: 5, aspect_ratio });
+		for (const value of ["16:9", "9:16", "1:1"]) expect(await check(value)).toEqual([]);
+		for (const value of ["4:3", "21:9", "auto", 1, null, ["16:9"]])
+			expect(await check(value)).not.toEqual([]);
+	});
 	test("Veo Official 1080p is 8 s only on veo3.1-lite-official, never on its siblings", async () => {
 		const body = (duration: number) => ({
 			prompt: "A",

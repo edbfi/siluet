@@ -71,6 +71,7 @@ import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
+import { kling25Text } from "../../providers/poyo/catalog/video/kling25";
 import { klingSubjectPins } from "../../providers/poyo/catalog/video/kling30-subjects";
 import { isVeoImage } from "../../providers/poyo/catalog/video/schemas";
 import { omniClipPins } from "../../providers/poyo/omni-clips";
@@ -203,6 +204,8 @@ export async function createDerivedVideoQueue(
 		pair?: NonNullable<ReturnType<typeof resolveHappyWanPair>>;
 	};
 	function resolve(live: DerivedVideoRequest, phase: "review" | "submit"): Qualified | null {
+		if (sameQueueKey(live.key, kling25Text) && reviewManualProblem(live.key, manualPins))
+			return null;
 		if (proRequested(live)) {
 			const gate = issueSharedOriginals ? seedanceTrial?.() : null;
 			if (!gate?.evidence || !seedanceStamp(gate.stamp)) return null;
@@ -439,6 +442,7 @@ export async function createDerivedVideoQueue(
 					isMuseVideoStart(row.key) ||
 					isSeedance26Text(row.key) ||
 					sameQueueKey(row.key, runwayReference) ||
+					sameQueueKey(row.key, kling25Text) ||
 					isPoyoHailuo(row.key)) &&
 					!stillCurrent(live, "review", resolved))
 			)
@@ -595,6 +599,7 @@ export async function createDerivedVideoQueue(
 				if (
 					(resolved.trial ||
 						protectedInput ||
+						sameQueueKey(live.key, kling25Text) ||
 						sameQueueKey(live.key, c2Key) ||
 						textFrameModel(live.key) === "seedance-2" ||
 						isHappyWanKey(live.key) ||
@@ -861,6 +866,7 @@ export async function createDerivedVideoQueue(
 						isMuseVideoStart(row.key) ||
 						isSeedance26Text(row.key) ||
 						sameQueueKey(row.key, runwayReference) ||
+						sameQueueKey(row.key, kling25Text) ||
 						isPoyoHailuo(row.key)) && {
 						currentEvidence: () =>
 							!reviewManualProblem(row.key, manualPins) && stillCurrent(live, "submit", resolved),

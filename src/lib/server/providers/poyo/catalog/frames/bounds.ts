@@ -1,3 +1,13 @@
+import {
+	kling25Default,
+	kling25Maker,
+	kling25Manual,
+	kling25Model,
+	kling25Page,
+	kling25Ratios,
+	kling25Spec,
+	kling25Text,
+} from "../video/kling25";
 import { kling30Manual, klingO3Manual } from "../video/kling30-pair";
 import { klingTurboPage } from "../video/kling30-turbo";
 import { runwayImageBound } from "../video/runway";
@@ -27,10 +37,33 @@ const labelBound = (tier: "720p" | "1080p" | "4k") =>
 	})[tier];
 /** Kling's three text ratios, as each Kling bound's sources document them. */
 const klingRatios = ["16:9", "9:16", "1:1"];
-const klingTiers = [
+const kling26Tiers = [
 	"| `settings.resolution` | string | No | `720p` | `720p`, `1080p` | The resolution of the generated video |",
 	"| `settings.aspect_ratio` | string | No | `16:9` | `16:9`, `9:16`, `1:1` | The aspect ratio (width:height) of the generated video frames |",
 ].join("\n");
+// Kling lists 720p and 1080p only. New text requests send the ratio explicitly.
+// The picker starts at Kling’s documented default.
+const kling25Bound: FrameBound = {
+	model: kling25Model,
+	operations: [kling25Text.operation],
+	tier: null,
+	ratios: kling25Ratios,
+	defaultRatio: kling25Default,
+	...labelBound("1080p"),
+	sources: [
+		{
+			url: kling25Maker.url,
+			sha256: kling25Maker.sha256,
+			accessedAt: "2026-12-23",
+			quote: kling25Maker.quotes.join("\n"),
+		},
+	],
+};
+export const kling25Evidence = {
+	spec: kling25Spec,
+	guides: [kling25Page, kling25Manual, kling25Maker],
+	bound: kling25Bound,
+};
 const kling30 = (quote: string) => poyoDocsPage("kling-3-0", kling30Manual.sha256, quote);
 const kling30Ratios = kling30(
 	"**Aspect Ratios**: 1:1 (square), 16:9 (landscape), and 9:16 (portrait)",
@@ -139,30 +172,19 @@ export const frameBounds: readonly FrameBound[] = [
 			],
 		}),
 	),
-	// Kling documents 720p and 1080p alone for 2.5 Turbo and 2.6, at three ratios, so 1080p bounds
-	// whichever tier Poyo.ai sends. 2.5 Turbo Pro's row offers no ratio value, so its one cell omits
-	// it and takes Kling's default, 16:9; a ratio a re-pin adds is bound only where Kling states it.
-	{
-		model: "kling-2.5-turbo-pro",
-		tier: null,
-		ratios: klingRatios,
-		defaultRatio: "16:9",
-		...labelBound("1080p"),
-		sources: [
-			kling(
-				"2-5-turbo",
-				"240b2d2e773dba8f1a6b7da51a1ca98ecfa89e854f76e19fbc08de3d1cbd04f2",
-				klingTiers,
-			),
-		],
-	},
+	kling25Bound,
+	// Kling 2.6 documents the same two tiers and three text ratios.
 	{
 		model: "kling-2.6",
 		tier: null,
 		ratios: klingRatios,
 		...labelBound("1080p"),
 		sources: [
-			kling("2-6", "27fb45e002f27c44cf58ffca2b82410854f8730be9562dbd4b210b42a605b848", klingTiers),
+			kling(
+				"2-6",
+				"27fb45e002f27c44cf58ffca2b82410854f8730be9562dbd4b210b42a605b848",
+				kling26Tiers,
+			),
 		],
 	},
 	// Poyo.ai states each Kling 3.0 ID's tier. Its "2K" and "1K" are those tiers' approximate widths:

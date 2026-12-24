@@ -69,10 +69,12 @@ import {
 	c2Key,
 	c2Selection,
 } from "../../../providers/poyo/c2-qualification";
+import { kling25Evidence } from "../../../providers/poyo/catalog/frames/bounds";
 import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video/happywan";
 import { isPoyoKling4, klingGenerationMatches } from "../../../providers/poyo/catalog/video/kling4";
+import { kling25Input, kling25Text } from "../../../providers/poyo/catalog/video/kling25";
 import { runwayInput } from "../../../providers/poyo/catalog/video/runway";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { textFrameIssuers } from "../../../providers/poyo/text-frame-calibrations";
@@ -219,19 +221,28 @@ export function resolveDerivedVideo(
 	)
 		return null;
 	const runway = sameQueueKey(live.key, runwayReference);
-	if (runway) {
-		if (!validRunwayReference(body.input)) return null;
+	const kling25 = sameQueueKey(live.key, kling25Text);
+	if (runway && !validRunwayReference(body.input)) return null;
+	if (runway || kling25) {
+		const expected = runway ? runwayInput : kling25Input;
 		// The live and checked-in readers can share a projection. Verify the actual schema too.
 		for (const source of [schemas.catalog, schemas.rest])
 			if (
 				!source?.schema ||
-				source.sha256 !== runwayInput ||
-				createHash("sha256").update(canonicalJson(source.schema)).digest("hex") !== runwayInput
+				source.sha256 !== expected ||
+				createHash("sha256").update(canonicalJson(source.schema)).digest("hex") !== expected
 			)
 				return null;
 	}
+	if (kling25) {
+		// Restore both pins stripped from the projection and bind the actual sources and bound.
+		const { contract: digest, ...descriptor } = row;
+		const contract = { ...descriptor, schemas: { catalog: kling25Input, rest: kling25Input } };
+		const reviewed = canonicalJson({ contract, evidence: kling25Evidence });
+		if (createHash("sha256").update(reviewed).digest("hex") !== digest) return null;
+	}
 	if (
-		(isSeedance26Text(live.key) || runway) &&
+		(isSeedance26Text(live.key) || runway || kling25) &&
 		(!schemas.rest ||
 			Object.keys(row.fixed ?? {}).length ||
 			!isDeepStrictEqual(row, videoQueueRowFor(live.key)) ||

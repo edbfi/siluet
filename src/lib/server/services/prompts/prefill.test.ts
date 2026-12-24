@@ -65,6 +65,21 @@ test("Hailuo 2.3 text restores valid settings and flags an incompatible stored t
 	expect(videoPrefill({ ...saved, options: invalid }, prompt).message).toBe(optionsChanged);
 });
 
+test("Run again adds 16:9 to an earlier Kling 2.5 text draft without changing its duration", () => {
+	const saved: PromptDraft = {
+		v: 1,
+		provider: "poyo",
+		model: "kling-2.5-turbo-pro",
+		operation: "text-to-video",
+		options: { duration: 10 },
+		text: {},
+	};
+	expect(videoPrefill(saved, prompt)).toMatchObject({
+		options: { duration: 10, aspect_ratio: "16:9" },
+		message: optionsChanged,
+	});
+});
+
 test("Run again restores Kling 3 Standard settings and asks for both frames again", () => {
 	const options = { duration: 15, sound: false };
 	const saved = {

@@ -1,6 +1,10 @@
 import { isLocalizedKey } from "../../../shared/image-studio/references";
 import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
-import type { PricedKey, QueueKey } from "../../../shared/media-catalog/queue-row";
+import {
+	type PricedKey,
+	type QueueKey,
+	sameQueueKey,
+} from "../../../shared/media-catalog/queue-row";
 import { kling21StartTier } from "../../../shared/video-studio/kling21";
 import {
 	kling30PairTier,
@@ -19,6 +23,13 @@ import { hailuoHost, hailuoSpec } from "./catalog/video/hailuo";
 import { happyWanManual } from "./catalog/video/happywan";
 import { isPoyoKling4, kling4Manual } from "./catalog/video/kling4";
 import { kling21Manual } from "./catalog/video/kling21";
+import {
+	kling25Maker,
+	kling25Manual,
+	kling25Page,
+	kling25Spec,
+	kling25Text,
+} from "./catalog/video/kling25";
 import { kling30Manual, klingO3Manual } from "./catalog/video/kling30-pair";
 import { klingTurboManual } from "./catalog/video/kling30-turbo";
 import { kling45Manual } from "./catalog/video/kling45";
@@ -35,6 +46,11 @@ export function reviewManualTerms(
 	pins: ReviewManualPins = projection,
 ): readonly string[] {
 	if (key.provider !== "poyo" || !Object.hasOwn(pins, key.model)) return [];
+	if (sameQueueKey(kling25Text, key)) {
+		const prefix = `${key.model}:${key.operation}`;
+		const ids = [key.model, `${prefix}:spec`, `${prefix}:page`, `${prefix}:maker`];
+		return ids.every((id) => Object.hasOwn(pins, id)) ? ids.map((id) => pins[id]) : [];
+	}
 	const host = `${key.model}:first-frame-to-video`;
 	return isPoyoHailuoStart(key) && Object.hasOwn(pins, host)
 		? [pins[key.model], pins[host]]
@@ -48,6 +64,16 @@ export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
 		return "Ideogram 4.6 Edit documentation changed. Review is required.";
 	if (kling21StartTier(key) && reviewManualTerms(key, pins)[0] !== kling21Manual.sha256)
 		return "Kling 2.1 Standard documentation changed. Review is required.";
+	if (sameQueueKey(kling25Text, key)) {
+		const [manual, spec, page, maker] = reviewManualTerms(key, pins);
+		if (
+			manual !== kling25Manual.sha256 ||
+			spec !== kling25Spec.sha256 ||
+			page !== kling25Page.sha256 ||
+			maker !== kling25Maker.sha256
+		)
+			return "Kling 2.5 Turbo Pro documentation changed. Review is required.";
+	}
 	if (klingTurboStartTier(key) && reviewManualTerms(key, pins)[0] !== klingTurboManual.sha256)
 		return "Kling 3.0 Turbo Standard documentation changed. Review is required.";
 	if (
