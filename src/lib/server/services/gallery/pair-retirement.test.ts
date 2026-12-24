@@ -247,13 +247,17 @@ test("a temporary key failure after restart keeps the verified frame for local r
 	const reads = controls.reads;
 	const open = fs.open;
 	let busy = true;
+	let faults = 0;
 	using _busy = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
-		if (busy && path === join(f.db.directory, providerKeyFilename))
+		if (busy && path === join(f.db.directory, providerKeyFilename)) {
+			faults++;
 			throw Object.assign(Error(), { code: "EMFILE" });
+		}
 		return open(path, ...args);
 	});
 	const { worker, requested } = startRetirement(f, h);
 	await worker.idle();
+	expect(faults).toBeGreaterThanOrEqual(2);
 	expect(await charges(f)).toEqual(before);
 	expect(await keyNeeded(f.db, controls.expiry - 1, true)).toBe(1);
 	busy = false;
