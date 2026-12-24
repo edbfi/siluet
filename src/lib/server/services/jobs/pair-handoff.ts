@@ -16,6 +16,7 @@ import {
 import { saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
+import { observedSeedancePair } from "../../providers/toapis/video/pair-result";
 import { pairCaptures } from "../gallery/pair-capture";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
@@ -45,8 +46,32 @@ type Pending = {
 	>;
 };
 
-// This cache lives only for the lifetime of one offline tracker. Never
-// reconstruct a primary from a Jobs link or a later status Refresh.
+// Direct Seedance tests share readiness and expiry only. This cache has
+// no installation, writer, recovery or transport. Clearing it is permanent.
+export function seedanceReadiness(
+	enabled: () => boolean,
+	now: () => number,
+	schedule: typeof scheduleReadTimer,
+	wake: (id: string) => void,
+) {
+	let closed = false;
+	const { ready, clear, committed } = handoffs(
+		() => !closed && enabled(),
+		now,
+		schedule,
+		wake,
+		"seedance",
+	);
+	return {
+		ready,
+		committed,
+		clear() {
+			closed = true;
+			clear();
+		},
+	};
+}
+
 export function pairHandoffs(
 	installation: Installation,
 	fixtureEnabled: () => boolean,
@@ -56,7 +81,35 @@ export function pairHandoffs(
 	schedule: typeof scheduleReadTimer,
 	wake?: (id: string) => void,
 ) {
-	const enabled = () => !closed() && fixtureEnabled();
+	const { captureStart, ...tracker } = handoffs(
+		() => !closed() && fixtureEnabled(),
+		now,
+		schedule,
+		wake,
+		{ installation, readable },
+	);
+	// Closing aborts a transfer. Local cleanup can still record the outcome
+	// while the fixture itself remains enabled.
+	return {
+		...tracker,
+		capture: pairCaptures(installation, fixtureEnabled, now, readable, captureStart),
+	};
+}
+
+// This cache lives only for the lifetime of one offline tracker. Never
+// reconstruct a primary from a Jobs link or a later status Refresh.
+function handoffs(
+	enabled: () => boolean,
+	now: () => number,
+	schedule: typeof scheduleReadTimer,
+	wake: ((id: string) => void) | undefined,
+	access:
+		| "seedance"
+		| {
+				installation: Installation;
+				readable: (job: ImageJob, connection: Pick<StudioDatabase, "get">) => Promise<boolean>;
+		  },
+) {
 	const pending = new Map<string, Pending>();
 	// Files without a link, from the startup snapshot or a transfer that lost its
 	// link since. Each job gets one recovery read. A pending classification
@@ -66,7 +119,7 @@ export function pairHandoffs(
 	// A lost link shares that one read. Losing its replacement grants no other.
 	const spent = new Set<string>();
 	// A live completion can race startup. It already had its observation.
-	let live: Set<string> | undefined = new Set();
+	let live = access === "seedance" ? undefined : new Set<string>();
 	function resume(rows?: Awaited<ReturnType<typeof reopenedPairs>>) {
 		const exclude = live;
 		live = undefined;
@@ -229,6 +282,8 @@ export function pairHandoffs(
 		) => void,
 		worker = true,
 	) {
+		if (access === "seedance") return;
+		const { installation, readable } = access;
 		const { job, position } = claim;
 		const snapshot = { ...claim };
 		const id = job.id;
@@ -408,6 +463,21 @@ export function pairHandoffs(
 			reply: TaskObservation;
 			latest: number;
 		}) {
+			// Check the exact correlated observation before touching an existing
+			// entry or waking a worker. It cannot fall back to a HappyWan task.
+			const seedance =
+				access === "seedance" && job.task_id && job.business_id !== null
+					? observedSeedancePair(reply, {
+							model: job.model,
+							business: job.business_id,
+							taskId: job.task_id,
+						})
+					: undefined;
+			if (
+				access === "seedance" &&
+				(!seedance?.pair || !seedance.reserve || pending.has(job.id) || !completion?.armed?.length)
+			)
+				return;
 			// Withdrawal can suppress publication after commit. This completion
 			// still belongs to the running tracker, never to restart recovery.
 			if (completion?.armed?.length) live?.add(job.id);
@@ -428,8 +498,12 @@ export function pairHandoffs(
 			}
 			if (!armed.length) return;
 			notify(job.id);
-			const candidates = job.task_id && observedHappyWanPair(reply, job.task_id);
-			const reserve = job.task_id && pairDestinations(reply, job.task_id);
+			const candidates = seedance
+				? seedance.pair
+				: job.task_id && observedHappyWanPair(reply, job.task_id);
+			const reserve = seedance
+				? seedance.reserve
+				: job.task_id && pairDestinations(reply, job.task_id);
 			if (!reserve || !candidates || prior || latest >= expiresAt) return;
 			const urls: Pending["urls"] = new Map();
 			const observedEnd = reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity;
@@ -458,8 +532,6 @@ export function pairHandoffs(
 		},
 		start: (claim: PairWriter, begin: (source: Source) => unknown) =>
 			start(claim, (source) => begin(source), false),
-		// Tracker close aborts the transfer. Local cleanup can still record its
-		// outcome while the fixture itself remains enabled.
-		capture: pairCaptures(installation, fixtureEnabled, now, readable, start),
+		captureStart: start,
 	};
 }
