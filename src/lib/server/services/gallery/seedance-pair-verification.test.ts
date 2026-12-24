@@ -25,6 +25,7 @@ import type { Transport } from "./download";
 import * as integrity from "./file-integrity";
 import { type DeliveryFixture, now, openDelivery } from "./original-delivery.fixture";
 import { deliveryRevision, originalStorage } from "./original-storage";
+import { pairUnlinker } from "./pair-retirement";
 import { inspectPairFile, pairVerification, seedancePairVerification } from "./pair-verification";
 import { captured, frame, shortClip } from "./pair-verification.fixture";
 import { createSlots } from "./slots";
@@ -90,7 +91,7 @@ async function damaged(f: DeliveryFixture, model = models[0]) {
 }
 
 test.each(models)(
-	"%s promotes the verified replacement and keeps the displaced file charged",
+	"%s promotes the verified replacement and releases the charge after cleanup",
 	async (model) => {
 		await using f = await openDelivery();
 		const { h, slot, prior, body, save, finish, verify, happyWan, charged, calls } = await damaged(
@@ -168,16 +169,32 @@ test.each(models)(
 			{ position: sibling, member: { outcome: "saved" } },
 		]);
 		expect(await charged()).toEqual({ bytes, attempt: writer.token });
+		const cleanup = h.tracker.retirements();
+		const [displaced] = await cleanup.pending();
+		expect(displaced.retirement.revision).toBe(prior.revision);
+		expect(await originalStorage(f.db).pendingPairRetirements(() => true)).toBeEmpty();
+		await cleanup.finish(displaced, signal);
+		expect(await cleanup.pending()).toBeEmpty();
+		expect(await charged()).toBeUndefined();
+		expect(await Bun.file(prior.path).exists()).toBeFalse();
+		expect(await fs.readFile(`${f.db.directory}/original-${candidate.revision}`)).toEqual(
+			replacement,
+		);
 		expect(h.controls.posts).toBe(1);
 		expect(h.controls.reads).toHaveLength(1);
 	},
 );
 
-async function pendingFrame(f: DeliveryFixture, replacement?: typeof frame) {
-	const state = await damaged(f);
+async function pendingReplacement(
+	f: DeliveryFixture,
+	replacement?: typeof frame,
+	model = models[0],
+) {
+	const state = await damaged(f, model);
 	const { h, slot, body, save, finish, verify } = state;
-	await save(1);
-	await finish(1);
+	const sibling = slot.position === 1 ? 2 : 1;
+	await save(sibling);
+	await finish(sibling);
 	const writer = await h.take(slot, h.tracker.claimReplacement);
 	expect(
 		await h.tracker.capture(writer, {
@@ -188,8 +205,8 @@ async function pendingFrame(f: DeliveryFixture, replacement?: typeof frame) {
 	const [row] = await verify.pending();
 	const read = async () => {
 		const work = await f.db.use((db) => seedanceCompletionWork(db, h.row.id, h.clock(), "settle"));
-		const member = work?.members.find((m) => m.position === 2);
-		if (!member) throw Error("Missing Seedance frame");
+		const member = work?.members.find((m) => m.position === slot.position);
+		if (!member) throw Error("Missing Seedance member");
 		return member;
 	};
 	return { ...state, writer, row, read };
@@ -199,7 +216,7 @@ test.each(["persistent", "post-write"])(
 	"temporary key read failure (%s) keeps a verified replacement pending until local recheck",
 	async (mode) => {
 		await using f = await openDelivery();
-		const { h, row, verify, read } = await pendingFrame(f, frame);
+		const { h, row, verify, read } = await pendingReplacement(f, frame);
 		const before = await read();
 		const open = fs.open;
 		let reads = 0;
@@ -226,9 +243,88 @@ test.each(["persistent", "post-write"])(
 	},
 );
 
+test("terminal cleanup preserves a restored replacement after both copies were lost", async () => {
+	await using f = await openDelivery();
+	const { h, prior, row, verify, charged, writer } = await pendingReplacement(f, frame);
+	const path = `${f.db.directory}/original-${row.revision}`;
+	await fs.unlink(prior.path);
+	await fs.unlink(path);
+	await verify.finish(row, signal);
+	const cleanup = h.tracker.retirements();
+	const [displaced] = await cleanup.pending();
+	await fs.writeFile(path, frame);
+	await expect(cleanup.finish(displaced, signal)).rejects.toThrow("Displaced pair file restored");
+	expect(await fs.readFile(path)).toEqual(frame);
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+});
+
+test("terminal cleanup retries sync after unlink without removing a poster linked to the survivor", async () => {
+	await using f = await openDelivery();
+	const { h, prior, row, verify, charged, writer } = await pendingReplacement(f, clip, models[1]);
+	await verify.finish(row, signal);
+	const cleanup = h.tracker.retirements();
+	const [displaced] = await cleanup.pending();
+	{
+		using _sync = spyOn(fs, "open").mockRejectedValueOnce(Error("directory sync failed"));
+		await expect(cleanup.finish(displaced, signal)).rejects.toThrow("directory sync failed");
+	}
+	expect(await Bun.file(prior.path).exists()).toBeFalse();
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	const poster = `${f.db.directory}/pair-poster-${prior.revision}`;
+	await fs.link(`${f.db.directory}/original-${row.revision}`, poster);
+	await expect(cleanup.finish(displaced, signal)).rejects.toThrow("Pair files share an identity");
+	expect(await fs.readFile(poster)).toEqual(clip);
+	expect(await cleanup.pending()).toEqual([displaced]);
+	await fs.unlink(poster);
+	using opened = spyOn(fs, "open");
+	await cleanup.finish(displaced, signal);
+	expect(opened).toHaveBeenCalledWith(f.db.directory, "r");
+	expect(await charged()).toBeUndefined();
+	expect(await cleanup.pending()).toBeEmpty();
+});
+
+test("a file that appears after an absence check survives the final unlink guard", async () => {
+	await using f = await openDelivery();
+	const revision = "1234567890abcdef1234567890abcdef";
+	const path = `${f.db.directory}/original-${revision}`;
+	const pinned = new Map([[path, null]]);
+	await fs.writeFile(path, frame);
+	const unlink = pairUnlinker(f.db.directory);
+	await expect(unlink([{ position: 2, revision }], () => true, pinned)).rejects.toThrow(
+		"Pair file changed",
+	);
+	expect(await fs.readFile(path)).toEqual(frame);
+});
+
+test("key withdrawal keeps the verified frame and charge until the prior is restored", async () => {
+	await using f = await openDelivery();
+	const { h, prior, row, verify, read, charged, body, writer } = await pendingReplacement(f, frame);
+	await f.db.use((db) => db.run(sql`DELETE FROM provider_credential WHERE provider='toapis'`));
+	await verify.finish(row, signal);
+	const cleanup = h.tracker.retirements();
+	const [displaced] = await cleanup.pending();
+	const path = `${f.db.directory}/original-${row.revision}`;
+	await fs.unlink(prior.path);
+	await expect(cleanup.finish(displaced, signal)).rejects.toThrow("Pair survivor missing");
+	await fs.writeFile(prior.path, new Uint8Array(body.length));
+	await expect(cleanup.finish(displaced, signal)).rejects.toThrow("Pair survivor changed");
+	expect(await fs.readFile(path)).toEqual(frame);
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	await fs.writeFile(prior.path, body);
+	await cleanup.finish(displaced, signal);
+	expect(await Bun.file(path).exists()).toBeFalse();
+	expect(await read()).toMatchObject({
+		original: prior.revision,
+		outcome: "damaged",
+		hold: "failed",
+		rank: null,
+	});
+	expect(await charged()).toBeUndefined();
+});
+
 test("a competing verifier cannot lose the rejected frame's timed retry or release its charge", async () => {
 	await using f = await openDelivery();
-	const { h, verify, prior, row, writer, read, charged, slot } = await pendingFrame(f);
+	const { h, verify, prior, row, writer, read, charged, slot } = await pendingReplacement(f);
 	const other = h.tracker.verification(createSlots(1));
 	const replies = await Promise.allSettled([verify.finish(row, signal), other.finish(row, signal)]);
 	expect(replies.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -250,8 +346,10 @@ test("a competing verifier cannot lose the rejected frame's timed retry or relea
 	expect(h.timers.size).toBe(1);
 	expect(await h.store.expirePairStaged(h.row.id, classifiedAt - 1)).toBe(0);
 	expect(await read()).toEqual(timed);
+	expect(await h.tracker.retirements().pending()).toBeEmpty();
 	expect(await h.store.expirePairStaged(h.row.id, now + 300_000)).toBe(1);
 	expect((await read()).retirement).not.toHaveProperty("retryDue");
+	expect(await h.tracker.retirements().pending()).toBeEmpty();
 	expect(await charged()).toEqual({ bytes, attempt: writer.token });
 	const unlink = mock(async () => {});
 	await discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink);
@@ -260,7 +358,7 @@ test("a competing verifier cannot lose the rejected frame's timed retry or relea
 
 test("a lost reply after promotion still releases the private source", async () => {
 	await using f = await openDelivery();
-	const { h, row, verify, read } = await pendingFrame(f, frame);
+	const { h, row, verify, read } = await pendingReplacement(f, frame);
 	const use = f.db.use;
 	let lost = false;
 	{
@@ -280,7 +378,7 @@ test("a lost reply after promotion still releases the private source", async () 
 
 test("a hard link blocks verification until the prior is restored as a separate file", async () => {
 	await using f = await openDelivery();
-	const { prior, body, row, verify, read } = await pendingFrame(f);
+	const { prior, body, row, verify, read } = await pendingReplacement(f);
 	await fs.unlink(prior.path);
 	await fs.link(`${f.db.directory}/original-${row.revision}`, prior.path);
 	await expect(verify.finish(row, signal)).rejects.toThrow("Pair file changed");
@@ -301,7 +399,7 @@ test("a hard link blocks verification until the prior is restored as a separate 
 
 test("a listing withdrawn during a timed decision spends only one try and keeps no link", async () => {
 	await using f = await openDelivery();
-	const { h, row, verify, read } = await pendingFrame(f);
+	const { h, row, verify, read } = await pendingReplacement(f);
 	await f.db.use((db) =>
 		db.run(sql`CREATE TRIGGER unlist AFTER UPDATE OF details ON gallery_pair_member
 		WHEN json_extract(NEW.details,'$.retirement.retryDue') IS NOT NULL BEGIN DELETE FROM provider_inventory; END`),
@@ -321,7 +419,7 @@ test.each([
 	"without the original key, decide from the surviving files (%s)",
 	async (files, outcome, kind) => {
 		await using f = await openDelivery();
-		const { row, verify, read, prior, h } = await pendingFrame(f, frame);
+		const { row, verify, read, prior, h } = await pendingReplacement(f, frame);
 		await f.db.use((db) => db.run(sql`DELETE FROM provider_credential WHERE provider='toapis'`));
 		if (files !== "both present") await fs.unlink(prior.path);
 		if (files === "both missing") await fs.unlink(`${f.db.directory}/original-${row.revision}`);

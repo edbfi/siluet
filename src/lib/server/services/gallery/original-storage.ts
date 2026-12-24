@@ -30,7 +30,8 @@ import {
 	memberUnchanged,
 	sameIdentity,
 } from "./file-integrity";
-import { pairPosterFilename, pairPosterName } from "./pair-poster-name";
+import { pairPosterFilename } from "./pair-poster-name";
+import { pairUnlinker } from "./pair-retirement";
 import { reconcilePairFiles } from "./pair-verification";
 import { type Publication, syncDirectory } from "./storage";
 
@@ -151,28 +152,7 @@ export function originalStorage(installation: Installation) {
 		await records.missing(row);
 		return { ...row, available: 0 };
 	}
-	async function unlinkPairAndSync(
-		files: { position: 1 | 2; revision: string }[],
-		live: () => boolean,
-	) {
-		for (const { position, revision } of files) {
-			const paths = [pathOf(revision)];
-			if (position === 1) {
-				const poster = join(directory, pairPosterName(revision));
-				paths.push(poster, `${poster}.part`);
-			}
-			for (const path of paths) {
-				if (!live()) throw Error("Pair cleanup stopped");
-				const stat = await memberStat(path);
-				if (stat && !stat.isFile())
-					throw Error("Unexpected entry at a reserved original or poster");
-				if (!live()) throw Error("Pair cleanup stopped");
-				if (stat) await rm(path, { force: true });
-			}
-		}
-		if (!live()) throw Error("Pair cleanup stopped");
-		await syncDirectory(directory);
-	}
+	const unlinkPairAndSync = pairUnlinker(directory);
 	function jointRemoval(enabled: () => boolean, swept = false) {
 		const entry = isRuntimeInstallation(installation) ? runtimeEntry(installation) : undefined;
 		const live = () => !!entry && !entry.closing.signal.aborted && enabled();
