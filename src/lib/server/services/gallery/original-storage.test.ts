@@ -13,7 +13,7 @@ import { saveIntentStore } from "../../db/save-intent";
 import { CaptureCleanupFailed, captureDiskFull, captureOriginal } from "./capture";
 import { deliverCapture } from "./export-route";
 import { createGallery } from "./gallery";
-import { originalStorage } from "./original-storage";
+import { originalStorage, seedancePairPublisher } from "./original-storage";
 import { galleryStorage } from "./storage";
 import { verifyImage } from "./verify-image";
 
@@ -85,6 +85,14 @@ test("incomplete positions survive restart and key removal without a preview or 
 			client.get(sql`SELECT save_hold,save_attempt FROM image_job WHERE id=${id}`),
 		),
 	).toEqual({ save_hold: "removed", save_attempt: null });
+});
+
+test("the Seedance pair publisher rejects an ordinary claim and discards its file", async () => {
+	const current = await claim();
+	// @ts-expect-error An ordinary claim has no pair writer.
+	expect(await seedancePairPublisher(db)(current, await capture())).toBe("fenced");
+	expect(await originals()).toEqual([]);
+	expect(await store.publish(current, await capture())).toBe("saved");
 });
 
 test("key changes, lost claims and wrong families fence an incoming original", async () => {

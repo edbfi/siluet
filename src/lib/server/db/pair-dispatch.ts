@@ -81,9 +81,10 @@ export async function seedanceListing(
 	credentials: ReturnType<typeof providerStore>,
 	job: ImageJob,
 	now: number,
+	purpose: "retrieve" | "commit" = "retrieve",
 ) {
 	const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
-	const checkedAt = listedAt(snapshot, job, now, job.model);
+	const checkedAt = listedAt(snapshot, job, now, job.model, purpose);
 	if (checkedAt === null) return null;
 	const saved = await credentials.credential("toapis", job.revision, "toapis-video", "job", tx);
 	return saved?.origin === toapisOrigin ? checkedAt : null;

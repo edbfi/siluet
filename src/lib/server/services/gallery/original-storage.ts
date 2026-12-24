@@ -3,13 +3,18 @@ import { basename, join } from "node:path";
 import { deliveryRevision } from "../../db/delivery-revision";
 import {
 	type Classification,
+	type Identity,
 	type OriginalClaim,
 	originalName,
 	originalRecords,
 } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
 import type { Installation, InstallationTransaction } from "../../db/installation";
-import { commitPairCapture, type PairCapture } from "../../db/pair-capture";
+import {
+	commitPairCapture,
+	commitSeedancePairCapture,
+	type PairCapture,
+} from "../../db/pair-capture";
 import { pairRemoval } from "../../db/pair-removal";
 import type { Charge } from "../../db/pair-removal-receipt";
 import { type BoundRetirement, pairRetirements } from "../../db/pair-retirement";
@@ -39,6 +44,83 @@ const attempt =
 const original = /^original-[a-f0-9]{32}$/;
 
 export { deliveryRevision } from "../../db/delivery-revision";
+
+/** Consume exactly the private attempt returned by captureOriginal.
+ * Pair members transfer ownership independently under their own claims. */
+async function publishCapture(
+	directory: string,
+	records: ReturnType<typeof originalRecords>,
+	claim: OriginalClaim | PairCapture,
+	file: Captured,
+	commit: (identity: Identity, unchanged: () => Promise<boolean>) => Promise<boolean>,
+): Promise<Publication> {
+	const name = basename(file.path);
+	const transfer = attempt.exec(name)?.[1];
+	if (!transfer || file.path !== join(directory, name)) throw new Error("Invalid capture path.");
+	const revision =
+		"writer" in claim
+			? deliveryRevision(claim.writer.job, claim.writer.token, claim.writer.position, file.digest)
+			: claim.reviewed
+				? deliveryRevision(claim.reviewed, claim.attempt, claim.position, file.digest)
+				: transfer.replaceAll("-", "");
+	const path = join(directory, originalName(revision));
+	let linked = false;
+	let partial = true;
+	// Retire each name once, even if the other unlink or the final sync fails.
+	const discardAttempt = async () => {
+		if (!partial) return;
+		await rm(file.path, { force: true });
+		partial = false;
+	};
+	const discardRevision = async () => {
+		if (!linked) return;
+		// A lost commit reply can leave the revision owned by the database.
+		await records.discard(revision, () => rm(path, { force: true }));
+		linked = false;
+	};
+	const discard = async () => {
+		const results = await Promise.allSettled([discardAttempt(), discardRevision()]);
+		const failures = results.filter((result) => result.status === "rejected");
+		if (failures.length)
+			throw (failures.find(({ reason }) => captureDiskFull(reason)) ?? failures[0]).reason;
+		await syncDirectory(directory);
+	};
+	try {
+		// The new name cannot replace another revision. Make it durable before the row.
+		await link(file.path, path);
+		linked = true;
+		await rm(file.path);
+		partial = false;
+		await syncDirectory(directory);
+		const checked = await checkMember(path, file, file.size, false);
+		if (!checked) throw new Error("The captured original failed its integrity check.");
+		const identity = {
+			revision,
+			size: file.size,
+			digest: file.digest,
+			file_identity: fileIdentity(checked.identity),
+		};
+		if (await commit(identity, checked.unchanged)) return "saved";
+	} catch (error) {
+		await cleanupCapture(discard, captureDiskFull(error));
+		throw error;
+	}
+	await cleanupCapture(discard);
+	return "fenced";
+}
+
+export function seedancePairPublisher(installation: Installation) {
+	const records = originalRecords(installation);
+	return (claim: PairCapture, file: Captured) =>
+		publishCapture(
+			installation.directory,
+			records,
+			claim,
+			file,
+			async (identity, unchanged) =>
+				"writer" in claim && commitSeedancePairCapture(installation, claim, identity, unchanged),
+		);
+}
 
 /** Owns capture files independently of the preview and composition manifests. */
 export function originalStorage(installation: Installation) {
@@ -202,72 +284,12 @@ export function originalStorage(installation: Installation) {
 		async pendingPairs(enabled: () => boolean) {
 			return reconcilePairFiles(installation, enabled);
 		},
-		/** Consume exactly the private attempt returned by captureOriginal.
-		 * Pair members transfer ownership independently under their own claims. */
-		async publish(claim: OriginalClaim | PairCapture, file: Captured): Promise<Publication> {
-			const name = basename(file.path);
-			const transfer = attempt.exec(name)?.[1];
-			if (!transfer || file.path !== join(directory, name))
-				throw new Error("Invalid capture path.");
-			const revision =
+		publish(claim: OriginalClaim | PairCapture, file: Captured) {
+			return publishCapture(directory, records, claim, file, (identity, unchanged) =>
 				"writer" in claim
-					? deliveryRevision(
-							claim.writer.job,
-							claim.writer.token,
-							claim.writer.position,
-							file.digest,
-						)
-					: claim.reviewed
-						? deliveryRevision(claim.reviewed, claim.attempt, claim.position, file.digest)
-						: transfer.replaceAll("-", "");
-			const path = pathOf(revision);
-			let linked = false;
-			let partial = true;
-			// Retire each name once, even if the other unlink or the final sync fails.
-			const discardAttempt = async () => {
-				if (!partial) return;
-				await rm(file.path, { force: true });
-				partial = false;
-			};
-			const discardRevision = async () => {
-				if (!linked) return;
-				// A lost commit reply can leave the revision owned by the database.
-				await records.discard(revision, () => rm(path, { force: true }));
-				linked = false;
-			};
-			const discard = async () => {
-				const results = await Promise.allSettled([discardAttempt(), discardRevision()]);
-				const failures = results.filter((result) => result.status === "rejected");
-				if (failures.length)
-					throw (failures.find(({ reason }) => captureDiskFull(reason)) ?? failures[0]).reason;
-				await syncDirectory(directory);
-			};
-			try {
-				// The new name cannot replace another revision. Make it durable before the row.
-				await link(file.path, path);
-				linked = true;
-				await rm(file.path);
-				partial = false;
-				await syncDirectory(directory);
-				const checked = await checkMember(path, file, file.size, false);
-				if (!checked) throw new Error("The captured original failed its integrity check.");
-				const identity = {
-					revision,
-					size: file.size,
-					digest: file.digest,
-					file_identity: fileIdentity(checked.identity),
-				};
-				const saved =
-					"writer" in claim
-						? await commitPairCapture(installation, claim, identity, checked.unchanged)
-						: await records.publish(claim, identity, checked.unchanged);
-				if (saved) return "saved";
-			} catch (error) {
-				await cleanupCapture(discard, captureDiskFull(error));
-				throw error;
-			}
-			await cleanupCapture(discard);
-			return "fenced";
+					? commitPairCapture(installation, claim, identity, unchanged)
+					: records.publish(claim, identity, unchanged),
+			);
 		},
 		async classify(
 			revision: string,

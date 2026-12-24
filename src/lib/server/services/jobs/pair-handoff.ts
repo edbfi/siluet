@@ -12,12 +12,13 @@ import {
 	type PairSlot,
 	type PairWriter,
 	pendingSlot,
+	seedanceCaptureWork,
 } from "../../db/pair-staging";
 import { saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { observedSeedancePair } from "../../providers/toapis/video/pair-result";
-import { pairCaptures } from "../gallery/pair-capture";
+import { pairCaptures, seedancePairCaptures } from "../gallery/pair-capture";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
 
@@ -46,25 +47,25 @@ type Pending = {
 	>;
 };
 
-// Direct Seedance tests share readiness and expiry only. This cache has
-// no installation, writer, recovery or transport. Clearing it is permanent.
-export function seedanceReadiness(
-	enabled: () => boolean,
+// Direct tests only. Keep the primary and its retry callback inside this tracker.
+// Clearing it is permanent.
+export function seedancePairHandoffs(
+	installation: Installation,
+	fixtureEnabled: () => boolean,
 	now: () => number,
 	schedule: typeof scheduleReadTimer,
 	wake: (id: string) => void,
 ) {
 	let closed = false;
-	const { ready, clear, committed } = handoffs(
-		() => !closed && enabled(),
-		now,
-		schedule,
-		wake,
-		"seedance",
-	);
+	const enabled = () => !closed && fixtureEnabled();
+	const { ready, clear, committed, captureStart } = handoffs(enabled, now, schedule, wake, {
+		installation,
+		family: "seedance",
+	});
 	return {
 		ready,
 		committed,
+		capture: seedancePairCaptures(installation, enabled, now, ready, captureStart),
 		clear() {
 			closed = true;
 			clear();
@@ -86,7 +87,7 @@ export function pairHandoffs(
 		now,
 		schedule,
 		wake,
-		{ installation, readable },
+		{ installation, readable, family: "happywan" },
 	);
 	// Closing aborts a transfer. Local cleanup can still record the outcome
 	// while the fixture itself remains enabled.
@@ -104,12 +105,15 @@ function handoffs(
 	schedule: typeof scheduleReadTimer,
 	wake: ((id: string) => void) | undefined,
 	access:
-		| "seedance"
+		| { installation: Installation; family: "seedance" }
 		| {
+				family: "happywan";
 				installation: Installation;
 				readable: (job: ImageJob, connection: Pick<StudioDatabase, "get">) => Promise<boolean>;
 		  },
 ) {
+	const claimed =
+		access.family === "seedance" ? seedanceCaptureWork(access.installation) : claimedPairWork;
 	const pending = new Map<string, Pending>();
 	// Files without a link, from the startup snapshot or a transfer that lost its
 	// link since. Each job gets one recovery read. A pending classification
@@ -119,7 +123,7 @@ function handoffs(
 	// A lost link shares that one read. Losing its replacement grants no other.
 	const spent = new Set<string>();
 	// A live completion can race startup. It already had its observation.
-	let live = access === "seedance" ? undefined : new Set<string>();
+	let live = access.family === "seedance" ? undefined : new Set<string>();
 	function resume(rows?: Awaited<ReturnType<typeof reopenedPairs>>) {
 		const exclude = live;
 		live = undefined;
@@ -282,8 +286,7 @@ function handoffs(
 		) => void,
 		worker = true,
 	) {
-		if (access === "seedance") return;
-		const { installation, readable } = access;
+		const { installation } = access;
 		const { job, position } = claim;
 		const snapshot = { ...claim };
 		const id = job.id;
@@ -293,11 +296,10 @@ function handoffs(
 		const writer = await installation.use(async (db) => {
 			const time = now();
 			if (!current(entry, position, time)) return;
-			const work = await db.transaction((tx) =>
-				claimedPairWork(tx, { ...snapshot, job: entry.job }, time),
-			);
+			const work = await db.transaction((tx) => claimed(tx, { ...snapshot, job: entry.job }, time));
 			// A failed check can also outlast the cached address.
-			const allowed = work && (await readable(entry.job, db));
+			const allowed =
+				work && (access.family === "seedance" || (await access.readable(entry.job, db)));
 			if (work) {
 				for (const member of work.members) {
 					const source = entry.urls.get(member.position);
@@ -325,6 +327,7 @@ function handoffs(
 				if (reading !== undefined) eligible.set(id, Math.max(reading, floor));
 				if (entry.urls.get(position) !== cached) return;
 				if (
+					access.family === "happywan" &&
 					revision &&
 					snapshot.tries + 1 < saveTryLimit &&
 					current(entry, position, entry.latest)
@@ -356,7 +359,7 @@ function handoffs(
 					});
 					return;
 				}
-				if (worker && !revision && result?.kind !== "held") {
+				if (access.family === "happywan" && worker && !revision && result?.kind !== "held") {
 					const { generation, cause } = snapshot;
 					entry.lost.set(position, { job_id: id, position, generation, cause, revision: null });
 				}
@@ -466,7 +469,7 @@ function handoffs(
 			// Check the exact correlated observation before touching an existing
 			// entry or waking a worker. It cannot fall back to a HappyWan task.
 			const seedance =
-				access === "seedance" && job.task_id && job.business_id !== null
+				access.family === "seedance" && job.task_id && job.business_id !== null
 					? observedSeedancePair(reply, {
 							model: job.model,
 							business: job.business_id,
@@ -474,7 +477,7 @@ function handoffs(
 						})
 					: undefined;
 			if (
-				access === "seedance" &&
+				access.family === "seedance" &&
 				(!seedance?.pair || !seedance.reserve || pending.has(job.id) || !completion?.armed?.length)
 			)
 				return;

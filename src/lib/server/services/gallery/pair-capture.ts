@@ -3,14 +3,19 @@ import { deliveryRevision } from "../../db/delivery-revision";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import type { PairResult } from "../../db/pair-settlement";
-import { claimedPairWork, type PairWriter } from "../../db/pair-staging";
+import {
+	claimedPairWork,
+	type PairWriter,
+	type SeedanceReady,
+	seedanceCaptureWork,
+} from "../../db/pair-staging";
 import { isRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
-import { saveIntentStore } from "../../db/save-intent";
+import { saveIntentStore, seedancePairWriters } from "../../db/save-intent";
 import { resultExpiresAt } from "../jobs/result-window";
 import { capture } from "../queue/contracts/original-delivery";
 import { CaptureCleanupFailed, captureDiskFull, captureOriginal, cleanupCapture } from "./capture";
 import { DeliveryPolicyError, DeliveryStopped, type Transport } from "./download";
-import { originalStorage } from "./original-storage";
+import { originalStorage, seedancePairPublisher } from "./original-storage";
 
 type Start = (
 	claim: PairWriter,
@@ -32,9 +37,38 @@ export function pairCaptures(
 	start: Start,
 ) {
 	if (!isRuntimeInstallation(installation)) return;
+	return captures(installation, enabled, now, readable, start, "happywan");
+}
+
+export function seedancePairCaptures(
+	installation: Installation,
+	enabled: () => boolean,
+	now: () => number,
+	ready: SeedanceReady,
+	start: Start,
+) {
+	// The Seedance reader verifies the original key alongside the model listing.
+	return captures(installation, enabled, now, async () => enabled(), start, ready);
+}
+
+function captures(
+	installation: Installation,
+	enabled: () => boolean,
+	now: () => number,
+	readable: (job: ImageJob, db: Pick<InstallationTransaction, "get">) => Promise<boolean>,
+	start: Start,
+	ready: "happywan" | SeedanceReady,
+) {
 	const active = new Set<string>();
-	const saves = saveIntentStore(installation, enabled);
-	const originals = originalStorage(installation);
+	const saves =
+		ready === "happywan"
+			? saveIntentStore(installation, enabled)
+			: seedancePairWriters(installation, enabled, ready);
+	const publish =
+		ready === "happywan"
+			? originalStorage(installation).publish
+			: seedancePairPublisher(installation);
+	const claimed = ready === "happywan" ? claimedPairWork : seedanceCaptureWork(installation);
 	return async (
 		claim: PairWriter,
 		transport: Transport,
@@ -82,7 +116,7 @@ export function pairCaptures(
 					const stopped = () =>
 						installation.use((db) =>
 							db.transaction(async (tx) => {
-								const work = await claimedPairWork(tx, writer, current());
+								const work = await claimed(tx, writer, current());
 								if (!work || !(await access(tx))) return true;
 								authority.expiresAt = Math.min(
 									authority.expiresAt,
@@ -105,7 +139,7 @@ export function pairCaptures(
 					).then((file) => {
 						transferring = false;
 						revision = deliveryRevision(job, token, position, file.digest);
-						return originals.publish(authority, file);
+						return publish(authority, file);
 					});
 				});
 			if (running && (await running) === "saved") {
