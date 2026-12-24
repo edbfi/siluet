@@ -491,14 +491,14 @@ export function createDraftHandoff(
 				async () => send(key, guard.read, senders),
 				{
 					check: guard.check,
-					undo: async (tx, time) => {
+					undo: async (tx, time, cooldown) => {
 						await restoreBinding?.(tx);
 						withdrawn = await stopDraftHandoff(
 							tx,
 							owner,
 							job,
 							now(),
-							guard.check() ?? { reason: "interrupted" },
+							cooldown ?? guard.check() ?? { reason: "interrupted" },
 							{
 								at: time,
 								extensionContract: state.operation === "video-extension" ? state.contract : null,

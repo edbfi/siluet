@@ -38,22 +38,25 @@ export async function reserveDraftSend(
 				AND s.member=draft_member.position)
 			RETURNING job_id`);
 		if (!marked) return false;
-		// Only a refusal before transport may withdraw this exact reservation.
-		return async (undo: InstallationTransaction) => {
-			const cleared = await undo.get(sql`UPDATE draft_member SET handoff_at=NULL
+	} else {
+		if (!member.current) {
+			// D9 authorizes a single send on the key accepted at claim. The submit
+			// gate also verifies that exact key and wire request in this transaction.
+			if (!isProductionSeedream(job)) return false;
+			const row = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job}`);
+			if (!row || !(await authenticSeedreamClaim(row, () => reviewSignerIn(tx)))) return false;
+		}
+		if (!(await startDraftHandoff(tx, member.owner, job, now))) return false;
+	}
+	// Only a refusal before transport may withdraw this exact reservation.
+	return async (undo: InstallationTransaction) => {
+		const cleared = await undo.get(sql`UPDATE draft_member SET handoff_at=NULL
 				WHERE job_id=${job} AND owner=${member.owner} AND live=1 AND handoff_at=${now}
+				AND EXISTS(SELECT 1 FROM image_job WHERE id=${job} AND file_phase IS NULL
+					AND state='submitting' AND task_id IS NULL AND submission_recorded_at IS NULL)
 				RETURNING job_id`);
-			if (!cleared) throw new Error("Draft handoff changed.");
-		};
-	}
-	if (!member.current) {
-		// D9 authorizes a single send on the key accepted at claim. The submit
-		// gate also verifies that exact key and wire request in this transaction.
-		if (!isProductionSeedream(job)) return false;
-		const row = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job}`);
-		if (!row || !(await authenticSeedreamClaim(row, () => reviewSignerIn(tx)))) return false;
-	}
-	return startDraftHandoff(tx, member.owner, job, now);
+		if (!cleared) throw new Error("Draft handoff changed.");
+	};
 }
 
 /** A Pro trial has no draft member to show whether its send began. Without a dispatch start

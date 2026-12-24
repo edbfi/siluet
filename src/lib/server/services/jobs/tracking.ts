@@ -1050,7 +1050,6 @@ export function createJobTracking(
 								},
 							}
 						: undefined,
-					// Reserving the send is the last step that can still stop it.
 					allowed: (tx, time) => current(tx, time, true),
 					// An unsent job closes its wallet interval without an after-read.
 					blocked: (tx, reason, until) => {

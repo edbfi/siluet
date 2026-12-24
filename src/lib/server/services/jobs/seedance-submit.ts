@@ -109,12 +109,12 @@ export async function submitSeedanceTrial(
 			allowed: current,
 			blocked: (tx, reason, until) => skipImageSend(tx, id, reason, latest, until),
 			offlineHandoff: {
-				async verified(db) {
+				async verified(db, maySend) {
 					if (!fixture || !(await current(db))) return null;
 					const sent = fixture.request(
 						(read) =>
 							createPoyoVideo(read).submit(key, target.body, undefined, "shared-single-video-v1"),
-						allowed,
+						() => allowed() && maySend(latest),
 					);
 					if (!sent) return null;
 					return {

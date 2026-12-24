@@ -3,7 +3,13 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import { reserveDraftSend } from "../../db/draft-send";
 import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { type PairDispatch, validPairTime } from "../../db/pair-dispatch";
-import { nextProviderStart, recordProviderStart, retryTime } from "../../db/provider-gate";
+import {
+	nextProviderStart,
+	recordProviderStart,
+	retryTime,
+	withdrawSubmitStart,
+} from "../../db/provider-gate";
+import { localSubmitHold } from "../../db/submit-holds";
 import type { Submission } from "../../providers/image-job";
 
 // The balance read takes place outside this critical section. Serialize generation
@@ -48,6 +54,7 @@ export function createSubmitGate(
 				| {
 						verified: (
 							db: StudioDatabase,
+							maySend: (time: number) => boolean,
 						) => Promise<{ receipt: Promise<Submission>; time: number } | null>;
 						finish: (time: number) => number;
 				  };
@@ -92,18 +99,34 @@ export function createSubmitGate(
 					{ behavior: "immediate" },
 				);
 				// Keep the connection through synchronous handoff, never through the reply.
-				if (reserved.blocked || !offline) return reserved;
-				const sendPair = (ready: (time: number) => boolean) => {
+				if (reserved.blocked) return reserved;
+				// An earlier edit can report a throttle while this connection is
+				// leased. Its write must wait, so check memory just before each POST.
+				let cooldown = 0;
+				const maySend = (time: number) => {
+					const until = localSubmitHold(installation.id, provider);
+					if (!until || until <= time) return true;
+					cooldown = until;
+					return false;
+				};
+				let expired = false;
+				const direct = () => {
 					const time = now();
-					return time < deadline && ready(time) ? { time, receipt: post() } : null;
+					if (time >= deadline) {
+						// A pair missing its handoff window records an interruption.
+						expired = !offline;
+						return null;
+					}
+					if (offline && "ready" in offline && !offline.ready(time)) return null;
+					return maySend(time) ? { time, receipt: post() } : null;
 				};
 				const handoff =
-					"verified" in offline ? await offline.verified(db) : sendPair(offline.ready);
+					offline && "verified" in offline ? await offline.verified(db, maySend) : direct();
 				if (handoff) {
 					const { time, receipt } = handoff;
 					// Count from the actual send, even when the reservation took most
 					// of the window. Release the connection before awaiting the reply.
-					if (time > reserved.time) {
+					if (offline && time > reserved.time) {
 						try {
 							await db.run(sql`UPDATE provider_start SET started=${time}
 								WHERE rowid=${reserved.start} AND provider=${provider} AND kind='submit'`);
@@ -114,29 +137,25 @@ export function createSubmitGate(
 					}
 					return { ...reserved, receipt };
 				}
+				// Only a positive refusal can release this start. A thrown handoff
+				// may already have reached the provider.
+				if (handoff !== null) throw new Error("Missing submit handoff.");
+				const refusal = cooldown
+					? ({ blocked: "cooldown", until: cooldown } as const)
+					: ({ blocked: expired ? "expired" : "interrupted" } as const);
 				await db.transaction(
 					async (tx) => {
-						await tx.run(
-							sql`DELETE FROM provider_start WHERE rowid=${reserved.start} AND provider=${provider} AND kind='submit'`,
-						);
+						await withdrawSubmitStart(tx, provider, reserved.start, reserved.time);
 						if (typeof reserved.draft === "function") await reserved.draft(tx);
-						await reservation.blocked(tx, "interrupted", null);
+						await reservation.blocked(tx, refusal.blocked, cooldown || null);
 					},
 					{ behavior: "immediate" },
 				);
-				return { blocked: "interrupted" } as const;
+				return refusal;
 			});
 			if (decision.blocked) return decision;
-			if (!("receipt" in decision) && now() >= deadline) {
-				await installation.use((db) =>
-					db.transaction((tx) => reservation.blocked(tx, "expired", null), {
-						behavior: "immediate",
-					}),
-				);
-				return { blocked: "expired" } as const;
-			}
 			// Wait for the reply outside the database connection, still under the provider lock.
-			const result = await ("receipt" in decision ? decision.receipt : post());
+			const result = await decision.receipt;
 			const finished = offline && "verified" in offline ? offline.finish(now()) : now();
 			let retryAt = 0;
 			if (result.kind === "throttled") {

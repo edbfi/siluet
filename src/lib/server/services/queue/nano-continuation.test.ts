@@ -15,6 +15,7 @@ import { claimNanoIn, reviewNanoIn } from "./nano-continuation";
 import { completedNano } from "./nano-continuation.fixture";
 import { dispatchNano } from "./nano-dispatch";
 import { withProviderSendLock } from "./submit-gate";
+import { throttleAfterCommit } from "./submit-hold.fixture";
 
 async function setup() {
 	const { h, live, parent } = await completedNano();
@@ -119,6 +120,28 @@ async function setup() {
 		},
 	};
 }
+
+test("Nano Continue withdraws a reserved start when another edit reports a cooldown", async () => {
+	const { h, queue, calls, get, job } = await setup();
+	try {
+		h.advance(5001);
+		const item = await queue();
+		const now = h.clock();
+		const until = now + 90_000;
+		const marker = sql`SELECT 1 FROM provider_start WHERE provider='toapis' AND kind='submit' AND started=${now}`;
+		using _hold = await throttleAfterCommit(h.db, "toapis", marker, until);
+		await item.run();
+		expect(calls).toEqual([get]);
+		expect(await job(item.id)).toMatchObject({
+			skipped: "cooldown",
+			retry_at: until,
+			task_id: null,
+		});
+		expect(await h.db.use((db) => db.get(marker))).toBeUndefined();
+	} finally {
+		await h.close();
+	}
+});
 
 test("only the winning claim can read and send, with replay after restart and loss of authority", async () => {
 	const { h, review, claim, calls, posts, queue, job, parent, get, withdraw } = await setup();

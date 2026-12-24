@@ -80,6 +80,8 @@ Slice 2 follows the approved D2 build order (`e31c98a`, [upload activity §9](SP
 
 **2026-12-24 (council).** Model submissions and file edits share the [same gate](SPEC-live-image-batches.md#when-an-extra-post-is-allowed). A failed deadline write used to lose the throttle or interrupt an authorized batch. Keep the deadline in memory and retry persistence even while idle to reduce the risk of losing it on restart. A failed receipt write still reaches the caller. Upload and query limits remain independent.
 
+**Last check before sending, 2026-12-24 (council).** An earlier edit can report a throttle while another request reserves its send. The deadline write waits for that reservation to release the database connection. Check the in-memory deadline after the last asynchronous step and keep the connection through the call that starts the request. Release a reservation only on a confirmed refusal before transport. Once the request may have started, keep its receipt and start even if a throttle arrives.
+
 ### Upload pricing check
 
 **2026-12-09, owner-requested, no generation.** Each provider received four uploads through its documented route: a 42,031-byte JPEG twice, a 31,452-byte MP4 and a 64,044-byte WAV. Balances were read before, right after and 7 minutes later.

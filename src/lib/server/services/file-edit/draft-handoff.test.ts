@@ -23,6 +23,7 @@ import { videoJobContract } from "../queue/contract";
 import { poyoBinding, videoInputGuard } from "../queue/contracts/poyo-input";
 import { derivedVideoRows } from "../queue/derived-video";
 import { reviewSigner } from "../queue/review-signature";
+import { throttleAfterCommit } from "../queue/submit-hold.fixture";
 import { createFileReplayer } from "./admission/replay";
 import { createDraftBatches } from "./draft-batches";
 import { createDraftHandoff } from "./draft-handoff";
@@ -879,3 +880,24 @@ test.each([
 		expect(await lookup()).toEqual({ jobId: "wav" });
 	},
 );
+
+test("a cooldown after commit returns the draft copy and records the deadline", async () => {
+	const member = await claim("job");
+	await store(member);
+	const until = now() + 90_000;
+	using _hold = await throttleAfterCommit(
+		db,
+		"toapis",
+		sql`SELECT 1 FROM draft_member WHERE handoff_at IS NOT NULL`,
+		until,
+	);
+	expect(await send()(member)).toMatchObject({
+		state: "rejected",
+		file_stop: "cooldown",
+		file_phase: "unsent",
+		retry_at: until,
+	});
+	expect(posts).toBeEmpty();
+	expect(await starts()).toBeEmpty();
+	expect(await assigned("job")).toMatchObject([{ used: 0 }]);
+});

@@ -216,11 +216,11 @@ async function dispatch(
 			allowed: async (tx, time) => !!prepare(await check(tx, time), time),
 			blocked: (tx, reason, until) => skipImageSend(tx, id, reason, latest, until, started),
 			offlineHandoff: {
-				async verified(db) {
+				async verified(db, maySend) {
 					const authority = await check(db, fixture.now());
 					const time = fixture.now();
 					const ready = prepare(authority, time);
-					if (!ready || time >= deadline) return null;
+					if (!ready || time >= deadline || !maySend(time)) return null;
 					latest = time;
 					seedanceProof = ready.sign("seedance-pair-handoff-v1", id, contract, time);
 					const { body, job } = ready;

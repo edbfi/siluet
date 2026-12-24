@@ -7,6 +7,13 @@ import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { createSubmitGate } from "../queue/submit-gate";
 import { fileSendBoundary } from "./send-boundary";
 
+const unguarded = {
+	check: () => undefined,
+	async undo() {
+		throw Error("Unexpected handoff withdrawal");
+	},
+};
+
 test.each(["poyo", "toapis"] as const)(
 	"%s shares cooldown across media while upload starts leave generation capacity intact",
 	async (provider) => {
@@ -30,6 +37,7 @@ test.each(["poyo", "toapis"] as const)(
 					events.push("handoff");
 					return waiting.promise;
 				},
+				unguarded,
 			);
 			expect(events).toEqual(["start", "handoff"]);
 			expect(await db.use((tx) => tx.get(sql`SELECT * FROM fixture_start`))).toEqual({
@@ -46,6 +54,7 @@ test.each(["poyo", "toapis"] as const)(
 						events.push("unexpected start");
 					},
 					async () => "unexpected send",
+					unguarded,
 				);
 				expect(blocked.stop).toEqual({ reason: "cooldown", until: time + 3000 });
 			}
@@ -59,6 +68,7 @@ test.each(["poyo", "toapis"] as const)(
 				() => now,
 				async () => ({ reason: "audio-changed", slot: 2 }) as const,
 				async () => "unexpected",
+				unguarded,
 			);
 			if (changed.stop?.reason !== "audio-changed") throw new Error("missing caller refusal");
 			expect(changed.stop.slot).toBe(2);
@@ -76,6 +86,7 @@ test.each(["poyo", "toapis"] as const)(
 				() => now,
 				async () => {},
 				async () => ({ kind: "uploaded" }) as const,
+				unguarded,
 			);
 			expect(await upload.receipt).toEqual({ kind: "uploaded" });
 			const edit = await fileSendBoundary(
@@ -85,6 +96,7 @@ test.each(["poyo", "toapis"] as const)(
 				() => now,
 				async () => {},
 				async () => "unexpected",
+				unguarded,
 			);
 			expect(edit.stop).toEqual({
 				reason: "cooldown",
@@ -129,6 +141,7 @@ test.each(["poyo", "toapis"] as const)(
 				() => now,
 				async () => {},
 				() => editResponse.promise,
+				unguarded,
 			);
 			const first = gate(
 				provider,
@@ -172,7 +185,7 @@ test.each(["poyo", "toapis"] as const)(
 );
 
 for (const provider of ["poyo", "toapis"] as const) {
-	test.each(["queued", "marking", "handoff", "sent"] as const)(
+	test.each(["queued", "marking", "cooldown", "handoff", "sent"] as const)(
 		`${provider} qualifies a pin at %s against the actual POST and committed ledger`,
 		async (moment) => {
 			const root = await createOwnerDirectory(),
@@ -222,6 +235,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 					async (tx, time) => {
 						await tx.run(sql`INSERT INTO marker VALUES(${time})`);
 						if (moment === "marking") now += 1000;
+						if (moment === "cooldown") void db.recordSubmitCooldown(provider, now + 3000);
 					},
 					() => {
 						if (moment === "handoff") now += 1000;
@@ -242,6 +256,8 @@ for (const provider of ["poyo", "toapis"] as const) {
 				if (moment === "sent") {
 					expect(result.stop).toBeUndefined();
 					expect(await result.receipt?.catch(() => "lost")).toBe("lost");
+				} else if (moment === "cooldown") {
+					expect(result.stop).toEqual({ reason: "cooldown", until: now + 3000 });
 				} else expect(result.stop).toEqual({ reason: "destination" });
 				expect(posts).toBe(Number(moment === "sent"));
 				expect(undos).toBe(Number(moment === "handoff"));
