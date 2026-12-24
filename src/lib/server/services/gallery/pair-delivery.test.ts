@@ -5,7 +5,7 @@ import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { type CaptureRef, capturedSource } from "./captured-original";
-import { createGallery, seedanceOriginalDelivery } from "./gallery";
+import { createGallery, seedanceDelivery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { pairSource } from "./pair-delivery";
@@ -59,7 +59,7 @@ test("only explicit guarded capture references deliver a private pair member", a
 	await using f = await openDelivery();
 	const { h, gallery, ref } = await captured(f);
 	const g = gallery();
-	const seedance = seedanceOriginalDelivery(f.db, {
+	const seedance = seedanceDelivery(f.db, {
 		reading: () => false,
 		enabled: () => true,
 		now: () => h.controls.time,

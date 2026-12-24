@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, lstatSync } from "node:fs";
 import { type FileHandle, link, lstat, open, rm } from "node:fs/promises";
 
 /** Check after opening and inspecting the file, immediately before allocating a full image. */
@@ -14,6 +14,15 @@ function invalidMemberPath(error: unknown) {
 		"code" in error &&
 		(error.code === "ENOENT" || error.code === "ELOOP" || error.code === "EISDIR")
 	);
+}
+
+export function memberStatSync(path: string) {
+	try {
+		return lstatSync(path, { bigint: true });
+	} catch (error) {
+		if (invalidMemberPath(error)) return null;
+		throw error;
+	}
 }
 
 export async function memberStat(path: string) {

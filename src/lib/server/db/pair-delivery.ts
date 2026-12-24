@@ -1,7 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
 import { galleryImageLimits } from "../../shared/gallery/limits";
-import { happyWanPreviewTrial, videoByteLimit } from "../services/video-media/limits";
+import {
+	happyWanPreviewTrial,
+	pictureFits,
+	saveBounds,
+	videoByteLimit,
+} from "../services/video-media/limits";
 import type { Installation } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
@@ -20,11 +25,19 @@ export function pin({ member, ...row }: PairFile) {
 	};
 }
 
-export function publication({ member: m, position, size, revision }: PairFile) {
+export type PairMode = "original" | "verified" | "seedance-original" | "seedance-verified";
+export function pairMode(mode: PairMode) {
+	return {
+		seedance: mode === "seedance-original" || mode === "seedance-verified",
+		verified: mode === "verified" || mode === "seedance-verified",
+	};
+}
+
+const seedanceDuration = saveBounds(15).presented * 1000;
+const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
+
+export function publication({ member: m, position, size, revision }: PairFile, seedance = false) {
 	const { width, height, saved_at, duration_ms } = m;
-	const video = position === 1;
-	const edge = video ? happyWanPreviewTrial.displayed.edge : galleryImageLimits.edge;
-	const area = video ? happyWanPreviewTrial.displayed.area : galleryImageLimits.pixels;
 	if (
 		m.outcome !== "saved" ||
 		m.classification !== "verified" ||
@@ -34,20 +47,43 @@ export function publication({ member: m, position, size, revision }: PairFile) {
 		m.due !== null ||
 		m.hold !== null ||
 		m.attempt !== null ||
-		size > (video ? videoByteLimit : galleryImageLimits.bytes) ||
 		!width ||
 		!height ||
-		width > edge ||
-		height > edge ||
-		width * height > area ||
 		saved_at === null ||
 		!Number.isSafeInteger(saved_at) ||
-		saved_at < 0 ||
-		(video
-			? duration_ms === null ||
-				duration_ms < 1 ||
-				duration_ms > happyWanPreviewTrial.bounds.presented * 1000
-			: duration_ms !== null)
+		saved_at < 0
+	)
+		return;
+	if (
+		seedance &&
+		(m.claimed_at !== null || !positive(size) || !positive(width) || !positive(height))
+	)
+		return;
+	if (position === 1) {
+		if (size > videoByteLimit || duration_ms === null || duration_ms < 1) return;
+		if (seedance) {
+			if (
+				!Number.isSafeInteger(duration_ms) ||
+				duration_ms > seedanceDuration ||
+				!pictureFits(width, height, undefined)
+			)
+				return;
+		} else {
+			const { edge, area } = happyWanPreviewTrial.displayed;
+			if (
+				duration_ms > happyWanPreviewTrial.bounds.presented * 1000 ||
+				width > edge ||
+				height > edge ||
+				width * height > area
+			)
+				return;
+		}
+	} else if (
+		duration_ms !== null ||
+		size > galleryImageLimits.bytes ||
+		width > galleryImageLimits.edge ||
+		height > galleryImageLimits.edge ||
+		width * height > galleryImageLimits.pixels
 	)
 		return;
 	return { width, height, saved_at, duration_ms };
@@ -59,9 +95,9 @@ export async function pairDelivery(
 	position: 1 | 2,
 	revision: string,
 	enabled: () => boolean,
-	mode: "original" | "verified" | "seedance-original" = "original",
+	mode: PairMode = "original",
 ) {
-	const seedance = mode === "seedance-original";
+	const { seedance, verified } = pairMode(mode);
 	const read = seedance ? seedanceCompletionWork : firstPairWork;
 	const lookup = () =>
 		installation.use((db) =>
@@ -79,10 +115,11 @@ export async function pairDelivery(
 	if (!initial) return;
 	const { job } = initial;
 	const handle = pin(initial.row);
-	const saved = mode === "verified" ? publication(initial.row) : undefined;
-	if (mode === "verified" && !saved) return;
+	const saved = verified ? publication(initial.row, seedance) : undefined;
+	if (verified && !saved) return;
 	const matches = (row: PairFile) =>
-		isDeepStrictEqual(handle, pin(row)) && (!saved || isDeepStrictEqual(saved, publication(row)));
+		isDeepStrictEqual(handle, pin(row)) &&
+		(!saved || isDeepStrictEqual(saved, publication(row, seedance)));
 	const { digest, size, file_identity, role, attempt, generation } = handle;
 	const current = sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
 		AND state='completed' AND completion_seen=1 AND save_hold IS NULL AND save_outcome IS NULL AND ${initialPairSql} AND ${isolatedPairSql}

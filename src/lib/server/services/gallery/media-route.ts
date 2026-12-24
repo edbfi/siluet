@@ -57,7 +57,10 @@ export function parsePairReference({ position, revision }: { position: string; r
 
 // Only the guarded fixture supplies a pair reader. Never fall back to ordinary media.
 export async function pairMedia(
-	{ gallery, origin }: { gallery: ReturnType<typeof createGallery>; origin: URL },
+	{
+		gallery,
+		origin,
+	}: { gallery: Pick<ReturnType<typeof createGallery>, "openPairMedia">; origin: URL },
 	id: string,
 	position: number,
 	revision: string,

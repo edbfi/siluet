@@ -10,7 +10,7 @@ import { models } from "../queue/seedance-pair.fixture";
 import { videoByteLimit } from "../video-media/limits";
 import type { CaptureRef } from "./captured-original";
 import { fileIdentity } from "./file-integrity";
-import { createGallery, seedanceOriginalDelivery } from "./gallery";
+import { createGallery, seedanceDelivery } from "./gallery";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { frame } from "./pair-verification.fixture";
@@ -37,7 +37,7 @@ test.each(models)(
 		await providerStore(f.db).remove("toapis");
 		h.tracker.clear();
 		await f.reopenInstallation();
-		const gallery = seedanceOriginalDelivery(f.db, access(h));
+		const gallery = seedanceDelivery(f.db, access(h));
 		const happy = createGallery(f.db, { offlinePair: access(h) });
 		for (const { position, revision } of rows) {
 			const ref = { position, revision };
@@ -68,7 +68,7 @@ test("Seedance stops before the next intermediate chunk when the sibling disappe
 	const { h, save } = await setup(f);
 	await save(1, Buffer.concat([clip, Buffer.alloc(4 * 65536)]));
 	const [row] = await originalStorage(f.db).list(h.row.id);
-	const gallery = seedanceOriginalDelivery(f.db, access(h));
+	const gallery = seedanceDelivery(f.db, access(h));
 	const response = await gallery.downloadCapture(h.row.id, row, signal);
 	if (!response?.body) throw Error("No attachment");
 	const reader = response.body.getReader();
@@ -83,7 +83,7 @@ test.each(models)(
 		await using f = await openDelivery();
 		const { h, prior, row, read, verify } = await pendingReplacement(f, undefined, model);
 		const id = h.row.id;
-		const gallery = seedanceOriginalDelivery(f.db, access(h), h.tracker.dropLost);
+		const gallery = seedanceDelivery(f.db, access(h), h.tracker.dropLost);
 		expect(await gallery.downloadCapture(id, row, signal)).toBeNull();
 		expect(await gallery.exportOriginal(id, signal, row)).toBeNull();
 		expect(await gallery.exportOriginal(id, signal, prior)).not.toBeNull();
@@ -104,7 +104,7 @@ test.each(models)(
 		const sibling = slot.position === 1 ? 2 : 1;
 		await save(sibling);
 		await finish(sibling);
-		const gallery = seedanceOriginalDelivery(f.db, access(h), h.tracker.dropLost);
+		const gallery = seedanceDelivery(f.db, access(h), h.tracker.dropLost);
 		const copy = () => gallery.exportOriginal(h.row.id, signal, prior);
 		const primary = async () =>
 			(await originalStorage(f.db).list(h.row.id)).find((o) => o.position === slot.position);
@@ -149,7 +149,7 @@ test.each(["attachment", "export"])(
 				sql`UPDATE gallery_original SET file_identity=${identity} WHERE revision=${row.revision}`,
 			),
 		);
-		const gallery = seedanceOriginalDelivery(f.db, access(h), h.tracker.dropLost);
+		const gallery = seedanceDelivery(f.db, access(h), h.tracker.dropLost);
 		const copy = () => gallery.exportOriginal(h.row.id, signal, row);
 		await f.db.use((db) => db.run(sql`UPDATE image_job SET read_token='reserved',next_read_at=-1`));
 		expect(await copy()).toBeNull();
@@ -172,7 +172,7 @@ test("an export counts the copy and legacy video allowance once while a replacem
 	const { f } = ordinary;
 	await f.worker?.close();
 	const { h, prior, row, verify, charged } = await pendingReplacement(f);
-	const gallery = seedanceOriginalDelivery(f.db, access(h));
+	const gallery = seedanceDelivery(f.db, access(h));
 	const copy = () => gallery.exportOriginal(h.row.id, signal, prior);
 	const entry = runtimeEntry(f.db);
 	const floor = freeSpaceFloor + BigInt(videoByteLimit + prior.size);
