@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { lstat, open, rename, rm } from "node:fs/promises";
+import { type FileHandle, lstat, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { syncDirectory } from "./directory-sync";
 
@@ -13,23 +13,38 @@ export class ProviderKeyPolicyError extends Error {
 	}
 }
 
-const isMissing = (error: unknown) =>
-	error instanceof Error && "code" in error && error.code === "ENOENT";
+export class TemporaryProviderKeyError extends ProviderKeyPolicyError {}
+
+type KeyRead = "seedance-replacement";
+const temporaryCodes = new Set(["EIO", "EINTR", "ENOMEM", "EMFILE", "ENFILE"]);
+
+function code(error: unknown) {
+	return error instanceof Error && "code" in error && typeof error.code === "string"
+		? error.code
+		: "";
+}
+
+function keyError(error: unknown, read?: KeyRead) {
+	return read === "seedance-replacement" && temporaryCodes.has(code(error))
+		? new TemporaryProviderKeyError()
+		: new ProviderKeyPolicyError();
+}
+
 const isPrivate = (entry: Stats) => entry.uid === process.getuid?.() && (entry.mode & 0o077) === 0;
 
-async function inspect(directory: string, path: string) {
+async function inspect(directory: string, path: string, read?: KeyRead) {
 	try {
 		const parent = await lstat(directory);
 		if (!parent.isDirectory() || !isPrivate(parent)) throw new ProviderKeyPolicyError();
 		const file = await lstat(path).catch((error: unknown) => {
-			if (isMissing(error)) return null;
+			if (code(error) === "ENOENT") return null;
 			throw error;
 		});
 		if (file && (!file.isFile() || file.nlink !== 1 || !isPrivate(file)))
 			throw new ProviderKeyPolicyError();
 		return { parent, file };
-	} catch {
-		throw new ProviderKeyPolicyError();
+	} catch (error) {
+		throw keyError(error, read);
 	}
 }
 
@@ -48,10 +63,36 @@ function sameEntries(a: KeyEntries, b: KeyEntries) {
 	return sameEntry(a.parent, b.parent) && sameFile(a.file, b.file);
 }
 
-async function loadProviderKey(directory: string, path: string) {
+async function readOpenedKey(file: FileHandle, expected: Stats) {
+	let key: Buffer | undefined;
+	let failure: { error: unknown } | undefined;
+	try {
+		if (sameFile(expected, await file.stat())) key = await file.readFile();
+	} catch (error) {
+		failure = { error };
+	}
+	try {
+		await file.close();
+	} catch (error) {
+		key?.fill(0);
+		// A temporary close fault cannot mask a refused read or an unstable file.
+		if (
+			key?.length !== keySize &&
+			!temporaryCodes.has(code(failure?.error)) &&
+			temporaryCodes.has(code(error))
+		)
+			throw new ProviderKeyPolicyError();
+		throw error;
+	}
+	if (failure) throw failure.error;
+	if (key?.length === keySize) return key;
+	key?.fill(0);
+}
+
+async function loadProviderKey(directory: string, path: string, read?: KeyRead) {
 	for (let attempt = 0; attempt < 2; attempt++) {
-		const inspected = await inspect(directory, path);
-		if (!sameEntries(inspected, await inspect(directory, path))) continue;
+		const inspected = await inspect(directory, path, read);
+		if (!sameEntries(inspected, await inspect(directory, path, read))) continue;
 		if (!inspected.file || inspected.file.size !== keySize) return { inspected, key: null };
 
 		try {
@@ -60,23 +101,18 @@ async function loadProviderKey(directory: string, path: string) {
 				path,
 				constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
 			);
-			try {
-				if (!sameFile(inspected.file, await file.stat())) continue;
-				const key = await file.readFile();
-				if (key.length === keySize) return { inspected, key };
-			} finally {
-				await file.close();
-			}
+			const key = await readOpenedKey(file, inspected.file);
+			if (key) return { inspected, key };
 		} catch (error) {
-			if (isMissing(error)) continue;
-			throw new ProviderKeyPolicyError();
+			if (code(error) === "ENOENT") continue;
+			throw keyError(error, read);
 		}
 	}
 	throw new ProviderKeyPolicyError();
 }
 
-export async function readProviderKey(directory: string) {
-	return (await loadProviderKey(directory, join(directory, providerKeyFilename))).key;
+export async function readProviderKey(directory: string, read?: KeyRead) {
+	return (await loadProviderKey(directory, join(directory, providerKeyFilename), read)).key;
 }
 
 async function writeTemporaryKey(path: string, key: Buffer) {

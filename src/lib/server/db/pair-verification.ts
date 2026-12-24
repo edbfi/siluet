@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
-import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import { type Classification, removeOriginals } from "./gallery-original";
 import { currentCredential, type ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
@@ -12,7 +11,8 @@ import {
 	type PairRetrySource,
 	type SeedanceRetry,
 } from "./pair-retry";
-import { providerStore } from "./provider-store";
+import { TemporaryProviderKeyError } from "./provider-key";
+import { providerStore, readableSeedanceReplacement } from "./provider-store";
 
 export class StalePairOriginal extends Error {}
 
@@ -143,10 +143,8 @@ export function seedanceVerificationRecords(
 	source?: PairRetrySource,
 ) {
 	const credentials = providerStore(installation);
-	const readable: Readable = async (job, tx) => {
-		const saved = await credentials.credential("toapis", job.revision, "toapis-video", "job", tx);
-		return saved?.origin === toapisOrigin;
-	};
+	const readable: Readable = (job, tx) =>
+		readableSeedanceReplacement(installation, tx, job.revision);
 	return originalsFor(
 		seedanceCompletionWork,
 		installation,
@@ -278,11 +276,19 @@ function originalsFor(
 							if (fallback.signature) expected.file_identity = fallback.signature;
 							else Object.assign(expected, { available: 0, outcome: "unavailable" });
 						}
+						// Inspect the prior before deferring. If it is lost, the only
+						// intact copy can survive without a credential.
+						const canReplace = () =>
+							authorized().catch((error) => {
+								if (classifying && !fallback && error instanceof TemporaryProviderKeyError)
+									return false;
+								throw error;
+							});
 						const promote =
 							replacement &&
 							change.kind === "classify" &&
 							(!expected.available ||
-								(change.result.classification === "verified" && (await authorized())));
+								(change.result.classification === "verified" && (await canReplace())));
 						// Inspect a prior only if it would survive. Retry the decision with its identity pinned.
 						if (replacement && expected.available && !promote && !fallback) {
 							const prior = pairFile(work, target);

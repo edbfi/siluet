@@ -20,7 +20,12 @@ import {
 import type { Installation, InstallationTransaction } from "./installation";
 import { issueGeneration, recordSnapshot } from "./inventory-store";
 import { clearRefusals } from "./model-refusal";
-import { ProviderKeyPolicyError, prepareProviderKey, readProviderKey } from "./provider-key";
+import {
+	ProviderKeyPolicyError,
+	prepareProviderKey,
+	readProviderKey,
+	TemporaryProviderKeyError,
+} from "./provider-key";
 import { extensionEnabled } from "./runtime-installation";
 import { legacyToapisSlot, toapisCredentialPrefix } from "./toapis-credential";
 
@@ -103,6 +108,90 @@ async function toapisConnection(
 	return row.legacyJobs === null
 		? { revision: row.revision }
 		: { revision: row.revision, legacyJobs: row.legacyJobs };
+}
+
+type CredentialConnection = Pick<InstallationTransaction, "get">;
+
+// Read the credential once. A database error must escape before deciding whether
+// a verified replacement can displace an existing file.
+async function withCredential<T>(
+	{ directory, use }: Installation,
+	{
+		connection,
+		id,
+		expectedRevision,
+		access,
+		purpose,
+		read,
+	}: {
+		connection: CredentialConnection | undefined;
+		id: ProviderId;
+		expectedRevision: number | undefined;
+		access: CredentialAccess;
+		purpose: "job" | undefined;
+		read?: "seedance-replacement";
+	},
+	accept: (clear: Buffer, revision: number, origin?: ToapisOrigin) => T,
+): Promise<T | null> {
+	if (purpose === "job" && expectedRevision === undefined) return null;
+	const load = (db: CredentialConnection) =>
+		db.get<{ revision: number; verified_at: number; ciphertext: string; seedream: number }>(
+			sql`SELECT revision, verified_at, ciphertext, seedream FROM provider_credential
+				    WHERE provider=${id} AND ciphertext IS NOT NULL`,
+		);
+	const row = await (connection ? load(connection) : use(load));
+	if (
+		!row ||
+		!allowsCredential(access, id, row.seedream === 1) ||
+		(expectedRevision !== undefined && expectedRevision !== row.revision)
+	)
+		return null;
+	try {
+		const bound = binding(id, row.ciphertext);
+		const { origin } = bound;
+		if (origin === legacyToapisOrigin && purpose !== "job") return null;
+		if (read === "seedance-replacement" && origin !== toapisOrigin) return null;
+		const key = await readProviderKey(directory, read);
+		if (!key) return null;
+		try {
+			const clear = decrypt(
+				key,
+				bound,
+				associatedData(id, row.revision, row.verified_at, row.seedream === 1, origin),
+			);
+			try {
+				return accept(clear, row.revision, origin);
+			} finally {
+				clear.fill(0);
+			}
+		} finally {
+			key.fill(0);
+		}
+	} catch (error) {
+		if (read && error instanceof TemporaryProviderKeyError) throw error;
+		return null;
+	}
+}
+
+export async function readableSeedanceReplacement(
+	installation: Installation,
+	tx: InstallationTransaction,
+	revision: number,
+) {
+	return (
+		(await withCredential(
+			installation,
+			{
+				connection: tx,
+				id: "toapis",
+				expectedRevision: revision,
+				access: "toapis-video",
+				purpose: "job",
+				read: "seedance-replacement",
+			},
+			() => true,
+		)) === true
+	);
 }
 
 export function providerStore(installation: Installation) {
@@ -194,42 +283,15 @@ export function providerStore(installation: Installation) {
 			// A caller already holding the installation connection must not wait on itself.
 			connection?: Pick<InstallationTransaction, "get">,
 		): Promise<{ revision: number; key: string; origin?: ToapisOrigin } | null> {
-			if (purpose === "job" && expectedRevision === undefined) return null;
-			const load = (db: Pick<InstallationTransaction, "get">) =>
-				db.get<{ revision: number; verified_at: number; ciphertext: string; seedream: number }>(
-					sql`SELECT revision, verified_at, ciphertext, seedream FROM provider_credential
-				    WHERE provider=${id} AND ciphertext IS NOT NULL`,
-				);
-			const row = await (connection ? load(connection) : use(load));
-			if (
-				!row ||
-				!allowsCredential(access, id, row.seedream === 1) ||
-				(expectedRevision !== undefined && expectedRevision !== row.revision)
-			)
-				return null;
-			try {
-				const bound = binding(id, row.ciphertext);
-				const { origin } = bound;
-				if (origin === legacyToapisOrigin && purpose !== "job") return null;
-				const key = await readProviderKey(directory);
-				if (!key) return null;
-				const clear = decrypt(
-					key,
-					bound,
-					associatedData(id, row.revision, row.verified_at, row.seedream === 1, origin),
-				);
-				try {
-					return {
-						revision: row.revision,
-						key: clear.toString("utf8"),
-						...(purpose === "job" && origin ? { origin } : {}),
-					};
-				} finally {
-					clear.fill(0);
-				}
-			} catch {
-				return null;
-			}
+			return withCredential(
+				installation,
+				{ connection, id, expectedRevision, access, purpose },
+				(clear, revision, origin) => ({
+					revision,
+					key: clear.toString("utf8"),
+					...(purpose === "job" && origin ? { origin } : {}),
+				}),
+			);
 		},
 		async checkKeyStorage() {
 			await readProviderKey(directory);
