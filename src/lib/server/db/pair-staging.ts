@@ -197,6 +197,8 @@ export function pendingSlot(member: PairWork["members"][number]): PairSlot | und
 	return { position, rank, due, tries, generation, cause, previousRevision: original ?? undefined };
 }
 
+// Each fixture sees only its own pair type. Before sharing a worker,
+// compare ready HappyWan and Seedance ranks in one queue.
 async function earlierPair(
 	profile: Profile,
 	tx: InstallationTransaction,

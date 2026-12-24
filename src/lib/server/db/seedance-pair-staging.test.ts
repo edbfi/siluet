@@ -137,20 +137,24 @@ test.each(models)(
 	},
 );
 
-test("the writer checks time and listing again even if its source stays ready", async () => {
+test("the writer rechecks time, listing, access and source after reading its claim", async () => {
 	await using f = await openDelivery();
 	const { pending, take, release, controls } = await completed(f);
 	const a = await take(pending[0]);
 	const time = controls.time;
+	let available = true;
 	const store = seedancePairWriters(
 		f.db,
 		() => controls.enabled,
-		() => true,
+		() => available,
 	);
-	const recheck = (end: number) => {
+	const recheck = (end: number, change?: () => void) => {
 		let first = true;
 		return store.revalidate(a, () => {
-			if (!first) return end;
+			if (!first) {
+				change?.();
+				return end;
+			}
 			first = false;
 			return time;
 		});
@@ -162,6 +166,17 @@ test("the writer checks time and listing again even if its source stays ready", 
 	);
 	expect(await recheck(time)).toBeTrue();
 	expect(await recheck(time + 1)).toBeFalse();
+	expect(
+		await recheck(time, () => {
+			controls.enabled = false;
+		}),
+	).toBeFalse();
+	controls.enabled = true;
+	expect(
+		await recheck(time, () => {
+			available = false;
+		}),
+	).toBeFalse();
 	a.releaseWriter();
 	expect(await release(a)).toBeTrue();
 });
@@ -209,6 +224,31 @@ test.each(["missing", "copied"])(
 		for (const slot of pending) expect(await reserve(slot)).toBeUndefined();
 	},
 );
+
+test("losing the source after the last queue read rolls back the charge", async () => {
+	await using f = await openDelivery();
+	const { pending, controls, reserve, permits, slots } = await completed(f);
+	let available = true;
+	const store = seedancePairWriters(
+		f.db,
+		() => controls.enabled,
+		() => available,
+	);
+	const writer = await reserve(pending[0], undefined, (reservation, options) =>
+		store.claimPairStaged(reservation, {
+			...options,
+			refresh() {
+				if (permits.size) available = false;
+				return false;
+			},
+		}),
+	);
+	expect(available).toBeFalse();
+	expect(writer).toBeUndefined();
+	expect(permits.size).toBe(0);
+	expect(await f.db.use(stagingWriters)).toBeEmpty();
+	expect(await slots()).toEqual(pending);
+});
 
 test.each(["withdrawal", "clock rollback", "expiry", "lost handoff", "unreadable key"])(
 	"reservation rolls back and returns the permit on %s",
