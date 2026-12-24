@@ -29,13 +29,23 @@ const imageReads = 2;
 /** Direct offline fixture only. Attachments and verified JPEGs share both read permits. */
 export function seedanceDelivery(
 	installation: RuntimeInstallation,
-	seedance: PairRead,
+	seedance: PairRead & { verification?: ReturnType<typeof createSlots> },
 	lost?: SeedanceOriginals["lost"],
 ) {
 	const scope = { seedance, lost };
 	const reads = createSlots(imageReads);
 	const exports = originalExports(installation, scope);
 	return {
+		pairThumbnail: seedance.verification
+			? pairThumbnail(
+					installation,
+					scope,
+					reads,
+					createSlots(1),
+					seedance.verification,
+					() => undefined,
+				)
+			: undefined,
 		pairTiles: (signal: AbortSignal) => pairTiles(installation, scope, signal),
 		pairDetail: (id: string, signal: AbortSignal) => pairDetail(installation, scope, id, signal),
 		openPairMedia: (
@@ -133,7 +143,7 @@ export function createGallery(
 		pairPoster: posters?.read,
 		savePairPoster: posters?.save,
 		pairThumbnail: offlinePair
-			? pairThumbnail(installation, offlinePair, reads, thumbnails, verification, beforeBuffer)
+			? pairThumbnail(installation, { offlinePair }, reads, thumbnails, verification, beforeBuffer)
 			: undefined,
 		openPairMedia: offlinePair
 			? (id: string, position: number, revision: string, head: boolean, signal: AbortSignal) =>
