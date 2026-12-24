@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import {
 	chmod,
 	link,
@@ -19,8 +20,13 @@ import { legacyToapisOrigin, toapisOrigin } from "../../shared/providers/toapis-
 import { createProviderConnections } from "../services/providers/connections";
 import { type Installation, openInstallation } from "./installation";
 import { currentSnapshot } from "./inventory-store";
-import { providerKeyFilename, readProviderKey } from "./provider-key";
-import { providerStore } from "./provider-store";
+import {
+	ProviderKeyPolicyError,
+	providerKeyFilename,
+	readProviderKey,
+	TemporaryProviderKeyError,
+} from "./provider-key";
+import { providerStore, readableSeedanceReplacement } from "./provider-store";
 
 let directory: string;
 let installation: Installation;
@@ -222,6 +228,35 @@ test("an unsafe key at startup requires repair without closing", async () => {
 	});
 	expect(await installation.hasOwner()).toBe(false);
 	await expect(saveCurrent(store, "poyo", poyoKey, 789, false)).rejects.toThrow();
+});
+
+test("Seedance key inspection distinguishes temporary failures from nonblocking refusal", async () => {
+	using inspect = spyOn(fs, "lstat");
+	for (const code of ["EIO", "EINTR", "ENOMEM", "EMFILE", "ENFILE", "EAGAIN"]) {
+		inspect.mockRejectedValueOnce(Object.assign(Error(), { code }));
+		await expect(readProviderKey(directory, "seedance-replacement")).rejects.toHaveProperty(
+			"constructor",
+			code === "EAGAIN" ? ProviderKeyPolicyError : TemporaryProviderKeyError,
+		);
+	}
+});
+
+test("Seedance key refusal takes precedence over a temporary close failure", async () => {
+	await saveCurrent(providerStore(installation), "toapis", toapisKey, 123, false);
+	const file = await open(keyPath(), "r");
+	const close = file.close.bind(file);
+	file.readFile = async () => {
+		throw Object.assign(Error(), { code: "EACCES" });
+	};
+	file.close = async () => {
+		await close();
+		throw Object.assign(Error(), { code: "EIO" });
+	};
+	using _open = spyOn(fs, "open").mockResolvedValueOnce(file);
+	await expect(readProviderKey(directory, "seedance-replacement")).rejects.toHaveProperty(
+		"constructor",
+		ProviderKeyPolicyError,
+	);
 });
 
 test("a failed directory sync leaves the credential unpublished", async () => {
@@ -452,6 +487,15 @@ test("pre-origin ToAPIs survives restart solely for its own jobs", async () => {
 	installation = await openInstallation(directory);
 	const store = providerStore(installation);
 	expect(await statusOf(store, "toapis")).toEqual({ id: "toapis", state: "reconnect" });
+	{
+		using opens = spyOn(fs, "open");
+		expect(
+			await installation.use((db) =>
+				db.transaction((tx) => readableSeedanceReplacement(installation, tx, 1)),
+			),
+		).toBeFalse();
+		expect(opens).not.toHaveBeenCalled();
+	}
 	for (const access of ["seedream", "toapis-image", "toapis-video"] as const) {
 		expect(await store.credential("toapis", 1, access)).toBeNull();
 		expect(await store.credential("toapis", undefined, access, "job")).toBeNull();
