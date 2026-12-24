@@ -46,14 +46,15 @@ for (const row of seedance2TextCandidates) {
 	});
 	test(`${model} text offers the approved Gallery sizes for its edition`, () => {
 		expect(draft.options).toEqual(defaults);
-		expect(row.cells.offered).toHaveLength(standard ? 15 : 14);
-		expect(row.cells.held).toHaveLength(standard ? 13 : 0);
+		expect(row.cells.offered).toHaveLength(standard ? 17 : 14);
+		expect(row.cells.held).toHaveLength(standard ? 11 : 0);
+		expect(row.cells.held.every((held) => held.state === "pending" && held.envelope)).toBeTrue();
 		for (const aspect_ratio of ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"]) {
-			const fixed = aspect_ratio !== "adaptive";
 			const hd = standard && ["16:9", "9:16", "1:1"].includes(aspect_ratio);
 			for (const resolution of ["480p", "720p", "1080p", "4k"]) {
-				const allowed = resolution === "1080p" ? hd : (fixed || !standard) && resolution !== "4k";
-				expect(valid({ aspect_ratio, resolution })).toBe(allowed);
+				const allowed = resolution === "1080p" ? hd : resolution !== "4k";
+				for (const duration of [5, -1])
+					expect(valid({ aspect_ratio, resolution, duration })).toBe(allowed);
 				if (standard || resolution === "480p" || resolution === "720p")
 					expect(
 						row.cells.held.some(
@@ -61,16 +62,16 @@ for (const row of seedance2TextCandidates) {
 						),
 					).toBe(!allowed);
 			}
-			if (fixed || !standard)
-				expect(chooseVideoOption(row, draft.options, "aspect_ratio", aspect_ratio).options).toEqual(
-					{ ...defaults, aspect_ratio, resolution: hd ? "1080p" : "720p" },
-				);
+			expect(chooseVideoOption(row, draft.options, "aspect_ratio", aspect_ratio).options).toEqual({
+				...defaults,
+				aspect_ratio,
+				resolution: hd ? "1080p" : "720p",
+			});
 		}
 	});
-	test(`${model} text accepts only explicit settings and a trimmed prompt within 4,000 bytes`, () => {
+	test(`${model} text requires explicit settings and a trimmed prompt within 4,000 bytes`, () => {
 		for (let duration = 4; duration <= 15; duration++) expect(valid({ duration })).toBeTrue();
 		for (const seed of [-1, 0, 4294967295]) expect(valid({ seed, watermark: false })).toBeTrue();
-		expect(valid({ duration: -1 })).toBe(!standard);
 		for (const duration of [0, 3, 16, 5.25, "-1", "5", null, undefined])
 			expect(valid({ duration })).toBeFalse();
 		for (const seed of [-2, 1.2, 4294967296, "0", null]) expect(valid({ seed })).toBeFalse();
@@ -105,6 +106,32 @@ for (const row of seedance2TextCandidates) {
 			expect(validateDerivedVideoDraft(row, { ...draft, ...extra }).ok).toBeFalse();
 	});
 }
+
+test("Standard text Smart sends the selected 1080p framing with optional settings omitted", () => {
+	const row = seedance2TextCandidates.find(({ key }) => key.model === "seedance-2");
+	if (!row) throw Error("Missing Standard text");
+	const draft = createDerivedVideoDraft(row, "boat");
+	for (const aspect_ratio of ["16:9", "1:1", "9:16"]) {
+		const selected = validateDerivedVideoDraft(row, {
+			...draft,
+			options: { ...draft.options, duration: -1, aspect_ratio },
+		});
+		if (!selected.ok) throw Error("Smart refused at 1080p");
+		const body = buildToapisDerivedVideoBody(row, selected.draft);
+		expect(JSON.stringify(body)).toBe(
+			JSON.stringify({
+				duration: -1,
+				resolution: "1080p",
+				aspect_ratio,
+				generate_audio: true,
+				disable_nsfw: false,
+				return_last_frame: false,
+				model: "seedance-2",
+				prompt: "boat",
+			}),
+		);
+	}
+});
 
 const auth = { key: "fixture", origin: "https://api.toapis.com" } as const;
 const business = "siluet-test";

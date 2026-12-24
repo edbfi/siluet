@@ -29,38 +29,33 @@ import {
 import { seedance2Generation } from "./seedance-mini";
 
 // BytePlus 2.0 column, 504–576. At 1080p 4:3 and 3:4 use 2,076,672 pixels,
-// and 21:9 uses 2,206 × 946. Standard keeps Adaptive held at every tier.
+// and 21:9 uses 2,206 × 946. Adaptive could select any of them.
 function heldSizes(model: string) {
 	const resolution = model === "seedance-2" ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p"];
 	const grid = rectangular({ resolution, aspect_ratio: [...seedance2Ratios, "adaptive"] });
 	return grid.offered
 		.filter((cell) => !seedance2TextSize(model, cell.resolution, cell.aspect_ratio))
 		.map(
-			(cell): HeldCell =>
-				cell.resolution === "4k" || cell.aspect_ratio !== "adaptive"
-					? {
-							cell,
-							state: "pending",
-							envelope: true,
-							reason:
-								cell.resolution === "4k"
-									? "BytePlus lists 4k beyond Gallery limits with 10-bit HEVC"
-									: "The BytePlus 1080p size exceeds Gallery limits",
-						}
-					: {
-							cell,
-							state: "unknown",
-							question: 11,
-							reason: "Adaptive has no documented output frame bound",
-						},
+			(cell): HeldCell => ({
+				cell,
+				state: "pending",
+				envelope: true,
+				reason:
+					cell.resolution === "4k"
+						? "BytePlus lists 4k beyond Gallery limits with 10-bit HEVC"
+						: cell.aspect_ratio === "adaptive"
+							? "Adaptive can select a BytePlus 1080p size beyond Gallery limits"
+							: "The BytePlus 1080p size exceeds Gallery limits",
+			}),
 		);
 }
 
-// Fast text only, 2026-12-23. Generation 60–85 and 289–293 describe one
-// Auto choice. Use -1 for the 15 s deposit (line 70, pricing 7–11) and the
-// BytePlus 4–15 s bound (592–608). Infer prompt framing from the 2.0
-// column (528–542, 551–564, 622). The guide does not guarantee these sizes.
-export const fastAdaptiveLimits = {
+// Standard and Fast text, 2026-12-23. Generation 60–70 and 292 describe Auto
+// duration, 72–85 list Adaptive framing, and 193–201 and 293 give the tiers.
+// Use -1 for the 15 s deposit (line 70, pricing 7–11) and the BytePlus 4–15 s
+// bound (592–608). Infer prompt framing from the 2.0 column (526–542,
+// 551–564, 622). ToAPIs does not guarantee these sizes.
+export const seedance2AdaptiveLimits = {
 	"480p": { edge: 992, area: 428_544 },
 	"720p": { edge: 1470, area: 927_408 },
 } as const;
@@ -85,14 +80,12 @@ export const seedance2TextCandidates = seedance2TextComposers.map((composer) => 
 			statusLines: [395, 397, 501],
 		},
 		framingNote: { ...note, lines: [72, 85, 193, 201], maker: extensionFramingGuide },
-		...(key.model === "seedance-2-fast" && {
-			smartDuration: {
-				maker: extensionFramingGuide,
-				pricing: seedancePricingGuide.sha256,
-				maximum: 15,
-			},
-			adaptiveLimits: fastAdaptiveLimits,
-		}),
+		smartDuration: {
+			maker: extensionFramingGuide,
+			pricing: seedancePricingGuide.sha256,
+			maximum: 15,
+		},
+		adaptiveLimits: seedance2AdaptiveLimits,
 		submitObjects: ["generation.task"],
 	} as const;
 	return { ...descriptor, contract: contractDigest(descriptor) };
@@ -122,7 +115,7 @@ export const flashAdaptiveLimits = {
 const pins: Readonly<Record<string, string>> = {
 	"seedance-2-mini": "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
 	"seedance-2-5-flash": "b78d81f4a20acaf35b5a760ec5d88e7b06e4223664506f9c45981d60db3db0be",
-	"seedance-2": "c429be02898e5b7e57cf189ce01dc523c4f854b6a7946a3acd1f867d1589b5a3",
+	"seedance-2": "9568d273561b05def39fa7ad682d7ac137c3345825763d6df702a42db82faa31",
 	"seedance-2-fast": "82e9946f671b2c9a69d6590759596ff23a3eefba973f41f7aa4baaf800a570a0",
 };
 export function isDerivedSeedanceText(key: QueueKey) {

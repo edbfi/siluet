@@ -32,7 +32,7 @@ export function isSeedancePairModel(model: string): model is keyof typeof pins {
 	return Object.hasOwn(pins, model);
 }
 
-// Only single-video Fast requests qualify for Smart and Adaptive.
+// Smart and Adaptive stay exclusive to single-video requests.
 export function fixedSeedancePair(body: Readonly<Record<string, unknown>>) {
 	const { duration, resolution, aspect_ratio } = body;
 	return (

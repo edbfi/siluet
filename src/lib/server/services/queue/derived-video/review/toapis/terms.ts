@@ -74,10 +74,10 @@ export function toapisWording(
 	const terms = operationWording(row, input, frame);
 	if (!row.fields.some(({ wire }) => wire === "tools")) return terms;
 	const search = input?.tools !== undefined;
-	const fast = isSeedance2Text(row.key) && row.key.model === "seedance-2-fast";
-	const smart = input?.duration === -1 && (fast || sameQueueKey(row.key, flashTextKey));
+	const seedance2 = isSeedance2Text(row.key);
+	const smart = input?.duration === -1 && (seedance2 || sameQueueKey(row.key, flashTextKey));
 	const deposit = smart
-		? `Smart duration. BytePlus says the model chooses ${fast ? "4–15 whole" : "4–30"} seconds. The actual clip can differ. ToAPIs reserves an estimated token deposit for ${fast ? 15 : 30} seconds plus a 10% buffer and adjusts the charge to actual token usage on completion. The total charge is unknown.`
+		? `Smart duration. BytePlus says the model chooses ${seedance2 ? "4–15 whole" : "4–30"} seconds. The actual clip can differ. ToAPIs reserves an estimated token deposit for ${seedance2 ? 15 : 30} seconds plus a 10% buffer and adjusts the charge to actual token usage on completion. The total charge is unknown.`
 		: frameDeposit;
 	return {
 		...terms,
@@ -146,8 +146,8 @@ function operationWording(
 	if (isSeedance2Text(row.key)) {
 		const fast = row.key.model === "seedance-2-fast";
 		const edition = fast ? "Fast" : "Standard";
-		const smart = fast && input?.duration === -1;
-		// The Fast guide gives the deposit for Smart. BytePlus gives the output bound.
+		const smart = input?.duration === -1;
+		// ToAPIs specifies the Smart deposit. BytePlus gives the output bound.
 		const save = smart && row.save ? { ...row.save, basis: "upstream" as const } : row.save;
 		return {
 			samePath: [
@@ -161,7 +161,7 @@ function operationWording(
 			references: null,
 			routing: `${fallbackPriceDisclosure} If the primary download is inaccessible, Gallery can try a backup link for the same clip without extending expiry. After a lost reply Siluet checks the business ID and never resubmits.`,
 			framing:
-				(fast ? seedanceAdaptiveFraming("Fast", input) : undefined) ??
+				seedanceAdaptiveFraming("2.0", input) ??
 				"Siluet uses BytePlus sizes to check these choices. ToAPIs may deliver different dimensions or codecs.",
 			scalarOptions: [
 				`Seedance 2 ${edition} · Text to video · ${input?.resolution} · ${input?.aspect_ratio}.`,
