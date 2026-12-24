@@ -37,7 +37,10 @@ const labelBound = (tier: "720p" | "1080p" | "4k") =>
 	})[tier];
 /** Kling's three text ratios, as each Kling bound's sources document them. */
 const klingRatios = ["16:9", "9:16", "1:1"];
-const klingTiers = kling25Maker.quotes.join("\n");
+const kling26Tiers = [
+	"| `settings.resolution` | string | No | `720p` | `720p`, `1080p` | The resolution of the generated video |",
+	"| `settings.aspect_ratio` | string | No | `16:9` | `16:9`, `9:16`, `1:1` | The aspect ratio (width:height) of the generated video frames |",
+].join("\n");
 // Kling lists 720p and 1080p only. New text requests send the ratio explicitly.
 // The picker starts at Kling’s documented default.
 const kling25Bound: FrameBound = {
@@ -52,7 +55,7 @@ const kling25Bound: FrameBound = {
 			url: kling25Maker.url,
 			sha256: kling25Maker.sha256,
 			accessedAt: "2026-12-23",
-			quote: klingTiers,
+			quote: kling25Maker.quotes.join("\n"),
 		},
 	],
 };
@@ -177,7 +180,11 @@ export const frameBounds: readonly FrameBound[] = [
 		ratios: klingRatios,
 		...labelBound("1080p"),
 		sources: [
-			kling("2-6", "27fb45e002f27c44cf58ffca2b82410854f8730be9562dbd4b210b42a605b848", klingTiers),
+			kling(
+				"2-6",
+				"27fb45e002f27c44cf58ffca2b82410854f8730be9562dbd4b210b42a605b848",
+				kling26Tiers,
+			),
 		],
 	},
 	// Poyo.ai states each Kling 3.0 ID's tier. Its "2K" and "1K" are those tiers' approximate widths:

@@ -235,7 +235,6 @@ export function resolveDerivedVideo(
 				return null;
 	}
 	if (kling25) {
-		if (typeof body.input.aspect_ratio !== "string") return null;
 		// Restore both pins stripped from the projection and bind the actual sources and bound.
 		const { contract: digest, ...descriptor } = row;
 		const contract = { ...descriptor, schemas: { catalog: kling25Input, rest: kling25Input } };

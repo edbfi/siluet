@@ -380,7 +380,7 @@ describe("Review, claim and replay", () => {
 			expect(await imageJobStore(db).list()).toHaveLength(0);
 		});
 
-		test("rechecks the inputs across pricing reads and all documents before handoff", async () => {
+		test("rechecks the inputs across pricing reads and the manual before handoff", async () => {
 			const pins: Record<string, string> = { ...manuals };
 			const base = derivedVideoRows.schemas(keyOf(model));
 			if (!base?.rest) throw new Error("Missing Kling inputs");

@@ -66,8 +66,8 @@ export function reviewManuals(
 			const prefix = `${id}:${kling25Text.operation}`;
 			const digest = specPin(spec);
 			if (digest) reviewed.push([`${prefix}:spec`, digest]);
-			const model = pins.get(kling25Page.url);
-			if (model) reviewed.push([`${prefix}:page`, model]);
+			const modelPage = pins.get(kling25Page.url);
+			if (modelPage) reviewed.push([`${prefix}:page`, modelPage]);
 			const maker = pins.get(kling25Maker.url);
 			if (maker) reviewed.push([`${prefix}:maker`, maker]);
 		}
