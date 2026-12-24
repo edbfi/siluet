@@ -16,6 +16,7 @@ import { saveIntentStore, seedancePairWriters } from "../../db/save-intent";
 import { bytes, completed } from "../../db/seedance-pair-staging.fixture";
 import { png } from "../media-cleanup/original.fixture";
 import { models } from "../queue/seedance-pair.fixture";
+import * as integrity from "./file-integrity";
 import { type DeliveryFixture, now, openDelivery } from "./original-delivery.fixture";
 import { deliveryRevision, originalStorage } from "./original-storage";
 import { pairVerification, seedancePairVerification } from "./pair-verification";
@@ -299,6 +300,52 @@ test.each([
 	});
 	expect(await h.slots()).toBeEmpty();
 	expect(h.timers.size).toBe(0);
+});
+
+test("clearing the private link during the final file check rolls back the retry rank", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await setup(f);
+	await save(2, frame.subarray(0, -2));
+	let checks = 0;
+	const inspect = integrity.checkMember;
+	using _inspection = spyOn(integrity, "checkMember").mockImplementation(async (...args) => {
+		const file = await inspect(...args);
+		if (!file) return file;
+		return {
+			...file,
+			async unchanged() {
+				const unchanged = await file.unchanged();
+				// The third inspection follows the final authority read.
+				if (++checks === 3) h.tracker.clear();
+				return unchanged;
+			},
+		};
+	});
+	await finish(2);
+	expect(await states(f)).toMatchObject([{ outcome: "damaged", hold: "failed" }]);
+	expect(await h.slots()).toEqual([h.pending[1]]);
+});
+
+test.each(["member", "shared"])("damage retry shortens the %s link deadline", async (scope) => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await setup(f);
+	await save(2, frame.subarray(0, -2));
+	const cutoff = now + 200_000;
+	await f.db.use((db) =>
+		db.run(
+			scope === "member"
+				? sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retryUntil',${cutoff}) WHERE position=2`
+				: sql`UPDATE image_job SET expires_at=${cutoff}`,
+		),
+	);
+	await finish(2);
+	expect(await h.slots()).toHaveLength(2);
+	expect([...h.timers.values()]).toEqual([cutoff]);
+	h.controls.time = cutoff;
+	const [wake] = h.timers.keys();
+	h.timers.delete(wake);
+	await wake();
+	expect(h.tracker.ready(h.row, h.pending[1], h.clock())).toBe(scope === "member");
 });
 
 test.each([

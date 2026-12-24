@@ -133,7 +133,7 @@ export function seedancePairOriginals(
 	enabled: () => boolean,
 	source?: PairRetrySource,
 ) {
-	const retry = source && { ...source, seedance: providerStore(installation) };
+	const retry = source && { ...source, credentials: providerStore(installation) };
 	return originalsFor(seedanceCompletionWork, installation, enabled, undefined, retry);
 }
 

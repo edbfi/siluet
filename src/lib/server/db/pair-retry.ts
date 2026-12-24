@@ -29,7 +29,7 @@ export type PairRetrySource = {
 	bind: (...args: [...Bind, deadline: { member: number; shared: number }]) => void;
 };
 export type SeedanceRetry = PairRetrySource & {
-	seedance: ReturnType<typeof providerStore>;
+	credentials: ReturnType<typeof providerStore>;
 };
 
 // The recovery shortlist can authorize a waiting rank, never a download.
@@ -55,7 +55,7 @@ export async function damageRetry(
 	const due = classifiedAt + saveBackoff[tries - 1];
 	const end = Math.min(cutoff ?? 0, resultExpiresAt(job) ?? 0);
 	if (!Number.isSafeInteger(due) || due >= end) return;
-	const seedance = "seedance" in access;
+	const seedance = "credentials" in access;
 	let latest = classifiedAt;
 	let shared = resultExpiresAt(job) ?? 0;
 	let listedAt: number;
@@ -88,7 +88,7 @@ export async function damageRetry(
 		const time = access.now();
 		if (!Number.isSafeInteger(time) || time < latest || time >= Math.min(end, shared)) return false;
 		if (seedance && !access.available(...source(time), due)) return false;
-		const grant = await pairAuthority(tx, job, time, seedance ? access.seedance : "happywan");
+		const grant = await pairAuthority(tx, job, time, seedance ? access.credentials : "happywan");
 		if (!grant) return false;
 		if (seedance) {
 			latest = time;
