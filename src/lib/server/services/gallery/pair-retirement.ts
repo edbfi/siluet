@@ -4,7 +4,7 @@ import { originalName } from "../../db/gallery-original";
 import type { Installation } from "../../db/installation";
 import {
 	type BoundRetirement,
-	type SeedanceRetirement,
+	pairRetirements,
 	seedanceRetirements,
 } from "../../db/pair-retirement";
 import type { RetirementSource } from "../../db/pair-retry";
@@ -150,6 +150,34 @@ async function inspect(
 	};
 }
 
+/** HappyWan startup and worker cleanup share the same last-copy check. */
+export async function retireTerminalPair(
+	installation: Installation,
+	enabled: () => boolean,
+	expected: BoundRetirement,
+	signal?: AbortSignal,
+) {
+	const closing = isRuntimeInstallation(installation)
+		? runtimeEntry(installation).closing.signal
+		: undefined;
+	const stop =
+		signal && closing
+			? AbortSignal.any([signal, closing])
+			: (signal ?? closing ?? new AbortController().signal);
+	const live = () => !stop.aborted && enabled();
+	const row = structuredClone(expected);
+	if (!live() || row.retirement.candidate) throw Error("Pair cleanup stopped");
+	const guard = await inspect(installation.directory, row, stop);
+	const unlink = pairUnlinker(installation.directory);
+	await pairRetirements(installation, live).finish(
+		row,
+		(file) => unlink([file], live, guard.pinned),
+		guard,
+		undefined,
+		stop,
+	);
+}
+
 /** Offline only. Pass retry for timed candidates or omit it for terminal cleanup. */
 export function seedanceCleanup(
 	installation: Installation,
@@ -165,7 +193,7 @@ export function seedanceCleanup(
 	const unlink = pairUnlinker(installation.directory);
 	return {
 		pending: records.pending,
-		async finish(expected: SeedanceRetirement, signal: AbortSignal) {
+		async finish(expected: BoundRetirement, signal: AbortSignal) {
 			signal.throwIfAborted();
 			const row = structuredClone(expected);
 			const r = row.retirement;

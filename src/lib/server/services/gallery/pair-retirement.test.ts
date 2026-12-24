@@ -9,6 +9,7 @@ import { originalName, originalRecords } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
 import { stagePairIntent } from "../../db/pair-intent.fixture";
 import { reopenedPairs } from "../../db/pair-recovery";
+import { pairRetirements } from "../../db/pair-retirement";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
@@ -18,7 +19,7 @@ import { createAutoSave } from "./auto-save";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
-import { captured, frame, offlineGallery } from "./pair-verification.fixture";
+import { captured, clip, frame, offlineGallery } from "./pair-verification.fixture";
 
 test("ordinary startup and replacement cleanup preserve an unbound pair tombstone, even after losing both markers", async () => {
 	await using f = await openDelivery();
@@ -635,4 +636,112 @@ test("joint removal during survivor inspection retires the candidate and suppres
 	expect(h.controls.reads).toBe(1);
 	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBeFalse();
 	await h.jobs.close();
+});
+
+test.each(["live", "restart"])(
+	"a missing survivor defers terminal cleanup without blocking the clip (%s)",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { h, prior, path } = await retiredFrame(f);
+		const { controls } = h;
+		try {
+			const before = (await charges(f))[1];
+			const reads = controls.reads;
+			const bytes = await readFile(prior.path);
+			await fs.rm(prior.path);
+			if (mode === "restart") await h.reopen();
+			const { worker, requested } = startRetirement(f, h, () => new Response(clip));
+			await worker.idle();
+			const [video, frame] = await charges(f);
+			expect(video).toMatchObject({ outcome: "saved", bytes: null });
+			expect(frame).toEqual(before);
+			expect(await readFile(path, "utf8")).toBe("rejected");
+
+			// A second refusal starts another full delay even if the owner restores the file.
+			controls.time += 30_000;
+			worker.recheck();
+			await worker.idle();
+			await writeFile(prior.path, bytes);
+			controls.time += 29_999;
+			worker.recheck();
+			await worker.idle();
+			expect((await charges(f))[1]).toEqual(before);
+			expect(await readFile(path, "utf8")).toBe("rejected");
+
+			controls.time++;
+			worker.recheck();
+			await worker.idle();
+			expect(await Bun.file(path).exists()).toBe(false);
+			expect(await readFile(prior.path)).toEqual(bytes);
+			expect((await charges(f))[1]).toMatchObject({
+				outcome: "damaged",
+				tries: 2,
+				retiring: null,
+				attempt: null,
+				bytes: null,
+				due: null,
+			});
+			expect(requested).toEqual(["/clip"]);
+			expect(controls.reads).toBe(reads + Number(mode === "restart"));
+		} finally {
+			await h.jobs.close();
+		}
+	},
+);
+
+test.each([true, false])("retirement rejects crossed cleanup paths (timed %s)", async (timed) => {
+	await using f = await openDelivery();
+	const { h, path } = await retiredFrame(f, timed);
+	try {
+		const records = pairRetirements(f.db, () => true);
+		const [row] = await records.pending();
+		const guard = { survivor: row.survivor.file_identity, unchanged: async () => true };
+		const retry = {
+			now: () => h.controls.time,
+			readable: async () => false,
+			available: async () => false,
+			bind() {
+				throw Error("Unexpected retry");
+			},
+		};
+		let removed = false;
+		await expect(
+			records.finish(
+				row,
+				async () => {
+					removed = true;
+				},
+				guard,
+				timed ? undefined : retry,
+			),
+		).rejects.toThrow("Stale pair retirement");
+		expect(removed).toBeFalse();
+		expect(await readFile(path, "utf8")).toBe("rejected");
+	} finally {
+		await h.jobs.close();
+	}
+});
+
+test("after unlink, a lost survivor cannot strand the retirement charge", async () => {
+	await using f = await openDelivery();
+	const { h, prior, path } = await retiredFrame(f);
+	try {
+		const store = originalStorage(f.db);
+		const remove = fs.rm;
+		using _lost = spyOn(fs, "rm").mockImplementation(async (name, options) => {
+			await remove(name, options);
+			if (name === path) await remove(prior.path);
+		});
+		await store.recover(() => true);
+		expect(await Bun.file(path).exists()).toBeFalse();
+		expect((await charges(f))[1].bytes).toBe(capture.bytes);
+		await h.reopen();
+		expect((await charges(f))[1]).toMatchObject({
+			outcome: "unavailable",
+			bytes: null,
+			retiring: null,
+		});
+	} finally {
+		await h.jobs.close();
+	}
 });

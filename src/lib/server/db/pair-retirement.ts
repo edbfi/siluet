@@ -136,6 +136,7 @@ export async function authenticRetirement(
 }
 
 export type BoundRetirement = {
+	member: PairMember;
 	job: ImageJob;
 	retirement: Retirement;
 	cause: PairMember["cause"];
@@ -150,10 +151,9 @@ type Inspection = {
 	unchanged: (removed: boolean) => Promise<boolean>;
 };
 type Removal = (file: Pick<Retirement, "position" | "revision">) => Promise<void>;
-export type SeedanceRetirement = BoundRetirement & { member: PairMember };
 
 export function pairRetirements(installation: Installation, enabled: () => boolean) {
-	return retirementStore(installation, enabled, "happywan", (row) => row);
+	return retirementStore(installation, enabled, "happywan");
 }
 
 // Keep terminal cleanup separate even when a damaged candidate's retry expired.
@@ -164,19 +164,10 @@ export function seedanceRetirements(
 	source?: RetirementSource,
 ) {
 	const retry = source && { ...source, credentials: providerStore(installation) };
-	const store = retirementStore(
-		installation,
-		enabled,
-		source ? "retry" : "terminal",
-		(row, member) => ({
-			...row,
-			member,
-		}),
-		dropCaptured,
-	);
+	const store = retirementStore(installation, enabled, source ? "retry" : "terminal", dropCaptured);
 	return {
 		pending: store.pending,
-		finish: (row: SeedanceRetirement, remove: Removal, guard: Inspection, signal: AbortSignal) =>
+		finish: (row: BoundRetirement, remove: Removal, guard: Inspection, signal: AbortSignal) =>
 			store.finish(row, remove, guard, retry, signal),
 	};
 }
@@ -214,11 +205,10 @@ function released(
 	};
 }
 
-function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
+function retirementStore(
 	installation: Installation,
 	enabled: () => boolean,
 	family: "happywan" | "terminal" | "retry",
-	snapshot: (row: BoundRetirement, member: PairMember) => T,
 	dropCaptured?: (id: string, position: 1 | 2, revision: string) => void,
 ) {
 	const seedance = family !== "happywan";
@@ -231,7 +221,7 @@ function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
 					const jobs = await tx.all<{ job_id: string }>(
 						sql`SELECT DISTINCT job_id FROM gallery_original_removal`,
 					);
-					const rows: T[] = [];
+					const rows: BoundRetirement[] = [];
 					for (const { job_id } of jobs) {
 						const work = await read(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!work) continue;
@@ -245,20 +235,16 @@ function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
 								digest &&
 								file_identity
 							)
-								rows.push(
-									snapshot(
-										{
-											job: work.job,
-											retirement,
-											cause,
-											cutoff,
-											tries,
-											available,
-											survivor: { size, digest, file_identity },
-										},
-										member,
-									),
-								);
+								rows.push({
+									job: work.job,
+									member,
+									retirement,
+									cause,
+									cutoff,
+									tries,
+									available,
+									survivor: { size, digest, file_identity },
+								});
 						}
 					}
 					return enabled() ? rows : [];
@@ -266,21 +252,24 @@ function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
 			);
 		},
 		async finish(
-			input: T,
+			input: BoundRetirement,
 			unlinkAndSync: Removal,
-			guard?: Inspection,
+			guard: Inspection,
 			retry?: PairRetry | SeedanceRetry,
 			signal?: AbortSignal,
 		) {
 			const expected = structuredClone(input);
 			const { job, retirement: r, survivor } = expected;
-			const inspected = family === "terminal" ? undefined : guard;
+			// Only the retry path can reverse a retirement. An expired retry still
+			// needs that path to decide which copy survives.
+			const inspected = retry ? guard : undefined;
+			const pinned = seedance || !inspected;
 			const id = job.id;
 			const withdrawn = new Error("Retirement retry withdrawn");
 			let unlinked = false;
 			const check = async () => {
 				signal?.throwIfAborted();
-				if (!enabled() || (guard && !(await guard.unchanged(unlinked))) || !enabled())
+				if (!enabled() || !(await guard.unchanged(unlinked)) || !enabled())
 					throw Error("Pair retirement changed");
 				signal?.throwIfAborted();
 			};
@@ -309,9 +298,9 @@ function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
 								m.file_identity !== survivor.file_identity ||
 								m.digest !== survivor.digest ||
 								m.size !== survivor.size ||
-								(seedance &&
-									(!guard ||
-										!isDeepStrictEqual(m, expected.member) ||
+								!guard ||
+								(pinned &&
+									(!isDeepStrictEqual(m, expected.member) ||
 										m.tries !== expected.tries ||
 										m.cutoff !== expected.cutoff)) ||
 								!!r.candidate !== !!inspected
@@ -399,8 +388,8 @@ function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
 									))
 								)
 									throw Error("Pair charge changed");
-								target = released(m, guard?.survivor, lost, cutoff, attempt);
-								if (inspected || (seedance && target.file_identity !== m.file_identity)) {
+								target = released(m, guard.survivor, lost, cutoff, attempt);
+								if (inspected || target.file_identity !== m.file_identity) {
 									if (
 										!(await tx.get(sql`UPDATE gallery_original SET available=${target.available},file_identity=${target.file_identity}
                             WHERE revision=${r.survivor} AND file_identity=${m.file_identity} AND available=${m.available} AND candidate=0 RETURNING revision`))
@@ -411,7 +400,7 @@ function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
 									await tx.run(
 										sql`INSERT INTO gallery_staging(position,job_id,media_position) VALUES(${attempt.rank},${id},${r.position})`,
 									);
-								const details = seedance
+								const details = pinned
 									? target.details
 									: attempt
 										? sql`json_object('retryUntil',${m.cutoff},'previousRevision',${r.survivor})`
@@ -433,7 +422,7 @@ function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
 								settled.rank !== (keep ? r.rank : (attempt?.rank ?? null)) ||
 								settled.due !== (attempt?.due ?? null) ||
 								settled.tries !== m.tries ||
-								(seedance &&
+								(pinned &&
 									!isDeepStrictEqual(
 										after.members,
 										work.members.map((member) => (member === m ? target : member)),

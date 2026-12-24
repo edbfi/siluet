@@ -214,9 +214,13 @@ test.each([
 		expect(await retired.pending()).toBeEmpty();
 		let unlinked = false;
 		await expect(
-			retired.finish(pending, async () => {
-				unlinked = true;
-			}),
+			retired.finish(
+				pending,
+				async () => {
+					unlinked = true;
+				},
+				{ unchanged: async () => true },
+			),
 		).rejects.toThrow("Stale pair retirement");
 		expect(unlinked).toBeFalse();
 		await f.db.use((db) => db.run(sql`DELETE FROM gallery_image WHERE job_id=${h.id}`));
@@ -456,5 +460,55 @@ test.each(["candidate", "promoted", "rejected"] as const)(
 		expect(await charge()).toBeEmpty();
 		expect(await removal.fence(h.id, 2, selected, "retry", () => {})).toBeFalsy();
 		await h.jobs.close();
+	},
+);
+
+test.each(["promotion", "lost key", "both lost"])(
+	"startup preserves a displaced frame that could be the last copy after %s",
+	async (kind) => {
+		await using f = await openDelivery();
+		const { h, prior, claim } = await replacement(f);
+		try {
+			expect(await h.jobs.capturePair?.(await claim(), transport(frame))).toBe("saved");
+			const local = pairVerification(
+				f.db,
+				() => true,
+				() => h.controls.time,
+				createSlots(1),
+				h.jobs.pairWorker?.readableReplacement,
+			);
+			const [candidate] = await local.pending();
+			const path = join(f.db.directory, originalName(candidate.revision));
+			if (kind === "lost key") await rm(join(f.db.directory, providerKeyFilename));
+			if (kind === "both lost") {
+				await rm(prior.path);
+				await rm(path);
+			}
+			await local.finish(candidate, new AbortController().signal);
+			const before = await state(f);
+			const promoted = kind === "promotion";
+			const survivor = promoted ? path : prior.path;
+			const displaced = promoted ? prior.path : path;
+			const damaged = frame.subarray(0, -2);
+			if (kind === "both lost") await fs.writeFile(displaced, frame);
+			else await rm(survivor);
+			await h.reopen();
+			expect(await state(f)).toEqual(before);
+			expect(await fs.readFile(displaced)).toEqual(promoted ? damaged : frame);
+			if (kind === "both lost") {
+				await fs.writeFile(displaced, "changed");
+			} else {
+				await fs.writeFile(survivor, promoted ? frame : damaged);
+			}
+			await originalStorage(f.db).recover(() => true);
+			expect((await state(f))?.bytes).toBeNull();
+			expect(await Bun.file(displaced).exists()).toBeFalse();
+			if (kind !== "both lost") {
+				const [file] = await originalStorage(f.db).list(h.id);
+				expect(file.file_identity).toBe(fileIdentity(await fs.lstat(survivor, { bigint: true })));
+			}
+		} finally {
+			await h.jobs.close();
+		}
 	},
 );
