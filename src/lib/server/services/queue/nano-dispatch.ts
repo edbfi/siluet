@@ -277,7 +277,7 @@ export async function dispatchNano(
 						started,
 					),
 				offlineHandoff: {
-					async verified(db) {
+					async verified(db, maySend) {
 						const grant = await db.transaction((tx) => nanoGrantIn(tx, context, claim));
 						const time = context.now();
 						if (
@@ -289,6 +289,7 @@ export async function dispatchNano(
 						)
 							return null;
 						const request = continuedRequest(grant.request, grant.parent.job.task_id);
+						if (!maySend(time)) return null;
 						runtime.sent?.();
 						return {
 							time,

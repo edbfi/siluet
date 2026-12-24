@@ -32,6 +32,7 @@ import { createVideoAccess } from "../providers/video-access";
 import { createDerivedVideoQueue } from "./derived-video";
 import { queueAction } from "./http";
 import { createSubmissionQueue } from "./submission";
+import { throttleAfterCommit } from "./submit-hold.fixture";
 import { createVideoQueue } from "./video";
 import { videoAction } from "./video-http";
 
@@ -1047,3 +1048,38 @@ for (const operation of ["first-frame-to-video", "text-to-video"])
 			expect(posts).toHaveLength(2);
 			expect(posts[0]).toEqual(posts[1]);
 		});
+
+test("a cooldown after reservation withdraws a draft send without spending a start", async () => {
+	const review = await image("review", seedream);
+	const click = {
+		...seedream,
+		token: review.token,
+		acceptUnknown: true,
+		batch: { ...batch, terms: review.batch.terms, acceptUploadCost: false },
+	};
+	const until = now() + 90_000;
+	using _hold = await throttleAfterCommit(
+		db,
+		"poyo",
+		sql`SELECT 1 FROM draft_member WHERE handoff_at IS NOT NULL`,
+		until,
+	);
+	const saved = await image("submit", click);
+	expect(await image("submit", click)).toEqual(saved);
+	expect(posts).toBeEmpty();
+	expect(
+		await db.use((tx) =>
+			tx.get(sql`SELECT live,handoff_at,skipped,state,retry_at,wallet_open,
+		(SELECT count(*) FROM provider_start WHERE kind='submit') AS starts
+		FROM draft_member JOIN image_job ON id=job_id`),
+		),
+	).toEqual({
+		live: 0,
+		handoff_at: null,
+		skipped: "cooldown",
+		state: "rejected",
+		retry_at: until,
+		wallet_open: 0,
+		starts: 0,
+	});
+});

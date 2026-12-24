@@ -98,6 +98,18 @@ export async function recordProviderStart(
 	return marked.id;
 }
 
+/** Withdraw only the exact submit reservation that refused transport. */
+export async function withdrawSubmitStart(
+	tx: InstallationTransaction,
+	provider: ProviderId,
+	start: number,
+	time: number,
+) {
+	const removed = await tx.get(sql`DELETE FROM provider_start WHERE rowid=${start}
+		AND provider=${provider} AND kind='submit' AND started=${time} RETURNING rowid`);
+	if (!removed) throw new Error("Submit reservation changed.");
+}
+
 export function retryTime(value: string | null, now: number) {
 	if (!value) return now;
 	if (/^\d+$/.test(value)) return Math.min(8.64e15, now + 1_000 * Number(value));

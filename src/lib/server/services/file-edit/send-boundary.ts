@@ -1,8 +1,15 @@
-import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../../shared/providers/connections";
 import type { Installation, InstallationTransaction } from "../../db/installation";
-import { nextProviderStart, recordProviderStart, submitCooldown } from "../../db/provider-gate";
+import {
+	nextProviderStart,
+	recordProviderStart,
+	submitCooldown,
+	withdrawSubmitStart,
+} from "../../db/provider-gate";
+import { localSubmitHold } from "../../db/submit-holds";
 import { withProviderSendLock } from "../queue/submit-gate";
+
+type Cooldown = { reason: "cooldown"; until: number };
 
 export function fileSendBoundary<T, const Stop extends { reason: string } = never>(
 	db: Installation,
@@ -13,13 +20,18 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 	send: () => Promise<T>,
 	handoff?: {
 		check: () => Stop | { reason: "destination" } | undefined;
-		undo: (tx: InstallationTransaction, time: number) => Promise<void>;
+		undo: (tx: InstallationTransaction, time: number, cooldown?: Cooldown) => Promise<void>;
 	},
 ) {
 	return withProviderSendLock(db, provider, () =>
 		db.use(async (conn) => {
 			const rollback = Symbol();
-			let refused: ReturnType<NonNullable<typeof handoff>["check"]>;
+			let refused: ReturnType<NonNullable<typeof handoff>["check"]> | Cooldown;
+			const cooldown = (): Cooldown | undefined => {
+				const until = localSubmitHold(db.id, provider);
+				if (!until || until <= clock()) return;
+				return { reason: "cooldown", until };
+			};
 			let start: number | undefined;
 			let time = 0;
 			const stop = await conn
@@ -36,7 +48,7 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 						const blocked = await mark(tx, time);
 						if (blocked) return blocked;
 						if (kind === "edit") start = await recordProviderStart(tx, provider, "submit", time);
-						refused = handoff?.check();
+						refused = handoff?.check() ?? cooldown();
 						if (refused) throw rollback;
 					},
 					{ behavior: "immediate" },
@@ -48,19 +60,20 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 			if (stop) return { stop };
 			// Hold this connection through synchronous transport handoff. No other
 			// reader or writer can observe a live marker for a positively unsent POST.
-			if (!handoff) return { receipt: send() };
-			refused = handoff.check();
+			const veto = handoff?.check();
+			const hold = veto ? undefined : cooldown();
+			refused = veto ?? hold;
 			if (!refused) {
 				const receipt = send();
-				refused = handoff.check();
+				// Only the transport guard can prove that send did not start a POST.
+				refused = handoff?.check();
 				if (!refused) return { receipt };
 				void receipt.catch(() => {});
 			}
 			await conn.transaction(
 				async (tx) => {
-					if (start !== undefined)
-						await tx.run(sql`DELETE FROM provider_start WHERE rowid=${start}`);
-					await handoff.undo(tx, time);
+					if (start !== undefined) await withdrawSubmitStart(tx, provider, start, time);
+					await handoff?.undo(tx, time, hold);
 				},
 				{ behavior: "immediate" },
 			);

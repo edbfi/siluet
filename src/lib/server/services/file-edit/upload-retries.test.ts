@@ -6,6 +6,7 @@ import type { Installation } from "../../db/installation";
 import { type RecordInput, redactEvent } from "../diagnostics/redaction";
 import { summarizeJob } from "../jobs/summary";
 import { withProviderSendLock } from "../queue/submit-gate";
+import { throttleAfterCommit } from "../queue/submit-hold.fixture";
 import { shutdownDrainMs, sleep } from "./upload-attempts";
 import {
 	fixtureKey,
@@ -1435,4 +1436,23 @@ describe("wallet", () => {
 		expect(clean.job).toMatchObject({ wallet_after: "8", uncertain_from: null });
 		expect(clean.balances).toBe(2);
 	});
+});
+
+test("a cooldown after commit withdraws the upload start and pins again after waiting", async () => {
+	const until = start + 30_000;
+	const run = await uploadRun("poyo", [receipt("poyo")], {
+		async setup(db) {
+			await throttleAfterCommit(
+				db,
+				"poyo",
+				sql`SELECT 1 FROM file_slot WHERE outcome='uploading'`,
+				until,
+			);
+		},
+	});
+	expect(run.slept).toEqual([30_000]);
+	expect(run.resolves).toBe(2);
+	expect(run.posts.map((post) => post.at)).toEqual([until]);
+	expect(run.slots).toMatchObject([{ outcome: "stored", attempts: 1, uncertain: 0 }]);
+	expect(run.windowStarts).toEqual([{ started: until }]);
 });
