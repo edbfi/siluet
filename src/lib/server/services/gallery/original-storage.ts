@@ -112,15 +112,19 @@ async function publishCapture(
 }
 
 export function seedancePairPublisher(installation: Installation) {
-	return (claim: PairCapture, file: Captured) =>
-		publishCapture(
+	return (claim: PairCapture, file: Captured) => {
+		const id = claim.writer?.job.id;
+		return publishCapture(
 			installation.directory,
-			(revision, unlink) => discardSeedanceCapture(installation, revision, unlink),
+			id
+				? (revision, unlink) => discardSeedanceCapture(installation, id, revision, unlink)
+				: originalRecords(installation).discard,
 			claim,
 			file,
 			async (identity, unchanged) =>
 				"writer" in claim && commitSeedancePairCapture(installation, claim, identity, unchanged),
 		);
+	};
 }
 
 /** Owns capture files independently of the preview and composition manifests. */

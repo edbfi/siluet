@@ -136,7 +136,11 @@ export async function stagingWriters(
 				continue;
 			if (!work) {
 				const { pendingRemoval } = await import("./pair-removal-receipt");
-				const intent = await pendingRemoval(db, job_id);
+				const intent =
+					(await pendingRemoval(db, job_id)) ??
+					(purpose === "seedance-export"
+						? await pendingRemoval(db, job_id, "seedance")
+						: undefined);
 				if (
 					intent?.charges.some(
 						(c) => c.position === media_position && c.token === attempt && c.kind !== "transfer",

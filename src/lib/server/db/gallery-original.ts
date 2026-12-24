@@ -12,7 +12,7 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { pairBatchLimit, settledPairBatch } from "./pair-batch";
 import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
-import { removalReservations } from "./pair-removal-receipt";
+import { type DiscardMode, removalReservations } from "./pair-removal-receipt";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, saveEnd, singleSaveEnabled } from "./set-retry";
 
@@ -145,15 +145,13 @@ export async function removeOriginals(tx: InstallationTransaction, id: string, r
 const unownedRevision = sql`NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=gallery_original_removal.revision)`;
 const ordinaryRemoval = ordinaryGallery(sql`gallery_original_removal.job_id`);
 
-type DiscardMode = "ordinary" | "seedance-discard";
-
 // A surviving member may be the last record of a publication. Keep the
 // revision even when its original or job disappeared or changed owners.
 async function pairClaims(
 	db: Pick<InstallationTransaction, "get" | "all">,
 	mode: DiscardMode = "ordinary",
 ) {
-	const reserved = await removalReservations(db);
+	const reserved = await removalReservations(db, mode);
 	if (!reserved) return;
 	const pending = reserved.size > 0;
 	for (const { revision } of await db.all<{
@@ -171,13 +169,13 @@ async function pairClaims(
 	}>(sql`SELECT job_id,position,details FROM gallery_pair_member
 		WHERE instr(details,'retirement') OR instr(details,'previousRevision') OR instr(details,'\\u')
 		${
-			mode === "seedance-discard"
+			mode !== "ordinary"
 				? sql`OR EXISTS (SELECT 1 FROM gallery_original o
 			WHERE o.job_id=gallery_pair_member.job_id AND o.position=gallery_pair_member.position AND o.candidate=1)`
 				: sql.empty()
 		}`)) {
 		const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
-		if (!work && mode === "seedance-discard") {
+		if (!work && mode !== "ordinary") {
 			// The Seedance reader authenticates both revisions, including the
 			// removal record when the displaced file is awaiting retirement.
 			const pair = await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
@@ -222,11 +220,12 @@ function discardOriginal(
 // Only the offline publisher may recognize a Seedance replacement during rollback.
 export function discardSeedanceCapture(
 	{ use }: Installation,
+	seedanceJob: string,
 	revision: string,
 	unlink: () => Promise<void>,
 ) {
 	originalName(revision);
-	return discardOriginal(use, revision, unlink, "seedance-discard");
+	return discardOriginal(use, revision, unlink, { seedanceJob, revision });
 }
 
 /** The caller must retire the files before this transaction commits. */
