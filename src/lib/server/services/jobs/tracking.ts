@@ -38,7 +38,7 @@ import {
 	pairAgainOption,
 	pairRetryOptions,
 } from "../../db/pair-retry-access";
-import type { providerStore } from "../../db/provider-store";
+import { pairReplacementReader, type providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { extensionEnabled } from "../../db/runtime-installation";
 import { originalWorkEnabled } from "../../db/set-retry";
@@ -1237,6 +1237,7 @@ export function createJobTracking(
 						enabled: handoffs.enabled,
 						reading: (id: string) => inFlight.has(`pair:${id}`),
 						readable: readableToapisJob,
+						readableReplacement: pairReplacementReader(installation),
 						bind: handoffs.bind,
 						available: handoffs.available,
 						cleanupSnapshot: handoffs.cleanupSnapshot,

@@ -164,7 +164,7 @@ test.each([
 		() => true,
 		() => h.controls.time,
 		createSlots(1),
-		h.jobs.pairWorker?.readable,
+		h.jobs.pairWorker?.readableReplacement,
 	);
 	const [row] = await local.pending();
 	expect(row?.member.candidate?.writing_attempt).toBe(writer.token);
@@ -286,7 +286,7 @@ test.each([true, false])(
 			() => true,
 			() => h.controls.time,
 			createSlots(1),
-			h.jobs.pairWorker?.readable,
+			h.jobs.pairWorker?.readableReplacement,
 		);
 		const open = fs.open;
 		let candidate = "";
@@ -371,7 +371,7 @@ test.each(["candidate", "promoted", "rejected"] as const)(
 			() => true,
 			() => h.controls.time,
 			createSlots(1),
-			h.jobs.pairWorker?.readable,
+			h.jobs.pairWorker?.readableReplacement,
 		);
 		const [row] = await local.pending();
 		if (kind === "rejected") await providerStore(f.db).remove("toapis");

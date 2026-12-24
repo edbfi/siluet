@@ -151,7 +151,7 @@ async function withCredential<T>(
 		const bound = binding(id, row.ciphertext);
 		const { origin } = bound;
 		if (origin === legacyToapisOrigin && purpose !== "job") return null;
-		if (read === "seedance-replacement" && origin !== toapisOrigin) return null;
+		if (read === "pair-replacement" && origin !== toapisOrigin) return null;
 		const key = await readProviderKey(directory, read);
 		if (!key) return null;
 		try {
@@ -174,25 +174,24 @@ async function withCredential<T>(
 	}
 }
 
-export async function readableSeedanceReplacement(
-	installation: Installation,
-	tx: InstallationTransaction,
-	revision: number,
-) {
-	return (
-		(await withCredential(
-			installation,
-			{
-				connection: tx,
-				id: "toapis",
-				expectedRevision: revision,
-				access: "toapis-video",
-				purpose: "job",
-				read: "seedance-replacement",
-			},
-			() => true,
-		)) === true
-	);
+export function pairReplacementReader(installation: Installation) {
+	return async (job: JobCredentialScope, tx: InstallationTransaction) => {
+		if (job.provider !== "toapis" || jobCredentialAccess(job) !== "toapis-video") return false;
+		return (
+			(await withCredential(
+				installation,
+				{
+					connection: tx,
+					id: "toapis",
+					expectedRevision: job.revision,
+					access: "toapis-video",
+					purpose: "job",
+					read: "pair-replacement",
+				},
+				(clear) => clear.length > 0,
+			)) === true
+		);
+	};
 }
 
 export function providerStore(installation: Installation) {

@@ -206,7 +206,14 @@ export function createAutoSave(
 	};
 	const localPairs =
 		pairs &&
-		pairVerification(installation, pairs.enabled, now, verification, pairs.readable, pairRetry);
+		pairVerification(
+			installation,
+			pairs.enabled,
+			now,
+			verification,
+			pairs.readableReplacement,
+			pairRetry,
+		);
 	const recovering = new Map<string, Promise<void>>();
 	const extensionDisabled = (job: ImageJob) =>
 		!extensionEnabled(installation) && isExtensionClaim(job);

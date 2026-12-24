@@ -48,7 +48,7 @@ async function captured(f: DeliveryFixture, bytes: Uint8Array = frame, position:
 			() => true,
 			() => h.controls.time,
 			createSlots(1),
-			h.jobs.pairWorker?.readable,
+			h.jobs.pairWorker?.readableReplacement,
 		);
 		await local.finish((await local.pending())[0], signal);
 	};
