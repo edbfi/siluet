@@ -1,12 +1,35 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 
 const script = `${import.meta.dir}/heavy.ts`;
-// Clear of the default slot and of the ranges used for outgoing connections.
-let next = 20_000 + Math.floor(Math.random() * 400) * 20;
+const listen = (port: number) => Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });
+
+// Every suite scans the same groups below the default slot and the outgoing
+// port ranges. Reserve each group before probing its two slots so they stay
+// private even while a child releases and reclaims one.
+function reservePorts() {
+	for (let port = 20_000; port < 28_000; port += 3) {
+		let guard: ReturnType<typeof listen> | undefined;
+		try {
+			guard = listen(port);
+			using _first = listen(port + 1);
+			using _second = listen(port + 2);
+			return guard;
+		} catch (error) {
+			guard?.stop(true);
+			if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+		}
+	}
+	throw new Error("No local ports available for the heavy-check tests");
+}
+const reservations: ReturnType<typeof listen>[] = [];
+afterAll(() => {
+	for (const reservation of reservations) reservation.stop(true);
+});
 
 function gate(extra: Record<string, string> = {}) {
-	const port = next;
-	next += 20;
+	const reservation = reservePorts();
+	reservations.push(reservation);
+	const port = reservation.port + 1;
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([name]) => !name.startsWith("SILUET_HEAVY")),
 	);
@@ -16,8 +39,7 @@ function gate(extra: Record<string, string> = {}) {
 			stdout: "pipe",
 			stderr: "pipe",
 		});
-	const hold = (slot = 0) =>
-		Bun.listen({ hostname: "127.0.0.1", port: port + slot, socket: { data() {} } });
+	const hold = (slot = 0) => listen(port + slot);
 	return { run, hold };
 }
 const sh = (command: string) => ["sh", "-c", command];
