@@ -90,7 +90,7 @@ async function damaged(f: DeliveryFixture, model = models[0]) {
 }
 
 test.each(models)(
-	"%s promotes the verified replacement and keeps the displaced file charged",
+	"%s promotes the verified replacement and releases the charge after cleanup",
 	async (model) => {
 		await using f = await openDelivery();
 		const { h, slot, prior, body, save, finish, verify, happyWan, charged, calls } = await damaged(
@@ -168,6 +168,17 @@ test.each(models)(
 			{ position: sibling, member: { outcome: "saved" } },
 		]);
 		expect(await charged()).toEqual({ bytes, attempt: writer.token });
+		const cleanup = h.tracker.retirements();
+		const [displaced] = await cleanup.pending();
+		expect(displaced.retirement.revision).toBe(prior.revision);
+		expect(await originalStorage(f.db).pendingPairRetirements(() => true)).toBeEmpty();
+		await cleanup.finish(displaced, signal);
+		expect(await cleanup.pending()).toBeEmpty();
+		expect(await charged()).toBeUndefined();
+		expect(await Bun.file(prior.path).exists()).toBeFalse();
+		expect(await fs.readFile(`${f.db.directory}/original-${candidate.revision}`)).toEqual(
+			replacement,
+		);
 		expect(h.controls.posts).toBe(1);
 		expect(h.controls.reads).toHaveLength(1);
 	},
@@ -226,6 +237,30 @@ test.each(["persistent", "post-write"])(
 	},
 );
 
+test("losing the prior after key withdrawal keeps the verified frame and its charge", async () => {
+	await using f = await openDelivery();
+	const { h, prior, row, verify, read, charged, body, writer } = await pendingFrame(f, frame);
+	await f.db.use((db) => db.run(sql`DELETE FROM provider_credential WHERE provider='toapis'`));
+	await verify.finish(row, signal);
+	const cleanup = h.tracker.retirements();
+	const [displaced] = await cleanup.pending();
+	const path = `${f.db.directory}/original-${row.revision}`;
+	await fs.unlink(prior.path);
+	await expect(cleanup.finish(displaced, signal)).rejects.toThrow("Pair survivor missing");
+	expect(await fs.readFile(path)).toEqual(frame);
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	await fs.writeFile(prior.path, body);
+	await cleanup.finish(displaced, signal);
+	expect(await Bun.file(path).exists()).toBeFalse();
+	expect(await read()).toMatchObject({
+		original: prior.revision,
+		outcome: "damaged",
+		hold: "failed",
+		rank: null,
+	});
+	expect(await charged()).toBeUndefined();
+});
+
 test("a competing verifier cannot lose the rejected frame's timed retry or release its charge", async () => {
 	await using f = await openDelivery();
 	const { h, verify, prior, row, writer, read, charged, slot } = await pendingFrame(f);
@@ -250,8 +285,10 @@ test("a competing verifier cannot lose the rejected frame's timed retry or relea
 	expect(h.timers.size).toBe(1);
 	expect(await h.store.expirePairStaged(h.row.id, classifiedAt - 1)).toBe(0);
 	expect(await read()).toEqual(timed);
+	expect(await h.tracker.retirements().pending()).toBeEmpty();
 	expect(await h.store.expirePairStaged(h.row.id, now + 300_000)).toBe(1);
 	expect((await read()).retirement).not.toHaveProperty("retryDue");
+	expect(await h.tracker.retirements().pending()).toBeEmpty();
 	expect(await charged()).toEqual({ bytes, attempt: writer.token });
 	const unlink = mock(async () => {});
 	await discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink);

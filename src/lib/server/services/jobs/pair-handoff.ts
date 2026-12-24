@@ -22,6 +22,7 @@ import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { observedSeedancePair } from "../../providers/toapis/video/pair-result";
 import { pairCaptures, seedancePairCaptures } from "../gallery/pair-capture";
+import { seedanceTerminalCleanup } from "../gallery/pair-retirement";
 import { inspectPairFile, seedancePairVerification } from "../gallery/pair-verification";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
@@ -126,6 +127,7 @@ export function seedancePairHandoffs(
 			);
 		},
 		capture: seedancePairCaptures(installation, enabled, now, ready, captureStart),
+		retirements: () => seedanceTerminalCleanup(installation, enabled, dropCaptured),
 		verification(slots: Parameters<typeof seedancePairVerification>[3]) {
 			const { pending, finish } = seedancePairVerification(
 				installation,

@@ -6,7 +6,12 @@ import { deliveryRevision } from "./delivery-revision";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { firstPairWork, type PairMember, scheduledRetirement } from "./pair-completion";
+import {
+	firstPairWork,
+	type PairMember,
+	scheduledRetirement,
+	seedanceCompletionWork,
+} from "./pair-completion";
 import { damageRetry, type PairRetry } from "./pair-retry";
 import { saveBackoff } from "./save-retry";
 
@@ -138,7 +143,47 @@ type Inspection = {
 	candidate?: string;
 	unchanged: (removed: boolean) => Promise<boolean>;
 };
+type Removal = (file: Pick<Retirement, "position" | "revision">) => Promise<void>;
+export type SeedanceRetirement = BoundRetirement & { member: PairMember };
+
 export function pairRetirements(installation: Installation, enabled: () => boolean) {
+	return retirementStore(installation, enabled, "happywan", (row) => row);
+}
+
+// The offline Seedance tracker can release terminal decisions only. A damaged
+// candidate still needs its own inspection even after its retry time expires.
+export function seedanceRetirements(installation: Installation, enabled: () => boolean) {
+	const store = retirementStore(installation, enabled, "seedance", (row, member) => ({
+		...row,
+		member,
+	}));
+	return {
+		pending: store.pending,
+		finish: (row: SeedanceRetirement, remove: Removal, guard: Inspection, signal: AbortSignal) =>
+			store.finish(row, remove, guard, undefined, signal),
+	};
+}
+
+function released(m: PairMember, identity?: string) {
+	const { retirement: _, ...prior } = m;
+	return {
+		...prior,
+		rank: null,
+		bytes: null,
+		staging_token: null,
+		details: JSON.stringify({ retryUntil: m.cutoff }),
+		file_identity: identity ?? m.file_identity,
+	};
+}
+
+function retirementStore<T extends BoundRetirement & { member?: PairMember }>(
+	installation: Installation,
+	enabled: () => boolean,
+	family: "happywan" | "seedance",
+	snapshot: (row: BoundRetirement, member: PairMember) => T,
+) {
+	const terminal = family === "seedance";
+	const read = terminal ? seedanceCompletionWork : firstPairWork;
 	return {
 		async pending() {
 			if (!enabled()) return [];
@@ -147,49 +192,56 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 					const jobs = await tx.all<{ job_id: string }>(
 						sql`SELECT DISTINCT job_id FROM gallery_original_removal`,
 					);
-					const rows: BoundRetirement[] = [];
+					const rows: T[] = [];
 					for (const { job_id } of jobs) {
-						const work = await firstPairWork(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
+						const work = await read(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!work) continue;
-						for (const {
-							retirement,
-							cause,
-							cutoff,
-							tries,
-							available,
-							size,
-							digest,
-							file_identity,
-						} of work.members)
-							if (retirement && size && digest && file_identity)
-								rows.push({
-									job: work.job,
-									retirement,
-									cause,
-									cutoff,
-									tries,
-									available,
-									survivor: { size, digest, file_identity },
-								});
+						for (const member of work.members) {
+							const { retirement, cause, cutoff, tries, available, size, digest, file_identity } =
+								member;
+							if (
+								retirement &&
+								(!terminal || !retirement.candidate) &&
+								size &&
+								digest &&
+								file_identity
+							)
+								rows.push(
+									snapshot(
+										{
+											job: work.job,
+											retirement,
+											cause,
+											cutoff,
+											tries,
+											available,
+											survivor: { size, digest, file_identity },
+										},
+										member,
+									),
+								);
+						}
 					}
 					return enabled() ? rows : [];
 				}),
 			);
 		},
 		async finish(
-			expected: BoundRetirement,
-			unlinkAndSync: (file: Pick<Retirement, "position" | "revision">) => Promise<void>,
-			inspected?: Inspection,
+			input: T,
+			unlinkAndSync: Removal,
+			guard?: Inspection,
 			retry?: PairRetry,
 			signal?: AbortSignal,
 		) {
-			const { job, retirement: r, survivor } = structuredClone(expected);
+			const expected = structuredClone(input);
+			const { job, retirement: r, survivor } = expected;
+			const inspected = terminal ? undefined : guard;
 			const id = job.id;
 			const withdrawn = new Error("Retirement retry withdrawn");
 			let unlinked = false;
 			const check = async () => {
 				signal?.throwIfAborted();
-				if (!enabled() || (inspected && !(await inspected.unchanged(unlinked))) || !enabled())
+				if (!enabled() || (guard && !(await guard.unchanged(unlinked))) || !enabled())
 					throw Error("Pair retirement changed");
 				signal?.throwIfAborted();
 			};
@@ -197,7 +249,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 				installation.use(async (db) => {
 					const bind = await db.transaction(
 						async (tx) => {
-							const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+							const work = await read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
 							const m = work?.members.find((m) => m.position === r.position);
 							if (
 								!work ||
@@ -209,6 +261,11 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								m.file_identity !== survivor.file_identity ||
 								m.digest !== survivor.digest ||
 								m.size !== survivor.size ||
+								(terminal &&
+									(!guard ||
+										!isDeepStrictEqual(m, expected.member) ||
+										m.tries !== expected.tries ||
+										m.cutoff !== expected.cutoff)) ||
 								!!r.candidate !== !!inspected
 							)
 								throw Error("Stale pair retirement");
@@ -269,6 +326,13 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 									))
 								)
 									throw Error("Pair charge changed");
+								if (terminal && guard?.survivor && guard.survivor !== m.file_identity) {
+									if (
+										!(await tx.get(sql`UPDATE gallery_original SET file_identity=${guard.survivor}
+										WHERE revision=${r.survivor} AND file_identity=${m.file_identity} AND available=1 AND candidate=0 RETURNING revision`))
+									)
+										throw Error("Pair survivor changed");
+								}
 								if (inspected)
 									await tx.run(
 										sql`UPDATE gallery_original SET available=${lost ? 0 : 1},file_identity=${inspected.survivor ?? m.file_identity} WHERE revision=${r.survivor}`,
@@ -286,7 +350,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								)
 									throw Error("Pair retirement changed");
 							}
-							const after = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+							const after = await read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
 							const settled = after?.members.find((x) => x.position === r.position);
 							if (
 								!after ||
@@ -295,7 +359,14 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								settled.original !== (keep ? r.revision : r.survivor) ||
 								settled.rank !== (keep ? r.rank : (attempt?.rank ?? null)) ||
 								settled.due !== (attempt?.due ?? null) ||
-								settled.tries !== m.tries
+								settled.tries !== m.tries ||
+								(terminal &&
+									!isDeepStrictEqual(
+										after.members,
+										work.members.map((member) =>
+											member === m ? released(m, guard?.survivor) : member,
+										),
+									))
 							)
 								throw Error("Pair retirement did not commit");
 							if (attempt && !(await attempt.valid())) throw withdrawn;
