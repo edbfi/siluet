@@ -113,6 +113,7 @@ export function createSubmitGate(
 				const direct = () => {
 					const time = now();
 					if (time >= deadline) {
+						// A pair missing its handoff window records an interruption.
 						expired = !offline;
 						return null;
 					}

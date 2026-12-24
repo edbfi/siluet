@@ -18,7 +18,7 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 	clock: () => number,
 	mark: (tx: InstallationTransaction, time: number) => Promise<Stop | undefined>,
 	send: () => Promise<T>,
-	handoff?: {
+	handoff: {
 		check: () => Stop | { reason: "destination" } | undefined;
 		undo: (tx: InstallationTransaction, time: number, cooldown?: Cooldown) => Promise<void>;
 	},
@@ -26,7 +26,7 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 	return withProviderSendLock(db, provider, () =>
 		db.use(async (conn) => {
 			const rollback = Symbol();
-			let refused: ReturnType<NonNullable<typeof handoff>["check"]> | Cooldown;
+			let refused: ReturnType<(typeof handoff)["check"]> | Cooldown;
 			const cooldown = (): Cooldown | undefined => {
 				const until = localSubmitHold(db.id, provider);
 				if (!until || until <= clock()) return;
@@ -43,12 +43,12 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 								? await nextProviderStart(tx, provider, "submit", time)
 								: await submitCooldown(tx, provider);
 						if (until > time) return { reason: "cooldown", until } as const;
-						refused = handoff?.check();
+						refused = handoff.check();
 						if (refused) return refused;
 						const blocked = await mark(tx, time);
 						if (blocked) return blocked;
 						if (kind === "edit") start = await recordProviderStart(tx, provider, "submit", time);
-						refused = handoff?.check() ?? cooldown();
+						refused = handoff.check() ?? cooldown();
 						if (refused) throw rollback;
 					},
 					{ behavior: "immediate" },
@@ -60,20 +60,20 @@ export function fileSendBoundary<T, const Stop extends { reason: string } = neve
 			if (stop) return { stop };
 			// Hold this connection through synchronous transport handoff. No other
 			// reader or writer can observe a live marker for a positively unsent POST.
-			const veto = handoff?.check();
+			const veto = handoff.check();
 			const hold = veto ? undefined : cooldown();
 			refused = veto ?? hold;
 			if (!refused) {
 				const receipt = send();
 				// Only the transport guard can prove that send did not start a POST.
-				refused = handoff?.check();
+				refused = handoff.check();
 				if (!refused) return { receipt };
 				void receipt.catch(() => {});
 			}
 			await conn.transaction(
 				async (tx) => {
 					if (start !== undefined) await withdrawSubmitStart(tx, provider, start, time);
-					await handoff?.undo(tx, time, hold);
+					await handoff.undo(tx, time, hold);
 				},
 				{ behavior: "immediate" },
 			);
