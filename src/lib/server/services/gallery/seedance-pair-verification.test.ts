@@ -10,7 +10,7 @@ import {
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
-import { originalRecords } from "../../db/gallery-original";
+import { discardSeedanceCapture, originalRecords } from "../../db/gallery-original";
 import { stagePairIntent } from "../../db/pair-intent.fixture";
 import { stageOrdinary } from "../../db/pair-staging.fixture";
 import { seedancePairOriginals } from "../../db/pair-verification";
@@ -64,7 +64,7 @@ async function setup(f: DeliveryFixture, model = models[0], linked = true) {
 		if (!row) throw Error("Missing pending Seedance original");
 		await verify.finish(row, signal);
 	};
-	return { h, calls, save, verify, happyWan, slots, finish, videoWriter };
+	return { h, calls, save, verify, happyWan, slots, finish, imageWriter, videoWriter };
 }
 
 async function damaged(f: DeliveryFixture, model = models[0]) {
@@ -85,6 +85,55 @@ async function damaged(f: DeliveryFixture, model = models[0]) {
 		);
 	return { ...setupPair, slot, prior, body, rank, charged };
 }
+
+test.each(models)(
+	"%s rolls back a linked sibling while a damaged original waits for replacement",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, slot, prior, body, imageWriter, videoWriter } = await damaged(f, model);
+		const writer = slot.position === 1 ? imageWriter : videoWriter;
+		const result = await h.tracker.capture(writer, {
+			resolve: async () => "93.184.216.34",
+			async request() {
+				await f.db.use((db) => db.run(sql`UPDATE provider_inventory SET models='[]'`));
+				return new Response(writer.position === 1 ? clip : frame);
+			},
+		});
+		expect(result).toBe("fenced");
+		expect(
+			(await fs.readdir(f.db.directory)).filter((name) => name.startsWith("original-")),
+		).toEqual([`original-${prior.revision}`]);
+		expect(await fs.readFile(prior.path)).toEqual(body);
+		expect(h.permits.size).toBe(0);
+		expect(
+			await f.db.use((db) =>
+				db.all(sql`SELECT position FROM gallery_staging WHERE bytes<>0 OR attempt IS NOT NULL`),
+			),
+		).toBeEmpty();
+		const ordinary = originalRecords(f.db);
+		await expect(
+			ordinary.discard("0123456789abcdef0123456789abcdef", async () => {}),
+		).rejects.toThrow("Uncertain revision ownership");
+		expect((await ordinary.pairRemovals()).reservations).toBeUndefined();
+	},
+);
+
+test("Seedance rollback keeps the file when an expired replacement still names its prior", async () => {
+	await using f = await openDelivery();
+	const { h, slot, prior, charged } = await damaged(f);
+	const cutoff = now + 300_000;
+	await h.store.expirePairStaged(h.row.id, cutoff);
+	expect(await charged()).toBeUndefined();
+	const stale = JSON.stringify({ retryUntil: cutoff, previousRevision: prior.revision });
+	await f.db.use((db) =>
+		db.run(sql`UPDATE gallery_pair_member SET details=${stale} WHERE position=${slot.position}`),
+	);
+	const unlink = mock(async () => {});
+	await expect(
+		discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink),
+	).rejects.toThrow("Uncertain revision ownership");
+	expect(unlink).not.toHaveBeenCalled();
+});
 
 test.each(models)(
 	"%s inspects the damaged original before reserving a replacement",
