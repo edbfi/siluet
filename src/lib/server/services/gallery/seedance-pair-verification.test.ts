@@ -268,6 +268,52 @@ test("Seedance rollback keeps the file when an expired replacement still names i
 	expect(unlink).not.toHaveBeenCalled();
 });
 
+test("Seedance rollback refuses a staged candidate with no previous revision", async () => {
+	await using f = await openDelivery();
+	const { h, slot } = await damaged(f);
+	const writer = await h.take(slot, h.tracker.claimReplacement);
+	expect(
+		await h.tracker.capture(writer, {
+			resolve: async () => "93.184.216.34",
+			request: async () => new Response(frame),
+		}),
+	).toBe("saved");
+	await f.db.use((db) =>
+		db.run(sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.previousRevision')
+			WHERE job_id=${h.row.id} AND position=${slot.position}`),
+	);
+	const unlink = mock(async () => {});
+	await expect(
+		discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink),
+	).rejects.toThrow("Uncertain revision ownership");
+	expect(unlink).not.toHaveBeenCalled();
+});
+
+test.each(models)(
+	"%s leaves the winning replacement claim intact after a stale scan",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, slot } = await damaged(f, model);
+		const { claimReplacement } = h.tracker;
+		const use = f.db.use;
+		let winner: Awaited<ReturnType<typeof h.take>> | undefined;
+		// Claim after the first caller scans the prior but before it can inspect the file.
+		using _race = spyOn(f.db, "use").mockImplementationOnce(async (work) => {
+			const rows = await use(work);
+			winner = await h.take(slot, claimReplacement);
+			return rows;
+		});
+		expect(await h.reserve(slot, undefined, claimReplacement)).toBeUndefined();
+		if (!winner) throw Error("Missing competing writer");
+		expect(
+			await h.tracker.capture(winner, {
+				resolve: async () => "93.184.216.34",
+				request: async () => new Response(slot.position === 1 ? clip : frame),
+			}),
+		).toBe("saved");
+	},
+);
+
 test.each(models)(
 	"%s inspects the damaged original before reserving a replacement",
 	async (model) => {
