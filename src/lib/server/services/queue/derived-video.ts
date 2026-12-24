@@ -71,6 +71,7 @@ import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
+import { flux31Manual, isFlux31Text } from "../../providers/poyo/catalog/frames/flux31-text";
 import { kling25Text } from "../../providers/poyo/catalog/video/kling25";
 import { klingSubjectPins } from "../../providers/poyo/catalog/video/kling30-subjects";
 import { isVeoImage } from "../../providers/poyo/catalog/video/schemas";
@@ -195,6 +196,8 @@ export async function createDerivedVideoQueue(
 	const sign = await reviewSigner(installation);
 	const pairRequested = (live: DerivedVideoRequest) =>
 		isHappyWanKey(live.key) && Object.hasOwn(live.draft.options, "return_last_frame");
+	const flux31Auto = (live: DerivedVideoRequest) =>
+		isFlux31Text(live.key) && live.draft.options.aspect_ratio === "auto";
 	const proRequested = (live: DerivedVideoRequest) =>
 		sameQueueKey(live.key, seedanceGenerationV6.operationKey) &&
 		live.draft.options.resolution === "1080p";
@@ -204,6 +207,8 @@ export async function createDerivedVideoQueue(
 		pair?: NonNullable<ReturnType<typeof resolveHappyWanPair>>;
 	};
 	function resolve(live: DerivedVideoRequest, phase: "review" | "submit"): Qualified | null {
+		if (flux31Auto(live) && reviewManualTerms(live.key, manualPins)[0] !== flux31Manual.sha256)
+			return null;
 		if (sameQueueKey(live.key, kling25Text) && reviewManualProblem(live.key, manualPins))
 			return null;
 		if (proRequested(live)) {
@@ -430,6 +435,7 @@ export async function createDerivedVideoQueue(
 				((klingStandardFrameTier(row.key) || isSeedance26Text(row.key) || isPoyoHailuo(row.key)) &&
 					reviewManualProblem(row.key, manualPins)) ||
 				((sameQueueKey(row.key, c2Key) ||
+					flux31Auto(live) ||
 					textFrameModel(row.key) === "seedance-2" ||
 					isDerivedSeedanceText(row.key) ||
 					isExtMedia(row.key) ||
@@ -599,6 +605,7 @@ export async function createDerivedVideoQueue(
 				if (
 					(resolved.trial ||
 						protectedInput ||
+						flux31Auto(live) ||
 						sameQueueKey(live.key, kling25Text) ||
 						sameQueueKey(live.key, c2Key) ||
 						textFrameModel(live.key) === "seedance-2" ||
@@ -855,6 +862,7 @@ export async function createDerivedVideoQueue(
 					proof: issued?.proof,
 					standalone: !!resolved.trial,
 					...((sameQueueKey(row.key, c2Key) ||
+						flux31Auto(live) ||
 						textFrameModel(row.key) === "seedance-2" ||
 						isDerivedSeedanceText(row.key) ||
 						isExtMedia(row.key) ||

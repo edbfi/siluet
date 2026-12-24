@@ -1,13 +1,25 @@
 import { isDeepStrictEqual } from "node:util";
 import { c2Input } from "../../../../src/lib/server/providers/poyo/c2-qualification";
 import { frameBounds } from "../../../../src/lib/server/providers/poyo/catalog/frames/bounds";
+import type {
+	FrameBound,
+	FrameRecords,
+} from "../../../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import {
 	c2TextBounds,
 	flashGrid,
 	flashModel,
 	flashTextBounds,
 } from "../../../../src/lib/server/providers/poyo/catalog/frames/flash-text";
+import {
+	flux31Grid,
+	flux31Guides,
+	flux31Input,
+	flux31TextBounds,
+	flux31TextModels,
+} from "../../../../src/lib/server/providers/poyo/catalog/frames/flux31-text";
 import { seedance2TextBounds } from "../../../../src/lib/server/providers/poyo/catalog/frames/seedance2-text";
+import { statedFrames } from "../../../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { seedance2TextSources } from "../../../../src/lib/server/providers/poyo/text-frame-qualification";
 import { canonicalJson } from "../../../../src/lib/shared/media-catalog/canonical";
 import type { DerivedRow } from "../../derived-row";
@@ -15,6 +27,7 @@ import { sha256 } from "../../project";
 import { videoMarkdownPublications } from "../../video-markdown-publications";
 import type { GuidePage } from "./image-guides";
 import type { BoundSchemas } from "./row-schema";
+import type { LedgerRow } from "./row-sources";
 
 const manual = (slug: string, digest: string) => ({
 	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
@@ -37,7 +50,21 @@ export const c2AutoEvidence = {
 };
 
 /** Each text key's Auto: the input both its schemas share, its guides and its limits. */
-const autos = new Map([
+type TextAuto = {
+	input: string;
+	guides: readonly { url: string; sha256: string }[];
+	bounds: readonly FrameBound[];
+};
+
+const autos = new Map<string, TextAuto>([
+	...flux31TextBounds.map((bound): [string, TextAuto] => [
+		bound.model,
+		{
+			input: flux31Input,
+			guides: flux31Guides,
+			bounds: [bound],
+		},
+	]),
 	[
 		flashModel,
 		{
@@ -97,7 +124,13 @@ export function textAutoEvidence(model: string, operation: string) {
 	return auto && { guides: auto.guides, bounds: auto.bounds };
 }
 
-export function textAutoBound({ model, api, apiSchema, evidence, sources }: BoundSchemas) {
+const flux31Source = (row: LedgerRow, spec: string | null | undefined) =>
+	row.route === "POST /api/generate/submit" &&
+	row.operations.includes("text-to-video") &&
+	spec === "/api-manual/video-series/flux-3-1.json";
+
+export function textAutoBound({ row, model, api, apiSchema, evidence, sources }: BoundSchemas) {
+	if (flux31TextModels.includes(model) && !flux31Source(row, api?.spec)) return false;
 	// C2 also checks these inputs at projection. Its fixed issuer never binds Auto.
 	const auto = model === "seedance-2.5" ? { input: c2Input, ...c2AutoEvidence } : autos.get(model);
 	return (
@@ -112,8 +145,28 @@ export function textAutoBound({ model, api, apiSchema, evidence, sources }: Boun
 
 // The same two schemas serve all of a model's operations. Withdrawing these bounds
 // must leave the fixed text ratios and every other operation unchanged.
-export function textAutoHeld(row: DerivedRow, operation: string, bounds = frameBounds) {
+export function textAutoHeld(
+	row: DerivedRow,
+	operation: string,
+	{ bounds = frameBounds, stated = statedFrames }: FrameRecords = {},
+) {
 	const auto = autoFor(row.model, operation);
+	if (auto && flux31TextModels.includes(row.model)) {
+		if (!flux31Source(row, row.spec)) return true;
+		const hd = stated.filter(
+			(frame) =>
+				frame.tier === "720p" &&
+				frame.models.includes(row.model) &&
+				(!frame.operations || frame.operations.includes(operation)),
+		);
+		if (
+			hd.length !== flux31Grid.length ||
+			!flux31Grid.every(([ratio, w, h]) =>
+				hd.some((frame) => frame.ratio === ratio && frame.width === w && frame.height === h),
+			)
+		)
+			return true;
+	}
 	return (
 		auto !== undefined &&
 		(!row.textAuto ||

@@ -110,7 +110,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** Each cell of one text-to-video key with its verdict. */
 export function cellVerdicts(row: DerivedRow, operation: string, records?: FrameRecords) {
 	const { fields, cells } = frameCells(row, operation);
-	if (textAutoHeld(row, operation, records?.bounds)) records = { ...records, bounds: [] };
+	if (textAutoHeld(row, operation, records)) records = { ...records, bounds: [] };
 	records = withFrameAuto(row, operation, records);
 	return {
 		fields,

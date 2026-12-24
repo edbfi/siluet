@@ -13,6 +13,7 @@ import { klingTurboPage } from "../video/kling30-turbo";
 import { runwayImageBound } from "../video/runway";
 import type { FrameBound, StatedSource } from "./evidence";
 import { flashTextBounds } from "./flash-text";
+import { flux31TextBounds } from "./flux31-text";
 import { seedance2PairBounds } from "./seedance2-frames";
 import { seedance2TextBounds } from "./seedance2-text";
 import { standardAuto } from "./seedance26";
@@ -87,6 +88,7 @@ const kling30TurboSources = [
  */
 export const frameBounds: readonly FrameBound[] = [
 	...flashTextBounds,
+	...flux31TextBounds,
 	...seedance2TextBounds,
 	...seedance2PairBounds,
 	standardAuto,

@@ -168,8 +168,11 @@ async function connected(seen: Calls, options: DerivedVideoOptions = {}, submit?
 	return opened;
 }
 type Queue = Awaited<ReturnType<typeof studio>>["queue"];
-async function reviewOf(queue: Queue, model: string) {
-	const review = await queue.review("owner", reviewed(model));
+async function reviewOf(queue: Queue, request: string | ReturnType<typeof reviewed>) {
+	const review = await queue.review(
+		"owner",
+		typeof request === "string" ? reviewed(request) : request,
+	);
 	if (!("token" in review)) throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
 	return review;
 }
@@ -872,6 +875,209 @@ describe("Review, claim and replay", () => {
 		});
 		expect(seen.posts).toBe(0);
 	});
+
+	// Fixed-ratio contracts from 69a7c2ff2, before the 720p Auto offer.
+	for (const [model, short, long, previousContract] of [
+		[
+			"flux-3.1/text-to-video",
+			"120",
+			"480",
+			"6dd4db60d8742d2a3e0f10656f307906e1e098e9b7c868424131542e524e77df",
+		],
+		[
+			"flux-3.1-fast/text-to-video",
+			"100",
+			"400",
+			"2a487809329afc00f333ec2b46ad25643ab5c9121a4941bcddcb1ca908553eaa",
+		],
+	] as const) {
+		describe(model, () => {
+			const row = rowOf(model);
+			if (!row.cells) throw new Error("Missing FLUX cells");
+			const fixedOnly: VideoQueueRow = {
+				...row,
+				contract: previousContract,
+				cells: {
+					...row.cells,
+					offered: row.cells.offered.filter((cell) => cell.aspect_ratio !== "auto"),
+					held: [
+						{
+							cell: { aspect_ratio: "auto", resolution: "720p" },
+							state: "unknown",
+							question: 11,
+							reason: "720p × auto: no stated frame",
+						},
+						...row.cells.held,
+					],
+				},
+			};
+			const auto = (duration: number) => {
+				const live = reviewed(model);
+				const options = { aspect_ratio: "auto", duration, resolution: "720p" };
+				return { ...live, draft: { ...live.draft, options } };
+			};
+
+			test.each([
+				[5, short],
+				[20, long],
+			] as const)(
+				"Auto at %i seconds costs %s credits and signs the inferred HD limits",
+				async (duration, perRequest) => {
+					now = Date.parse(bundledFeed.confirmedAt) + 1000;
+					const seen = calls();
+					const { queue } = await connected(seen, { feeds: currentPricing });
+					const live = auto(duration);
+					const review = await reviewOf(queue, live);
+					expect(review).toMatchObject({
+						blockers: [],
+						quote: { status: "known", perRequest },
+						requiresConsent: false,
+						requiresAcknowledgement: true,
+						wording: { d4: [d4Acknowledgement("both")] },
+					});
+					expect(review.wording.framing).toStartWith(
+						"Poyo.ai says the model chooses the aspect ratio. Black Forest Labs says Auto uses the prompt. Siluet infers that the model chooses among the eight HD sizes Black Forest Labs lists, up to 1,440 px per edge and 921,600 pixels in total. Actual dimensions may differ.",
+					);
+					expect(review.wording.framing).toContain("outside Gallery's limits is still charged");
+					expect(review.wording.selection).toBe("Selected output · 720p · auto");
+					expect(JSON.stringify(review.wording)).not.toMatch(
+						/×|1,?440\s*x\s*640|1,?280\s*x\s*704/i,
+					);
+					expect(review.wording.output).toContain("one video");
+					expect(review.wording.save).toContain("up to 20 seconds");
+					const expected = {
+						model,
+						input: { prompt, aspect_ratio: "auto", duration, resolution: "720p" },
+					};
+					expect(JSON.stringify(review.preview)).toBe(JSON.stringify(expected));
+					const tap = { ...live, token: review.token };
+					expect(await queue.submit("owner", tap)).toEqual({ error: "invalid" });
+					expect(seen.posts).toBe(0);
+					expect(await queue.submit("owner", { ...tap, acknowledgeD4: true })).toHaveProperty(
+						"jobId",
+					);
+					expect(JSON.stringify(seen.bodies)).toBe(JSON.stringify([expected]));
+					const [job] = await imageJobStore(db).list();
+					expect(JSON.parse(job.video_terms ?? "[]")).toContain(review.wording.framing);
+					expect(job.save_seconds).toBe(20);
+					expect(contractFrameAllowance(job)).toBeUndefined();
+				},
+			);
+
+			test("Auto refuses altered options, stale framing and missing price consent before submission", async () => {
+				const seen = calls();
+				let current = row;
+				let omit = false;
+				const { queue } = await connected(seen, {
+					rows: withRow(model, () => current),
+					wording: (row, input) => ({
+						...derivedVideoWording(row, input),
+						...(omit && { framing: null }),
+					}),
+				});
+				const live = auto(5);
+				const review = await reviewOf(queue, live);
+				expect(review).toMatchObject({ quote: { status: "unknown" }, requiresConsent: true });
+				const tap = { ...live, token: review.token, acknowledgeD4: true };
+				expect(await queue.submit("owner", tap)).toEqual({ error: "invalid" });
+				const accepted = { ...tap, acceptUnknown: true };
+				const changes: DerivedVideoDraft["options"][] = [
+					{ duration: 4 },
+					{ duration: 5.5 },
+					{ duration: 21 },
+					{ resolution: "1080p" },
+					{ enable_safety_checker: false },
+					{ mode: "fast" },
+				];
+				for (const change of changes) {
+					const draft = { ...live.draft, options: { ...live.draft.options, ...change } };
+					expect(await queue.review("owner", { ...live, draft })).toEqual({ error: "invalid" });
+					expect(await queue.submit("owner", { ...accepted, draft })).toEqual({ error: "invalid" });
+				}
+				expect(await queue.submit("owner", { ...accepted, draft: auto(20).draft })).toEqual({
+					error: "invalid",
+				});
+				omit = true;
+				expect(await queue.submit("owner", accepted)).toMatchObject({ error: "stale" });
+				omit = false;
+				current = fixedOnly;
+				expect(await queue.submit("owner", accepted)).toEqual({ error: "stale" });
+				expect(seen.posts).toBe(0);
+				current = row;
+				expect(await queue.submit("owner", accepted)).toHaveProperty("jobId");
+				expect(seen.posts).toBe(1);
+			});
+
+			test("Auto rechecks the offer after pricing and before commit", async () => {
+				const manualPins: Record<string, string> = {
+					[model]: "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+				};
+				let current: VideoQueueRow | undefined = row;
+				let withdraw = false;
+				let wrote = false;
+				const posts: string[] = [];
+				const queue = await createDerivedVideoQueue(
+					inClaim("run", () => {
+						wrote = true;
+						if (model === "flux-3.1/text-to-video") current = undefined;
+						else delete manualPins[model];
+					})(db),
+					createVideoAccess(db, providerStore(db)),
+					async (id) => {
+						posts.push(id);
+					},
+					{
+						now: () => now,
+						manualPins,
+						rows: withRow(model, () => current),
+						feeds: async () => {
+							if (withdraw) current = undefined;
+							return {};
+						},
+					},
+				);
+				await providerStore(db).save("poyo", "balance-only", now, false, 0);
+				const live = auto(5);
+				const review = await reviewOf(queue, live);
+				const tap = { ...live, token: review.token, acknowledgeD4: true, acceptUnknown: true };
+				withdraw = true;
+				expect(await queue.review("owner", live)).toEqual({ error: "invalid" });
+				current = row;
+				expect(await queue.submit("owner", tap)).toEqual({ error: "stale" });
+				expect(wrote).toBe(false);
+				withdraw = false;
+				current = row;
+				expect(await queue.submit("owner", tap)).toEqual({ error: "stale" });
+				expect(wrote).toBe(true);
+				expect(posts).toHaveLength(0);
+				expect(await imageJobStore(db).list()).toHaveLength(0);
+			});
+
+			test("adding Auto preserves earlier fixed drafts and claims, but refreshes unused approvals", async () => {
+				const seen = calls();
+				let current = fixedOnly;
+				const { queue } = await connected(seen, { rows: withRow(model, () => current) });
+				const fixed = { ...reviewed(model), draft: createDerivedVideoDraft(current, prompt) };
+				const review = await reviewOf(queue, fixed);
+				const unused = await reviewOf(queue, fixed);
+				const tap = { ...fixed, token: review.token, acknowledgeD4: true, acceptUnknown: true };
+				const claim = await queue.submit("owner", tap);
+				expect(claim).toHaveProperty("jobId");
+				const [job] = await imageJobStore(db).list();
+				expect(JSON.parse(job.contract ?? "{}").rowDigest).toBe(previousContract);
+				current = row;
+				expect(await queue.submit("owner", tap)).toEqual(claim);
+				expect(await queue.submit("owner", { ...tap, acknowledgeD4: false })).toEqual({
+					error: "invalid",
+				});
+				expect(await queue.submit("owner", { ...tap, token: unused.token })).toMatchObject({
+					error: "stale",
+					review: { preview: review.preview },
+				});
+				expect(seen.posts).toBe(1);
+			});
+		});
+	}
 
 	test.each([
 		["flux-3.1/text-to-video", "720p", "480"],

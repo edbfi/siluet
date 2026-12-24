@@ -2119,6 +2119,35 @@ describe("frame source pages", () => {
 	const pages = committedBaseline().pages.filter(
 		(page) => page.kind === "frame-source" && !page.note.startsWith("C1 first frame:"),
 	);
+	test("FLUX 3.1 watches both Black Forest Labs pages and detects an API-only change", () => {
+		const files = upstreamFiles();
+		const fixture = fixtureBaseline(files);
+		const pins = [
+			[
+				"flux_3_1/flux31_video_overview.md",
+				"4c58de26936ed52b12c1b637845e45eb9289e8c03312d1c60d351b6c3fed2c8d",
+			],
+			[
+				"api-reference/utility/generate-a-video-with-flux-3-1.md",
+				"326dc8b7ea735cd26833d230944b91fe6581ee926abecab970925711913e3b1a",
+			],
+		].map(([path, digest]) => {
+			const url = `https://docs.bfl.ml/${path}`;
+			const watched = pages.filter((page) => page.url === url);
+			expect(watched).toMatchObject([{ sha256: digest }]);
+			expect(mirrorPath(url)).toBe(`pages/docs.bfl.ml/${path}`);
+			files[mirrorPath(url)] = path;
+			return { ...watched[0], sha256: sha256(path) };
+		});
+		const tracked = { ...fixture, pages: [...fixture.pages, ...pins] };
+		expect(drift(tracked, reader(files)).findings).toEqual([]);
+		const { url } = pins[1];
+		files[mirrorPath(url)] = "Changed Auto rule";
+		expect(drift(tracked, reader(files)).findings).toMatchObject([
+			{ change: "changed", source: "Frame source page", subject: url },
+		]);
+		expect(() => mirrorPath(url.replace("3-1.md", "3-2.md"))).toThrow();
+	});
 	test("each frame bound's page is watched once, at its digest or by its quotes", () => {
 		const shared = committedBaseline().pages.filter((page) => page.kind === "toapis-guide");
 		expect(pages.map(({ url }) => url)).toEqual(frameSourcePages(shared).map(({ url }) => url));

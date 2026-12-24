@@ -172,6 +172,23 @@ test("only offered cells are selectable: a held ratio is disabled beside its tie
 	});
 });
 
+test.each(["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"])(
+	"%s resets Auto to 4:3 and announces the change at 1080p",
+	(model) => {
+		const row = rowOf(model);
+		const auto = {
+			...createDerivedVideoDraft(row).options,
+			resolution: "720p",
+			aspect_ratio: "auto",
+		};
+		const { options, changes } = chooseVideoOption(row, auto, "resolution", "1080p");
+		expect(options).toEqual({ ...auto, resolution: "1080p", aspect_ratio: "4:3" });
+		expect(videoChangeAnnouncement(changes, "resolution", "1080p")).toMatch(
+			/Aspect ratio changed from auto to 4:3.*1080p/i,
+		);
+	},
+);
+
 test("explicit pixel dimensions render as frames in the composer", () => {
 	expect(frameValueLabel("size", "1920*1080")).toBe("1920×1080 frame");
 	expect(frameValueLabel("aspect_ratio", "832*480")).toBe("832×480 frame");

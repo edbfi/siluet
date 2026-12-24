@@ -44,6 +44,7 @@ test("the video composer rows keep today's values and property order", () => {
 	// Seedance 2.5 text adds Auto at 480p and 720p. Its 1080p default stays fixed.
 	// Seedance 2 Standard text adds both Auto tiers while retaining the fixed fallback.
 	// Runway Gen-4.5 gains one reference row. Its text row is unchanged.
+	// Both FLUX 3.1 text modes gain Auto only at 720p.
 	const { publishedAt } = videoProjection;
 	// Kling 3.0 Standard pairs alone offer named subjects.
 	const withSubjects = videoQueueRows.filter((row) => row.subjects);
@@ -52,9 +53,9 @@ test("the video composer rows keep today's values and property order", () => {
 	]);
 	const rows = videoQueueRows.map(({ subjects: _subjects, ...row }) => row);
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows })).toBe(
-		"f75aef78bbc23aadfa045e3aa880059b1991ce1c8e5111d603d1aed4287ecb75",
+		"b0a0e4ab0d59a6b4c8bc17a8c828d38a99d6113383d0983245249caf4e90b8c4",
 	);
-	expect(order(rows)).toBe("415eab9e30a2176865810b9ae36383c12edb68ca7f2c43e47b05c8c5144f12c4");
+	expect(order(rows)).toBe("a850b7924340007b0689a69081b6fc012c926f0f563e89236d3d5d6d27952f91");
 	const added = [
 		"runway-gen-4.5 reference-to-video",
 		"seedance-2.6 text-to-video",

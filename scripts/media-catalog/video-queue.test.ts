@@ -169,6 +169,89 @@ test("Seedance 2.6 text requires both schemas, the manual and the 720p grid", ()
 });
 
 const manualUrl = (slug: string) => `https://docs.poyo.ai/api-manual/video-series/${slug}.md`;
+test.each(["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"])(
+	"%s Auto requires its own bound, both inputs and the four reviewed pages",
+	(model) => {
+		const text = "text-to-video";
+		const source = row(model);
+		const built = queueRow(source, text);
+		if (typeof built === "string" || !built.cells) throw Error(model);
+		expect(built.cells.offered).toContainEqual({ aspect_ratio: "auto", resolution: "720p" });
+		const fixed = built.cells.offered.filter((cell) => cell.aspect_ratio !== "auto");
+		const fixedOnly = (result: ReturnType<typeof queueRow>) => {
+			if (typeof result === "string") throw Error(result);
+			expect(result.cells?.offered).toEqual(fixed);
+			expect(result.fields).toEqual(built.fields);
+			expect(result.contract).not.toBe(built.contract);
+		};
+		const maker = [
+			"https://docs.bfl.ml/flux_3_1/flux31_video_overview.md",
+			"https://docs.bfl.ml/api-reference/utility/generate-a-video-with-flux-3-1.md",
+		];
+		const page = modelPageUrl("flux-3-1");
+		const stale = "0".repeat(64);
+		for (const url of [manualUrl("flux-3-1"), page, ...maker]) {
+			const { [url]: found, ...rest } = pinned.pages ?? {};
+			for (const pages of [rest, { ...rest, [url]: { ...found, sha256: stale } }]) {
+				const derived = derive(model, { pages });
+				expect(derived.textAuto).toBeUndefined();
+				const result = queueRow(derived, text);
+				// The model page also proves one output.
+				if (url === page) expect(result).toBe("no evidence of one output");
+				else fixedOnly(result);
+			}
+			for (const pages of [
+				guidePages.filter((p) => p.url !== url),
+				guidePages.map((p) => (p.url === url ? { ...p, sha256: stale } : p)),
+			])
+				fixedOnly(queueRow(source, text, { pages }));
+		}
+		const { input } = pinned.models[model];
+		const models = { ...pinned.models };
+		delete models[model];
+		const entry = catalogSource.entries.find(({ model_id }) => model_id === model);
+		if (!entry) throw Error(model);
+		const ledgerRow = ledger.providers.poyo.rows.find(({ ids }) =>
+			ids.includes(model),
+		) as LedgerRow;
+		const changed = { ...entry.input_schema, title: "changed" };
+		const route = "POST /wrong";
+		const spec = "/api-manual/video-series/flux-3.json";
+		for (const derived of [
+			deriveRow({ ...ledgerRow, route }, model, entry as never, pinned),
+			derive(model, { models: { ...pinned.models, [model]: { input, spec } } }),
+		])
+			expect(derived.textAuto).toBeUndefined();
+		for (const derived of [
+			{ ...source, route },
+			{ ...source, spec },
+			deriveRow(ledgerRow, model, { ...entry, input_schema: changed } as never, pinned),
+			derive(model, { models }),
+			derive(model, {
+				schemas: { ...pinned.schemas, [input]: { ...pinned.schemas[input], title: "changed" } },
+			}),
+			{ ...source, catalog: stale },
+			{ ...source, rest: null },
+		])
+			fixedOnly(queueRow(derived, text));
+		expect(queueRow(deriveRow(ledgerRow, model, undefined, pinned), text)).toBe(
+			"not in the pinned catalog",
+		);
+		expect(queueRow({ ...source, rest: stale }, text)).toBe("video guide needs review");
+		const own = frameBounds.find((bound) => bound.model === model);
+		if (!own) throw Error(model);
+		expect(own.sources.map(({ url }) => url)).toEqual(maker);
+		for (const bounds of [
+			frameBounds.filter((bound) => bound.model !== model),
+			[{ ...own, operations: ["first-frame-to-video"] }],
+			[{ ...own, edge: own.edge + 1 }],
+			[{ ...own, area: own.area + 1 }],
+			...own.sources.map((lost) => [{ ...own, sources: own.sources.filter((s) => s !== lost) }]),
+		])
+			fixedOnly(queueRow(source, text, { records: { bounds } }));
+	},
+);
+
 const bytePlusGrid =
 	"https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md";
 test.each([

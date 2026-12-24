@@ -2606,11 +2606,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1489,
 		envelope: 278,
-		withoutPath: 778,
-		total: 2545,
+		withoutPath: 776,
+		total: 2543,
 	});
-	expect(result.tagBlocking).toBe(648);
-	expect(result.blocking).toEqual({ A: 390, B: 0, "B-local": 0, C: 102, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(646);
+	expect(result.blocking).toEqual({ A: 390, B: 0, "B-local": 0, C: 100, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2722,8 +2722,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 278,
 		pending: 1495,
-		withoutPath: 778,
-		total: 2551,
+		withoutPath: 776,
+		total: 2549,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3661,6 +3661,19 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 	const unknownCell = (cell: Record<string, string>, reason: string) =>
 		({ cell, state: "unknown", reason, question: 11 }) as const;
 
+	test("FLUX 3.1 text Auto resolves only the composer hold on each text operation", () => {
+		const models = ["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"];
+		const withdrawn = coverage({
+			rows: rows.map((row) => (models.includes(row.model) ? { ...row, textAuto: undefined } : row)),
+		});
+		for (const model of models) {
+			expect(kindsOf(model, "text-to-video", withdrawn)).toEqual(["C", "D"]);
+			expect(kindsOf(model, "text-to-video")).toEqual(["D"]);
+		}
+		expect(kindsOf("flux-3.1/image-to-video", "first-frame-to-video")).toEqual(["C", "D"]);
+		expect(kindsOf("flux-3.1/reference-to-video", "reference-to-video")).toEqual(["C", "D"]);
+	});
+
 	test("the count is the sum of the six kinds", () => {
 		expect(Object.keys(result.blocking)).toEqual(["A", "B", "B-local", "C", "D", "E"]);
 		expect(Object.values(result.blocking).reduce((a, b) => a + b, 0)).toBe(result.tagBlocking);
@@ -4522,7 +4535,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3973 (Poyo.ai 2359, ToAPIs 1614); verified 391, contract-covered 1471, pending 1406, unsupported 0, unknown 705.",
+		"3971 (Poyo.ai 2357, ToAPIs 1614); verified 391, contract-covered 1471, pending 1406, unsupported 0, unknown 703.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

@@ -6,6 +6,7 @@ import {
 import { happyWanMaker } from "../video/happywan";
 import { pixverseManual } from "../video/pixverse";
 import type { StatedFrame, StatedSource } from "./evidence";
+import { flux31Grid, flux31Manual, flux31Overview, flux31TextModels } from "./flux31-text";
 import { standardFrames } from "./seedance26";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
@@ -93,30 +94,14 @@ export const statedFrames: readonly StatedFrame[] = [
 
 	// The Poyo.ai manual matches BFL's hd at 720p 16:9. Use the maker's hd/fhd
 	// grid for explicit text, starting-frame and reference ratios, with no Flux 3 Gallery allowances.
-	...(
-		[
-			["16:9", 1280, 704, 1920, 1088],
-			["9:16", 704, 1280, 1088, 1920],
-			["1:1", 960, 960, 1440, 1440],
-			["21:9", 1440, 608, 2176, 928],
-			["2:1", 1344, 672, 2016, 1024],
-			["4:3", 1088, 800, 1632, 1216],
-			["3:4", 800, 1088, 1216, 1632],
-			["9:21", 608, 1440, 928, 2176],
-		] as const
-	).flatMap(([ratio, w, h, fw, fh]) => {
-		const models = [
-			"flux-3.1/text-to-video",
-			"flux-3.1-fast/text-to-video",
-			"flux-3.1/image-to-video",
-			"flux-3.1/reference-to-video",
-		];
+	...flux31Grid.flatMap(([ratio, w, h, fw, fh]) => {
+		const models = [...flux31TextModels, "flux-3.1/image-to-video", "flux-3.1/reference-to-video"];
 		const sources = [
 			{
-				url: "https://docs.bfl.ml/flux_3_1/flux31_video_overview.md",
+				url: flux31Overview.url,
 				accessedAt: "2026-12-13",
 				quote: `| \`${ratio}\` | ${w} × ${h} | ${fw} × ${fh} |`,
-				sha256: "4c58de26936ed52b12c1b637845e45eb9289e8c03312d1c60d351b6c3fed2c8d",
+				sha256: flux31Overview.sha256,
 			},
 		];
 		return [
@@ -131,10 +116,10 @@ export const statedFrames: readonly StatedFrame[] = [
 						? [
 								...sources,
 								{
-									url: "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
+									url: flux31Manual.url,
 									accessedAt: "2026-12-13",
 									quote: "For `16:9` output at `720p`, the rendered frame size is `1280×704`.",
-									sha256: "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+									sha256: flux31Manual.sha256,
 								},
 							]
 						: sources,

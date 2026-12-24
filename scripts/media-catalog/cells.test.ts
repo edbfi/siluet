@@ -46,7 +46,9 @@ describe("every documented frame cell has one state", () => {
 				basis: { kind: "stated" },
 			});
 			const cells = videoCells(row(model), operation);
-			expect(cells.offered).toHaveLength(11);
+			const text = operation === "text-to-video";
+			expect(cells.offered).toHaveLength(text ? 12 : 11);
+			expect(offersCell(cells, { resolution: "720p", aspect_ratio: "auto" })).toBe(text);
 			for (const [aspect_ratio, width, height] of [
 				["16:9", 1920, 1088],
 				["9:16", 1088, 1920],
@@ -58,7 +60,7 @@ describe("every documented frame cell has one state", () => {
 					frame: { width, height },
 				});
 			expect(cells.held.map(({ cell }) => [cell.aspect_ratio, cell.resolution])).toEqual([
-				["auto", "720p"],
+				...(text ? [] : [["auto", "720p"]]),
 				["auto", "1080p"],
 				["21:9", "1080p"],
 				["2:1", "1080p"],
@@ -66,6 +68,30 @@ describe("every documented frame cell has one state", () => {
 				["9:16", "1080p"],
 				["9:21", "1080p"],
 			]);
+		},
+	);
+	test.each(["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"])(
+		"%s infers independent Auto limits from all eight 720p frames",
+		(model) => {
+			const hd = statedFrames.filter((f) => f.models.includes(model) && f.tier === "720p");
+			expect(hd.map(({ ratio, width, height }) => [ratio, width, height])).toEqual([
+				["16:9", 1280, 704],
+				["9:16", 704, 1280],
+				["1:1", 960, 960],
+				["21:9", 1440, 608],
+				["2:1", 1344, 672],
+				["4:3", 1088, 800],
+				["3:4", 800, 1088],
+				["9:21", 608, 1440],
+			]);
+			const auto = { resolution: "720p", aspect_ratio: "auto" };
+			expect(cellVerdict(model, auto, {}, "text-to-video")).toMatchObject({
+				state: "offered",
+				basis: { kind: "bound", edge: 1440, area: 921600 },
+			});
+			// A missing interior frame leaves both maxima unchanged.
+			const stated = statedFrames.filter((f) => f !== hd[0]);
+			expect(offersCell(videoCells(row(model), "text-to-video", { stated }), auto)).toBeFalse();
 		},
 	);
 	test("a field dropped for an operation is left out of its combinations", () => {
