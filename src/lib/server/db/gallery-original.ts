@@ -178,21 +178,14 @@ async function pairClaims(
 		}`)) {
 		const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
 		if (!work && mode === "seedance-discard") {
-			// firstPairWork only reads HappyWan pairs. A Seedance replacement
-			// reserves the damaged original and any pending candidate.
+			// The Seedance reader authenticates both revisions, including the
+			// removal record when the displaced file is awaiting retirement.
 			const pair = await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
 			const prior = pair?.members.find((m) => m.position === position);
-			if (
-				!prior?.original ||
-				prior.rank === null ||
-				prior.classification !== "damaged" ||
-				prior.retirement ||
-				(prior.due === null && !prior.cleanup && !prior.candidate) ||
-				details !== JSON.stringify({ retryUntil: prior.cutoff, previousRevision: prior.original })
-			)
-				return;
+			if (!prior?.original || prior.rank === null) return;
 			reserved.add(prior.original);
 			if (prior.candidate) reserved.add(prior.candidate.revision);
+			if (prior.retirement) reserved.add(prior.retirement.revision);
 			continue;
 		}
 		const member = work?.members.find((m) => m.position === position);

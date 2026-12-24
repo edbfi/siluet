@@ -5,9 +5,10 @@ import type { Installation } from "../../db/installation";
 import type { PairRetrySource } from "../../db/pair-retry";
 import {
 	type PairClassification,
+	type PairFallback,
 	type PairFile,
 	pairOriginals,
-	seedancePairOriginals,
+	seedanceVerificationRecords,
 } from "../../db/pair-verification";
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
 import {
@@ -33,24 +34,37 @@ type Records = ReturnType<typeof pairOriginals>;
 type Stat = Awaited<ReturnType<typeof memberStat>>;
 // A failed hash is conclusive only while the same name still points to
 // the same bytes. A concurrent restore must get a fresh local inspection.
-async function lost(
-	records: Records,
+function unchangedLoss(path: string, before: Stat) {
+	return async () => {
+		const after = await memberStat(path);
+		return before && after
+			? before.isFile() === after.isFile() && sameIdentity(before, after)
+			: before === after;
+	};
+}
+
+// A Seedance fallback is read-only until the survivor decision commits.
+async function observePrior(
+	installation: Installation,
 	row: PairFile,
-	path: string,
-	before: Stat,
 	signal?: AbortSignal,
-	fallback?: () => Promise<boolean>,
-) {
-	return records.change(
-		row,
-		{ kind: "missing" },
-		async () => {
-			const after = await memberStat(path);
-			return before && after ? sameIdentity(before, after) : before === after;
-		},
-		signal,
-		fallback,
-	);
+	rehash = false,
+): Promise<PairFallback> {
+	signal?.throwIfAborted();
+	const path = join(installation.directory, originalName(row.revision));
+	const stat = await memberStat(path);
+	signal?.throwIfAborted();
+	if (
+		!rehash &&
+		stat?.isFile() &&
+		stat.size === BigInt(row.size) &&
+		fileIdentity(stat) === row.file_identity
+	)
+		return { signature: row.file_identity, unchanged: () => memberUnchanged(path, stat) };
+	const checked = await checkMember(path, row, row.size, false, signal);
+	return checked
+		? { signature: fileIdentity(checked.identity), unchanged: checked.unchanged }
+		: { unchanged: unchangedLoss(path, stat) };
 }
 
 export async function inspectPairFile(
@@ -61,28 +75,16 @@ export async function inspectPairFile(
 	rehash = false,
 ) {
 	// An unchanged stat alone cannot authorize inspecting a staged replacement.
+	signal?.throwIfAborted();
 	await records.checkInspection(row);
-	const path = join(installation.directory, originalName(row.revision));
-	const stat = await memberStat(path);
-	if (
-		!rehash &&
-		stat?.isFile() &&
-		stat.size === BigInt(row.size) &&
-		fileIdentity(stat) === row.file_identity
-	)
-		return { fileIdentity: row.file_identity, unchanged: () => memberUnchanged(path, stat) };
-	const checked = await checkMember(path, row, row.size, false, signal);
-	if (!checked) {
-		return { fresh: (await lost(records, row, path, stat, signal)).fresh };
+	const { signature, unchanged } = await observePrior(installation, row, signal, rehash);
+	if (!signature) {
+		const { fresh } = await records.change(row, { kind: "missing" }, unchanged, signal);
+		return { fresh };
 	}
-	const signature = fileIdentity(checked.identity);
-	const { fresh } = await records.change(
-		row,
-		{ kind: "restored", signature },
-		checked.unchanged,
-		signal,
-	);
-	return { fresh, fileIdentity: signature, unchanged: checked.unchanged };
+	if (!rehash && signature === row.file_identity) return { fileIdentity: signature, unchanged };
+	const { fresh } = await records.change(row, { kind: "restored", signature }, unchanged, signal);
+	return { fresh, fileIdentity: signature, unchanged };
 }
 
 export async function reconcilePairFiles(installation: Installation, enabled: () => boolean) {
@@ -120,7 +122,7 @@ export function seedancePairVerification(
 	verification: ReturnType<typeof createSlots>,
 	source?: Omit<PairRetrySource, "now">,
 ) {
-	const records = seedancePairOriginals(installation, enabled, source && { ...source, now });
+	const records = seedanceVerificationRecords(installation, enabled, source && { ...source, now });
 	const { pending, finish } = verifier(
 		installation,
 		enabled,
@@ -128,6 +130,7 @@ export function seedancePairVerification(
 		verification,
 		records,
 		saveProfile(15),
+		true,
 	);
 	return { pending, finish };
 }
@@ -139,6 +142,7 @@ function verifier(
 	verification: ReturnType<typeof createSlots>,
 	records: Records,
 	profile: VideoProfile,
+	seedance = false,
 ) {
 	async function classify(snapshot: PairFile, signal: AbortSignal) {
 		const check = () => {
@@ -194,13 +198,25 @@ function verifier(
 				}
 			}
 		}
-		const commit = async (target: PairFile, fallback?: () => Promise<boolean>) => {
-			if (!checked) return lost(records, target, path, stat, signal, fallback);
+		const original = seedance && row.member.candidate && row.member.original;
+		const identity = checked?.identity ?? stat;
+		const matches = checked?.unchanged ?? unchangedLoss(path, stat);
+		const unchanged = async () => {
+			// A hard link changes ctime on both names. Check the live inode,
+			// including when the candidate could win without rehashing the prior.
+			if (original && identity) {
+				const prior = await memberStat(join(installation.directory, originalName(original)));
+				if (prior && prior.dev === identity.dev && prior.ino === identity.ino) return false;
+			}
+			return matches();
+		};
+		const commit = async (target: PairFile, fallback?: PairFallback) => {
+			if (!checked) return records.change(target, { kind: "missing" }, unchanged, signal, fallback);
 			if (!result) throw Error("Missing verification result");
 			return records.change(
 				target,
 				{ kind: "classify", result, signature: fileIdentity(checked.identity), now },
-				checked.unchanged,
+				unchanged,
 				signal,
 				fallback,
 			);
@@ -208,8 +224,15 @@ function verifier(
 		check();
 		const { prior } = await commit(row);
 		if (prior) {
+			if (seedance) {
+				await commit(row, await observePrior(installation, prior, signal));
+				return;
+			}
 			const inspected = await inspectPairFile(installation, records, prior, signal);
-			const retry = await commit(inspected.fresh ?? row, inspected.unchanged);
+			const retry = await commit(
+				inspected.fresh ?? row,
+				inspected.unchanged && { unchanged: inspected.unchanged },
+			);
 			if (retry.prior) throw Error("Pair fallback changed");
 		}
 	}

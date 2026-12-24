@@ -3,6 +3,7 @@ import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
+import { scheduledRetirement, seedanceCompletionWork } from "../../db/pair-completion";
 import { validPairGeneration } from "../../db/pair-intent";
 import type { RecoverySnapshot, reopenedPairs } from "../../db/pair-recovery";
 import type { PairResult } from "../../db/pair-settlement";
@@ -61,11 +62,20 @@ export function seedancePairHandoffs(
 ) {
 	let closed = false;
 	const enabled = () => !closed && fixtureEnabled();
-	const { ready, clear, committed, captureStart, available, bind, dropCaptured, retryLink } =
-		handoffs(enabled, now, schedule, wake, {
-			installation,
-			family: "seedance",
-		});
+	const {
+		ready,
+		clear,
+		committed,
+		captureStart,
+		available,
+		bind,
+		dropCaptured,
+		reconcileCandidate,
+		retryLink,
+	} = handoffs(enabled, now, schedule, wake, {
+		installation,
+		family: "seedance",
+	});
 	const records = seedancePairOriginals(installation, enabled);
 	const writers = seedancePairWriters(installation, enabled, ready);
 	return {
@@ -128,8 +138,16 @@ export function seedancePairHandoffs(
 				pending,
 				async finish(row: Parameters<typeof finish>[0], signal: AbortSignal) {
 					const { job_id, position, revision } = row;
-					await finish(row, signal);
-					dropCaptured(job_id, position, revision);
+					if (!row.member.candidate) {
+						await finish(row, signal);
+						dropCaptured(job_id, position, revision);
+						return;
+					}
+					try {
+						await finish(row, signal);
+					} finally {
+						await reconcileCandidate(job_id, position, revision);
+					}
 				},
 			};
 		},
@@ -152,6 +170,7 @@ export function pairHandoffs(
 	const {
 		captureStart,
 		dropCaptured: _,
+		reconcileCandidate: _reconcile,
 		retryLink: _retry,
 		...tracker
 	} = handoffs(() => !closed() && fixtureEnabled(), now, schedule, wake, {
@@ -467,6 +486,44 @@ function handoffs(
 				entry.urls.delete(slot.position);
 				arm(entry);
 			};
+		},
+		// A second verifier can lose the race or the first one's reply can be lost.
+		// Only a committed decision can release this exact non-runnable source.
+		async reconcileCandidate(id: string, position: 1 | 2, revision: string) {
+			const entry = pending.get(id);
+			const source = entry?.urls.get(position);
+			if (!entry || source?.captured?.revision !== revision) return;
+			const work = await access.installation
+				.use((db) =>
+					db.transaction((tx) => seedanceCompletionWork(tx, id, Number.MAX_SAFE_INTEGER, "settle")),
+				)
+				.catch(() => undefined);
+			const member = work?.members.find((m) => m.position === position);
+			if (
+				!work ||
+				!member ||
+				pending.get(id) !== entry ||
+				entry.urls.get(position) !== source ||
+				!member.retirement ||
+				(member.retirement.kind === "promoted" ? member.original : member.retirement.revision) !==
+					revision
+			)
+				return;
+			const shared = resultExpiresAt(work.job) ?? 0;
+			const retirement = member.retirement;
+			const cutoff = Math.min(source.cutoff, member.cutoff ?? 0);
+			// A rollback of the local clock must not discard an otherwise valid delay.
+			if (
+				retirement.kind === "rejected" &&
+				retirement.classifiedAt !== undefined &&
+				retirement.retryDue !== undefined &&
+				scheduledRetirement(work.job, member, retirement.classifiedAt) &&
+				retirement.retryDue < cutoff
+			) {
+				source.cutoff = cutoff;
+				entry.latest = Math.max(entry.latest, retirement.classifiedAt);
+			} else entry.urls.delete(position);
+			arm(entry, shared);
 		},
 		dropCaptured(id: string, position: 1 | 2, revision: string) {
 			const entry = pending.get(id);
