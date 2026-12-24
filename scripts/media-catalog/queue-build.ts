@@ -918,10 +918,9 @@ export function queueRow(
 	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
 		return "reference guide needs review";
 	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
-	// Only the separately measured expansion may use Standard's text Auto bounds.
+	// Keep Auto bounds out of fixed G14c rows and their unqualified fallbacks.
 	const bounds = records?.bounds;
-	if (row.model === "seedance-2" && operation === "text-to-video")
-		records = { ...records, bounds: [] };
+	if (model) records = { ...records, bounds: [] };
 	if (model && textFrameIssuers.some((issuer) => issuer.model === model)) {
 		const issued = (digest: string) =>
 			textFrameIssuers.some((issuer) => matchesTextFrameIssuer(issuer, model, digest));
@@ -1048,7 +1047,7 @@ export function textFrameCandidate(row: DerivedRow, records?: FrameRecords) {
 	return buildTextFrameCandidate(
 		row,
 		model,
-		model === "seedance-2" ? { ...records, bounds: [] } : records,
+		{ ...records, bounds: [] },
 		videoQualifiedClasses(),
 		true,
 		guidePages,
@@ -1070,11 +1069,9 @@ export function flux3AutoCandidate(
 	row: DerivedRow,
 	pages: readonly GuidePage[] = guidePages,
 	bounds: readonly FrameBound[] = flux3TextBounds,
+	manifest = pinned.manifest,
 ) {
-	if (
-		row.spec !== "/api-manual/video-series/flux-3.json" ||
-		pinned.manifest?.[row.spec] !== flux3TextSpec
-	)
+	if (row.spec !== "/api-manual/video-series/flux-3.json" || manifest?.[row.spec] !== flux3TextSpec)
 		return;
 	return buildAutoCandidate(row, "flux-3/text-to-video", pages, bounds, {});
 }

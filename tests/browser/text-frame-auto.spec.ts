@@ -81,6 +81,13 @@ test(`${measureFluxAuto ? "FLUX 3" : "Seedance 2"} Auto follows the chosen tier 
 			await expect(review).toContainText("the prompt selects one of eight sizes");
 			await expect(review).toContainText("1,440 px per edge and 921,600 pixels in total");
 			await expect(review).toContainText("is still charged and stays with Poyo.ai.");
+			await expect(review).toContainText("Actual dimensions may differ.");
+			await expect(review).toContainText(
+				"Gallery saves clips up to 1,920 px per edge and 2,073,600 px.",
+			);
+			await expect(review).toContainText(
+				"Gallery saves complete H.264/AAC MP4 files up to 20 seconds",
+			);
 			await expect(review).toContainText("Estimated 170 Poyo.ai credits");
 		} else {
 			await expect(review).toContainText("1,470 px per edge and 927,408 px");

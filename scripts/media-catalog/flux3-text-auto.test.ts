@@ -1,12 +1,25 @@
 import { expect, test } from "bun:test";
 import {
+	flux3TextBounds,
+	flux3TextSources,
+} from "../../src/lib/server/providers/poyo/catalog/frames/flux3-text";
+import {
 	g14cTextFrameIssuers,
 	textFrameIssuer,
 } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
+import { textFrameProfiles } from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
+import {
+	contractFrameAllowance,
+	videoJobContract,
+} from "../../src/lib/server/services/queue/contract";
+import { flux3AutoDigest } from "../../tests/fixtures/video/flux3-auto";
+import { flux3AutoFixture } from "../../tests/fixtures/video/text-frame-candidate";
 import { textFrameKey } from "../../tests/fixtures/video/text-frame-cases";
+import { textFrameMeasurementLimits } from "../gallery/text-frame-measurement";
 import { deriveRows } from "./derive";
-import { flux3AutoCandidate, shippedRow, textFrameCandidate } from "./queue-build";
+import { committedBaseline } from "./drift";
+import { flux3AutoCandidate, queueRow, shippedRow, textFrameCandidate } from "./queue-build";
 
 const model = "flux-3/text-to-video";
 const source = deriveRows().find((row) => row.model === model);
@@ -38,24 +51,14 @@ test("G14c measures FLUX 3 Auto only at 720p without losing any fixed choice or 
 	]);
 });
 
-import {
-	flux3TextBounds,
-	flux3TextSources,
-} from "../../src/lib/server/providers/poyo/catalog/frames/flux3-text";
-import { textFrameProfiles } from "../../src/lib/server/providers/poyo/text-frame-qualification";
-import {
-	contractFrameAllowance,
-	videoJobContract,
-} from "../../src/lib/server/services/queue/contract";
-import { flux3AutoDigest } from "../../tests/fixtures/video/flux3-auto";
-import { flux3AutoFixture } from "../../tests/fixtures/video/text-frame-candidate";
-import { textFrameMeasurementLimits } from "../gallery/text-frame-measurement";
-import { committedBaseline } from "./drift";
-
 test("FLUX 3 Auto depends on both schemas, the exact manual and all four guide pins", () => {
 	const { guides } = flux3TextSources;
 	expect(flux3AutoCandidate(source, committedBaseline().pages)?.contract).toBe(flux3AutoDigest);
-	for (const field of ["spec", "catalog", "rest"]) {
+	expect(flux3AutoCandidate({ ...source, spec: null })).toBeUndefined();
+	const changed = { "/api-manual/video-series/flux-3.json": "0".repeat(64) };
+	expect(flux3AutoCandidate(source, guides, flux3TextBounds, {})).toBeUndefined();
+	expect(flux3AutoCandidate(source, guides, flux3TextBounds, changed)).toBeUndefined();
+	for (const field of ["catalog", "rest"]) {
 		for (const value of [null, "0".repeat(64)])
 			expect(flux3AutoCandidate({ ...source, [field]: value })).toBeUndefined();
 	}
@@ -120,4 +123,13 @@ test("FLUX 3 fixture and production issuers accept only their own four fixed exc
 		});
 		expect(contractFrameAllowance({ ...job, contract }, [issuer])).toBeUndefined();
 	}
+});
+
+test("FLUX 3 Auto bounds cannot enter fixed derivations or restore Auto after withdrawal", () => {
+	const records = { bounds: flux3TextBounds };
+	expect(textFrameCandidate(source, records)?.contract).toBe(fixed.contract);
+	expect(queueRow(source, "text-to-video", { records })).toEqual(fixed);
+	expect(queueRow(source, "text-to-video", { records, textFrameIssuers: [] })).toEqual(
+		queueRow(source, "text-to-video", { textFrameIssuers: [] }),
+	);
 });

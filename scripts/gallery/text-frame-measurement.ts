@@ -47,7 +47,8 @@ export function textFrameMeasurementLimits(
 	const matching = textFrameCalibrations.find(
 		(entry) => entry.model === model && entry.digest === digest,
 	);
-	// The only uncalibrated pass is the held FLUX 3 row. D6 still caps verification.
+	// Only the held FLUX 3 row lacks a calibration. D6 caps the raw verifier peak
+	// here. Admission must also fit 1.5 times the larger Linux peak within 128 MiB.
 	if (!matching && model === "flux-3/text-to-video" && digest === flux3AutoDigest)
 		return { calibrated: false, budgetBytes: scenario === "verifier" ? 128 * 1024 * 1024 : null };
 	if (!matching) throw new Error(`Missing G14c calibration for ${model} ${digest}.`);
