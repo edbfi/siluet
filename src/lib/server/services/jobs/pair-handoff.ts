@@ -73,7 +73,7 @@ export function seedancePairHandoffs(
 		committed,
 		async claimReplacement(
 			request: PairSlot & { job: ImageJob },
-			options: Parameters<typeof writers.claimPairStaged>[1],
+			options: Omit<Parameters<typeof writers.claimPairStaged>[1], "priorUnchanged">,
 		) {
 			const { position, generation, cause, previousRevision } = request;
 			const job = { ...request.job };

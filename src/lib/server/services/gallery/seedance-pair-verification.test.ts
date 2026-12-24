@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { unlinkSync } from "node:fs";
 import * as fs from "node:fs/promises";
@@ -153,6 +153,45 @@ test.each(["different bytes", "removed during claim"])(
 		await finish(1);
 		expect(h.permits.size).toBe(0);
 		expect(h.timers.size).toBe(0);
+	},
+);
+
+test("a transient rehash error preserves the replacement rank, tries and private link", async () => {
+	await using f = await openDelivery();
+	const { h, slot, rank, prior, body } = await damaged(f);
+	await fs.rename(prior.path, `${prior.path}.old`);
+	await fs.writeFile(prior.path, body);
+	using _inspection = spyOn(integrity, "checkMember").mockRejectedValueOnce(Error("read failed"));
+	const { claimReplacement } = h.tracker;
+	await expect(h.reserve(slot, undefined, claimReplacement)).rejects.toThrow("read failed");
+	expect((await h.slots()).at(-1)).toEqual(rank);
+	expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+	const writer = await h.take(slot, claimReplacement);
+	writer.releaseWriter();
+	expect(await h.release(writer)).toBeTrue();
+});
+
+test.each(["member", "file"])(
+	"replacement takes no writer permit when the %s changes after inspection",
+	async (change) => {
+		await using f = await openDelivery();
+		const { h, slot, rank, prior } = await damaged(f);
+		const stat = integrity.memberStat;
+		using _inspection = spyOn(integrity, "memberStat").mockImplementationOnce(async (path) => {
+			const inspected = await stat(path);
+			if (change === "file") await fs.unlink(prior.path);
+			else
+				await f.db.use((db) =>
+					db.run(sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retryUntil',${now + 200_000})
+						WHERE position=${slot.position}`),
+				);
+			return inspected;
+		});
+		const reserved = mock();
+		const result = await h.reserve(slot, reserved, h.tracker.claimReplacement);
+		expect(reserved).not.toHaveBeenCalled();
+		expect(result).toBe(change === "file" ? "refresh" : undefined);
+		expect((await h.slots()).at(-1)).toEqual(rank);
 	},
 );
 
