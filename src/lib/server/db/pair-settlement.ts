@@ -234,6 +234,7 @@ function settlement(
 			);
 			return results?.[0] ?? { kind: "fenced" };
 		},
+		// Only HappyWan scans cleanup charges and recovers crashed writers.
 		async pairCleanupCharges() {
 			if (!enabled?.()) return [];
 			return installation.use((db) =>

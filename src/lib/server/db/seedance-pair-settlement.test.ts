@@ -201,6 +201,8 @@ test("expiry retires the deferred frame but keeps both charges until their own c
 	expect(await store.expirePairStaged(row.id, end)).toBe(1);
 	const spent = { ...frame, tries: 1 };
 	expect(await rows(f)).toEqual([held(spent, "expired", a.token), writing(clip, b)]);
+	expect(await store.reconcilePairCleanup(a, "shortage")).toBeTrue();
+	expect(await rows(f)).toEqual([held(spent, "expired", a.token), writing(clip, b)]);
 	expect(await store.reconcilePairCleanup(a)).toBeTrue();
 	expect(await rows(f)).toEqual([held(spent, "expired"), writing(clip, b)]);
 	b.releaseWriter();
