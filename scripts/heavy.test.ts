@@ -3,8 +3,9 @@ import { afterAll, expect, test } from "bun:test";
 const script = `${import.meta.dir}/heavy.ts`;
 const listen = (port: number) => Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });
 
-// Reserve each group before probing its two slots. Other suites must leave
-// both slots alone even while a child releases and reclaims one.
+// Every suite scans the same groups below the default slot and the outgoing
+// port ranges. Reserve each group before probing its two slots so they stay
+// private even while a child releases and reclaims one.
 function reservePorts() {
 	for (let port = 20_000; port < 28_000; port += 3) {
 		let guard: ReturnType<typeof listen> | undefined;
