@@ -21,6 +21,7 @@ import { createPromptStore } from "../prompts/store";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { parseQueueRequest } from "./request";
 import { createSubmissionQueue } from "./submission";
+import { failSubmitHoldUntilReceipt } from "./submit-hold.fixture";
 
 const urls = [
 	"https://art.example.org/image?signature=B%2f1",
@@ -687,9 +688,33 @@ test("an isolated batch observes a single wallet interval and overlapping batche
 	).toHaveLength(3);
 });
 
-test.each(["poyo", "toapis"] as const)(
-	"a sent single %s limiter stays uncertain and prevents subsequent claims",
-	async (provider) => {
+test("a failed gate write preserves the batch throttle and delays both the sibling and consented retry", async () => {
+	const posts: number[] = [];
+	const start = time;
+	read = async (_url, init) => {
+		if (init.method !== "POST") return balance();
+		posts.push(time);
+		return posts.length === 1
+			? throttle("poyo", "90")
+			: Response.json({ code: 200, data: { task_id: `task-${posts.length}` } });
+	};
+	const queue = await runtime();
+	await failSubmitHoldUntilReceipt(db);
+	await queue.submit("owner", await review(queue, "poyo", 2, 1));
+	await dispatched[0];
+	expect(posts).toEqual([start, start + 90_000, start + 90_000]);
+	const batch = await history();
+	expect(batch.requests.map((r) => r.used)).toEqual([2, 1]);
+	expect(batch.requests[0].attempts[0]).toMatchObject({ state: "rejected", throttled: true });
+});
+
+test.each([
+	["poyo", "successful"],
+	["toapis", "successful"],
+	["toapis", "failed"],
+] as const)(
+	"a throttled %s single stays uncertain and blocks new claims after a %s gate write",
+	async (provider, write) => {
 		let posts = 0;
 		read = async (url) => {
 			if (url.endsWith("/balance")) return balance();
@@ -698,8 +723,12 @@ test.each(["poyo", "toapis"] as const)(
 		};
 		const queue = await runtime();
 		const single = await review(queue, provider, 1, 0, false);
+		if (write === "failed") await failSubmitHoldUntilReceipt(db);
 		const accepted = await queue.submit("owner", single);
-		expect((await jobs.list())[0].state).toBe("unknown");
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", throttled: true });
+		expect(await db.use((tx) => tx.get(sql`SELECT retry_at FROM image_job`))).toEqual({
+			retry_at: time + 130_000,
+		});
 		expect(await queue.submit("owner", single)).toEqual(accepted);
 		expect(await queue.submit("owner", await review(queue, provider, 1, 0, false))).toEqual({
 			error: "cooldown",

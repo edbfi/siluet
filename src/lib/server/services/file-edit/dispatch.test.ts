@@ -8,14 +8,17 @@ import { claimFileSlots } from "../../db/file-attempt";
 import { fileDispatchStore } from "../../db/file-dispatch";
 import { imageJobStore } from "../../db/image-job-store";
 import { openInstallation } from "../../db/installation";
+import { submitCooldown } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
 import { pinFilePost } from "../../providers/file-post";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { sendFileVideo } from "../../providers/poyo/file-edit";
+import { seedreamThrottled } from "../../providers/poyo/seedream-sets.fixture";
 import type { RecordInput } from "../diagnostics/redaction";
 import { summarizeJob } from "../jobs/summary";
 import { poyoBinding } from "../queue/contracts/poyo-input";
 import { reviewSigner } from "../queue/review-signature";
+import { failSubmitHoldUntilReceipt } from "../queue/submit-hold.fixture";
 import { fileDispatcher } from "./dispatch";
 import { accepted, frameDispatch, openingFrame, receipt } from "./poyo-handoff.fixture";
 import type { FileRequest } from "./request";
@@ -309,6 +312,43 @@ test.each(["before", "during"] as const)(
 		}
 	},
 );
+
+test("a failed gate write preserves a throttled edit without repeating either POST", async () => {
+	const dir = await createOwnerDirectory();
+	const db = await openInstallation(dir);
+	try {
+		const live = await claimedFile(db, "poyo");
+		await failSubmitHoldUntilReceipt(db);
+		let uploads = 0;
+		let edits = 0;
+		const dispatch = fileDispatcher(db, "runtime", () => {}, {
+			now: () => 10,
+			balance: async () => "10",
+			upload: async () => {
+				uploads++;
+				return receipt;
+			},
+			pin: async () => async () => {
+				edits++;
+				return seedreamThrottled();
+			},
+		});
+		const run = () => dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
+		await run();
+		await run();
+		expect(await imageJobStore(db).get("file")).toMatchObject({
+			state: "unknown",
+			file_phase: "edit-unknown",
+			throttle: 1,
+			retry_at: 15_010,
+		});
+		expect(await db.use((tx) => submitCooldown(tx, "poyo"))).toBe(15_010);
+		expect([uploads, edits]).toEqual([1, 1]);
+	} finally {
+		await db.close();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
 
 test("expiry after the file edit marker preserves the upload and reverses only the unsent generation start", async () => {
 	const root = await createOwnerDirectory();

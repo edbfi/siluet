@@ -45,7 +45,7 @@ import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { flashMp4Profile, measuredClip } from "./local-mp4";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
-import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
+import { fileSendBoundary } from "./send-boundary";
 import { matchesSourceUpload } from "./source-upload";
 import {
 	buildFileSubmission,
@@ -518,7 +518,7 @@ export function createDraftHandoff(
 		const result = await handoff.receipt.catch(() => ({ kind: "unknown" }) as const);
 		const until =
 			result.kind === "throttled" ? submitRetryAt(result.retryAfter, now(), 1, random) : 0;
-		if (until) await recordEditCooldown(db, provider, until);
+		if (until) await db.recordSubmitCooldown(provider, until);
 		return jobs.recordSubmission(job, result, now(), pollCadence[provider].initial, until, owner);
 	};
 }

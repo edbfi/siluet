@@ -21,7 +21,7 @@ import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { submitRetryAt } from "../queue/submit-gate";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
-import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
+import { fileSendBoundary } from "./send-boundary";
 import { matchesSourceUpload } from "./source-upload";
 import { buildFileSubmission, type FileSenders } from "./submission";
 import { uploadFile } from "./transfer";
@@ -368,7 +368,7 @@ export function fileDispatcher(
 		const time = now();
 		const until =
 			result.kind === "throttled" ? submitRetryAt(result.retryAfter, time, 1, random) : 0;
-		if (until) await recordEditCooldown(db, provider, until);
+		if (until) await db.recordSubmitCooldown(provider, until);
 		const job = await jobs.recordSubmission(
 			id,
 			result,

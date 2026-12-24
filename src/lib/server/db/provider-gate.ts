@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { InstallationTransaction } from "./installation";
+import { pendingSubmitHolds, storedSubmitHold } from "./submit-holds";
 
 // https://docs.poyo.ai/#10-rate-limits-concurrency
 // https://docs.toapis.com/docs/en/api-reference/rate-limits/async-tasks
@@ -24,12 +25,18 @@ export async function nextProviderStart(
 	now: number,
 ) {
 	const { span, limit } = kind === "query" ? queryWindow : submitWindows[provider];
-	const until = kind === "submit" ? sql`submit_after` : sql`query_after`;
-	const gate = await tx.get<{ until: number }>(sql`SELECT MAX(${until},COALESCE((
+	const window = sql`COALESCE((
 		SELECT started+${span} FROM provider_start WHERE provider=${provider} AND kind=${kind}
 		AND started>${now - span} ORDER BY started DESC LIMIT 1 OFFSET ${limit - 1}
-	),0)) AS until FROM provider_gate WHERE provider=${provider}`);
-	return gate?.until ?? 0;
+	),0)`;
+	// Even a missing submit deadline must leave the rolling start limit intact.
+	const gate = await tx.get<{ until: number }>(
+		kind === "query"
+			? sql`SELECT MAX(query_after,${window}) AS until FROM provider_gate WHERE provider=${provider}`
+			: sql`SELECT MAX(COALESCE((SELECT ${storedSubmitHold} FROM provider_gate WHERE provider=${provider}),0),${window}) AS until`,
+	);
+	if (kind === "query") return gate?.until ?? 0;
+	return Math.max(gate?.until ?? 0, (await pendingSubmitHolds(tx))?.get(provider) ?? 0);
 }
 
 export function queryWindowEnd(at: number) {
@@ -71,9 +78,9 @@ export async function submitCooldown(
 	provider: ProviderId,
 ) {
 	const gate = await tx.get<{ submit_after: number }>(
-		sql`SELECT submit_after FROM provider_gate WHERE provider=${provider}`,
+		sql`SELECT ${storedSubmitHold} AS submit_after FROM provider_gate WHERE provider=${provider}`,
 	);
-	return gate?.submit_after ?? 0;
+	return Math.max(gate?.submit_after ?? 0, (await pendingSubmitHolds(tx))?.get(provider) ?? 0);
 }
 
 /** Record a send start and return its row, so a positively unsent POST can withdraw it. */
