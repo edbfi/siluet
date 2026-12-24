@@ -89,7 +89,7 @@ async function damaged(f: DeliveryFixture, model = models[0]) {
 }
 
 test.each(models)(
-	"%s stages a replacement separately and leaves only its sibling eligible for verification",
+	"%s promotes the verified replacement and keeps the displaced file charged",
 	async (model) => {
 		await using f = await openDelivery();
 		const { h, slot, prior, body, save, finish, verify, happyWan, charged, calls } = await damaged(
@@ -135,9 +135,8 @@ test.each(models)(
 		);
 		expect(await records.scan("original")).toBeEmpty();
 		expect(await records.scan("prior", true)).toBeEmpty();
-		expect(await verify.pending()).toBeEmpty();
+		expect(await verify.pending()).toEqual([candidate]);
 		expect(await happyWan.pending()).toBeEmpty();
-		await expect(verify.finish(candidate, signal)).rejects.toThrow("Stale pair original");
 		for (const row of [stale, original, candidate]) {
 			await expect(inspectPairFile(f.db, records, row)).rejects.toThrow("Stale pair original");
 			await expect(happyWan.inspect(row, signal)).rejects.toThrow("Stale pair original");
@@ -148,12 +147,163 @@ test.each(models)(
 		const sibling = position === 1 ? 2 : 1;
 		await save(sibling);
 		await finish(sibling);
+		await verify.finish(candidate, signal);
+		await expect(verify.finish(candidate, signal)).rejects.toThrow("Stale pair original");
+		const after = await f.db.use((db) => seedanceCompletionWork(db, h.row.id, h.clock(), "settle"));
+		expect(after?.members.find((m) => m.position === position)).toMatchObject({
+			outcome: "saved",
+			original: candidate.revision,
+			revision: candidate.revision,
+			retirement: {
+				kind: "promoted",
+				revision: prior.revision,
+				survivor: candidate.revision,
+				token: writer.token,
+			},
+		});
+		expect(await fs.readFile(prior.path)).toEqual(body);
+		expect(h.timers.size).toBe(0);
 		expect(await records.scan("original")).toMatchObject([
 			{ position: sibling, member: { outcome: "saved" } },
 		]);
 		expect(await charged()).toEqual({ bytes, attempt: writer.token });
 		expect(h.controls.posts).toBe(1);
 		expect(h.controls.reads).toHaveLength(1);
+	},
+);
+
+async function pendingFrame(f: DeliveryFixture, replacement?: typeof frame) {
+	const state = await damaged(f);
+	const { h, slot, body, save, finish, verify } = state;
+	await save(1);
+	await finish(1);
+	const writer = await h.take(slot, h.tracker.claimReplacement);
+	expect(
+		await h.tracker.capture(writer, {
+			resolve: async () => "93.184.216.34",
+			request: async () => new Response(replacement ?? body),
+		}),
+	).toBe("saved");
+	const [row] = await verify.pending();
+	const read = async () => {
+		const work = await f.db.use((db) => seedanceCompletionWork(db, h.row.id, h.clock(), "settle"));
+		const member = work?.members.find((m) => m.position === 2);
+		if (!member) throw Error("Missing Seedance frame");
+		return member;
+	};
+	return { ...state, writer, row, read };
+}
+
+test("a competing verifier cannot lose the rejected frame's timed retry or release its charge", async () => {
+	await using f = await openDelivery();
+	const { h, verify, prior, row, writer, read, charged, slot } = await pendingFrame(f);
+	const other = h.tracker.verification(createSlots(1));
+	const replies = await Promise.allSettled([verify.finish(row, signal), other.finish(row, signal)]);
+	expect(replies.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+	const classifiedAt = h.clock();
+	const timed = await read();
+	expect(timed).toMatchObject({
+		original: prior.revision,
+		tries: 2,
+		hold: "failed",
+		due: null,
+		retirement: {
+			kind: "rejected",
+			revision: row.revision,
+			classifiedAt,
+			retryDue: classifiedAt + 120_000,
+		},
+	});
+	expect(h.tracker.ready(h.row, slot, h.clock())).toBeFalse();
+	expect(h.timers.size).toBe(1);
+	expect(await h.store.expirePairStaged(h.row.id, classifiedAt - 1)).toBe(0);
+	expect(await read()).toEqual(timed);
+	expect(await h.store.expirePairStaged(h.row.id, now + 300_000)).toBe(1);
+	expect((await read()).retirement).not.toHaveProperty("retryDue");
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	const unlink = mock(async () => {});
+	await discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink);
+	expect(unlink).toHaveBeenCalledTimes(1);
+});
+
+test("a lost reply after promotion still releases the private source", async () => {
+	await using f = await openDelivery();
+	const { h, row, verify, read } = await pendingFrame(f, frame);
+	const use = f.db.use;
+	let lost = false;
+	{
+		using _drop = spyOn(f.db, "use").mockImplementation(async (work) => {
+			const result = await use(work);
+			if (!lost && (await use((db) => db.get(sql`SELECT 1 FROM gallery_original_removal`)))) {
+				lost = true;
+				throw Error("lost reply");
+			}
+			return result;
+		});
+		await expect(verify.finish(row, signal)).rejects.toThrow("lost reply");
+	}
+	expect(h.timers.size).toBe(0);
+	expect(await read()).toMatchObject({ original: row.revision, outcome: "saved" });
+});
+
+test("a hard link blocks verification until the prior is restored as a separate file", async () => {
+	await using f = await openDelivery();
+	const { prior, body, row, verify, read } = await pendingFrame(f);
+	await fs.unlink(prior.path);
+	await fs.link(`${f.db.directory}/original-${row.revision}`, prior.path);
+	await expect(verify.finish(row, signal)).rejects.toThrow("Pair file changed");
+	expect(await verify.pending()).toEqual([row]);
+
+	const copy = `${prior.path}.new`;
+	await fs.writeFile(copy, body);
+	await fs.rename(copy, prior.path);
+	const restored = integrity.fileIdentity(await fs.lstat(prior.path, { bigint: true }));
+	expect(restored).not.toBe(prior.file_identity);
+	await verify.finish(row, signal);
+	expect(await read()).toMatchObject({
+		original: prior.revision,
+		file_identity: restored,
+		retirement: { kind: "rejected" },
+	});
+});
+
+test("a listing withdrawn during a timed decision spends only one try and keeps no link", async () => {
+	await using f = await openDelivery();
+	const { h, row, verify, read } = await pendingFrame(f);
+	await f.db.use((db) =>
+		db.run(sql`CREATE TRIGGER unlist AFTER UPDATE OF details ON gallery_pair_member
+		WHEN json_extract(NEW.details,'$.retirement.retryDue') IS NOT NULL BEGIN DELETE FROM provider_inventory; END`),
+	);
+	await verify.finish(row, signal);
+	const result = await read();
+	expect(result).toMatchObject({ tries: 2, hold: "failed", retirement: { kind: "rejected" } });
+	expect(result.retirement).not.toHaveProperty("retryDue");
+	expect(h.timers.size).toBe(0);
+});
+
+test.each([
+	["prior missing", "saved", "promoted"],
+	["both missing", "unavailable", "rejected"],
+	["both present", "damaged", "rejected"],
+] as const)(
+	"without the original key, decide from the surviving files (%s)",
+	async (files, outcome, kind) => {
+		await using f = await openDelivery();
+		const { row, verify, read, prior, h } = await pendingFrame(f, frame);
+		await f.db.use((db) => db.run(sql`DELETE FROM provider_credential WHERE provider='toapis'`));
+		if (files !== "both present") await fs.unlink(prior.path);
+		if (files === "both missing") await fs.unlink(`${f.db.directory}/original-${row.revision}`);
+		await verify.finish(row, signal);
+		const result = await read();
+		expect(result).toMatchObject({
+			tries: 1,
+			available: Number(files !== "both missing"),
+			outcome,
+			hold: files === "both present" ? "failed" : null,
+			original: kind === "promoted" ? row.revision : prior.revision,
+			retirement: { kind },
+		});
+		expect(h.timers.size).toBe(0);
 	},
 );
 

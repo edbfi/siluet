@@ -278,12 +278,23 @@ async function readPairWork(
 
 function validSeedanceReplacement(m: PairMember) {
 	if (m.rank === null || m.original === null) return true;
+	if (m.tries < 1) return false;
+	// validatePairMembers already checked the removal, both owners and the charge.
+	// Retry timing can expire independently of that proof.
+	if (m.retirement) {
+		return (
+			m.attempt === null &&
+			m.claimed_at === null &&
+			m.cleanup === null &&
+			m.tries <= saveTryLimit &&
+			(m.tries < saveTryLimit || m.outcome === "damaged") &&
+			(m.retirement.kind !== "promoted" ||
+				(m.available === 1 && (m.outcome !== "damaged" || m.tries >= 2))) &&
+			(!m.retirement.candidate || (m.tries === 2 && m.available === 1))
+		);
+	}
 	// Require canonical details because json_remove drops only the first duplicate key.
-	if (
-		m.retirement ||
-		m.tries < 1 ||
-		m.details !== JSON.stringify({ retryUntil: m.cutoff, previousRevision: m.original })
-	)
+	if (m.details !== JSON.stringify({ retryUntil: m.cutoff, previousRevision: m.original }))
 		return false;
 	// A stopped replacement can still own the cleanup charge even if the prior was lost.
 	if (m.due === null && !m.candidate) return !!m.cleanup && m.tries <= saveTryLimit;

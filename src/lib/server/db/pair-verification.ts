@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
+import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import { type Classification, removeOriginals } from "./gallery-original";
 import { currentCredential, type ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
@@ -129,14 +130,31 @@ export function pairOriginals(
 	return originalsFor(firstPairWork, installation, enabled, readable, retry);
 }
 
-// Only first captures qualify for verification. A pending replacement excludes both files at that position.
-export function seedancePairOriginals(
+export type PairFallback = { unchanged: () => Promise<boolean>; signature?: string };
+
+// Generic inspection cannot reach either file while a replacement is pending or awaiting retirement.
+export function seedancePairOriginals(installation: Installation, enabled: () => boolean) {
+	return originalsFor(seedanceCompletionWork, installation, enabled);
+}
+
+export function seedanceVerificationRecords(
 	installation: Installation,
 	enabled: () => boolean,
 	source?: PairRetrySource,
 ) {
-	const retry = source && { ...source, credentials: providerStore(installation) };
-	return originalsFor(seedanceCompletionWork, installation, enabled, undefined, retry);
+	const credentials = providerStore(installation);
+	const readable: Readable = async (job, tx) => {
+		const saved = await credentials.credential("toapis", job.revision, "toapis-video", "job", tx);
+		return saved?.origin === toapisOrigin;
+	};
+	return originalsFor(
+		seedanceCompletionWork,
+		installation,
+		enabled,
+		readable,
+		source && { ...source, credentials },
+		"classify",
+	);
 }
 
 function originalsFor(
@@ -145,13 +163,16 @@ function originalsFor(
 	enabled: (job?: ImageJob) => boolean,
 	readable?: Readable,
 	retry?: PairRetry | SeedanceRetry,
+	purpose: "inspect" | "classify" = "inspect",
 ) {
 	// Local verification has no retrieval authority. Provider expiry and
 	// credential access cannot decide whether captured bytes are intact.
 	const local = (tx: InstallationTransaction, id: string) =>
 		read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
-	// Seedance candidates stay staged until the separate survivor decision.
-	const inspectable = (member: Member) => read !== seedanceCompletionWork || !member.candidate;
+	const classifying = purpose === "classify";
+	const inspectable = (member: Member, candidate: boolean) =>
+		read !== seedanceCompletionWork ||
+		(!member.attempt && !member.retirement && (!member.candidate || (classifying && candidate)));
 	async function current(tx: InstallationTransaction, row: PairFile) {
 		const work = await local(tx, row.job_id);
 		const target = work?.members.find((m) => m.position === row.position);
@@ -159,7 +180,7 @@ function originalsFor(
 			!work ||
 			!enabled(work.job) ||
 			!target ||
-			!inspectable(target) ||
+			!inspectable(target, row.revision === target.candidate?.revision) ||
 			!isDeepStrictEqual(pairFile(work, target, row.revision !== row.member.original), row)
 		)
 			throw new StalePairOriginal("Stale pair original");
@@ -198,7 +219,7 @@ function originalsFor(
 						if (!work) continue;
 						for (const member of work.members) {
 							if (
-								!inspectable(member) ||
+								!inspectable(member, pendingOnly) ||
 								member.attempt ||
 								(mode === "prior" &&
 									(member.classification !== "damaged" ||
@@ -221,12 +242,17 @@ function originalsFor(
 			change: Change,
 			unchanged: () => Promise<boolean>,
 			signal?: AbortSignal,
-			fallback?: () => Promise<boolean>,
+			fallback?: PairFallback,
 		): Promise<{ prior?: PairFile; fresh?: PairFile }> {
 			const { job_id: id, position, revision, member } = row;
 			const check = async () => {
 				signal?.throwIfAborted();
-				if (!enabled() || !(await unchanged()) || (fallback && !(await fallback())) || !enabled())
+				if (
+					!enabled() ||
+					!(await unchanged()) ||
+					(fallback && !(await fallback.unchanged())) ||
+					!enabled()
+				)
 					throw Error("Pair file changed");
 				signal?.throwIfAborted();
 			};
@@ -246,13 +272,19 @@ function originalsFor(
 							);
 						};
 						const replacement = member.candidate?.revision === revision;
+						// Seedance observes the prior without changing it. Persist any
+						// loss or restoration only with the final survivor decision.
+						if (replacement && classifying && fallback) {
+							if (fallback.signature) expected.file_identity = fallback.signature;
+							else Object.assign(expected, { available: 0, outcome: "unavailable" });
+						}
 						const promote =
 							replacement &&
 							change.kind === "classify" &&
-							(!member.available ||
+							(!expected.available ||
 								(change.result.classification === "verified" && (await authorized())));
 						// Inspect a prior only if it would survive. Retry the decision with its identity pinned.
-						if (replacement && member.available && !promote && !fallback) {
+						if (replacement && expected.available && !promote && !fallback) {
 							const prior = pairFile(work, target);
 							if (!prior) throw Error("Missing pair fallback");
 							return { prior, bind: undefined };
@@ -266,7 +298,7 @@ function originalsFor(
 						const timed =
 							replacement &&
 							!promote &&
-							member.available &&
+							expected.available &&
 							member.tries < 2 &&
 							classifiedAt !== undefined
 								? await damageRetry(
@@ -278,6 +310,8 @@ function originalsFor(
 										classifiedAt,
 									)
 								: undefined;
+						const needsKey = promote && expected.available === 1;
+						if (replacement && classifying) await check();
 						if (replacement) await replace(tx, expected, change, promote);
 						if (
 							timed &&
@@ -375,9 +409,12 @@ function originalsFor(
 							});
 						}
 						const original =
-							(replacement && !promote) ||
-							(await tx.get(sql`UPDATE gallery_original SET candidate=0,classification=${expected.classification},reason=${expected.reason},available=${expected.available},file_identity=${expected.file_identity}
-					WHERE revision=${revision} AND file_identity=${row.file_identity} AND available=1 AND candidate=${Number(replacement)} RETURNING revision`));
+							replacement && !promote
+								? !classifying ||
+									(await tx.get(sql`UPDATE gallery_original SET available=${expected.available},file_identity=${expected.file_identity}
+								WHERE revision=${member.original} AND file_identity=${member.file_identity} AND available=1 AND candidate=0 RETURNING revision`))
+								: await tx.get(sql`UPDATE gallery_original SET candidate=0,classification=${expected.classification},reason=${expected.reason},available=${expected.available},file_identity=${expected.file_identity}
+					WHERE revision=${revision} AND file_identity=${row.file_identity} AND available=1 AND candidate=${Number(replacement)} RETURNING revision`);
 						const updated =
 							change.kind === "restored" ||
 							(await tx.get(sql`UPDATE gallery_pair_member SET details=${expected.details},due=${expected.due},outcome=${expected.outcome},hold=${expected.hold},tries=${expected.tries},
@@ -387,7 +424,7 @@ function originalsFor(
 						if (
 							!original ||
 							!updated ||
-							(promote && member.available && !(await authorized())) ||
+							(needsKey && !(await authorized())) ||
 							!after ||
 							!isDeepStrictEqual(deliveryIdentity(after.job), row.identity) ||
 							!isDeepStrictEqual(
@@ -401,6 +438,7 @@ function originalsFor(
 						if (grant) {
 							const valid = await grant.valid();
 							if (!enabled()) throw Error("Pair verification stopped");
+							signal?.throwIfAborted();
 							if (!valid) throw withdrawn;
 							await check();
 							if (!grant.current()) throw withdrawn;
@@ -422,7 +460,7 @@ function originalsFor(
 				// Withdrawal rolls back the rank. Omit retry on the second pass
 				// so reauthentication can only record the local finding.
 				if (error !== withdrawn) throw error;
-				return originalsFor(read, installation, enabled, readable).change(
+				return originalsFor(read, installation, enabled, readable, undefined, purpose).change(
 					row,
 					change,
 					unchanged,

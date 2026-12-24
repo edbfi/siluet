@@ -63,7 +63,12 @@ async function settle(
 			retirement &&
 			(retirement.retryDue !== undefined || retirement.classifiedAt !== undefined)
 		) {
-			if (scheduledRetirement(job, member, now)) continue;
+			// A clock rollback delays a Seedance retry. It cannot expire one.
+			const at =
+				readWork === seedanceCompletionWork && Number.isSafeInteger(retirement.classifiedAt)
+					? Math.max(now, retirement.classifiedAt ?? now)
+					: now;
+			if (scheduledRetirement(job, member, at)) continue;
 			// Keep the displaced file and its charge bound until authenticated cleanup.
 			if (
 				!(await tx.get(sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.retirement.retryDue','$.retirement.classifiedAt')
