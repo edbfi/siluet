@@ -68,7 +68,7 @@ export async function inspectPairFile(
 		stat.size === BigInt(row.size) &&
 		fileIdentity(stat) === row.file_identity
 	)
-		return { unchanged: () => memberUnchanged(path, stat) };
+		return { fileIdentity: row.file_identity, unchanged: () => memberUnchanged(path, stat) };
 	const checked = await checkMember(path, row, row.size, false, signal);
 	if (!checked) {
 		return { fresh: (await lost(records, row, path, stat, signal)).fresh };
@@ -80,7 +80,7 @@ export async function inspectPairFile(
 		checked.unchanged,
 		signal,
 	);
-	return { fresh, unchanged: checked.unchanged };
+	return { fresh, fileIdentity: signature, unchanged: checked.unchanged };
 }
 
 export async function reconcilePairFiles(installation: Installation, enabled: () => boolean) {

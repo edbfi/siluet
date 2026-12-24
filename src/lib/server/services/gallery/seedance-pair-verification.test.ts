@@ -1,5 +1,6 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { unlinkSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import {
@@ -63,6 +64,136 @@ async function setup(f: DeliveryFixture, model = models[0], linked = true) {
 	};
 	return { h, calls, save, verify, happyWan, slots, finish, videoWriter };
 }
+
+async function damaged(f: DeliveryFixture, model = models[0]) {
+	const setupPair = await setup(f, model);
+	const { h, save, finish } = setupPair;
+	const position = model === models[0] ? 2 : 1;
+	const body = position === 2 ? frame.subarray(0, -2) : clip.subarray(0, -1);
+	await save(position, body);
+	await finish(position);
+	const [prior] = await originalStorage(f.db).list(h.row.id);
+	const rank = (await h.slots()).find((m) => m.position === position);
+	if (!rank) throw Error("No replacement rank");
+	const slot = { ...rank, previousRevision: prior.revision };
+	h.controls.time = slot.due;
+	return { ...setupPair, slot, prior, body, rank };
+}
+
+test.each(models)(
+	"%s inspects the damaged original before reserving a replacement",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, save, finish, slot, prior, body, rank } = await damaged(f, model);
+		const { claimReplacement } = h.tracker;
+		const sibling = slot.position === 1 ? 2 : 1;
+		await fs.rename(prior.path, `${prior.path}.old`);
+		await fs.writeFile(prior.path, body);
+		const writer = await h.take(slot, claimReplacement);
+		expect(
+			await f.db.use((db) =>
+				db.get(sql`SELECT bytes,attempt FROM gallery_staging WHERE position=${slot.rank}`),
+			),
+		).toEqual({ bytes, attempt: writer.token });
+		for (const cleanup of [false, true])
+			expect(await h.store.settlePairStaged(writer, h.clock, undefined, cleanup)).toEqual({
+				kind: "fenced",
+			});
+		await save(sibling);
+		await finish(sibling);
+		expect((await states(f))[sibling - 1]).toMatchObject({ outcome: "saved" });
+		expect(await h.check(writer)).toBeTrue();
+		writer.releaseWriter();
+		expect(await h.release(writer)).toBeTrue();
+		expect(await h.slots()).toEqual([rank]);
+		const second = await h.take(slot, claimReplacement);
+		let sent = false;
+		expect(
+			await h.tracker.capture(second, {
+				resolve: async () => {
+					sent = true;
+					return "93.184.216.34";
+				},
+				request: async () => new Response(body),
+			}),
+		).toBe("fenced");
+		expect(sent).toBeFalse();
+		expect(h.permits.size).toBe(0);
+		expect(await h.slots()).toEqual([rank]);
+		expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+		expect(h.controls.posts).toBe(1);
+		expect(h.controls.reads).toHaveLength(1);
+	},
+);
+
+test.each(["different bytes", "removed during claim"])(
+	"replacement refuses a lost original (%s)",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { h, slot, rank, prior, body, save, finish } = await damaged(f);
+		const { claimReplacement } = h.tracker;
+		if (mode === "different bytes") await fs.writeFile(prior.path, new Uint8Array(body.length));
+		else
+			expect(await h.reserve(slot, () => unlinkSync(prior.path), claimReplacement)).toBe("refresh");
+		expect(
+			await h.reserve({ ...slot, rank: slot.rank + 1 }, undefined, claimReplacement),
+		).toBeUndefined();
+		expect((await h.slots()).at(-1)).toEqual(rank);
+		expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+		expect(await h.reserve(slot, undefined, claimReplacement)).toBeUndefined();
+		expect(await h.slots()).toEqual([h.pending[1]]);
+		expect(h.tracker.ready(h.row, slot, h.clock())).toBeFalse();
+		expect((await states(f))[0]).toMatchObject({
+			position: 2,
+			outcome: "unavailable",
+			tries: 1,
+			available: 0,
+		});
+		await save(1);
+		await finish(1);
+		expect(h.permits.size).toBe(0);
+		expect(h.timers.size).toBe(0);
+	},
+);
+
+test("a transient rehash error preserves the replacement rank, tries and private link", async () => {
+	await using f = await openDelivery();
+	const { h, slot, rank, prior, body } = await damaged(f);
+	await fs.rename(prior.path, `${prior.path}.old`);
+	await fs.writeFile(prior.path, body);
+	using _inspection = spyOn(integrity, "checkMember").mockRejectedValueOnce(Error("read failed"));
+	const { claimReplacement } = h.tracker;
+	await expect(h.reserve(slot, undefined, claimReplacement)).rejects.toThrow("read failed");
+	expect((await h.slots()).at(-1)).toEqual(rank);
+	expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+	const writer = await h.take(slot, claimReplacement);
+	writer.releaseWriter();
+	expect(await h.release(writer)).toBeTrue();
+});
+
+test.each(["member", "file"])(
+	"replacement takes no writer permit when the %s changes after inspection",
+	async (change) => {
+		await using f = await openDelivery();
+		const { h, slot, rank, prior } = await damaged(f);
+		const stat = integrity.memberStat;
+		using _inspection = spyOn(integrity, "memberStat").mockImplementationOnce(async (path) => {
+			const inspected = await stat(path);
+			if (change === "file") await fs.unlink(prior.path);
+			else
+				await f.db.use((db) =>
+					db.run(sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retryUntil',${now + 200_000})
+						WHERE position=${slot.position}`),
+				);
+			return inspected;
+		});
+		const reserved = mock();
+		const result = await h.reserve(slot, reserved, h.tracker.claimReplacement);
+		expect(reserved).not.toHaveBeenCalled();
+		expect(result).toBe(change === "file" ? "refresh" : undefined);
+		expect((await h.slots()).at(-1)).toEqual(rank);
+	},
+);
 
 test.each(models)(
 	"%s verifies one capture while its sibling is claimed, then the other offline",

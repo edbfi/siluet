@@ -210,7 +210,9 @@ function settlement(
 			reason?: "destination" | "disk" | "close",
 			cleanup = false,
 		): Promise<PairResult> {
-			if (!token) return { kind: "fenced" };
+			// The offline replacement writer supports clean release only.
+			if (!token || (readWork === seedanceCompletionWork && previousRevision !== undefined))
+				return { kind: "fenced" };
 			const identity = deliveryIdentity(job);
 			// A sibling can claim or defer while this writer waits for the connection.
 			// Validate the pair and start backoff at the same transaction time.
@@ -279,6 +281,7 @@ function settlement(
 			>,
 			state: "synced" | "shortage" = "synced",
 		) {
+			if (readWork === seedanceCompletionWork && previousRevision !== undefined) return false;
 			const identity = deliveryIdentity(job);
 			return (
 				(await write(async (tx) => {

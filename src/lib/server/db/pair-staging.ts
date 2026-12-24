@@ -59,7 +59,8 @@ type Earlier = (
 
 export type SeedanceReady = (job: ImageJob, slot: PairSlot, time: number) => boolean;
 type Profile<Ready = SeedanceReady> =
-	"happywan" | { credentials: ReturnType<typeof providerStore>; ready: Ready };
+	| "happywan"
+	| { credentials: ReturnType<typeof providerStore>; ready: Ready; previousRevision?: string };
 type Access = Profile<SeedanceReady | "consumed">;
 
 function workReader(profile: Access) {
@@ -83,7 +84,7 @@ async function candidate(
 	if (
 		!work ||
 		!member ||
-		(profile !== "happywan" && member.original !== null) ||
+		(profile !== "happywan" && (member.original ?? undefined) !== profile.previousRevision) ||
 		member.cleanup ||
 		member.attempt !== attempt ||
 		member.due === null ||
@@ -282,13 +283,32 @@ export function seedanceStaging(
 	return {
 		claimPairStaged,
 		releasePairStaged,
+		// Only the tracker that inspected this pending original can offer it for admission.
+		claimInspected(
+			reservation: PairReservation,
+			options: ClaimOptions,
+			member: PairWork["members"][number],
+			unchanged: () => Promise<boolean>,
+		) {
+			if (!member.original || !unchanged || member.original !== reservation.previousRevision)
+				return;
+			return staging(profile, installation, enabled, earlierOrdinary, {
+				member: { ...member },
+				unchanged,
+			}).claimPairStaged(reservation, options);
+		},
 		async revalidate(writer: PairWriter, clock: () => number) {
 			const claim = { ...writer, job: { ...writer.job } };
 			if (!enabled()) return false;
 			return installation.use((db) =>
 				db.transaction(async (tx) => {
 					const time = clock();
-					const work = await claimedWork(profile, tx, claim, time);
+					const work = await claimedWork(
+						{ ...profile, previousRevision: claim.previousRevision },
+						tx,
+						claim,
+						time,
+					);
 					if (!work) return false;
 					const end = clock();
 					const member = work.members.find((m) => m.position === claim.position);
@@ -306,11 +326,21 @@ export function seedanceStaging(
 	};
 }
 
+type ClaimOptions = {
+	clock: () => number;
+	limit: number;
+	canSchedule: CanSchedule;
+	refresh?: (time: number, slot: PairSlot) => boolean;
+	priorUnchanged?: () => Promise<boolean>;
+	reserveWriter: (token: string) => undefined | (() => void);
+};
+
 function staging(
 	profile: Profile,
 	installation: Installation,
 	enabled: (() => boolean) | undefined,
 	earlierOrdinary: Earlier,
+	inspected?: { member: PairWork["members"][number]; unchanged: () => Promise<boolean> },
 ) {
 	const earlier: Earlier = async (tx, id, position, time, canSchedule) => {
 		if (await earlierOrdinary(tx, id, position, time, canSchedule)) return true;
@@ -367,20 +397,13 @@ function staging(
 				}),
 			);
 		},
-		async claimPairStaged(
-			reservation: PairReservation,
-			options: {
-				clock: () => number;
-				limit: number;
-				canSchedule: CanSchedule;
-				refresh?: (time: number, slot: PairSlot) => boolean;
-				priorUnchanged?: () => Promise<boolean>;
-				reserveWriter: (token: string) => undefined | (() => void);
-			},
-		) {
+		async claimPairStaged(reservation: PairReservation, options: ClaimOptions) {
 			const { position, generation, cause, previousRevision } = reservation;
 			const job = { ...reservation.job };
 			if (!enabled?.() || (position !== 1 && position !== 2)) return;
+			// Earlier ranks have not been inspected. Never lend them this authorization.
+			const admission =
+				profile !== "happywan" && inspected ? { ...profile, previousRevision } : profile;
 			const withdrawn = new Error("Pair reservation withdrawn");
 			const refresh = new Error("An earlier Save is due");
 			let release: (() => void) | undefined;
@@ -390,10 +413,11 @@ function staging(
 						async (tx) => {
 							const time = options.clock();
 							if (!Number.isSafeInteger(time)) return;
-							const ready = await candidate(profile, tx, job.id, position, time, job);
+							const ready = await candidate(admission, tx, job.id, position, time, job);
 							if (!ready) return;
 							const target = ready.members.find((m) => m.position === position);
 							if (!target || target.generation !== generation || target.cause !== cause) return;
+							if (inspected && !isDeepStrictEqual(target, inspected.member)) return;
 							const slot = pendingSlot(target);
 							if (
 								!slot ||
@@ -414,6 +438,7 @@ function staging(
 								))
 							)
 								return "capacity" as const;
+							if (inspected && !(await inspected.unchanged())) return "refresh" as const;
 							const token = crypto.randomUUID();
 							if (
 								!(await tx.get(sql`SELECT 1 WHERE ${uncommittedPairToken(token)}
@@ -430,15 +455,21 @@ function staging(
 									AND attempt IS NULL RETURNING position`);
 							if (!member || !(await chargeStagedSave(tx, job.id, token, capture.bytes, position)))
 								throw withdrawn;
-							const charged = await candidate(profile, tx, job.id, position, time, job, token);
+							const charged = await candidate(admission, tx, job.id, position, time, job, token);
 							// The fallback can disappear between the local inspection and admission.
-							if (previousRevision && options.priorUnchanged && !(await options.priorUnchanged()))
+							if (
+								!inspected &&
+								previousRevision &&
+								options.priorUnchanged &&
+								!(await options.priorUnchanged())
+							)
 								throw refresh;
 							const check = options.clock();
 							if (!Number.isSafeInteger(check) || check < time) throw withdrawn;
 							// A slot may open within the same clock tick. An older Save can
 							// also become due while we read the queue.
 							if (await earlier(tx, job.id, position, check, options.canSchedule)) throw refresh;
+							if (inspected && !(await inspected.unchanged())) throw refresh;
 							const end = options.clock();
 							if (!Number.isSafeInteger(end) || end < check) throw withdrawn;
 							if (options.refresh?.(end, slot)) throw refresh;

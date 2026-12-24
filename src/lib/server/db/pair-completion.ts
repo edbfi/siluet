@@ -272,7 +272,7 @@ async function readPairWork(
 	);
 	const tombstones = new Set(removed.map((r) => r.revision));
 	const work = await validatePairMembers(tx, job, members, candidates, tombstones, sign);
-	// A Seedance replacement may wait beside a first writer. The shared checks
+	// A Seedance replacement may wait or hold a writer beside a first capture. The shared checks
 	// above authenticate its damaged prior, exact previousRevision and delay.
 	if (
 		profile === "seedance" &&
@@ -283,9 +283,6 @@ async function readPairWork(
 				(m.available !== 1 ||
 					m.due === null ||
 					(m.tries !== 1 && m.tries !== 2) ||
-					m.bytes !== 0 ||
-					m.staging_token !== null ||
-					m.attempt !== null ||
 					m.cleanup ||
 					m.candidate ||
 					m.retirement),

@@ -20,7 +20,8 @@ export async function writers(
 	const enabled = () => controls.enabled;
 	const store = seedancePairWriters(f.db, enabled, tracker.ready);
 	const clock = () => controls.time;
-	const reserve = (slot: PairSlot, onReserve?: () => void, claim = store.claimPairStaged) =>
+	type Claim = typeof tracker.claimReplacement;
+	const reserve = (slot: PairSlot, onReserve?: () => void, claim: Claim = store.claimPairStaged) =>
 		claim(
 			{ job: row, ...slot },
 			{
@@ -37,7 +38,7 @@ export async function writers(
 				},
 			},
 		);
-	async function take(slot: PairSlot, claim = store.claimPairStaged) {
+	async function take(slot: PairSlot, claim: Claim = store.claimPairStaged) {
 		const writer = await reserve(slot, undefined, claim);
 		if (!writer || typeof writer === "string") throw Error("Missing Seedance writer");
 		expect(writer).toMatchObject(slot);
