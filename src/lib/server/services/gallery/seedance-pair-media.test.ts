@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
+import { rename, unlink, writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { box } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
 import { models } from "../queue/seedance-pair.fixture";
 import { createGallery, seedanceDelivery } from "./gallery";
 import { pairMedia } from "./media-route";
-import { openDelivery } from "./original-delivery.fixture";
+import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { frame } from "./pair-verification.fixture";
 import { clip, setup } from "./seedance-pair-verification.fixture";
@@ -58,8 +59,29 @@ test.each(models)("%s serves only verified media after disconnect and restart", 
 	expect(h.controls.reads).toHaveLength(1);
 });
 
-test("Seedance refuses HappyWan-only video dimensions and duration, including mid-range", async () => {
-	await using f = await openDelivery();
+test.each([1, 2] as const)(
+	"Seedance playback reports a missing original at position %i once",
+	async (position) => {
+		await using f = await openDelivery();
+		const { h, save, finish } = await setup(f);
+		await save(position);
+		await finish(position);
+		const [row] = await originalStorage(f.db).list(h.row.id);
+		const lost: string[] = [];
+		const gallery = seedanceDelivery(f.db, access(h), (file) => lost.push(file.revision));
+		const read = (method: string) =>
+			pairMedia({ gallery, origin }, h.row.id, position, row.revision, request({ method }));
+		await unlink(row.path);
+		await expect(read("HEAD")).rejects.toMatchObject({ status: 404 });
+		expect(lost).toEqual([]);
+		await expect(read("GET")).rejects.toMatchObject({ status: 404 });
+		expect(lost).toEqual([row.revision]);
+		await expect(read("GET")).rejects.toMatchObject({ status: 404 });
+		expect(lost).toEqual([row.revision]);
+	},
+);
+
+async function startRange(f: DeliveryFixture) {
 	const { h, save, finish } = await setup(f);
 	const bytes = Buffer.concat([clip, box("free", Buffer.alloc(131072))]);
 	await save(1, bytes);
@@ -73,6 +95,21 @@ test("Seedance refuses HappyWan-only video dimensions and duration, including mi
 	const reader = response.body?.getReader();
 	if (!reader) throw Error("No video");
 	expect((await reader.read()).value).toEqual(new Uint8Array(bytes.subarray(1, 65537)));
+	return { bytes, row, reader, read, save, finish };
+}
+
+test("Seedance stops a range when an identical copy replaces the clip between chunks", async () => {
+	await using f = await openDelivery();
+	const { bytes, row, reader } = await startRange(f);
+	const replacement = `${row.path}.new`;
+	await writeFile(replacement, bytes);
+	await rename(replacement, row.path);
+	await expect(reader.read()).rejects.toThrow("Saved file unavailable.");
+});
+
+test("Seedance refuses HappyWan-only video dimensions and duration, including mid-range", async () => {
+	await using f = await openDelivery();
+	const { bytes, reader, read, save, finish } = await startRange(f);
 	await save(2);
 	await finish(2);
 	expect((await reader.read()).value).toEqual(new Uint8Array(bytes.subarray(65537, 131073)));

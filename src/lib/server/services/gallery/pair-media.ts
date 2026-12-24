@@ -51,7 +51,6 @@ async function frameBytes(
 		: original;
 	if (!bytes || !enabled()) return null;
 	return source.delivery.publish(true, async () => {
-		if (!enabled()) return null;
 		const stat = source.seedance ? memberStatSync(source.path) : await memberStat(source.path);
 		if (!enabled()) return null;
 		return stat?.isFile() && source.matches(stat) ? bytes : ("mismatch" as const);
@@ -116,19 +115,19 @@ export function pairThumbnail(
 export async function openPairMedia(
 	installation: RuntimeInstallation,
 	reads: Slots,
-	access: PairRead,
+	scope: { offlinePair: PairRead } | SeedanceOriginals,
 	id: string,
 	position: number,
 	revision: string,
 	head: boolean,
 	request: AbortSignal,
 	beforeBuffer: BeforeBuffer,
-	mode: "verified" | "seedance-verified" = "verified",
-	lost?: SeedanceOriginals["lost"],
 ) {
 	if (!validRequest(id, revision, head, request)) return null;
 	using reader = pairReader(installation, id, request);
 	const { signal } = reader;
+	const seedance = "seedance" in scope;
+	const access = seedance ? scope.seedance : scope.offlinePair;
 	const enabled = () => !signal.aborted && access.enabled();
 	signal.throwIfAborted();
 	const source = await pairSource(
@@ -137,8 +136,8 @@ export async function openPairMedia(
 		{ position, revision },
 		signal,
 		access,
-		mode,
-		lost,
+		seedance ? "seedance-verified" : "verified",
+		seedance ? scope.lost : undefined,
 	);
 	signal.throwIfAborted();
 	if (!source || !enabled()) return null;

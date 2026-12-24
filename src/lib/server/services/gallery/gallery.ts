@@ -46,15 +46,13 @@ export function seedanceDelivery(
 			openPairMedia(
 				installation,
 				reads,
-				seedance,
+				scope,
 				id,
 				position,
 				revision,
 				head,
 				request,
 				() => undefined,
-				"seedance-verified",
-				lost,
 			),
 		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
 			downloadCapture(installation, reads, id, ref, signal, scope),
@@ -138,7 +136,7 @@ export function createGallery(
 					openPairMedia(
 						installation,
 						reads,
-						offlinePair,
+						{ offlinePair },
 						id,
 						position,
 						revision,
