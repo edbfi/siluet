@@ -8,6 +8,7 @@ import type { createSlots } from "./slots";
 import { encodeThumbnail } from "./thumbnail";
 import type { VideoGuard } from "./video-response";
 
+type Scope = { offlinePair: PairRead } | SeedanceOriginals;
 type Source = NonNullable<Awaited<ReturnType<typeof pairSource>>>;
 type Slots = ReturnType<typeof createSlots>;
 type BeforeBuffer = (signal: AbortSignal) => Promise<unknown> | undefined;
@@ -57,9 +58,33 @@ async function frameBytes(
 	});
 }
 
+function verifiedReader(
+	installation: RuntimeInstallation,
+	scope: Scope,
+	id: string,
+	position: number,
+	revision: string,
+	signal: AbortSignal,
+) {
+	const seedance = "seedance" in scope;
+	const access = seedance ? scope.seedance : scope.offlinePair;
+	const enabled = () => !signal.aborted && access.enabled();
+	const lookup = () =>
+		pairSource(
+			installation,
+			id,
+			{ position, revision },
+			signal,
+			access,
+			seedance ? "seedance-verified" : "verified",
+			seedance ? scope.lost : undefined,
+		);
+	return { enabled, lookup };
+}
+
 export function pairThumbnail(
 	installation: RuntimeInstallation,
-	access: PairRead,
+	scope: Scope,
 	reads: Slots,
 	thumbnails: Slots,
 	verification: Slots,
@@ -77,11 +102,9 @@ export function pairThumbnail(
 			return null;
 		using reader = pairReader(installation, id, request);
 		const { signal } = reader;
-		const enabled = () => !signal.aborted && access.enabled();
+		const { enabled, lookup } = verifiedReader(installation, scope, id, 2, revision, signal);
 		try {
 			if (!enabled()) return null;
-			const lookup = () =>
-				pairSource(installation, id, { position: 2, revision }, signal, access, "verified");
 			if (head || retained === revision) {
 				const source = await lookup();
 				if (!source || !enabled()) return null;
@@ -115,7 +138,7 @@ export function pairThumbnail(
 export async function openPairMedia(
 	installation: RuntimeInstallation,
 	reads: Slots,
-	scope: { offlinePair: PairRead } | SeedanceOriginals,
+	scope: Scope,
 	id: string,
 	position: number,
 	revision: string,
@@ -126,19 +149,9 @@ export async function openPairMedia(
 	if (!validRequest(id, revision, head, request)) return null;
 	using reader = pairReader(installation, id, request);
 	const { signal } = reader;
-	const seedance = "seedance" in scope;
-	const access = seedance ? scope.seedance : scope.offlinePair;
-	const enabled = () => !signal.aborted && access.enabled();
+	const { enabled, lookup } = verifiedReader(installation, scope, id, position, revision, signal);
 	signal.throwIfAborted();
-	const source = await pairSource(
-		installation,
-		id,
-		{ position, revision },
-		signal,
-		access,
-		seedance ? "seedance-verified" : "verified",
-		seedance ? scope.lost : undefined,
-	);
+	const source = await lookup();
 	signal.throwIfAborted();
 	if (!source || !enabled()) return null;
 	if (position !== 2 || head) return await openDescriptor(source, reader, enabled, head);
