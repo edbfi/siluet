@@ -103,7 +103,7 @@ export function reconcileStagingCharge(tx: InstallationTransaction, id: string, 
  * At recovery a set or layer attempt may also own a later partial. */
 export async function stagingWriters(
 	db: StudioDatabase,
-	purpose: "export" | "recovery" = "export",
+	purpose: "export" | "seedance-export" | "recovery" = "export",
 	token?: string,
 ) {
 	const rows = await db.all<{
@@ -118,8 +118,14 @@ export async function stagingWriters(
 	const writers = [];
 	for (const { job_id, media_position, attempt, bytes } of rows) {
 		if (media_position) {
-			const { firstPairWork } = await import("./pair-completion");
-			const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
+			const { firstPairWork, seedanceCompletionWork } = await import("./pair-completion");
+			// A Seedance candidate or displaced file still owns its logical charge,
+			// but the offline export needs no second allowance to write it.
+			const work =
+				(await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle")) ??
+				(purpose === "seedance-export"
+					? await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle")
+					: undefined);
 			if (
 				work?.members.some(
 					(m) =>

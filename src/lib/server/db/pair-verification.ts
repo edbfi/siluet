@@ -133,7 +133,10 @@ export function pairOriginals(
 export type PairFallback = { unchanged: () => Promise<boolean>; signature?: string };
 
 // Generic inspection cannot reach either file while a replacement is pending or awaiting retirement.
-export function seedancePairOriginals(installation: Installation, enabled: () => boolean) {
+export function seedancePairOriginals(
+	installation: Installation,
+	enabled: (job?: ImageJob) => boolean,
+) {
 	return originalsFor(seedanceCompletionWork, installation, enabled);
 }
 
@@ -447,6 +450,8 @@ function originalsFor(
 							if (!grant.current()) throw withdrawn;
 							signal?.throwIfAborted();
 						}
+						if (read === seedanceCompletionWork && !enabled(after.job))
+							throw new StalePairOriginal("Stale pair original");
 						return {
 							bind: attempt?.bind,
 							...(expected.candidate && { fresh: pairFile(after, expected, true) }),

@@ -15,7 +15,11 @@ import {
 	pendingSlot,
 	seedanceCaptureWork,
 } from "../../db/pair-staging";
-import { StalePairOriginal, seedancePairOriginals } from "../../db/pair-verification";
+import {
+	type PairFile,
+	StalePairOriginal,
+	seedancePairOriginals,
+} from "../../db/pair-verification";
 import { seedancePairWriters } from "../../db/save-intent";
 import { saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
@@ -72,6 +76,7 @@ export function seedancePairHandoffs(
 		available,
 		bind,
 		dropCaptured,
+		dropLost,
 		reconcileCandidate,
 		retryLink,
 	} = handoffs(enabled, now, schedule, wake, {
@@ -82,6 +87,7 @@ export function seedancePairHandoffs(
 	const writers = seedancePairWriters(installation, enabled, ready);
 	return {
 		ready,
+		dropLost,
 		committed,
 		async claimReplacement(
 			request: PairSlot & { job: ImageJob },
@@ -180,6 +186,7 @@ export function pairHandoffs(
 	const {
 		captureStart,
 		dropCaptured: _,
+		dropLost: _lost,
 		capturedWindow: _window,
 		reconcileCandidate: _reconcile,
 		retryLink: _retry,
@@ -383,6 +390,13 @@ function handoffs(
 			!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
 		)
 			return false;
+		return matchesSlot(source, member, worker);
+	}
+	function matchesSlot(
+		source: { due: number; retry?: Retry; oneShot?: boolean },
+		member: PairSlot,
+		worker = true,
+	) {
 		const retry = source.retry;
 		return (
 			source.due === member.due &&
@@ -503,6 +517,31 @@ function handoffs(
 		reopened: eligible,
 		resume,
 		take,
+		// Only after a local loss commits. A replacement can already own this position.
+		dropLost(row: PairFile) {
+			const entry = pending.get(row.job_id);
+			const source = entry?.urls.get(row.position);
+			if (
+				!entry ||
+				!source ||
+				source.active ||
+				!isDeepStrictEqual(row.identity, deliveryIdentity(entry.job))
+			)
+				return;
+			if (source.captured) {
+				if (
+					source.captured.revision !== row.revision ||
+					source.captured.generation !== row.member.generation ||
+					source.captured.cause !== row.member.cause
+				)
+					return;
+			} else {
+				const slot = pendingSlot(row.member);
+				if (!source.retry || !slot || !matchesSlot(source, slot)) return;
+			}
+			entry.urls.delete(row.position);
+			arm(entry);
+		},
 		// Local inspection must not advance the transfer clock or spend another rank's link.
 		retryLink(job: ImageJob, slot: PairSlot) {
 			const entry = pending.get(job.id);
