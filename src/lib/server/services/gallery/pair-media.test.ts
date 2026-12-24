@@ -11,6 +11,7 @@ import { pairMedia, savedMedia } from "./media-route";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { captured, clip, frame, offlineGallery } from "./pair-verification.fixture";
+import { expectRefusedExportBeforeLink } from "./paused-export.fixture";
 
 const origin = new URL("http://studio.test");
 const request = (options?: RequestInit) => new Request(origin, options);
@@ -112,27 +113,14 @@ test("losing the pinned publication before link refuses Gallery export but leave
 	const [ref] = await originalStorage(f.db).list(h.id);
 	const gallery = offlineGallery(f, h);
 	const signal = new AbortController().signal;
-	const publish = () => gallery.exportPairMedia?.(h.id, signal, ref);
+	const publish = async () => gallery.exportPairMedia?.(h.id, signal, ref);
 	expect(await publish()).toBeNull();
 	await finish(2);
-	const open = fs.open;
-	let changed = false;
-	using _late = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
-		const file = await open(path, ...args);
-		if (!changed && args[0] !== "wx" && String(path).includes("/exports/.siluet-")) {
-			const close = file.close.bind(file);
-			file.close = async () => {
-				await close();
-				await f.db.use((db) =>
-					db.run(sql`UPDATE gallery_pair_member SET saved_at=saved_at+1 WHERE position=2`),
-				);
-				changed = true;
-			};
-		}
-		return file;
+	await expectRefusedExportBeforeLink(publish, async () => {
+		await f.db.use((db) =>
+			db.run(sql`UPDATE gallery_pair_member SET saved_at=saved_at+1 WHERE position=2`),
+		);
 	});
-	expect(await publish()).toBeNull();
-	expect(changed).toBe(true);
 	expect(await fs.readdir(`${f.db.directory}/exports`)).toBeEmpty();
 	const original = await gallery.exportOriginal(h.id, signal, ref);
 	expect(original?.path).toEndWith(".bin");

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { box } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
@@ -9,6 +9,7 @@ import { pairMedia } from "./media-route";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { frame } from "./pair-verification.fixture";
+import { expectRefusedExportBeforeLink } from "./paused-export.fixture";
 import { clip, setup } from "./seedance-pair-verification.fixture";
 
 const origin = new URL("http://studio.test");
@@ -68,6 +69,30 @@ test.each(models)("%s serves only verified media after disconnect and restart", 
 	expect(h.controls.posts).toBe(1);
 	expect(h.controls.reads).toHaveLength(1);
 });
+
+test.each(["source damage", "access withdrawal", "a changed publication"])(
+	"Seedance refuses to link a verified export after %s",
+	async (change) => {
+		await using f = await openDelivery();
+		const { h, save, finish } = await setup(f);
+		await save(2);
+		await finish(2);
+		const [row] = await originalStorage(f.db).list(h.row.id);
+		const lost: string[] = [];
+		const gallery = seedanceDelivery(f.db, access(h), (file) => lost.push(file.revision));
+		const copy = () => gallery.exportPairMedia(h.row.id, new AbortController().signal, row);
+		await expectRefusedExportBeforeLink(copy, async () => {
+			if (change === "source damage") await writeFile(row.path, Buffer.alloc(row.size));
+			else if (change === "access withdrawal") h.controls.enabled = false;
+			else
+				await f.db.use((db) =>
+					db.run(sql`UPDATE gallery_pair_member SET saved_at=saved_at+1 WHERE position=2`),
+				);
+		});
+		expect(lost).toEqual(change === "source damage" ? [row.revision] : []);
+		expect(await readdir(`${f.db.directory}/exports`)).toBeEmpty();
+	},
+);
 
 test.each([1, 2] as const)(
 	"Seedance playback reports a missing original at position %i once",
