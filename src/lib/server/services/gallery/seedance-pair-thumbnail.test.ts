@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { unlink } from "node:fs/promises";
+import * as fs from "node:fs/promises";
 import sharp from "sharp";
 import { providerStore } from "../../db/provider-store";
 import { models } from "../queue/seedance-pair.fixture";
@@ -67,33 +67,40 @@ test("a Seedance thumbnail shares read and decode permits and withholds a stale 
 	const active = read();
 	await Promise.race([started.promise, active]);
 	expect(render).toHaveBeenCalledTimes(1);
-	const held = await gallery.openPairMedia(id, 2, revision, false, signal);
-	if (held?.kind !== "image") throw Error("No free image read");
 	const stop = new AbortController();
-	let sent = false;
-	const pending = gallery.downloadCapture(id, row, stop.signal).then((result) => {
-		sent = true;
-		return result;
-	});
+	using opens = spyOn(fs, "open");
+	const queued = read();
+	let held: Awaited<ReturnType<typeof gallery.openPairMedia>> = null;
+	let pending: ReturnType<typeof gallery.downloadCapture> | undefined;
 	try {
+		// Only the HEAD request can open the file while the second thumbnail waits.
+		expect(await read(true)).toEqual({ revision });
+		expect(opens.mock.calls.filter(([path]) => path === row.path)).toHaveLength(1);
+		held = await gallery.openPairMedia(id, 2, revision, false, signal);
+		if (held?.kind !== "image") throw Error("No free image read");
+		let sent = false;
+		pending = gallery.downloadCapture(id, row, stop.signal).then((result) => {
+			sent = true;
+			return result;
+		});
 		// Metadata requests need neither of the two occupied read slots.
-		await Promise.resolve();
 		expect(await read(true)).toEqual({ revision });
 		expect(await read(false, revision)).toEqual({ revision });
 		expect(sent).toBeFalse();
 		expect(slots.held()).toBe(1);
-		await unlink(row.path);
+		await fs.unlink(row.path);
 		expect(await read(true)).toBeNull();
 		expect(await read(false, revision)).toBeNull();
 		expect(lost).toEqual([]);
 	} finally {
 		stop.abort();
-		held.image.release();
+		if (held?.kind === "image") held.image.release();
 		resume.resolve(Buffer.from("stale"));
-		await Promise.allSettled([pending, active]);
+		await Promise.allSettled([pending, active, queued]);
 	}
 	await expect(pending).rejects.toBe(stop.signal.reason);
 	expect(await active).toBeNull();
+	expect(await queued).toBeNull();
 	expect(slots.held()).toBe(0);
 	expect(lost).toEqual([revision]);
 	expect(await read()).toBeNull();
