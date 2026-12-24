@@ -16,8 +16,11 @@ type Fault =
 	| "lost confirmation"
 	| "uncertain confirmation";
 
-async function interrupt(f: DeliveryFixture, model: string, fault: Fault) {
-	const { h, slot, prior, charged } = await pendingReplacement(f, undefined, model);
+async function interrupt(
+	f: DeliveryFixture,
+	{ h, slot, prior, charged }: Awaited<ReturnType<typeof pendingReplacement>>,
+	fault: Fault,
+) {
 	const id = h.row.id;
 	const signal = new AbortController().signal;
 	const remove = (mode: "remove-both" | "retry") =>
@@ -41,10 +44,10 @@ async function interrupt(f: DeliveryFixture, model: string, fault: Fault) {
 				}
 				const result = await transaction(async (tx) => {
 					const value = await run(tx);
-					proposed ??= await pendingReceipt(tx, id, "seedance");
+					proposed ??= await pendingReceipt(tx, id, "seedance-service");
 					if (!proposed) return value;
 					if (fault === "lost confirmation" || fault === "uncertain confirmation") {
-						if (!(await completedRemoval(tx, id, "seedance"))) return value;
+						if (!(await completedRemoval(tx, id, "seedance-service"))) return value;
 					}
 					interrupted = true;
 					if (fault === "rollback" || fault === "uncertain rollback") tx.rollback();
@@ -63,7 +66,13 @@ async function interrupt(f: DeliveryFixture, model: string, fault: Fault) {
 	const result = await remove("remove-both");
 	expect(checkedUnderLock).toBeTrue();
 	if (!proposed) throw Error("No proposed Seedance removal");
-	const { raw, intent, confirm } = proposed;
+	const { raw, intent } = proposed;
+	const { seal, pairRemoval: proposal } = JSON.parse(raw);
+	expect(seal).toMatch(/^[a-f0-9]{64}$/);
+	expect(proposal.selected).toEqual({ position: slot.position, revision: prior.revision });
+	expect(proposal.removalId).toMatch(
+		/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+	);
 	expect(intent.files).toHaveLength(3);
 	const files = async (present: boolean) => {
 		for (const { revision } of intent.files)
@@ -71,13 +80,14 @@ async function interrupt(f: DeliveryFixture, model: string, fault: Fault) {
 	};
 	return {
 		raw,
+		proposal,
 		result,
 		files,
 		signer,
 		charged,
 		timers: h.timers,
 		retry: () => remove("retry"),
-		fence: () =>
+		simulate: () =>
 			pairRemoval(f.db, () => true, "seedance").fence(
 				id,
 				slot.position,
@@ -85,29 +95,59 @@ async function interrupt(f: DeliveryFixture, model: string, fault: Fault) {
 				"remove-both",
 				() => {},
 			),
-		receipt: () => use((db) => pendingReceipt(db, id, "seedance")),
-		confirmed: async () => (await use((db) => completedRemoval(db, id, "seedance"))) === confirm(),
+		simulatedReceipt: () => use((db) => pendingReceipt(db, id, "seedance")),
+		receipt: () => use((db) => pendingReceipt(db, id, "seedance-service")),
+		async expectConfirmed() {
+			const confirmation = await use((db) => completedRemoval(db, id, "seedance-service"));
+			if (!confirmation) throw Error("No confirmed Seedance removal");
+			expect(JSON.parse(confirmation)).toEqual({
+				pairRemoved: 3,
+				receiptSeal: seal,
+				seal: expect.stringMatching(/^[a-f0-9]{64}$/),
+			});
+		},
 	};
 }
 
 for (const fault of ["rollback", "uncertain rollback"] as const) {
-	test.each(models)(`%s refuses an identical storage receipt after ${fault}`, async (model) => {
+	test.each(models)(`%s refuses to adopt a simulated v1 receipt after ${fault}`, async (model) => {
 		await using f = await openDelivery();
-		const r = await interrupt(f, model, fault);
+		const r = await interrupt(f, await pendingReplacement(f, undefined, model), fault);
 		expect(r.result).toBe(fault === "rollback" ? "refused" : "pending");
 		expect(r.timers.size).toBe(1);
 		expect(await r.receipt()).toBeUndefined();
-		expect(await r.fence()).toBeDefined();
-		expect((await r.receipt())?.raw === r.raw).toBeTrue();
+		expect(await r.simulate()).toBeDefined();
+		const simulated = await r.simulatedReceipt();
+		if (!simulated) throw Error("No simulated Seedance removal");
+		expect(simulated.raw).not.toBe(r.raw);
+		expect(await r.receipt()).toBeUndefined();
 		expect(await r.retry()).toBe("refused");
-		expect((await r.receipt())?.raw === r.raw).toBeTrue();
+		expect((await r.simulatedReceipt())?.raw).toBe(simulated.raw);
+		expect(await r.charged()).toBeDefined();
 		await r.files(true);
 	});
 }
 
-test("an unreconciled committed fence grants no cleanup authority on a later read", async () => {
+test.each(models)(
+	"%s issues a fresh removal ID for the same pair after rollback",
+	async (model) => {
+		await using f = await openDelivery();
+		const pair = await pendingReplacement(f, undefined, model);
+		const first = await interrupt(f, pair, "rollback");
+		expect(first.result).toBe("refused");
+		expect(await first.receipt()).toBeUndefined();
+		const second = await interrupt(f, pair, "lost fence");
+		expect(second.result).toBe("complete");
+		expect(second.proposal.removalId).not.toBe(first.proposal.removalId);
+		expect(second.proposal).toEqual({ ...first.proposal, removalId: second.proposal.removalId });
+		await second.expectConfirmed();
+		await second.files(false);
+	},
+);
+
+test.each(models)("%s refuses cleanup after an unreconciled committed fence", async (model) => {
 	await using f = await openDelivery();
-	const r = await interrupt(f, models[0], "uncertain fence");
+	const r = await interrupt(f, await pendingReplacement(f, undefined, model), "uncertain fence");
 	expect(r.result).toBe("pending");
 	expect(r.timers.size).toBe(1);
 	expect((await r.receipt())?.raw).toBe(r.raw);
@@ -118,7 +158,7 @@ test("an unreconciled committed fence grants no cleanup authority on a later rea
 
 test.each(models)("%s retains a committed fence while its signer is missing", async (model) => {
 	await using f = await openDelivery();
-	const r = await interrupt(f, model, "missing signer");
+	const r = await interrupt(f, await pendingReplacement(f, undefined, model), "missing signer");
 	expect(r.result).toBe("pending");
 	expect(r.timers.size).toBe(0);
 	expect(await r.receipt()).toBeUndefined();
@@ -130,17 +170,17 @@ test.each(models)("%s retains a committed fence while its signer is missing", as
 	await f.db.use((db) => db.run(sql`INSERT INTO image_review_key VALUES (1,${secret})`));
 	expect((await r.receipt())?.raw === r.raw).toBeTrue();
 	expect(await r.retry()).toBe("complete");
-	expect(await r.confirmed()).toBeTrue();
+	await r.expectConfirmed();
 	await r.files(false);
 });
 
 for (const fault of ["lost fence", "lost confirmation", "uncertain confirmation"] as const) {
 	test.each(models)(`%s reconciles the ${fault} reply`, async (model) => {
 		await using f = await openDelivery();
-		const r = await interrupt(f, model, fault);
+		const r = await interrupt(f, await pendingReplacement(f, undefined, model), fault);
 		expect(r.result).toBe(fault === "uncertain confirmation" ? "pending" : "complete");
 		expect(r.timers.size).toBe(0);
-		expect(await r.confirmed()).toBeTrue();
+		await r.expectConfirmed();
 		expect(await r.retry()).toBe("refused");
 		await r.files(false);
 	});

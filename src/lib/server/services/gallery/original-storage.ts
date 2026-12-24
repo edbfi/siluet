@@ -31,7 +31,8 @@ import {
 	sameIdentity,
 } from "./file-integrity";
 import { pairPosterFilename } from "./pair-poster-name";
-import { pairUnlinker, retireTerminalPair } from "./pair-retirement";
+import { retireTerminalPair } from "./pair-retirement";
+import { pairUnlinker } from "./pair-unlink";
 import { reconcilePairFiles } from "./pair-verification";
 import { type Publication, syncDirectory } from "./storage";
 

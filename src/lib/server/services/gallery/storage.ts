@@ -44,7 +44,6 @@ import {
 } from "../../db/runtime-installation";
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
-import { closeAfterFailure } from "../media-staging/disk-space";
 import { needsMediaProof } from "../queue/contracts/media-input";
 import { videoInputGuard } from "../queue/contracts/poyo-input";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
@@ -75,7 +74,10 @@ import { galleryEntries } from "./reads/entries";
 import { filename, hash, originalPath, singleAvailable } from "./reads/files";
 import { galleryReads } from "./reads/media";
 import { verifiedSetReader } from "./reads/sets";
+import { syncDirectory } from "./sync-directory";
 import type { verifyImage } from "./verify-image";
+
+export { syncDirectory };
 
 /** A publication either saved the result or lost its claim to Remove, a new key or restart. */
 export type Publication = "saved" | "fenced";
@@ -95,11 +97,6 @@ const scratchName = /^video-[a-f0-9-]{36}\.part$/;
 export function unremovedScratch(name: string, record?: RecordEvent) {
 	console.error(`Unable to remove leftover video scratch ${name}.`);
 	record?.({ type: "app.scratch.unremoved" });
-}
-export async function syncDirectory(path: string) {
-	const handle = await open(path, "r");
-	await handle.sync().catch((error: unknown) => closeAfterFailure(handle, error));
-	await handle.close();
 }
 
 /** Re-authenticate the exact delivery in the same transaction that checks its writer. */

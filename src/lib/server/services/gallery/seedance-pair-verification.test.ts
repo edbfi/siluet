@@ -20,7 +20,7 @@ import type { Transport } from "./download";
 import * as integrity from "./file-integrity";
 import { type DeliveryFixture, now, openDelivery } from "./original-delivery.fixture";
 import { deliveryRevision, originalStorage } from "./original-storage";
-import { pairUnlinker } from "./pair-retirement";
+import { pairUnlinker } from "./pair-unlink";
 import { inspectPairFile, seedancePairVerification } from "./pair-verification";
 import { captured, frame, shortClip } from "./pair-verification.fixture";
 import { clip, damaged, pendingReplacement, setup } from "./seedance-pair-verification.fixture";

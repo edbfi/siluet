@@ -136,10 +136,10 @@ export async function stagingWriters(
 			)
 				continue;
 			if (!work) {
-				const { pendingRemoval } = await import("./pair-removal-receipt");
+				const { pendingRemoval, pendingSeedanceRemoval } = await import("./pair-removal-receipt");
 				const intent =
 					(await pendingRemoval(db, job_id)) ??
-					(planningExport ? await pendingRemoval(db, job_id, "seedance") : undefined);
+					(planningExport ? await pendingSeedanceRemoval(db, job_id) : undefined);
 				if (
 					intent?.charges.some(
 						(c) => c.position === media_position && c.token === attempt && c.kind !== "transfer",

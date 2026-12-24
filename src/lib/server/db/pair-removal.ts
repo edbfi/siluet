@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { pairUnlinker } from "../services/gallery/pair-unlink";
 import { isSharedOriginal } from "../services/queue/review-signature";
 import type { Installation, InstallationTransaction, StudioDatabase } from "./installation";
 import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
@@ -10,8 +11,10 @@ import {
 	pendingReceipt,
 	pendingRemoval,
 	type RemovalProfile,
+	removalProof,
 } from "./pair-removal-receipt";
 import { type PairFile, pairFile } from "./pair-verification";
+import { isRuntimeInstallation, runtimeEntry } from "./runtime-installation";
 import { pairRemovalPresent } from "./set-retry";
 
 const pendingIds = sql`SELECT id FROM image_job WHERE save_hold='removed' AND ${pairRemovalPresent}`;
@@ -19,8 +22,9 @@ const pendingIds = sql`SELECT id FROM image_job WHERE save_hold='removed' AND ${
 export function pairRemoval(
 	installation: Installation,
 	enabled: () => boolean,
-	profile: RemovalProfile = "happywan",
+	profile: "happywan" | "seedance" = "happywan",
 ) {
+	if (profile !== "happywan" && profile !== "seedance") throw Error("Invalid removal profile");
 	const seedance = profile === "seedance";
 	const write = <T>(fn: (tx: InstallationTransaction) => Promise<T>) =>
 		installation.use((db) => db.transaction(fn, { behavior: "immediate" }));
@@ -60,7 +64,7 @@ function removalWrites(
 	write: Write,
 	service?: ServiceAttempt,
 ) {
-	const seedance = profile === "seedance";
+	const seedance = profile !== "happywan";
 	const read = seedance ? seedanceCompletionWork : firstPairWork;
 	function check(value: unknown) {
 		if (!value || !enabled()) throw Error("Pair removal did not commit");
@@ -120,10 +124,9 @@ function removalWrites(
 				}
 				// Jobs can remove an unchecked original. Gallery requires a verified selection.
 				if (galleryFile && !selected) return;
-				const issued = await issueRemoval(tx, job, members, profile);
+				const issued = await issueRemoval(tx, job, members, profile, { position, revision });
 				if (!issued || !enabled()) return;
 				const { intent, raw } = issued;
-				if (service && intent.charges.some((charge) => charge.kind === "transfer")) return;
 				check(
 					await tx.get(
 						sql`UPDATE image_job SET save_hold='removed',read_token=NULL,save_outcome=${raw} WHERE id=${id} AND save_hold IS NULL AND save_outcome IS ${job.save_outcome} RETURNING id`,
@@ -172,7 +175,7 @@ function removalWrites(
 				const pending = await pendingReceipt(tx, id, profile);
 				if (!pending || !enabled() || (service && pending.raw !== service.expected))
 					return "quarantined" as const;
-				const { intent, raw, confirm } = pending;
+				const { intent, raw } = pending;
 				if (intent.charges.some((c) => c.kind === "transfer" && !stopped(c)))
 					return "waiting" as const;
 				check(true);
@@ -190,7 +193,7 @@ function removalWrites(
 							sql`DELETE FROM gallery_staging WHERE job_id=${id} AND media_position=${position} AND position=${rank} AND attempt=${token} RETURNING position`,
 						),
 					);
-				const proof = confirm();
+				const proof = await removalProof(tx, id, profile, pending);
 				if (service) service.confirmation = proof;
 				check(
 					await tx.get(
@@ -204,8 +207,7 @@ function removalWrites(
 	};
 }
 
-// A later simulated removal can issue identical bytes. Resolve a lost commit reply
-// in a new transaction before another caller can use this connection.
+// Resolve a lost commit reply before another caller can use this connection.
 async function reconcileFence(db: StudioDatabase, id: string, proposal: Proposal) {
 	return db.transaction(async (tx) => {
 		const row = await tx.get<{ save_hold: string | null; save_outcome: string | null }>(
@@ -222,66 +224,85 @@ async function reconcileFence(db: StudioDatabase, id: string, proposal: Proposal
 type Steps = ReturnType<typeof removalWrites>;
 
 /** Only the running Seedance fixture can bind a cleanup to its own removal. */
-export function seedanceRemoval(installation: Installation, enabled: () => boolean) {
-	function steps(db: StudioDatabase, attempt: ServiceAttempt) {
+export type FinishRemoval = (
+	live: () => boolean,
+) => Promise<"pending" | "complete" | "quarantined">;
+
+export function seedanceRemoval(installation: Installation) {
+	const entry = isRuntimeInstallation(installation) ? runtimeEntry(installation) : undefined;
+	if (entry) entry.seedanceTrackers = entry.seedanceTrackers ? "multiple" : "single";
+	const unlink = pairUnlinker(installation.directory, "seedance");
+	const active = () => entry?.seedanceTrackers === "single" && !entry.closing.signal.aborted;
+	function steps(db: StudioDatabase, attempt: ServiceAttempt, enabled: () => boolean) {
 		return removalWrites(
 			enabled,
-			"seedance",
+			"seedance-service",
 			(fn) => db.transaction(fn, { behavior: "immediate" }),
 			attempt,
 		);
 	}
-	return {
-		fence(
-			id: string,
-			position: number,
-			revision: string,
-			revoke: () => void,
-			committed: (raw: string) => void,
-			galleryFile?: Parameters<Steps["fence"]>[5],
-		) {
-			return installation.use(async (db) => {
-				const attempt: ServiceAttempt = {};
-				try {
-					const intent = await steps(db, attempt).fence(
-						id,
-						position,
-						revision,
-						"remove-both",
-						revoke,
-						galleryFile,
-					);
-					if (!intent || !attempt.proposed) return "refused" as const;
-				} catch {
-					if (!attempt.proposed) return "refused" as const;
-					const result = await reconcileFence(db, id, attempt.proposed).catch(
-						() => "pending" as const,
-					);
-					if (result !== "committed") return result;
-				}
-				committed(attempt.proposed.raw);
-				return "committed" as const;
-			});
-		},
-		finish(id: string, expected: string, unlinkAndSync: Parameters<Steps["finish"]>[2]) {
-			return installation.use(async (db) => {
+
+	// Only a confirmed fence can construct this operation. Re-reading a receipt
+	// or opening another tracker never grants permission to unlink.
+	function cleanup(id: string, expected: string): FinishRemoval {
+		return (live) =>
+			installation.use(async (db) => {
+				const enabled = () => active() && live();
 				const attempt: ServiceAttempt = { expected };
 				try {
-					return await steps(db, attempt).finish(id, () => false, unlinkAndSync);
+					const result = await steps(db, attempt, enabled).finish(
+						id,
+						() => false,
+						(files) => unlink(files, enabled),
+					);
+					return result === "waiting" ? "quarantined" : result;
 				} catch {
-					// Only this call's completed unlink and sync can produce this proof.
 					if (
 						attempt.confirmation &&
 						(await db
 							.transaction(
-								async (tx) => (await completedRemoval(tx, id, "seedance")) === attempt.confirmation,
+								async (tx) =>
+									(await completedRemoval(tx, id, "seedance-service")) === attempt.confirmation,
 							)
 							.catch(() => false))
 					)
-						return "complete" as const;
-					return "pending" as const;
+						return "complete";
+					return "pending";
 				}
 			});
-		},
+	}
+
+	return function fence(
+		id: string,
+		position: number,
+		revision: string,
+		live: () => boolean,
+		revoke: () => void,
+		committed: (finish: FinishRemoval) => void,
+		galleryFile?: Parameters<Steps["fence"]>[5],
+	) {
+		const enabled = () => active() && live();
+		return installation.use(async (db) => {
+			const attempt: ServiceAttempt = {};
+			try {
+				const intent = await steps(db, attempt, enabled).fence(
+					id,
+					position,
+					revision,
+					"remove-both",
+					revoke,
+					galleryFile,
+				);
+				if (!intent || !attempt.proposed) return "refused" as const;
+			} catch {
+				if (!attempt.proposed) return "refused" as const;
+				const result = await reconcileFence(db, id, attempt.proposed).catch(
+					() => "pending" as const,
+				);
+				if (result !== "committed") return result;
+			}
+			committed(cleanup(id, attempt.proposed.raw));
+			return "committed" as const;
+		});
 	};
 }

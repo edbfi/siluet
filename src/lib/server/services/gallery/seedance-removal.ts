@@ -1,10 +1,9 @@
 import type { Installation } from "../../db/installation";
-import { seedanceRemoval } from "../../db/pair-removal";
+import { type FinishRemoval, seedanceRemoval } from "../../db/pair-removal";
 import { isRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { currentPairFile } from "./pair-detail";
-import { pairUnlinker } from "./pair-retirement";
 
-type Selection = { position: number; revision: string; raw: string };
+type Selection = { position: number; revision: string; finish: FinishRemoval };
 
 /** Direct fixture only. Storage-only fences and reopened installations own no files here. */
 export function seedanceJointRemoval(
@@ -14,11 +13,10 @@ export function seedanceJointRemoval(
 	capturing: (id: string) => boolean,
 ) {
 	const entry = isRuntimeInstallation(installation) ? runtimeEntry(installation) : undefined;
-	if (entry) entry.seedanceTrackers = entry.seedanceTrackers ? "multiple" : "single";
+	const fence = seedanceRemoval(installation);
 	const pending = new Map<string, Selection>();
 	const clear = () => pending.clear();
 	entry?.closing.signal.addEventListener("abort", clear, { once: true });
-	const unlink = pairUnlinker(installation.directory, "seedance");
 
 	function remove(gallery: boolean) {
 		return async (
@@ -36,19 +34,19 @@ export function seedanceJointRemoval(
 				!capturing(id);
 			if (!entry || !(signal instanceof AbortSignal) || !live() || entry.pairRemovals.has(id))
 				return "refused";
-			const records = seedanceRemoval(installation, live);
 			entry.pairRemovals.add(id);
 			try {
 				if (mode === "remove-both") {
-					const result = await records.fence(
+					const result = await fence(
 						id,
 						position,
 						revision,
+						live,
 						() => {
 							for (const reader of [...(entry.pairReaders.get(id) ?? [])]) reader.abort();
 						},
-						(raw) => {
-							pending.set(id, { position, revision, raw });
+						(finish) => {
+							pending.set(id, { position, revision, finish });
 							discard(id);
 						},
 						gallery ? (file) => currentPairFile(installation, file) : undefined,
@@ -60,7 +58,7 @@ export function seedanceJointRemoval(
 				if (!selection || selection.position !== position || selection.revision !== revision)
 					return mode === "remove-both" ? "pending" : "refused";
 				if (!live()) return "pending";
-				const result = await records.finish(id, selection.raw, (files) => unlink(files, live));
+				const result = await selection.finish(() => pending.get(id) === selection && live());
 				if (result === "complete") {
 					pending.delete(id);
 					return "complete";

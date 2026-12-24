@@ -11,11 +11,11 @@ import {
 } from "../services/queue/contracts/seedance-pair-claim";
 import { historicalFastPair, models } from "../services/queue/seedance-pair.fixture";
 import { deliveryRevision } from "./delivery-revision";
-import { discardSeedanceCapture } from "./gallery-original";
+import { discardSeedanceCapture, originalName } from "./gallery-original";
 import { stagingWriters } from "./gallery-staging";
 import { deliveryIdentity } from "./job-delivery";
 import { pairRemoval } from "./pair-removal";
-import { completedRemoval, removalReservations } from "./pair-removal-receipt";
+import { completedRemoval, pendingReceipt, removalReservations } from "./pair-removal-receipt";
 import { providerStore } from "./provider-store";
 import { reviewSignerIn } from "./review-signature";
 import { bytes } from "./seedance-pair-staging.fixture";
@@ -221,4 +221,129 @@ test("a lost publication reply keeps the committed frame after simulated joint r
 	const unlink = mock(async () => {});
 	await discardSeedanceCapture(f.db, "another-job", "a".repeat(32), unlink);
 	expect(unlink).toHaveBeenCalledTimes(1);
+});
+
+test.each(models)("%s a simulated unlink cannot release a service removal", async (model) => {
+	await using f = await openDelivery();
+	const { h, slot, prior, row, writer, charged, finish } = await pendingReplacement(
+		f,
+		undefined,
+		model,
+	);
+	if (model === models[1]) await finish(slot.position);
+	const id = h.row.id;
+	const signal = new AbortController().signal;
+	const remove = (mode: "remove-both" | "retry") =>
+		h.tracker.removePair(id, slot.position, prior.revision, mode, signal);
+	{
+		using _busy = spyOn(fs, "rm").mockRejectedValueOnce(Error("busy"));
+		expect(await remove("remove-both")).toBe("pending");
+	}
+	const simulation = pairRemoval(f.db, () => true, "seedance");
+	const unlink = mock(async () => {});
+	expect(await simulation.finish(id, () => true, unlink)).toBe("quarantined");
+	expect(unlink).not.toHaveBeenCalled();
+	expect(await simulation.hasPending()).toBeFalse();
+	expect(await simulation.pending()).toBeEmpty();
+	expect(
+		await simulation.fence(id, slot.position, prior.revision, "retry", () => {}),
+	).toBeUndefined();
+	expect(() => pairRemoval(f.db, () => true, "seedance-service" as "seedance")).toThrow(
+		"Invalid removal profile",
+	);
+	const pending = () => f.db.use((db) => pendingReceipt(db, id, "seedance-service"));
+	const receipt = await pending();
+	if (!receipt) throw Error("Missing service receipt");
+	expect(receipt).not.toHaveProperty("confirm");
+	expect(receipt.intent.files).toHaveLength(3);
+	const files = async (present: boolean) => {
+		for (const { revision } of receipt.intent.files)
+			expect(await Bun.file(`${f.db.directory}/${originalName(revision)}`).exists()).toBe(present);
+	};
+	await files(true);
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	expect(await f.db.use((db) => stagingWriters(db))).toBeEmpty();
+	expect(await f.db.use((db) => stagingWriters(db, "recovery"))).toEqual([
+		{ attempt: writer.token, bytes },
+	]);
+	expect(await f.db.use(removalReservations)).toBeUndefined();
+	const discard = mock(async () => {});
+	await discardSeedanceCapture(f.db, "another-job", "a".repeat(32), discard);
+	expect(discard).toHaveBeenCalledTimes(1);
+	expect(await remove("retry")).toBe("complete");
+	await files(false);
+	expect(await charged()).toBeUndefined();
+	expect(await f.db.use((db) => completedRemoval(db, id, "seedance"))).toBeUndefined();
+	expect(await f.db.use(removalReservations)).toBeUndefined();
+	await discardSeedanceCapture(f.db, id, row.revision, discard);
+	expect(discard).toHaveBeenCalledTimes(1);
+	await discardSeedanceCapture(f.db, "another-job", "a".repeat(32), discard);
+	expect(discard).toHaveBeenCalledTimes(2);
+});
+
+test("service removal validates the selection, charges and receipt seal on every read", async () => {
+	await using f = await openDelivery();
+	const { h, prior, slot, row, charged } = await pendingReplacement(f);
+	const { id, expires_at } = h.row;
+	const remove = (mode: "remove-both" | "retry") =>
+		h.tracker.removePair(id, slot.position, prior.revision, mode, new AbortController().signal);
+	{
+		using _busy = spyOn(fs, "rm").mockRejectedValueOnce(Error("busy"));
+		expect(await remove("remove-both")).toBe("pending");
+	}
+	const pending = () => f.db.use((db) => pendingReceipt(db, id, "seedance-service"));
+	const valid = await pending();
+	if (!valid) throw Error("Missing service receipt");
+	const { pairRemoval: body, seal } = JSON.parse(valid.raw);
+	const sign = await f.db.use(reviewSignerIn);
+	const identity = deliveryIdentity(h.row);
+	const expiry = { type: "integer", value: String(expires_at) };
+	const store = (raw: string) =>
+		f.db.use((db) => db.run(sql`UPDATE image_job SET save_outcome=${raw} WHERE id=${id}`));
+	const signed = (pairRemoval: unknown, purpose = "seedance-service-removal-v1") =>
+		JSON.stringify({ pairRemoval, seal: sign(purpose, identity, expiry, pairRemoval) });
+	expect(signed(body)).toBe(valid.raw);
+	const [charge] = body.charges;
+	for (const raw of [
+		signed(body, "pair-removal-v1"),
+		signed({ ...body, removalId: "invalid" }),
+		signed({ ...body, files: [...body.files].reverse() }),
+		signed({ ...body, selected: { position: slot.position, revision: row.revision } }),
+		signed({ ...body, charges: [{ ...charge, kind: "transfer" }] }),
+		signed({ ...body, charges: [{ ...charge, generation: 2 }] }),
+		signed({ ...body, extra: true }),
+	]) {
+		await store(raw);
+		expect(await pending()).toBeUndefined();
+		expect(await f.db.use((db) => stagingWriters(db))).toHaveLength(1);
+	}
+	// Even a valid receipt for the same files is not this tracker's operation.
+	await store(signed({ ...body, removalId: crypto.randomUUID() }));
+	expect(await pending()).toBeDefined();
+	expect(await remove("retry")).toBe("refused");
+	expect(await charged()).toBeDefined();
+	expect(await Bun.file(prior.path).exists()).toBeTrue();
+	await store(valid.raw);
+	expect(await remove("retry")).toBe("complete");
+	const proof = () => f.db.use((db) => completedRemoval(db, id, "seedance-service"));
+	const confirmed = await proof();
+	if (!confirmed) throw Error("Missing confirmation");
+	const confirm = (receiptSeal: string) =>
+		JSON.stringify({
+			pairRemoved: 3,
+			receiptSeal,
+			seal: sign(
+				"seedance-service-removed-v1",
+				identity,
+				expiry,
+				"removed",
+				body.members,
+				receiptSeal,
+			),
+		});
+	expect(confirm(seal)).toBe(confirmed);
+	await store(confirmed.replace(seal, "0".repeat(64)));
+	expect(await proof()).toBeUndefined();
+	await store(confirm("bad"));
+	expect(await proof()).toBeUndefined();
 });

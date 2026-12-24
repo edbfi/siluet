@@ -5,7 +5,7 @@ import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim"
 import { capture } from "../services/queue/contracts/original-delivery";
 import { validSeedancePairAgreement } from "../services/queue/contracts/seedance-pair-claim";
 import { standaloneSharedJob } from "../services/queue/contracts/shared-video-claim";
-import { sameContract } from "../services/queue/review-signature";
+import { reviewIdV4, sameContract } from "../services/queue/review-signature";
 import { deliveryRevision } from "./delivery-revision";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
@@ -16,7 +16,7 @@ import { initialPairSql, isolatedPair, isolatedPairSql } from "./pair-isolation"
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, pairRemovalState } from "./set-retry";
 
-export type RemovalProfile = "happywan" | "seedance";
+export type RemovalProfile = "happywan" | "seedance" | "seedance-service";
 export type DiscardMode = "ordinary" | { seedanceJob: string; revision: string };
 type Reader = Pick<InstallationTransaction, "all" | "get">;
 const limit = 4096;
@@ -32,10 +32,14 @@ export async function removalReservations(db: Reader, mode: DiscardMode = "ordin
 		const discard = mode !== "ordinary";
 		const intent =
 			(await pendingRemoval(db, id)) ??
-			(discard ? await pendingRemoval(db, id, "seedance") : undefined);
+			(discard ? await pendingSeedanceRemoval(db, id) : undefined);
 		if (!intent) {
 			if (await completedRemoval(db, id)) continue;
-			if (discard && (await completedRemoval(db, id, "seedance"))) {
+			if (
+				discard &&
+				((await completedRemoval(db, id, "seedance")) ||
+					(await completedRemoval(db, id, "seedance-service")))
+			) {
 				// A confirmation has no filenames. If publication committed but its
 				// reply was lost, this writer's file may have belonged to that pair.
 				if (mode.seedanceJob === id) keep.add(mode.revision);
@@ -49,6 +53,7 @@ export async function removalReservations(db: Reader, mode: DiscardMode = "ordin
 }
 
 type Position = 1 | 2;
+type Selection = { position: Position; revision: string };
 type File = {
 	position: Position;
 	generation: number;
@@ -72,7 +77,7 @@ function terminalDetails(retryUntil: number, cause: unknown) {
 function terminal(
 	{ position, hold, outcome, tries, details, reason, cutoff, generation, cause }: PairMember,
 	end: number,
-	advanced: boolean,
+	includeGeneration: boolean,
 ) {
 	const prior = details && JSON.parse(details);
 	const deadline = prior?.retryUntil;
@@ -88,11 +93,11 @@ function terminal(
 		outcome,
 		tries,
 		details: terminalDetails(retryUntil, reason ?? prior?.reason),
-		...(advanced && { generation, cause }),
+		...(includeGeneration && { generation, cause }),
 	};
 }
 type Terminal = ReturnType<typeof terminal>;
-function removalIntent(members: PairMember[], end: number, advanced: boolean) {
+function removalIntent(members: PairMember[], end: number, includeGeneration: boolean) {
 	const files: File[] = [];
 	const charges: Charge[] = [];
 	for (const m of members) {
@@ -142,9 +147,10 @@ function removalIntent(members: PairMember[], end: number, advanced: boolean) {
 				kind: candidate ? "candidate" : retirement ? "retirement" : "transfer",
 			});
 	}
-	return { members: members.map((m) => terminal(m, end, advanced)), files, charges };
+	return { members: members.map((m) => terminal(m, end, includeGeneration)), files, charges };
 }
 type Intent = ReturnType<typeof removalIntent>;
+type ServiceIntent = Intent & { removalId: string; selected: Selection };
 type Generation = Pick<PairMember, "generation" | "cause">;
 async function evidence(db: Reader, job: ImageJob, rows: Generation[], profile: RemovalProfile) {
 	if (!rows.every(({ generation, cause }) => validPairGeneration(generation, cause))) return;
@@ -164,9 +170,9 @@ async function evidence(db: Reader, job: ImageJob, rows: Generation[], profile: 
 		END AS value FROM image_job WHERE id=${job.id}`);
 	const sign = await availableReviewSignerIn(db);
 	if (!expiry || !sign || !job.task_id) return;
-	if (profile === "seedance") {
-		// A v1 proof omits generation and cause. Require the original completion
-		// rows even when authenticating a confirmation after a restart.
+	const service = profile === "seedance-service";
+	if (service || profile === "seedance") {
+		// Both Seedance paths require original completions, even after restart.
 		if (
 			rows.length !== 2 ||
 			advanced ||
@@ -179,14 +185,38 @@ async function evidence(db: Reader, job: ImageJob, rows: Generation[], profile: 
 	const identity = deliveryIdentity(job);
 	return {
 		end,
-		advanced,
+		includeGeneration: advanced || service,
 		receipt: (pairRemoval: Intent) =>
 			JSON.stringify({
 				pairRemoval,
-				seal: sign(advanced ? "pair-removal-v2" : "pair-removal-v1", identity, expiry, pairRemoval),
+				seal: sign(
+					service
+						? "seedance-service-removal-v1"
+						: advanced
+							? "pair-removal-v2"
+							: "pair-removal-v1",
+					identity,
+					expiry,
+					pairRemoval,
+				),
 			}),
-		proof: (members: Terminal[], nextEnd = end) =>
-			JSON.stringify({
+		proof: (members: Terminal[], nextEnd = end, receiptSeal?: string) => {
+			if (service) {
+				if (typeof receiptSeal !== "string" || !/^[a-f0-9]{64}$/.test(receiptSeal)) return;
+				return JSON.stringify({
+					pairRemoved: 3,
+					receiptSeal,
+					seal: sign(
+						"seedance-service-removed-v1",
+						identity,
+						expiry,
+						"removed",
+						members,
+						receiptSeal,
+					),
+				});
+			}
+			return JSON.stringify({
 				pairRemoved: advanced ? 2 : 1,
 				seal: sign(
 					advanced ? "pair-removed-v2" : "pair-removed-v1",
@@ -195,7 +225,8 @@ async function evidence(db: Reader, job: ImageJob, rows: Generation[], profile: 
 					"removed",
 					members,
 				),
-			}),
+			});
+		},
 	};
 }
 
@@ -203,11 +234,17 @@ export async function issueRemoval(
 	db: Reader,
 	job: ImageJob,
 	members: PairMember[],
-	profile: RemovalProfile = "happywan",
+	profile: RemovalProfile,
+	selected: Selection,
 ) {
 	const context = await evidence(db, job, members, profile);
 	if (!context) return;
-	const intent = removalIntent(members, context.end, context.advanced);
+	const base = removalIntent(members, context.end, context.includeGeneration);
+	const intent =
+		profile === "seedance-service"
+			? serviceIntent({ ...base, removalId: crypto.randomUUID(), selected }, base.members)
+			: base;
+	if (!intent) return;
 	const raw = context.receipt(intent);
 	if (Buffer.byteLength(raw) > limit) return;
 	return { intent, raw };
@@ -252,8 +289,10 @@ async function terminalPair(db: Reader, id: string, profile: RemovalProfile) {
 	if (rows.length !== 2 || rows[0].position !== 2 || rows[1].position !== 1) return;
 	const context = await evidence(db, job, rows, profile);
 	if (!context) return;
-	// Keep the original confirmation byte-identical for two completion members.
-	const members = context.advanced ? rows : rows.map(({ generation, cause, ...member }) => member);
+	// Only legacy v1 records omit generation and cause.
+	const members = context.includeGeneration
+		? rows
+		: rows.map(({ generation, cause, ...member }) => member);
 	const history = [];
 	for (const row of rows) {
 		const { details } = row;
@@ -275,14 +314,33 @@ async function terminalPair(db: Reader, id: string, profile: RemovalProfile) {
 	return { job, raw, context, members, history };
 }
 
-// The proof authenticates the final rows only. It carries no filenames.
+function hasReservations(db: Reader, id: string) {
+	return db.get(sql`SELECT 1 FROM gallery_original_removal WHERE job_id=${id}
+ UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${id} LIMIT 1`);
+}
+
+function matchesProof(
+	raw: string,
+	context: NonNullable<Awaited<ReturnType<typeof evidence>>>,
+	members: Terminal[],
+	profile: RemovalProfile,
+) {
+	try {
+		const receiptSeal = profile === "seedance-service" ? JSON.parse(raw).receiptSeal : undefined;
+		const proof = context.proof(members, undefined, receiptSeal);
+		return proof !== undefined && sameContract(raw, proof);
+	} catch {
+		return false;
+	}
+}
+
+// No proof carries filenames. Service proofs also bind the specific receipt.
 async function verifiedRemoval(db: Reader, id: string, profile: RemovalProfile = "happywan") {
 	const pair = await terminalPair(db, id, profile);
 	if (
 		!pair ||
-		!sameContract(pair.raw, pair.context.proof(pair.members)) ||
-		(await db.get(sql`SELECT 1 FROM gallery_original_removal WHERE job_id=${id}
-		UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${id} LIMIT 1`))
+		!matchesProof(pair.raw, pair.context, pair.members, profile) ||
+		(await hasReservations(db, id))
 	)
 		return;
 	const { job, raw, context, members, history } = pair;
@@ -338,6 +396,7 @@ export async function narrowCompletedRemoval(
 		{ ...members[1], details: terminalDetails(Math.min(end, videoUntil), video.reason) },
 	];
 	const proof = context.proof(next, end);
+	if (!proof) throw Error("Missing removal proof");
 	for (const [i, member] of next.entries()) {
 		if (member.details === members[i].details) continue;
 		if (
@@ -365,8 +424,84 @@ export async function narrowCompletedRemoval(
 	return changed;
 }
 
+// Only accounting and writer rollback may recognize both kinds of Seedance receipt.
+export async function pendingSeedanceRemoval(db: Reader, id: string) {
+	return (await pendingRemoval(db, id, "seedance")) ?? pendingRemoval(db, id, "seedance-service");
+}
+
 export async function pendingRemoval(db: Reader, id: string, profile: RemovalProfile = "happywan") {
 	return (await pendingReceipt(db, id, profile))?.intent;
+}
+
+// Reconstruct the signed fields in issuance order. A transfer belongs only to
+// the storage simulation and can never be released by a running tracker.
+function serviceIntent(intent: ServiceIntent, members: Terminal[]): ServiceIntent | undefined {
+	const { removalId, selected, files, charges } = intent;
+	if (
+		typeof removalId !== "string" ||
+		!reviewIdV4.test(removalId) ||
+		!Array.isArray(files) ||
+		files.length < 1 ||
+		files.length > 4 ||
+		!Array.isArray(charges) ||
+		charges.length > 2 ||
+		!files.some(
+			(f) =>
+				f.role === "primary" &&
+				f.available === 1 &&
+				f.position === selected.position &&
+				f.revision === selected.revision,
+		)
+	)
+		return;
+	// The issuer visits the frame before the video. Each primary can have
+	// one extra revision immediately after it. Charges follow that order.
+	let index = 0;
+	for (const [i, file] of files.entries()) {
+		if (file.generation !== 1 || (file.position !== 1 && file.position !== 2)) return;
+		const prior = files[i - 1];
+		if (file.role === "primary") {
+			if (prior && prior.position <= file.position) return;
+			if (file.available !== 0 && file.available !== 1) return;
+			continue;
+		}
+		if (prior?.role !== "primary" || prior.position !== file.position) return;
+		const charge = charges[index++];
+		if (charge?.generation !== 1 || charge.position !== file.position) return;
+		if (file.role === "candidate") {
+			if (file.available !== 1 || charge.kind !== "candidate" || charge.token !== file.attempt)
+				return;
+		} else if (
+			file.role !== "displaced" ||
+			file.available !== null ||
+			charge.kind !== "retirement" ||
+			// A promoted candidate's charge belongs to the new primary.
+			(charge.token !== file.attempt && charge.token !== prior.attempt)
+		)
+			return;
+	}
+	if (index !== charges.length) return;
+	return {
+		members,
+		files: files.map(({ position, generation, role, revision, attempt, digest, available }) => ({
+			position,
+			generation,
+			role,
+			revision,
+			attempt,
+			digest,
+			available,
+		})),
+		charges: charges.map(({ position, generation, rank, token, kind }) => ({
+			position,
+			generation,
+			rank,
+			token,
+			kind,
+		})),
+		removalId,
+		selected: { position: selected.position, revision: selected.revision },
+	};
 }
 
 // Only the issuer constructs the body. Compare the complete canonical envelope
@@ -377,8 +512,10 @@ export async function pendingReceipt(db: Reader, id: string, profile: RemovalPro
 	const { job, raw, context, members } = pair;
 	let intent: Intent;
 	try {
-		intent = JSON.parse(raw).pairRemoval;
-		if (!intent || !sameContract(raw, context.receipt(intent))) return;
+		const stored = JSON.parse(raw).pairRemoval;
+		const body = profile === "seedance-service" ? serviceIntent(stored, members) : stored;
+		if (!body || !sameContract(raw, context.receipt(body))) return;
+		intent = body;
 	} catch {
 		return;
 	}
@@ -426,7 +563,27 @@ export async function pendingReceipt(db: Reader, id: string, profile: RemovalPro
 		)
 			return;
 	}
-	// Only seal the authenticated state after sync, never a new snapshot
-	// that might have changed while releasing the charges.
-	return { intent, raw, confirm: () => context.proof(members) };
+	return { intent, raw };
+}
+
+// Recheck the exact receipt and terminal rows after unlink and sync. Read-only
+// receipt lookups never return a callable signer.
+export async function removalProof(
+	tx: InstallationTransaction,
+	id: string,
+	profile: RemovalProfile,
+	pending: { raw: string; intent: Intent },
+) {
+	const pair = await terminalPair(tx, id, profile);
+	if (
+		!pair ||
+		pair.raw !== pending.raw ||
+		!isDeepStrictEqual(pair.members, pending.intent.members) ||
+		!sameContract(pair.raw, pair.context.receipt(pending.intent)) ||
+		(await hasReservations(tx, id))
+	)
+		throw Error("Pair removal changed");
+	const proof = pair.context.proof(pair.members, undefined, JSON.parse(pair.raw).seal);
+	if (!proof) throw Error("Missing removal proof");
+	return proof;
 }
