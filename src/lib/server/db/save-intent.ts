@@ -32,7 +32,7 @@ import {
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { linksClosed } from "./job-result-links";
-import { pairSettlement } from "./pair-settlement";
+import { pairSettlement, seedanceSettlement } from "./pair-settlement";
 import { type CanSchedule, pairStaging, type SeedanceReady, seedanceStaging } from "./pair-staging";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
@@ -224,12 +224,15 @@ export function seedancePairWriters(
 	enabled: () => boolean,
 	ready: SeedanceReady,
 ) {
-	return seedanceStaging(
-		installation,
-		enabled,
-		stagingEligibility(installation).earlierOrdinary,
-		ready,
-	);
+	return {
+		...seedanceSettlement(installation, enabled),
+		...seedanceStaging(
+			installation,
+			enabled,
+			stagingEligibility(installation).earlierOrdinary,
+			ready,
+		),
+	};
 }
 
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */

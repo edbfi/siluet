@@ -231,7 +231,7 @@ export function pairStaging(
 	return staging("happywan", installation, enabled, earlierOrdinary);
 }
 
-// Direct first-completion fixtures have no worker, recovery or settlement API.
+// Direct first-completion fixtures have no worker or recovery API.
 export function seedanceStaging(
 	installation: Installation,
 	enabled: () => boolean,

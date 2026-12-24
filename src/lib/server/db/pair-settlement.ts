@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { firstPairWork, scheduledRetirement } from "./pair-completion";
+import { firstPairWork, scheduledRetirement, seedanceCompletionWork } from "./pair-completion";
 import { narrowPairIntent } from "./pair-intent";
 import type { PairWriter } from "./pair-staging";
 import { isRuntimeInstallation, runtimeEntry } from "./runtime-installation";
@@ -24,6 +24,7 @@ type Settlement =
 // A failed transfer and a crash consume the same D9 try. A deadline
 // sweep only retires waiters. It never takes a live writer's charge.
 async function settle(
+	readWork: typeof firstPairWork,
 	tx: InstallationTransaction,
 	id: string,
 	now: number,
@@ -32,7 +33,7 @@ async function settle(
 	// Cancellation and disk holds need no new deadline. The clock can predate the claim.
 	const stop = typeof action !== "string" && action.reason === "close";
 	const disk = typeof action !== "string" && action.reason === "disk";
-	const work = await firstPairWork(tx, id, stop || disk ? Number.MAX_SAFE_INTEGER : now, "settle");
+	const work = await readWork(tx, id, stop || disk ? Number.MAX_SAFE_INTEGER : now, "settle");
 	if (!work) return [];
 	const { job, members } = work;
 	const end = resultExpiresAt(job);
@@ -150,6 +151,24 @@ async function release(
 }
 
 export function pairSettlement(installation: Installation, enabled: (() => boolean) | undefined) {
+	return settlement(firstPairWork, installation, enabled);
+}
+
+// The offline trial can settle a known writer without scanning for work or recovering jobs.
+export function seedanceSettlement(installation: Installation, enabled: () => boolean) {
+	const { expirePairStaged, settlePairStaged, reconcilePairCleanup } = settlement(
+		seedanceCompletionWork,
+		installation,
+		enabled,
+	);
+	return { expirePairStaged, settlePairStaged, reconcilePairCleanup };
+}
+
+function settlement(
+	readWork: typeof firstPairWork,
+	installation: Installation,
+	enabled: (() => boolean) | undefined,
+) {
 	// Withdrawal stops new work, but an issued writer still owns its exact cleanup charge.
 	async function write<T>(change: (tx: InstallationTransaction) => Promise<T>, cleanup = false) {
 		if (!enabled || (!cleanup && !enabled())) return;
@@ -171,7 +190,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 	}
 	return {
 		async expirePairStaged(id: string, now: number) {
-			return (await write((tx) => settle(tx, id, now, "expired")))?.length ?? 0;
+			return (await write((tx) => settle(readWork, tx, id, now, "expired")))?.length ?? 0;
 		},
 		// Commit the outcome even if file cleanup still owns the staging charge.
 		async settlePairStaged(
@@ -197,7 +216,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 			// Validate the pair and start backoff at the same transaction time.
 			const results = await write(
 				(tx) =>
-					settle(tx, identity.id, clock(), {
+					settle(readWork, tx, identity.id, clock(), {
 						identity,
 						generation,
 						cause,
@@ -215,6 +234,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 			);
 			return results?.[0] ?? { kind: "fenced" };
 		},
+		// Only HappyWan scans cleanup charges and recovers crashed writers.
 		async pairCleanupCharges() {
 			if (!enabled?.()) return [];
 			return installation.use((db) =>
@@ -262,7 +282,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 			const identity = deliveryIdentity(job);
 			return (
 				(await write(async (tx) => {
-					const work = await firstPairWork(tx, identity.id, Number.MAX_SAFE_INTEGER, "settle");
+					const work = await readWork(tx, identity.id, Number.MAX_SAFE_INTEGER, "settle");
 					if (!token || !work || !isDeepStrictEqual(identity, deliveryIdentity(work.job)))
 						return false;
 					const member = work.members.find(
@@ -313,7 +333,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 					);
 					let count = 0;
 					for (const { job_id } of jobs)
-						count += (await settle(tx, job_id, now, "interrupted")).length;
+						count += (await settle(firstPairWork, tx, job_id, now, "interrupted")).length;
 					return count;
 				})) ?? 0
 			);
