@@ -17,7 +17,7 @@ export class TemporaryProviderKeyError extends ProviderKeyPolicyError {
 	override message = "Provider key temporarily unavailable.";
 }
 
-export type KeyRead = "seedance-replacement";
+export type KeyRead = "pair-replacement";
 const temporaryCodes = new Set(["EIO", "EINTR", "ENOMEM", "EMFILE", "ENFILE"]);
 
 function code(error: unknown) {
@@ -27,7 +27,7 @@ function code(error: unknown) {
 }
 
 function keyError(error: unknown, read?: KeyRead) {
-	return read === "seedance-replacement" && temporaryCodes.has(code(error))
+	return read === "pair-replacement" && temporaryCodes.has(code(error))
 		? new TemporaryProviderKeyError()
 		: new ProviderKeyPolicyError();
 }

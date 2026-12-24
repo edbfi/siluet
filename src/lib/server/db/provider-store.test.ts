@@ -26,7 +26,7 @@ import {
 	readProviderKey,
 	TemporaryProviderKeyError,
 } from "./provider-key";
-import { providerStore, readableSeedanceReplacement } from "./provider-store";
+import { pairReplacementReader, providerStore } from "./provider-store";
 
 let directory: string;
 let installation: Installation;
@@ -230,18 +230,18 @@ test("an unsafe key at startup requires repair without closing", async () => {
 	await expect(saveCurrent(store, "poyo", poyoKey, 789, false)).rejects.toThrow();
 });
 
-test("Seedance key inspection distinguishes temporary failures from nonblocking refusal", async () => {
+test("Pair key inspection distinguishes temporary failures from nonblocking refusal", async () => {
 	using inspect = spyOn(fs, "lstat");
 	for (const code of ["EIO", "EINTR", "ENOMEM", "EMFILE", "ENFILE", "EAGAIN"]) {
 		inspect.mockRejectedValueOnce(Object.assign(Error(), { code }));
-		await expect(readProviderKey(directory, "seedance-replacement")).rejects.toHaveProperty(
+		await expect(readProviderKey(directory, "pair-replacement")).rejects.toHaveProperty(
 			"constructor",
 			code === "EAGAIN" ? ProviderKeyPolicyError : TemporaryProviderKeyError,
 		);
 	}
 });
 
-test("Seedance key refusal takes precedence over a temporary close failure", async () => {
+test("Pair key refusal takes precedence over a temporary close failure", async () => {
 	await saveCurrent(providerStore(installation), "toapis", toapisKey, 123, false);
 	const file = await open(keyPath(), "r");
 	const close = file.close.bind(file);
@@ -253,7 +253,7 @@ test("Seedance key refusal takes precedence over a temporary close failure", asy
 		throw Object.assign(Error(), { code: "EIO" });
 	};
 	using _open = spyOn(fs, "open").mockResolvedValueOnce(file);
-	await expect(readProviderKey(directory, "seedance-replacement")).rejects.toHaveProperty(
+	await expect(readProviderKey(directory, "pair-replacement")).rejects.toHaveProperty(
 		"constructor",
 		ProviderKeyPolicyError,
 	);
@@ -488,12 +488,15 @@ test("pre-origin ToAPIs survives restart solely for its own jobs", async () => {
 	const store = providerStore(installation);
 	expect(await statusOf(store, "toapis")).toEqual({ id: "toapis", state: "reconnect" });
 	{
+		const readable = pairReplacementReader(installation);
+		const video = {
+			provider: "toapis",
+			revision: 1,
+			model: "happywan",
+			business_id: "video",
+		} as const;
 		using opens = spyOn(fs, "open");
-		expect(
-			await installation.use((db) =>
-				db.transaction((tx) => readableSeedanceReplacement(installation, tx, 1)),
-			),
-		).toBeFalse();
+		expect(await installation.use((db) => db.transaction((tx) => readable(video, tx)))).toBeFalse();
 		expect(opens).not.toHaveBeenCalled();
 	}
 	for (const access of ["seedream", "toapis-image", "toapis-video"] as const) {

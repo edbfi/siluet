@@ -9,6 +9,7 @@ import { originalName, originalRecords } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
 import { stagePairIntent } from "../../db/pair-intent.fixture";
 import { reopenedPairs } from "../../db/pair-recovery";
+import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { capture } from "../queue/contracts/original-delivery";
@@ -195,8 +196,7 @@ function startRetirement(
 	return { worker, requested };
 }
 
-test("Retry on held damage rearms generation two after both timed retirements", async () => {
-	await using f = await openDelivery();
+async function restartWithReplacement(f: DeliveryFixture, response: () => Response) {
 	const truncated = frame.subarray(0, -2);
 	const { h, save, finish } = await captured(f, undefined, truncated);
 	const { controls, id } = h;
@@ -216,9 +216,6 @@ test("Retry on held damage rearms generation two after both timed retirements", 
 		}),
 	);
 	await h.reopen();
-	let transfers = 0;
-	const start = () =>
-		startRetirement(f, h, () => new Response(++transfers < 3 ? truncated : frame)).worker;
 	// Restart with the first replacement captured but still awaiting classification.
 	const tracker = h.jobs.pairWorker;
 	if (!tracker) throw Error("missing tracker");
@@ -228,7 +225,7 @@ test("Retry on held damage rearms generation two after both timed retirements", 
 		controls.enabled = false;
 		return result;
 	});
-	await start().idle();
+	await startRetirement(f, h, response).worker.idle();
 	expect((await charges(f))[1]).toMatchObject({
 		generation: 2,
 		tries: 0,
@@ -239,6 +236,48 @@ test("Retry on held damage rearms generation two after both timed retirements", 
 	expect(await keyNeeded(f.db, controls.expiry - 1, true)).toBe(1);
 	controls.enabled = true;
 	await h.reopen();
+	return { h, prior };
+}
+
+test("a temporary key failure after restart keeps the verified frame for local recheck", async () => {
+	await using f = await openDelivery();
+	const { h } = await restartWithReplacement(f, () => new Response(frame));
+	const { controls } = h;
+	const before = await charges(f);
+	const reads = controls.reads;
+	const open = fs.open;
+	let busy = true;
+	let faults = 0;
+	using _busy = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+		if (busy && path === join(f.db.directory, providerKeyFilename)) {
+			faults++;
+			throw Object.assign(Error(), { code: "EMFILE" });
+		}
+		return open(path, ...args);
+	});
+	const { worker, requested } = startRetirement(f, h);
+	await worker.idle();
+	expect(faults).toBeGreaterThanOrEqual(2);
+	expect(await charges(f)).toEqual(before);
+	expect(await keyNeeded(f.db, controls.expiry - 1, true)).toBe(1);
+	busy = false;
+	controls.time += 30000;
+	worker.recheck();
+	await worker.idle();
+	expect((await charges(f))[1]).toMatchObject({ outcome: "saved", tries: 0, bytes: null });
+	expect(controls.reads).toBe(reads);
+	expect(requested).toBeEmpty();
+	await h.jobs.close();
+});
+
+test("Retry on held damage rearms generation two after both timed retirements", async () => {
+	await using f = await openDelivery();
+	const truncated = frame.subarray(0, -2);
+	let transfers = 0;
+	const response = () => new Response(++transfers < 3 ? truncated : frame);
+	const { h, prior } = await restartWithReplacement(f, response);
+	const { controls } = h;
+	const start = () => startRetirement(f, h, response).worker;
 	const rm = fs.rm;
 	let blocked = true;
 	using _busy = spyOn(fs, "rm").mockImplementation(async (path, options) => {

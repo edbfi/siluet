@@ -9,11 +9,12 @@ import { reopenedPairs } from "../../db/pair-recovery";
 import { pairRemoval } from "../../db/pair-removal";
 import { completedRemoval, pendingRemoval } from "../../db/pair-removal-receipt";
 import { pairRetirements } from "../../db/pair-retirement";
-import { providerKeyFilename } from "../../db/provider-key";
+import { providerKeyFilename, TemporaryProviderKeyError } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { capture } from "../queue/contracts/original-delivery";
+import { fileIdentity } from "./file-integrity";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
@@ -164,7 +165,7 @@ test.each([
 		() => true,
 		() => h.controls.time,
 		createSlots(1),
-		h.jobs.pairWorker?.readable,
+		h.jobs.pairWorker?.readableReplacement,
 	);
 	const [row] = await local.pending();
 	expect(row?.member.candidate?.writing_attempt).toBe(writer.token);
@@ -244,6 +245,56 @@ test.each([
 	await h.jobs.close();
 });
 
+test.each(["restored prior", "lost prior", "post-write recheck"])(
+	"temporary replacement key failure during %s",
+	async (kind) => {
+		await using f = await openDelivery();
+		const { h, prior, claim } = await replacement(f);
+		expect(await h.jobs.capturePair?.(await claim(), transport(frame))).toBe("saved");
+		let checks = 0;
+		const local = pairVerification(
+			f.db,
+			() => true,
+			() => h.controls.time,
+			createSlots(1),
+			async () => {
+				if (++checks === 1 && kind === "post-write recheck") return true;
+				throw new TemporaryProviderKeyError();
+			},
+		);
+		const [row] = await local.pending();
+		const before = await state(f);
+		if (kind === "restored prior") await fs.utimes(prior.path, new Date(1), new Date(1));
+		if (kind === "lost prior") await rm(prior.path);
+		const retired = pairRetirements(f.db, () => true);
+		const finish = local.finish(row, new AbortController().signal);
+		if (kind === "lost prior") {
+			await finish;
+			expect(checks).toBe(1);
+			expect(await state(f)).toMatchObject({
+				outcome: "saved",
+				revision: row.revision,
+				bytes: capture.bytes,
+			});
+			expect((await retired.pending()).map((r) => r.retirement.kind)).toEqual(["promoted"]);
+		} else {
+			await expect(finish).rejects.toBeInstanceOf(TemporaryProviderKeyError);
+			expect(checks).toBe(2);
+			expect(await state(f)).toEqual(before);
+			expect(await retired.pending()).toBeEmpty();
+			const [pending] = await local.pending();
+			if (kind === "restored prior") {
+				expect(pending.member.file_identity).not.toBe(row.member.file_identity);
+				expect(pending.member.file_identity).toBe(
+					fileIdentity(await fs.lstat(prior.path, { bigint: true })),
+				);
+				expect(pending.member.candidate).toEqual(row.member.candidate);
+			} else expect(pending).toEqual(row);
+		}
+		await h.jobs.close();
+	},
+);
+
 test.each([
 	["missing checker", "Missing pair replacement authority check"],
 	["withdrawn key", "Pair availability was not recorded"],
@@ -286,7 +337,7 @@ test.each([true, false])(
 			() => true,
 			() => h.controls.time,
 			createSlots(1),
-			h.jobs.pairWorker?.readable,
+			h.jobs.pairWorker?.readableReplacement,
 		);
 		const open = fs.open;
 		let candidate = "";
@@ -371,7 +422,7 @@ test.each(["candidate", "promoted", "rejected"] as const)(
 			() => true,
 			() => h.controls.time,
 			createSlots(1),
-			h.jobs.pairWorker?.readable,
+			h.jobs.pairWorker?.readableReplacement,
 		);
 		const [row] = await local.pending();
 		if (kind === "rejected") await providerStore(f.db).remove("toapis");

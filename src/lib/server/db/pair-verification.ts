@@ -12,7 +12,7 @@ import {
 	type SeedanceRetry,
 } from "./pair-retry";
 import { TemporaryProviderKeyError } from "./provider-key";
-import { providerStore, readableSeedanceReplacement } from "./provider-store";
+import { pairReplacementReader, providerStore } from "./provider-store";
 
 export class StalePairOriginal extends Error {}
 
@@ -143,13 +143,11 @@ export function seedanceVerificationRecords(
 	source?: PairRetrySource,
 ) {
 	const credentials = providerStore(installation);
-	const readable: Readable = (job, tx) =>
-		readableSeedanceReplacement(installation, tx, job.revision);
 	return originalsFor(
 		seedanceCompletionWork,
 		installation,
 		enabled,
-		readable,
+		pairReplacementReader(installation),
 		source && { ...source, credentials },
 		"classify",
 	);
@@ -280,8 +278,7 @@ function originalsFor(
 						// intact copy can survive without a credential.
 						const canReplace = () =>
 							authorized().catch((error) => {
-								if (classifying && !fallback && error instanceof TemporaryProviderKeyError)
-									return false;
+								if (!fallback && error instanceof TemporaryProviderKeyError) return false;
 								throw error;
 							});
 						const promote =
