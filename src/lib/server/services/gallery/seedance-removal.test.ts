@@ -84,7 +84,7 @@ test.each(models)(
 			await removeGalleryPair(id, sibling.position, sibling.revision, "remove-both", signal),
 		).toBe("pending");
 		expect(h.timers.size).toBe(0);
-		const receipt = await f.db.use((db) => pendingReceipt(db, id, "seedance"));
+		const receipt = await f.db.use((db) => pendingReceipt(db, id, "seedance-service"));
 		expect(receipt?.intent.files).toHaveLength(3);
 		expect(await charged()).toEqual({ bytes, attempt: writer.token });
 		expect((await fs.lstat(partial)).isSymbolicLink()).toBeTrue();
@@ -97,7 +97,7 @@ test.each(models)(
 		expect(await removePair(id, sibling.position, prior.revision, "retry", signal)).toBe("refused");
 		expect(await retry()).toBe("complete");
 		expect(await charged()).toBeUndefined();
-		expect(await f.db.use((db) => completedRemoval(db, id, "seedance"))).toBeTruthy();
+		expect(await f.db.use((db) => completedRemoval(db, id, "seedance-service"))).toBeTruthy();
 		expect(await f.db.use(removalReservations)).toBeUndefined();
 		expect(await fs.readFile(unrelated, "utf8")).toBe("keep");
 		expect(
@@ -116,7 +116,7 @@ test("reopening cannot finish a pending removal even with the exact selection", 
 	expect(
 		await h.tracker.removePair(id, slot.position, prior.revision, "remove-both", stop.signal),
 	).toBe("refused");
-	expect(await f.db.use((db) => pendingReceipt(db, id, "seedance"))).toBeUndefined();
+	expect(await f.db.use((db) => pendingReceipt(db, id, "seedance-service"))).toBeUndefined();
 	expect(h.timers.size).toBe(1);
 	{
 		using _busy = spyOn(fs, "rm").mockRejectedValueOnce(Error("busy"));
@@ -138,7 +138,7 @@ test("reopening cannot finish a pending removal even with the exact selection", 
 	expect(await reopened.removePair(id, slot.position, prior.revision, "retry", signal)).toBe(
 		"refused",
 	);
-	expect(await f.db.use((db) => pendingReceipt(db, id, "seedance"))).toBeDefined();
+	expect(await f.db.use((db) => pendingReceipt(db, id, "seedance-service"))).toBeDefined();
 	expect(await Bun.file(prior.path).exists()).toBeTrue();
 });
 
@@ -278,7 +278,7 @@ test("clearing the tracker after commit leaves cleanup pending without retry aut
 	const remove = (mode: "remove-both" | "retry") =>
 		h.tracker.removePair(id, slot.position, prior.revision, mode, signal);
 	expect(await remove("remove-both")).toBe("pending");
-	expect(await use((db) => pendingReceipt(db, id, "seedance"))).toBeDefined();
+	expect(await use((db) => pendingReceipt(db, id, "seedance-service"))).toBeDefined();
 	expect(await remove("retry")).toBe("refused");
 	expect(await Bun.file(prior.path).exists()).toBeTrue();
 });
