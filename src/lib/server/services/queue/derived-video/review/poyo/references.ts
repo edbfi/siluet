@@ -3,10 +3,11 @@ import {
 	isHappyWanReference,
 	isPoyoHappyWan,
 } from "../../../../../../shared/media-catalog/poyo-happywan";
-import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { sameQueueKey, type VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { omniClips } from "../../../../../../shared/video-studio/omni-clips";
 import { hintSentence } from "../../../../../../shared/video-studio/poyo-references";
 import { referenceHints } from "../../../../../../shared/video-studio/reference-hints";
+import { runwayReference } from "../../../../../../shared/video-studio/runway";
 import {
 	wanClipLimits,
 	wanGuidance,
@@ -70,7 +71,11 @@ function referenceEvidence(
 	} else if (verdict.basis.kind === "label" && vendor?.host) {
 		details.push(`${vendor.host} lists a size within Gallery's limits.`);
 	} else if (verdict.basis.kind === "bound") {
-		details.push(`Siluet expects a clip within ${ceiling(verdict.basis)}.`);
+		details.push(
+			sameQueueKey(row.key, runwayReference)
+				? `Siluet estimates up to ${ceiling(verdict.basis)} from Runway’s image-to-video sizes. Poyo.ai may deliver a different size.`
+				: `Siluet expects a clip within ${ceiling(verdict.basis)}.`,
+		);
 	}
 	return [...details, galleryLimits, staysWithPoyo].join(" ");
 }
@@ -107,7 +112,9 @@ export function referenceStatements(
 				"Queue sends the complete link to Poyo.ai. The model maker documents H.264 MP4 output. Poyo.ai may pass through a MOV source. A returned MOV can still be charged and Gallery cannot save it.",
 			]
 		: [
-				(!clips || Array.isArray(sent)) && orderSentence(references),
+				sameQueueKey(row.key, runwayReference)
+					? "Poyo.ai describes this image as guidance. Runway may use it as the opening frame."
+					: (!clips || Array.isArray(sent)) && orderSentence(references),
 				hintSentence(references, Array.isArray(sent) ? sent.length : references.min),
 				isVeoImage(row.key)
 					? "Siluet sends public image links to Poyo.ai in full without opening them. References guide the content. Poyo.ai gives no naming or duplicate-acceptance guarantee. Image formats, individual file sizes and the combined limit are unknown."

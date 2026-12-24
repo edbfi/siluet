@@ -36,6 +36,7 @@ test("the queueing reference keys are verified or contract-covered", () => {
 		"magi-2",
 		"muse-video-2",
 		"pixverse-v7",
+		"runway-gen-4.5",
 		"seedance-2.5-flash",
 		"veo3.1-fast-official",
 		"veo3.1-quality-official",
@@ -85,7 +86,7 @@ test("each Review-only reference key keeps its reason and the retired key stays 
 		"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its catalog and docs no longer list them",
 		null,
 	]);
-	expect(Object.keys(keys)).toHaveLength(33);
+	expect(Object.keys(keys)).toHaveLength(34);
 });
 
 test("the spec marks G8b delivered and records G8d after it", () => {
@@ -111,6 +112,7 @@ test("G8d tracks URL-only admissions and closes one family-level local item", ()
 		"magi-2",
 		"muse-video-2",
 		"pixverse-v7",
+		"runway-gen-4.5",
 		"seedance-2",
 		"seedance-2-fast",
 		"seedance-2-mini",

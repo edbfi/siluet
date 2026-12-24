@@ -1629,3 +1629,165 @@ test("Kling additions reject local slots, malformed subjects, private links and 
 		).toEqual({ kind: "rejected", reason: "validation" });
 	expect(posts).toEqual([]);
 });
+
+test("Runway signs one reference, excludes its address from Save and replays after withdrawal", async () => {
+	const model = "runway-gen-4.5";
+	const operationKey = { ...key, model };
+	const composer = composerRowFor(operationKey);
+	if (!composer) throw new Error("Missing Runway reference composer.");
+	expect(composer.references).toEqual({ min: 1, max: 1 });
+	expect(composer.frames).toBeUndefined();
+	const links = [`${references[0]}#private`];
+	const draft = createDerivedVideoDraft(composer, prompt, undefined, links);
+	expect(draft.options).toEqual({ aspect_ratio: "16:9", duration: 5 });
+	const value = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: false };
+	now = Date.parse(poyo.confirmedAt);
+	runtime = await open(true);
+	for (const invalid of [
+		{ references: [] },
+		{ references },
+		{ frames: links },
+		{ references: ["http://127.0.0.1/image"] },
+		{ prompt: "x".repeat(1801) },
+		{ options: { ...draft.options, seed: 1.5 } },
+		{ options: { ...draft.options, image_urls: links } },
+		{ options: { ...draft.options, reference_video_urls: links } },
+	]) {
+		const parsed = parseDerivedVideoRequest(
+			{ ...value, draft: { ...draft, ...invalid } },
+			"review",
+		);
+		if (parsed) expect(await runtime.queue.review("owner", parsed)).toEqual({ error: "invalid" });
+	}
+	expect(
+		await runtime.queue.review(
+			"owner",
+			parse(
+				{
+					...value,
+					draft: { ...draft, options: { duration: 10, aspect_ratio: "21:9", seed: 123 } },
+				},
+				"review",
+			),
+		),
+	).toMatchObject({
+		quote: { status: "known", perRequest: "150" },
+		preview: { input: { duration: 10, aspect_ratio: "21:9", seed: 123 } },
+	});
+	const review = await runtime.queue.review("owner", parse(value, "review"));
+	if (!("token" in review)) throw new Error(JSON.stringify(review));
+	expect(review).toMatchObject({
+		quote: { status: "known", perRequest: "75" },
+		requiresAcknowledgement: false,
+		requiresConsent: false,
+		preview: { input: { image_urls: ["[Reference image 1 URL hidden]"] } },
+	});
+	expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
+	const terms = statements(review.wording).join(" ");
+	for (const phrase of [
+		"Runway",
+		"guidance",
+		"opening frame",
+		"not tested individually",
+		"1,584 px per edge and 1,064,448 px",
+		"still charged",
+		"query and fragment",
+	])
+		expect(terms).toContain(phrase);
+	expect(terms).not.toContain("order matters");
+	const click = parse({ ...value, token: review.token }, "submit");
+	expect(
+		await runtime.queue.submit("owner", {
+			...click,
+			draft: { ...draft, references: [references[0]] },
+		}),
+	).toEqual({ error: "invalid" });
+	expect(posts).toEqual([]);
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error(JSON.stringify(claim));
+	const input = {
+		prompt,
+		aspect_ratio: "16:9",
+		duration: 5,
+		image_urls: links,
+		enable_safety_checker: false,
+	};
+	expect(posts).toEqual([{ model, input }]);
+	const schemas = queueSchemas(operationKey);
+	if (!schemas) throw new Error("Missing Runway schemas.");
+	expect(
+		validateBody(schemas, input, reviewedRules, {
+			model,
+			operation: key.operation,
+			dispositions: videoDispositions,
+		}),
+	).toEqual([]);
+	const stored = await installation.use((db) =>
+		db.get<{ video_terms: string; contract: string; save_seconds: number; binding: string }>(
+			sql`SELECT video_terms,contract,save_seconds,binding FROM image_job WHERE id=${claim.jobId}`,
+		),
+	);
+	expect(stored?.save_seconds).toBe(10);
+	expect(stored?.binding).toStartWith("poyo2.");
+	expect(contractReferences(stored?.contract ?? null)).toBe(1);
+	expect(JSON.parse(stored?.video_terms ?? "[]")).toEqual(statements(review.wording));
+	expect(JSON.stringify(stored)).not.toContain("signed-reference-sentinel");
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open(false, true);
+	expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+	status = () =>
+		Response.json({
+			code: 200,
+			data: {
+				task_id: taskId,
+				status: "finished",
+				credits_amount: 75,
+				files: [{ file_type: "video", file_url: references[0] }],
+			},
+		});
+	now += 10_000;
+	await runtime.jobs.refresh(claim.jobId);
+	await settle();
+	expect([posts.length, reads, transfers, (await summary(claim.jobId))?.library]).toEqual([
+		1,
+		1,
+		0,
+		"unsupported",
+	]);
+});
+
+test("Runway requires unknown-price consent and sends one ordered reference", async () => {
+	const model = "runway-gen-4.5";
+	const operationKey = { ...key, model };
+	const row = composerRowFor(operationKey);
+	if (!row) throw new Error(model);
+	const links = [references[1]];
+	const draft = createDerivedVideoDraft(row, "a".repeat(1800), undefined, links);
+	Object.assign(draft.options, {
+		duration: 10,
+		aspect_ratio: "3:4",
+		seed: Number.MAX_SAFE_INTEGER,
+	});
+	const value = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: false };
+	runtime = await open();
+	const review = await runtime.queue.review("owner", parse(value, "review"));
+	if (!("token" in review)) throw new Error(JSON.stringify(review));
+	expect(review).toMatchObject({ quote: { status: "unknown" }, requiresConsent: true });
+	const click = parse({ ...value, token: review.token }, "submit");
+	expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+	expect(posts).toEqual([]);
+	const claim = await runtime.queue.submit("owner", { ...click, acceptUnknown: true });
+	if (!("jobId" in claim)) throw new Error(JSON.stringify(claim));
+	const input = {
+		prompt: "a".repeat(1800),
+		aspect_ratio: "3:4",
+		duration: 10,
+		seed: 9_007_199_254_740_991,
+		image_urls: links,
+		enable_safety_checker: false,
+	};
+	expect(JSON.stringify(posts)).toBe(JSON.stringify([{ model, input }]));
+	expect(transfers).toBe(0);
+});

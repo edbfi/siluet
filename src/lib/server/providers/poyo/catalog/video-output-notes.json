@@ -1046,7 +1046,7 @@
 	},
 	{
 		"model": "runway-gen-4.5",
-		"operation": "first-frame-to-video",
+		"operation": "reference-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/runway-gen-4-5/examples/paper-boat-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
 		"shape": "Completed media is in `data.files`.",
 		"source": {

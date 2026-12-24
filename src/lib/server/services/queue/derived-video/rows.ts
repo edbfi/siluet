@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isExtMedia, isExtMixed, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isPublicReferenceUrl } from "../../../../shared/image-studio/file-edit";
+import { canonicalJson } from "../../../../shared/media-catalog/canonical";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
@@ -57,6 +59,7 @@ import {
 	validHailuoStart,
 	validHailuoText,
 } from "../../../../shared/video-studio/poyo-hailuo";
+import { runwayReference, validRunwayReference } from "../../../../shared/video-studio/runway";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
 import {
@@ -70,6 +73,7 @@ import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video/happywan";
 import { isPoyoKling4, klingGenerationMatches } from "../../../providers/poyo/catalog/video/kling4";
+import { runwayInput } from "../../../providers/poyo/catalog/video/runway";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { textFrameIssuers } from "../../../providers/poyo/text-frame-calibrations";
 import { textFrameModel } from "../../../providers/poyo/text-frame-qualification";
@@ -214,8 +218,20 @@ export function resolveDerivedVideo(
 			!validKlingStandardShot(body.input, klingO3StartTier(live.key) ? 1 : 2, row.subjects))
 	)
 		return null;
+	const runway = sameQueueKey(live.key, runwayReference);
+	if (runway) {
+		if (!validRunwayReference(body.input)) return null;
+		// The live and checked-in readers can share a projection. Verify the actual schema too.
+		for (const source of [schemas.catalog, schemas.rest])
+			if (
+				!source?.schema ||
+				source.sha256 !== runwayInput ||
+				createHash("sha256").update(canonicalJson(source.schema)).digest("hex") !== runwayInput
+			)
+				return null;
+	}
 	if (
-		isSeedance26Text(live.key) &&
+		(isSeedance26Text(live.key) || runway) &&
 		(!schemas.rest ||
 			Object.keys(row.fixed ?? {}).length ||
 			!isDeepStrictEqual(row, videoQueueRowFor(live.key)) ||

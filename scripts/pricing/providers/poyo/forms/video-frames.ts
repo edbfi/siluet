@@ -87,6 +87,7 @@ const frameScoped: readonly [
 	// input video (`without_video`, the `generate` mode).
 	["happy-horse", [...first, ...reference]],
 	["happy-horse-1.1", [...first, ...reference]],
+	["runway-gen-4.5", reference],
 	["seedance-2-fast", reference],
 	["wan2.7-reference-to-video", reference, "wan2.7-text-to-video"],
 	// Wan 3.0's reference IDs bill as their text siblings: duration by resolution, with no input

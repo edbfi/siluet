@@ -756,6 +756,11 @@ const g8Rates: Record<string, unknown> = {
 		derivedRatesFixture.rates["veo3.1-quality-official"],
 	"veo3.1-quality-official:reference-to-video":
 		derivedRatesFixture.rates["veo3.1-quality-official"],
+	// Runway G8b bills by duration on its own rate key.
+	"runway-gen-4.5:reference-to-video": {
+		kind: "per-request-table",
+		table: { "5": "75", "10": "150" },
+	},
 	"flux-3.1/reference-to-video:reference-to-video": {
 		kind: "per-second-table",
 		table: { "720p": "26", "1080p": "46" },
@@ -1487,7 +1492,7 @@ describe("reviewed price forms", () => {
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
 		// Gemini Omni 1.1 adds its price with a clip.
-		expect(formOperations).toHaveLength(159);
+		expect(formOperations).toHaveLength(160);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1560,8 +1565,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(193);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(190);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(194);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(191);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

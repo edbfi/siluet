@@ -4,6 +4,7 @@ import {
 } from "../../../../../shared/media-catalog/poyo-happywan";
 import { vertexVeo31 } from "../../example-containers";
 import { happyWanMaker } from "../video/happywan";
+import { runwayRatio } from "../video/runway";
 import { magi2, pixverseV7, veoImageModels, veoPairPage } from "../video/schemas";
 import type { ExplicitRatio, FrameEvidence } from "./evidence";
 import { alibabaWan3, byteplusPage, ratioPage, runway, wan3Models } from "./sources";
@@ -330,6 +331,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			"Reference to video:",
 		),
 	},
+	runwayRatio,
 	// The closed-absent reference rows, which queue after the D4 acknowledgement.
 	{
 		model: "flux-3.1/reference-to-video",

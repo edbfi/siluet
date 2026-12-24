@@ -953,6 +953,10 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **2026-12-18 (council).** Apply [G7, G8, G8b and G8c](SPEC-catalog-engine.md#poyoai-pixverse-v7) to text, one opening frame or up to ten public still references. All three have zero billable source-video seconds. To keep prompt references tied to the intended slots, require one spaced tag per image. The manual asks for a space but its mixed-media examples also show punctuation, so allow additional punctuated mentions. Preserve D6 and warn about the file limit on long clips.
 
+### Poyo.ai Runway Gen-4.5 generation
+
+**Runway Gen-4.5 reference on Poyo.ai, 2026-12-23.** Poyo.ai describes [one reference](SPEC-catalog-engine.md#runway-gen-45-on-poyoai-with-one-reference). We infer that this uses Runway’s only Gen-4.5 image input because both accept one image with the same six shapes. Warn about possible opening-frame placement. Keep the two-ratio text contract separate. This inference does not apply to Kling O3, which distinguishes references from frames.
+
 ### Poyo.ai Muse Video 2 generation
 
 **2026-12-18 (council).** Apply [G7, G8, G8b and G8c](SPEC-catalog-engine.md#poyoai-muse-video-2) to text, a starting frame and ordered public images. These modes have zero billable source-video seconds and one documented MP4 within D6. Keep edits and continuation separate because their prices also depend on the source. Only the starting frame defaults to omitting the ratio. Poyo.ai documents nearest-preset matching and all six possible output sizes fit Gallery.

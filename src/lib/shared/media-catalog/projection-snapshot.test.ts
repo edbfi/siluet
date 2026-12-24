@@ -43,6 +43,7 @@ test("the video composer rows keep today's values and property order", () => {
 	// All six Seedance 2 frame rows offer Auto at 480p and 720p. Their defaults stay fixed.
 	// Seedance 2.5 text adds Auto at 480p and 720p. Its 1080p default stays fixed.
 	// Seedance 2 Standard text adds both Auto tiers while retaining the fixed fallback.
+	// Runway Gen-4.5 gains one reference row. Its text row is unchanged.
 	const { publishedAt } = videoProjection;
 	// Kling 3.0 Standard pairs alone offer named subjects. Without that flag every row is unchanged.
 	const withSubjects = videoQueueRows.filter((row) => row.subjects);
@@ -51,10 +52,11 @@ test("the video composer rows keep today's values and property order", () => {
 	]);
 	const rows = videoQueueRows.map(({ subjects: _subjects, ...row }) => row);
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows })).toBe(
-		"aedfca840235597a7650a33fb2eb1c72e2c15d060ee3820e270cdb7ceb9b22e9",
+		"3be918b4efc0a7417db9b74f16fcc12f24f2c32d6c7095a2a7a694a7ad654038",
 	);
-	expect(order(rows)).toBe("2dde3c64667f6cba5d9aeb17355367dfc66cc3a560e8ead58543608ea7ecfb92");
+	expect(order(rows)).toBe("a7503102c5764a8e722dba11842ae7f2df1fb2a6a76457d1c2190dda38960957");
 	const added = [
+		"runway-gen-4.5 reference-to-video",
 		"seedance-2.6 text-to-video",
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
 			[
@@ -188,17 +190,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"c4c1b605f6ba8ef8230978f350791d0c6501d8fb904fd7c43b31a55acbd6afff",
+		"7985da08929493d879816cac8142dbc106bb083864ce7b45ddc953ec2985c9ac",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"b51a1a5bfa4bb970d96dfc54a1398b01b5d2a3ada117641567b3921569a0a9dd",
+		"858fa734fb241417e766daf0c5e456cf5657d49466ddba9a773c410d51554f04",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"5894da09abf30b8aebbde947eaebfde960830e917154510aae77b6ed4ac68b68",
+		"e31599a87b72c989a513104298ece836e12c67a4d8c53c22e21fdcc1c0db6446",
 	);
-	expect(order(rows)).toBe("acc2d6a62f52e7358a80fdb4584bbc506d8941ee9f7774433e9d7fd973379c38");
+	expect(order(rows)).toBe("00adf553369d4962fe335fccc5e917c7459f931049834c45f1f2f4eb3e72d318");
 });

@@ -10,6 +10,7 @@ import { klingStandardFrameTier } from "../../../shared/video-studio/kling-stand
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import { isPoyoHailuo } from "../../../shared/video-studio/poyo-hailuo";
+import { runwayReference } from "../../../shared/video-studio/runway";
 import { isSeedance26Text } from "../../../shared/video-studio/seedance26";
 import { DraftContractChanged } from "../../db/draft-batch";
 import type { SeedanceProTextEvidence } from "../../providers/poyo/seedance-pro-text";
@@ -437,6 +438,7 @@ export async function createDerivedVideoQueue(
 					isKling45(row.key) ||
 					isMuseVideoStart(row.key) ||
 					isSeedance26Text(row.key) ||
+					sameQueueKey(row.key, runwayReference) ||
 					isPoyoHailuo(row.key)) &&
 					!stillCurrent(live, "review", resolved))
 			)
@@ -858,6 +860,7 @@ export async function createDerivedVideoQueue(
 						isKling45(row.key) ||
 						isMuseVideoStart(row.key) ||
 						isSeedance26Text(row.key) ||
+						sameQueueKey(row.key, runwayReference) ||
 						isPoyoHailuo(row.key)) && {
 						currentEvidence: () =>
 							!reviewManualProblem(row.key, manualPins) && stillCurrent(live, "submit", resolved),

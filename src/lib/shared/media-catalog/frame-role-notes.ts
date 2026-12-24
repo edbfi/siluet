@@ -67,7 +67,7 @@ export const pixversePage = {
 /**
  * Every reviewed frame role note. Rows whose sources name no start role keep none, so their
  * frame operations stay pending with "role not quoted": `grok-imagine`, `omni-flash`,
- * `runway-gen-4.5`, `seedance-1.0-pro`, `wan2.2-image-to-video-fast`, `wan2.5-` and
+ * `seedance-1.0-pro`, `wan2.2-image-to-video-fast`, `wan2.5-` and
  * `wan2.6-image-to-video`, both Veo first-frame keys ("Frame mode: first image is the start
  * frame" binds two images, not one), and the Veo Official first-frame keys.
  * `hailuo-02`, `hailuo-02-pro` and `kling-2.6` quote only their ending frame:

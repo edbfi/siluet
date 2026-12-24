@@ -115,6 +115,18 @@ test("Seedance 2.6 text accepts up to 30 whole seconds at 720p without media or 
 		expect(validateDerivedVideoDraft(row, { ...draft, ...change }).ok).toBeFalse();
 });
 
+test("Runway guidance flags malformed Unicode in both the prompt and the image link", () => {
+	const row = videoQueueRowFor({ ...keyOf("runway-gen-4.5"), operation: "reference-to-video" });
+	if (!row) throw new Error("Missing Runway reference row.");
+	const draft = createDerivedVideoDraft(row, "A kite \uD800", undefined, [
+		"https://references.example.com/\uD800.png",
+	]);
+	expect(checkVideoFields(row, draft).errors).toEqual({
+		prompt: "Enter valid Unicode text.",
+		"reference-1": "Enter valid Unicode text.",
+	});
+});
+
 test("the composer and server both reject options from another video row", () => {
 	const row = rowOf("veo3.1-lite");
 	const draft = createDerivedVideoDraft(row, "A kite over dunes");

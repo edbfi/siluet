@@ -89,7 +89,7 @@ test("every reference and frame slot refuses exactly the lengths the parser refu
 				);
 		}
 	expect(checked).toEqual({
-		"poyo references": 24,
+		"poyo references": 25,
 		"poyo frames": 56,
 		"toapis references": 13,
 		"toapis frames": 46,

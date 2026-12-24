@@ -154,7 +154,7 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 	},
 	"runway-gen-4-5": {
 		models: ["runway-gen-4.5"],
-		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `paper-boat-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `paper-boat-output.mp4`. The example names no mode. Neither text nor reference mode has a count field or promises several outputs. The full request (81–92) includes one image and 16:9.",
 	},
 	"seedance-1-pro": {
 		models: ["seedance-1.0-pro"],

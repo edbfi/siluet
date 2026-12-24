@@ -45,6 +45,7 @@ const profiles: Readonly<Record<string, Limits>> = {
 	"magi-2": { references: 30 },
 	"muse-video-2": { start: 30 },
 	"pixverse-v6-max": { start: 15 },
+	"runway-gen-4.5": { references: 10 },
 	"seedance-2": { start: 15, pair: 15, references: 15 },
 	"seedance-2-fast": { start: 15, pair: 15, references: 15 },
 	"seedance-2-mini": { start: 15, pair: 15, references: 15 },
@@ -96,8 +97,9 @@ export const issuedClips = (key: Readonly<Record<string, unknown>>) =>
 
 const namedPair = (key: Key) => kling30PairTier(key as PricedKey) !== null;
 
-/** Ten links, Gemini Omni's images and clips together, or two frames and every subject link. */
+/** One Runway image, Omni images and clips, two frames plus subject links, or ten links otherwise. */
 function linkLimit(key: Key, clips: boolean) {
+	if (key.model === "runway-gen-4.5") return 1;
 	if (namedPair(key)) return 2 + issuedSubjects.subjects * issuedSubjects.views;
 	const omni = clips && issuedClips(key);
 	return omni ? omni.images + omni.clips : 10;
@@ -233,10 +235,16 @@ export function poyoWireMatches(
 		expected.kling_elements = subjectInput(extra.namedSubjects);
 	} else if (
 		key.operation !== "reference-to-video" ||
+		key.model === "runway-gen-4.5" ||
 		key.model === "flux-3.1/reference-to-video" ||
 		key.model === "veo3.1-fast-official" ||
 		key.model === "veo3.1-quality-official"
 	) {
+		if (
+			key.model === "runway-gen-4.5" &&
+			(extra.startImage !== undefined || extra.subjects !== undefined)
+		)
+			return false;
 		expected.image_urls = urls;
 	} else {
 		const start = extra.startImage ? 1 : 0;

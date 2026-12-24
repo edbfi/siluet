@@ -1,6 +1,7 @@
 // G8b: the reference-mode ratio records (rule (a) prose and rule (b) example), the cells they
 // release, the remaining holds and the per-row rules of reference mode.
 import { describe, expect, test } from "bun:test";
+import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import type { ExplicitRatio } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import { cellVerdict } from "../../src/lib/server/providers/poyo/catalog/frames/verdict";
@@ -50,6 +51,7 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"happy-horse-1.1": "prose",
 	"seedance-2-fast": "example",
 	"wan2.7-reference-to-video": "example",
+	"runway-gen-4.5": "example",
 	// The closed-absent rows.
 	"flux-3.1/reference-to-video": "example",
 	"gemini-omni-1.1-flash": "example",
@@ -341,7 +343,7 @@ describe("reference-mode ratio records (G8b)", () => {
 		test("every bound rule (b) excerpt has exactly one aspect_ratio line", () => {
 			const bound = explicitRatios.filter(({ rule }) => rule === "example");
 			// The two Flux 3.1 examples replace retired Seedance 1.5 Pro’s two.
-			expect(bound).toHaveLength(11);
+			expect(bound).toHaveLength(12);
 			for (const record of bound)
 				for (const operation of record.operations) {
 					const text = pages[(record.source as { url: string }).url]?.ratios?.[record.model]?.[
@@ -685,4 +687,44 @@ describe("G8b: the per-row rules of reference mode", () => {
 	test("G8b has landed: every shared-schema qualifier is resolved", () => {
 		expect(qualifierProblems()).toEqual([]);
 	});
+});
+
+test("Runway needs independent ratio and image evidence for all six reference shapes", () => {
+	const model = "runway-gen-4.5";
+	const text = queueRow(row(model), "text-to-video");
+	if (typeof text === "string") throw new Error(text);
+	expect(text.contract).toBe("90ed95c9c8fe13320c30ee09547bb08ef73e21d9eb1e8b99ee65026e488e34c4");
+	const textOnly = frameBounds.filter(
+		(bound) => bound.model !== model || !bound.operations?.includes(r2v),
+	);
+	for (const aspect_ratio of ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]) {
+		const cell = { aspect_ratio };
+		expect(cellVerdict(model, cell, {}, r2v)).toMatchObject({
+			state: "offered",
+			basis: { kind: "bound", edge: 1584, area: 1_064_448 },
+		});
+		expect(cellVerdict(model, cell, { bounds: textOnly }, r2v).state).toBe("unknown");
+		expect(cellVerdict(model, cell, { explicit: [] }, r2v).state).toBe("unknown");
+		expect(cellVerdict(model, cell).state).toBe(
+			["16:9", "9:16"].includes(aspect_ratio) ? "offered" : "unknown",
+		);
+	}
+});
+
+test("Runway cannot inherit an altered bound or a replacement reference example", () => {
+	const model = "runway-gen-4.5";
+	const image = frameBounds.find(
+		(bound) => bound.model === model && bound.operations?.includes(r2v),
+	);
+	if (!image) throw new Error(model);
+	const [maker] = image.sources;
+	expect(maker.quote).toStartWith("#### POST /v1/image_to_video - model `gen4.5`");
+	expect(maker.quote).toContain("one of `first`");
+	expect(maker.quote).toContain("`1584:672`");
+	for (const records of [
+		{ bounds: [{ ...image, sources: [] }] },
+		{ bounds: [{ ...image, sources: [{ ...maker, sha256: "0".repeat(64) }] }] },
+		{ explicit: [{ ...recordOf(model), exampleSha256: "0".repeat(64) }] },
+	])
+		expect(queueRow(row(model), r2v, { records })).toBe("Runway reference evidence changed");
 });

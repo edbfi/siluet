@@ -299,3 +299,55 @@ test("the pair wire must name exactly the reviewed subjects", () => {
 		poyoWireMatches({ ...pair, model: "kling-o3/standard" }, input, urls, { namedSubjects }),
 	).toBeFalse();
 });
+
+test("Runway authenticates one image_urls reference alone", () => {
+	const key = { ...klingReferenceKey, model: "runway-gen-4.5" };
+	const urls = ["https://media.example.org/image.png"];
+	expect(poyoInputSeconds(key)).toBe(10);
+	expect(poyoInputSeconds({ ...key, operation: "first-frame-to-video" })).toBeUndefined();
+	expect(poyoWireMatches(key, { image_urls: urls }, urls)).toBeTrue();
+	expect(poyoWireMatches(key, { image_urls: urls }, urls, { startImage: urls[0] })).toBeFalse();
+	expect(poyoWireMatches(key, { image_urls: urls }, urls, { subjects: [urls] })).toBeFalse();
+	expect(poyoWireMatches(key, { reference_image_urls: urls }, urls)).toBeFalse();
+	expect(poyoWireMatches(key, { image_urls: urls, start_image_url: urls[0] }, urls)).toBeFalse();
+	expect(poyoWireMatches(key, { image_urls: [...urls, ...urls] }, [...urls, ...urls])).toBeFalse();
+});
+
+test("Runway requires current schemas and row, then authenticates the ten-second Save ceiling", () => {
+	const key = { ...klingReferenceKey, model: "runway-gen-4.5" };
+	const row = videoQueueRowFor(key);
+	const schemas = derivedVideoRows.schemas(key);
+	assert.ok(row && schemas?.rest);
+	const links = ["https://example.com/image.png?v=1#private"];
+	const request = {
+		derivedVideo: true,
+		key,
+		draft: createDerivedVideoDraft(row, "Clouds pass overhead.", undefined, links),
+		token: undefined,
+		acceptUnknown: false,
+		acknowledgeD4: false,
+	} as const;
+	expect(resolveDerivedVideo(request)).not.toBeNull();
+	for (const change of [
+		{ contract: "0".repeat(64) },
+		{ fixed: { duration: 10 } },
+		{ save: undefined },
+	])
+		expect(
+			resolveDerivedVideo(request, { ...derivedVideoRows, row: () => ({ ...row, ...change }) }),
+		).toBeNull();
+	for (const rest of [null, { ...schemas.rest, sha256: "0".repeat(64) }])
+		expect(
+			resolveDerivedVideo(request, { ...derivedVideoRows, schemas: () => ({ ...schemas, rest }) }),
+		).toBeNull();
+	const contract = videoJobContract(key, row.contract, { references: 1 });
+	const binding = poyoBinding(hmac, "job", contract, "b".repeat(64), links);
+	const job = { ...key, id: "job", save_seconds: 10, contract, binding };
+	const distinct = videoInputGuard(job, hmac)?.distinctOutput;
+	assert.ok(distinct);
+	expect(distinct("http://example.com/image.png?v=1")).toBeFalse();
+	expect(distinct("https://example.com/image.png?v=2")).toBeTrue();
+	expect(videoInputGuard({ ...job, save_seconds: 15 }, hmac)).toEqual({
+		distinctOutput: undefined,
+	});
+});

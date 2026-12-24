@@ -60,7 +60,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 		// 96 at 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each. 97 with Flux 3.1's
 		// (2026-12-10).
-		expect(frameKeys).toHaveLength(105);
+		expect(frameKeys).toHaveLength(104);
 		for (const [candidate, operation] of frameKeys)
 			expect(
 				typeof queueRow(candidate, operation, { classes: videoQualifiedClasses(without) }),

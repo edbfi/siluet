@@ -6,7 +6,9 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
 import { namedEvidenceFor } from "../../src/lib/server/providers/poyo/catalog/image/kling-named";
 import { klingSubjectPins } from "../../src/lib/server/providers/poyo/catalog/video/kling30-subjects";
+import { runwayReference } from "../../src/lib/shared/video-studio/runway";
 import { frameAutoEvidence, withFrameAuto } from "./providers/poyo/frame-auto";
+import { runwayEvidence, runwayReferenceReady } from "./providers/poyo/runway";
 import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
 import { c2AutoEvidence, guidesMatch, textAutoEvidence } from "./providers/poyo/text-auto";
 
@@ -841,6 +843,12 @@ export function queueRow(
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
 	if (
+		row.model === runwayReference.model &&
+		operation === runwayReference.operation &&
+		!runwayReferenceReady(row, pages, records)
+	)
+		return "Runway reference evidence changed";
+	if (
 		row.model === hailuo23Model &&
 		(operation === "text-to-video" || operation === "first-frame-to-video") &&
 		(row.route !== route ||
@@ -1129,6 +1137,7 @@ function buildQueueRow(
 		? ideogramMaskEvidence
 		: (klingStartEvidence(row.model, operation) ??
 			shot ??
+			(sameQueueKey(key, runwayReference) ? runwayEvidence : undefined) ??
 			hailuoEvidence ??
 			(row.model === "seedance-2.6" && operation === "text-to-video"
 				? standardTextEvidence

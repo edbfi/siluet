@@ -24,11 +24,12 @@ import {
 import { isKlingNegativePrompt } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
 import { isHappyWanReference, isPoyoHappyWanPair } from "../media-catalog/poyo-happywan";
-import type {
-	QueueField,
-	VideoComposerRow,
-	VideoQueueOperation,
-	VideoQueueRow,
+import {
+	type QueueField,
+	sameQueueKey,
+	type VideoComposerRow,
+	type VideoQueueOperation,
+	type VideoQueueRow,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { isExtMixed, isExtReference } from "../media-catalog/seedance-ext";
@@ -79,6 +80,7 @@ import {
 	type PromptLimit,
 	promptProblem,
 } from "./prompt-limit";
+import { runwayReference } from "./runway";
 import {
 	isSeedanceImageAudioCounts,
 	seedanceAudioReferenceError,
@@ -397,7 +399,9 @@ export function checkVideoFields(
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const wan = isWan26Generation(row.key);
 	const scalarStart = kling21StartTier(row.key);
+	const runway = sameQueueKey(row.key, runwayReference);
 	const checkUnicode =
+		runway ||
 		!!limits?.mixed ||
 		isKlingOmniReference(row.key) ||
 		wan ||
@@ -559,7 +563,7 @@ export function checkVideoFields(
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
-			else if (klingOmni && !link.isWellFormed())
+			else if ((klingOmni || runway) && !link.isWellFormed())
 				errors[referenceErrorKey(index + 1)] = "Enter valid Unicode text.";
 			else if (kling) {
 				const id = kling4LinkIdentity(new URL(link));

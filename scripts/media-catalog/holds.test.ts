@@ -207,20 +207,10 @@ describe("holds", () => {
 		expect(measuredSave(row("wan2.2-text-to-video-fast"), "text-to-video")?.seconds).toBe(5);
 		expect(frameCells(row("h3-max-turbo"), "text-to-video").cells).toHaveLength(3 * 6);
 	});
-	test("holds apply to text-to-video and, from G8, the frame operations only", () => {
-		for (const model of ["runway-gen-4.5"]) {
-			// G8: their first frame has no frame record, so the frame hold takes it.
-			expect(holds(row(model), "first-frame-to-video")).toEqual({ frame: holdSentences.frame });
-			const injected = withOutput(model, "first-frame-to-video");
-			const [key] = keyItems(
-				[injected, ...rows.filter((r) => r.model !== model)],
-				model,
-				"first-frame-to-video",
-			).filter((item) => !item.option);
-			// A held key never reads its output reason.
-			expect(key).toMatchObject({ state: "unknown", question: 11 });
-			expect(keyReasons(injected, "first-frame-to-video")).toEqual([]);
-		}
+	test("Runway reference mode has a bound and no starting-frame key", () => {
+		const runway = row("runway-gen-4.5");
+		expect(holds(runway, "reference-to-video")).toEqual({});
+		expect(queueRow(runway, "first-frame-to-video")).toBe("no first-frame-to-video operation");
 	});
 	test("only options without a gap are checked for class", () => {
 		expect(countingBlockers(row("kling-2.5-turbo-pro"), "text-to-video")).toEqual([]);
