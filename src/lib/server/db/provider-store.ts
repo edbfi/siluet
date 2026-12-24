@@ -21,6 +21,7 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { issueGeneration, recordSnapshot } from "./inventory-store";
 import { clearRefusals } from "./model-refusal";
 import {
+	type KeyRead,
 	ProviderKeyPolicyError,
 	prepareProviderKey,
 	readProviderKey,
@@ -129,7 +130,7 @@ async function withCredential<T>(
 		expectedRevision: number | undefined;
 		access: CredentialAccess;
 		purpose: "job" | undefined;
-		read?: "seedance-replacement";
+		read?: KeyRead;
 	},
 	accept: (clear: Buffer, revision: number, origin?: ToapisOrigin) => T,
 ): Promise<T | null> {

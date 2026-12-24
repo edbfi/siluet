@@ -195,28 +195,36 @@ async function pendingFrame(f: DeliveryFixture, replacement?: typeof frame) {
 	return { ...state, writer, row, read };
 }
 
-test("temporary key read failures keep a verified replacement pending until local recheck", async () => {
-	await using f = await openDelivery();
-	const { h, row, verify, read } = await pendingFrame(f, frame);
-	const before = await read();
-	const open = fs.open;
-	{
-		using _busy = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
-			if (path === `${f.db.directory}/${providerKeyFilename}`)
-				throw Object.assign(Error(String(path)), { code: "EMFILE" });
-			return open(path, ...args);
-		});
-		const fault = await verify.finish(row, signal).catch((error: unknown) => error);
-		expect(fault).toBeInstanceOf(TemporaryProviderKeyError);
-		expect(String(fault)).not.toContain(f.db.directory);
-		expect(fault).not.toHaveProperty("cause");
-		expect(await verify.pending()).toEqual([row]);
-		expect(await read()).toEqual(before);
-	}
-	await verify.finish(row, signal);
-	expect(await read()).toMatchObject({ original: row.revision, outcome: "saved" });
-	expect(h.controls.reads).toHaveLength(1);
-});
+test.each(["persistent", "post-write"])(
+	"temporary key read failure (%s) keeps a verified replacement pending until local recheck",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { h, row, verify, read } = await pendingFrame(f, frame);
+		const before = await read();
+		const open = fs.open;
+		let reads = 0;
+		{
+			using _busy = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+				if (
+					path === `${f.db.directory}/${providerKeyFilename}` &&
+					(mode === "persistent" || ++reads === 2)
+				)
+					throw Object.assign(Error(String(path)), { code: "EMFILE" });
+				return open(path, ...args);
+			});
+			const fault = await verify.finish(row, signal).catch((error: unknown) => error);
+			expect(fault).toBeInstanceOf(TemporaryProviderKeyError);
+			expect(String(fault)).toContain("temporarily unavailable");
+			expect(String(fault)).not.toContain(f.db.directory);
+			expect(fault).not.toHaveProperty("cause");
+			expect(await verify.pending()).toEqual([row]);
+			expect(await read()).toEqual(before);
+		}
+		await verify.finish(row, signal);
+		expect(await read()).toMatchObject({ original: row.revision, outcome: "saved" });
+		expect(h.controls.reads).toHaveLength(1);
+	},
+);
 
 test("a competing verifier cannot lose the rejected frame's timed retry or release its charge", async () => {
 	await using f = await openDelivery();
