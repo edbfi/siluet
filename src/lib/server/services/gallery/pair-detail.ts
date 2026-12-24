@@ -2,13 +2,17 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { originalName } from "../../db/gallery-original";
 import type { StudioDatabase } from "../../db/installation";
-import { firstPairWork, scheduledRetirement } from "../../db/pair-completion";
+import {
+	firstPairWork,
+	seedanceCompletionWork,
+	unexpiredRetirementRetry,
+} from "../../db/pair-completion";
 import { pin, publication } from "../../db/pair-delivery";
 import { type PairFile, pairFile } from "../../db/pair-verification";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { isSharedOriginal } from "../queue/review-signature";
 import { fileIdentity, memberStat } from "./file-integrity";
-import type { PairRead } from "./pair-delivery";
+import type { PairRead, SeedanceOriginals } from "./pair-delivery";
 import { hasPairPoster } from "./poster-storage";
 
 type Work = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
@@ -47,7 +51,12 @@ function reason<T extends string>(value: unknown, ...allowed: T[]) {
 
 // Validate both publications before looking at either path. A corrupt saved row
 // invalidates the observation. A missing file only affects its own position.
-export function preparePairMember(work: Work, position: Position, now: number): Member | null {
+export function preparePairMember(
+	work: Work,
+	position: Position,
+	now: number,
+	seedance = false,
+): Member | null {
 	const m = work.members.find((member) => member.position === position);
 	if (!m) return null;
 	if (!m.original) {
@@ -73,7 +82,7 @@ export function preparePairMember(work: Work, position: Position, now: number): 
 	const ref = { position, revision: file.revision, size: file.size };
 	switch (m.classification) {
 		case "verified": {
-			const preview = publication(file);
+			const preview = publication(file, seedance);
 			return preview ? { file, preview, job: { ...ref, status: "verified" } } : null;
 		}
 		case "pending":
@@ -81,7 +90,8 @@ export function preparePairMember(work: Work, position: Position, now: number): 
 		case "damaged": {
 			const job: Job = { ...ref, status: "damaged", ...reason(m.reason, "container", "decode") };
 			if (m.attempt || m.candidate) job.replacement = "active";
-			else if (m.due !== null || scheduledRetirement(work.job, m, now)) job.replacement = "queued";
+			else if (m.due !== null || unexpiredRetirementRetry(work.job, m, now))
+				job.replacement = "queued";
 			return { file, job };
 		}
 		case "unsupported":
@@ -160,12 +170,14 @@ export async function checkPairMember(
 // A read-only fixture snapshot. Byte delivery authenticates every reference again.
 export async function pairDetail(
 	installation: RuntimeInstallation,
-	access: PairRead,
+	scope: { offlinePair: PairRead; withPoster: boolean } | SeedanceOriginals,
 	id: string,
 	request: AbortSignal,
-	withPoster = false,
 ) {
 	if (!(request instanceof AbortSignal)) return null;
+	const seedance = "seedance" in scope;
+	const access = seedance ? scope.seedance : scope.offlinePair;
+	const read = seedance ? seedanceCompletionWork : firstPairWork;
 	const signal = AbortSignal.any([request, runtimeEntry(installation).closing.signal]);
 	const enabled = () => {
 		signal.throwIfAborted();
@@ -174,15 +186,15 @@ export async function pairDetail(
 	if (!enabled() || typeof id !== "string" || !isSharedOriginal(id)) return null;
 	const observe = async (db: StudioDatabase) => {
 		if (!enabled()) return;
-		const work = await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle");
+		const work = await read(db, id, Number.MAX_SAFE_INTEGER, "settle");
 		if (!enabled() || !work) return;
 		const now = access.now();
-		const video = preparePairMember(work, 1, now);
-		const frame = preparePairMember(work, 2, now);
+		const video = preparePairMember(work, 1, now, seedance);
+		const frame = preparePairMember(work, 2, now, seedance);
 		if (video && frame) return { video, frame };
 	};
 	let poster: ReturnType<typeof pinnedPublication>;
-	if (withPoster) {
+	if (!seedance && scope.withPoster) {
 		const pair = await installation.use(observe);
 		if (!enabled() || !pair) return null;
 		const pinned = pinnedPublication(pair.video);

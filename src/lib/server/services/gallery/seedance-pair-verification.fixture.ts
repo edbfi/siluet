@@ -43,6 +43,12 @@ export async function setup(f: DeliveryFixture, model = models[0], linked = true
 	return { h, calls, save, verify, happyWan, slots, finish, imageWriter, videoWriter };
 }
 
+export const access = (h: Awaited<ReturnType<typeof setup>>["h"]) => ({
+	now: h.clock,
+	enabled: () => h.controls.enabled,
+	reading: () => false,
+});
+
 export async function damaged(f: DeliveryFixture, model = models[0]) {
 	const setupPair = await setup(f, model);
 	const { h, save, finish } = setupPair;
