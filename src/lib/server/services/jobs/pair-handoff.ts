@@ -88,6 +88,7 @@ export function seedancePairHandoffs(
 			const slot = prior && pendingSlot(prior.member);
 			if (
 				!prior ||
+				prior.member.cleanup ||
 				!slot ||
 				slot.generation !== generation ||
 				slot.cause !== cause ||

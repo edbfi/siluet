@@ -10,8 +10,10 @@ import {
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
+import { originalRecords } from "../../db/gallery-original";
 import { stagePairIntent } from "../../db/pair-intent.fixture";
 import { stageOrdinary } from "../../db/pair-staging.fixture";
+import { seedancePairOriginals } from "../../db/pair-verification";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore, seedancePairWriters } from "../../db/save-intent";
 import { bytes, completed } from "../../db/seedance-pair-staging.fixture";
@@ -20,7 +22,7 @@ import { models } from "../queue/seedance-pair.fixture";
 import * as integrity from "./file-integrity";
 import { type DeliveryFixture, now, openDelivery } from "./original-delivery.fixture";
 import { deliveryRevision, originalStorage } from "./original-storage";
-import { pairVerification, seedancePairVerification } from "./pair-verification";
+import { inspectPairFile, pairVerification, seedancePairVerification } from "./pair-verification";
 import { captured, frame, shortClip } from "./pair-verification.fixture";
 import { createSlots } from "./slots";
 import * as image from "./verify-image";
@@ -77,28 +79,24 @@ async function damaged(f: DeliveryFixture, model = models[0]) {
 	if (!rank) throw Error("No replacement rank");
 	const slot = { ...rank, previousRevision: prior.revision };
 	h.controls.time = slot.due;
-	return { ...setupPair, slot, prior, body, rank };
+	const charged = () =>
+		f.db.use((db) =>
+			db.get(sql`SELECT bytes,attempt FROM gallery_staging WHERE position=${slot.rank}`),
+		);
+	return { ...setupPair, slot, prior, body, rank, charged };
 }
 
 test.each(models)(
 	"%s inspects the damaged original before reserving a replacement",
 	async (model) => {
 		await using f = await openDelivery();
-		const { h, save, finish, slot, prior, body, rank } = await damaged(f, model);
+		const { h, save, finish, slot, prior, body, rank, charged } = await damaged(f, model);
 		const { claimReplacement } = h.tracker;
 		const sibling = slot.position === 1 ? 2 : 1;
 		await fs.rename(prior.path, `${prior.path}.old`);
 		await fs.writeFile(prior.path, body);
 		const writer = await h.take(slot, claimReplacement);
-		expect(
-			await f.db.use((db) =>
-				db.get(sql`SELECT bytes,attempt FROM gallery_staging WHERE position=${slot.rank}`),
-			),
-		).toEqual({ bytes, attempt: writer.token });
-		for (const cleanup of [false, true])
-			expect(await h.store.settlePairStaged(writer, h.clock, undefined, cleanup)).toEqual({
-				kind: "fenced",
-			});
+		expect(await charged()).toEqual({ bytes, attempt: writer.token });
 		await save(sibling);
 		await finish(sibling);
 		expect((await states(f))[sibling - 1]).toMatchObject({ outcome: "saved" });
@@ -121,6 +119,135 @@ test.each(models)(
 		expect(h.permits.size).toBe(0);
 		expect(await h.slots()).toEqual([rank]);
 		expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+		expect(h.controls.posts).toBe(1);
+		expect(h.controls.reads).toHaveLength(1);
+	},
+);
+
+test.each([
+	[undefined, "deferred", 2],
+	["close", "released", 1],
+	["disk", "held", 1],
+	["destination", "held", 2],
+] as const)(
+	"a replacement stopped without cleanup (%s) releases its charge",
+	async (reason, kind, tries) => {
+		await using f = await openDelivery();
+		const { h, slot, prior, charged } = await damaged(f);
+		const writer = await h.take(slot, h.tracker.claimReplacement);
+		writer.releaseWriter();
+		expect((await h.store.settlePairStaged(writer, h.clock, reason)).kind).toBe(kind);
+		const held = kind === "held";
+		const member = await f.db.use((db) =>
+			db.get(sql`SELECT tries,json_extract(details,'$.previousRevision') AS prior
+			FROM gallery_pair_member WHERE job_id=${h.row.id} AND position=${slot.position}`),
+		);
+		expect(member).toEqual({ tries, prior: held ? null : prior.revision });
+		expect((await charged()) ?? null).toEqual(held ? null : { bytes: 0, attempt: null });
+	},
+);
+
+test("ambiguous or ignored binding removal keeps the replacement charge", async () => {
+	await using f = await openDelivery();
+	const { h, slot, charged } = await damaged(f, models[1]);
+	const writer = await h.take(slot, h.tracker.claimReplacement);
+	writer.releaseWriter();
+	expect(await h.store.settlePairStaged(writer, h.clock, "disk", true)).toEqual({ kind: "held" });
+	const details = (value: ReturnType<typeof sql>) =>
+		f.db.use((db) => db.run(sql`UPDATE gallery_pair_member SET details=${value} WHERE position=1`));
+	await details(
+		sql`replace(details,'"previousRevision":','"previousRevision":"wrong","previousRevision":')`,
+	);
+	expect(await h.store.reconcilePairCleanup(writer)).toBeFalse();
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	await details(sql`json_remove(details,'$.previousRevision')`);
+	await f.db.use((db) =>
+		db.run(
+			sql`CREATE TRIGGER skip_binding BEFORE UPDATE OF details ON gallery_pair_member BEGIN SELECT RAISE(IGNORE); END`,
+		),
+	);
+	await expect(h.store.reconcilePairCleanup(writer)).rejects.toThrow(
+		"Pair cleanup binding was not released",
+	);
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	await f.db.use((db) => db.run(sql`DROP TRIGGER skip_binding`));
+	expect(await h.store.reconcilePairCleanup(writer)).toBeTrue();
+});
+
+test("a cancelled replacement cannot inspect a missing original until cleanup finishes", async () => {
+	await using f = await openDelivery();
+	const { h, slot, rank, prior, save, finish } = await damaged(f);
+	const { claimReplacement } = h.tracker;
+	const writer = await h.take(slot, claimReplacement);
+	writer.releaseWriter();
+	expect(await h.store.settlePairStaged(writer, h.clock, "close", true)).toEqual({
+		kind: "released",
+	});
+	await fs.rm(prior.path);
+	expect(await h.reserve(slot, undefined, claimReplacement)).toBeUndefined();
+	expect((await h.slots()).at(-1)).toEqual(rank);
+	expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+	await save(1);
+	await finish(1);
+	expect(
+		await h.store.reconcilePairCleanup({ ...writer, previousRevision: undefined }),
+	).toBeFalse();
+	expect(await h.store.reconcilePairCleanup(writer)).toBeTrue();
+	expect(await h.reserve(slot, undefined, claimReplacement)).toBeUndefined();
+	expect(await h.slots()).toBeEmpty();
+	expect(await states(f)).toMatchObject([
+		{ outcome: "saved" },
+		{ outcome: "unavailable", tries: 1, available: 0 },
+	]);
+});
+
+test.each(["shortage", "expiry", "local loss"] as const)(
+	"a failed replacement keeps its exact charge until sync after %s",
+	async (stop) => {
+		await using f = await openDelivery();
+		const { h, slot, prior, body, save, finish, charged } = await damaged(f, models[1]);
+		const writer = await h.take(slot, h.tracker.claimReplacement);
+		writer.releaseWriter();
+		expect(
+			await h.store.settlePairStaged({ ...writer, previousRevision: "other" }, h.clock),
+		).toEqual({ kind: "fenced" });
+		expect(await h.store.settlePairStaged(writer, h.clock, undefined, true)).toEqual({
+			kind: "deferred",
+			due: h.clock() + 120_000,
+			tries: 2,
+			settledAt: h.clock(),
+		});
+		if (stop === "shortage")
+			expect(await h.store.reconcilePairCleanup(writer, "shortage")).toBeTrue();
+		else if (stop === "expiry")
+			expect(await h.store.expirePairStaged(h.row.id, now + 300_000)).toBe(1);
+		else {
+			const records = seedancePairOriginals(f.db, () => true);
+			const [row] = await records.scan("prior");
+			await fs.rm(prior.path);
+			await inspectPairFile(f.db, records, row);
+		}
+		expect(await charged()).toEqual({ bytes, attempt: writer.token });
+		await save(2);
+		await finish(2);
+		expect((await states(f))[1]).toMatchObject({ outcome: "saved" });
+		h.controls.enabled = false;
+		expect(await h.store.reconcilePairCleanup(writer)).toBeTrue();
+		expect(await h.store.reconcilePairCleanup(writer)).toBeFalse();
+		expect(await h.slots()).toBeEmpty();
+		expect((await states(f))[0]).toMatchObject({
+			tries: 2,
+			classification: "damaged",
+			...(stop === "local loss"
+				? { outcome: "unavailable", available: 0, hold: null }
+				: { outcome: "damaged", available: 1, hold: "failed" }),
+		});
+		if (stop !== "local loss") expect(await fs.readFile(prior.path)).toEqual(body);
+		let discarded = false;
+		await originalRecords(f.db).discard("0123456789abcdef0123456789abcdef", async () => {
+			discarded = true;
+		});
+		expect(discarded).toBeTrue();
 		expect(h.controls.posts).toBe(1);
 		expect(h.controls.reads).toHaveLength(1);
 	},
@@ -562,7 +689,19 @@ test.each([1, 2])(
 			expect(
 				h.tracker.ready(h.row, { ...slots[1], previousRevision: row.revision }, h.clock()),
 			).toBeTrue();
-		} else expect(slots).toEqual([h.pending[1]]);
+			h.controls.time = slots[1].due;
+			const replacement = await h.take(
+				{ ...slots[1], previousRevision: row.revision },
+				h.tracker.claimReplacement,
+			);
+			replacement.releaseWriter();
+			expect(await h.store.settlePairStaged(replacement, h.clock, undefined, true)).toEqual({
+				kind: "held",
+			});
+			expect(await h.store.reconcilePairCleanup(replacement)).toBeTrue();
+			expect((await states(f))[0]).toMatchObject({ outcome: "damaged", tries: 3, hold: "failed" });
+		}
+		expect(await h.slots()).toEqual([h.pending[1]]);
 		expect(await h.check(sibling)).toBeTrue();
 		sibling.releaseWriter();
 		expect(await h.release(sibling)).toBeTrue();

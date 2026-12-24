@@ -210,9 +210,7 @@ function settlement(
 			reason?: "destination" | "disk" | "close",
 			cleanup = false,
 		): Promise<PairResult> {
-			// The offline replacement writer supports clean release only.
-			if (!token || (readWork === seedanceCompletionWork && previousRevision !== undefined))
-				return { kind: "fenced" };
+			if (!token) return { kind: "fenced" };
 			const identity = deliveryIdentity(job);
 			// A sibling can claim or defer while this writer waits for the connection.
 			// Validate the pair and start backoff at the same transaction time.
@@ -281,7 +279,6 @@ function settlement(
 			>,
 			state: "synced" | "shortage" = "synced",
 		) {
-			if (readWork === seedanceCompletionWork && previousRevision !== undefined) return false;
 			const identity = deliveryIdentity(job);
 			return (
 				(await write(async (tx) => {
@@ -319,8 +316,18 @@ function settlement(
 								cutoffs: { [position]: cutoff },
 							});
 					}
-					if (state === "synced")
+					if (state === "synced") {
 						await release(tx, identity.id, position, rank, token, member.due === null);
+						// A stale replacement binding blocks unrelated Gallery cleanup.
+						if (readWork === seedanceCompletionWork && previousRevision && member.due === null) {
+							if (
+								!(await tx.get(sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.previousRevision')
+								WHERE job_id=${identity.id} AND position=${position} AND generation=${generation} AND cause=${cause}
+								AND attempt IS NULL AND due IS NULL AND details=${member.details} RETURNING position`))
+							)
+								throw Error("Pair cleanup binding was not released");
+						}
+					}
 					return true;
 				}, true)) ?? false
 			);
