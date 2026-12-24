@@ -9,7 +9,10 @@ import { seedancePairWriters } from "./save-intent";
 export const bytes = 512 * 1024 * 1024;
 type Lookup = Awaited<ReturnType<typeof setup>>;
 
-export async function writers(f: DeliveryFixture, { job, slots, tracker, controls }: Lookup) {
+export async function writers(
+	f: DeliveryFixture,
+	{ job, slots, tracker, controls, timers }: Lookup,
+) {
 	const row = await job();
 	if (!row) throw Error("No completed pair");
 	const pending = await slots();
@@ -45,6 +48,7 @@ export async function writers(f: DeliveryFixture, { job, slots, tracker, control
 		clock,
 		store,
 		tracker,
+		timers,
 		pending,
 		permits,
 		reserve,

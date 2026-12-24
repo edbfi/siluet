@@ -103,6 +103,7 @@ test.each(models)(
 			finish.resolve();
 		}
 		expect(await pending).toBe("saved");
+		expect(h.timers.size).toBe(0);
 		expect(h.permits.size).toBe(0);
 		expect(calls).toEqual(
 			[first, blocked].map((w) => (w.position === 1 ? item.url : item.last_frame_url)),
@@ -329,31 +330,33 @@ test.each(["abort", "closed", "disabled", "rollback", "paused", "expired", "aged
 	},
 );
 
-test.each(["ignored charge deletion", "unreadable key after insert"])(
-	"an %s rolls back the frame and removes its file",
-	async (mode) => {
-		await using f = await openDelivery();
-		const h = await completed(f, models[1]);
-		const before = await members(f);
-		const writer = await h.take(h.pending[0]);
-		const ignored = mode === "ignored charge deletion";
-		await f.db.use((db) =>
-			db.run(
-				ignored
-					? sql`CREATE TRIGGER skip_change BEFORE DELETE ON gallery_staging BEGIN SELECT RAISE(IGNORE); END`
-					: sql`CREATE TRIGGER change_key AFTER INSERT ON gallery_original BEGIN ${damageKey}; END`,
-			),
-		);
-		const result = h.tracker.capture(writer, binary);
-		if (ignored) await expect(result).rejects.toThrow("Pair capture did not commit");
-		else expect(await result).toBe("fenced");
-		expect(await members(f)).toEqual(before);
-		expect(await originalStorage(f.db).list(h.row.id)).toBeEmpty();
-		expect(await privateFiles(f)).toBeEmpty();
-		expect(h.permits.size).toBe(0);
-		expect(h.tracker.ready(h.row, writer, h.clock())).toBeFalse();
-	},
-);
+const afterInsert = (change: ReturnType<typeof sql>) =>
+	sql`CREATE TRIGGER change_original AFTER INSERT ON gallery_original BEGIN ${change}; END`;
+
+test.each([
+	[
+		"ignored charge deletion",
+		sql`CREATE TRIGGER skip_change BEFORE DELETE ON gallery_staging BEGIN SELECT RAISE(IGNORE); END`,
+	],
+	["unreadable key", afterInsert(damageKey)],
+	["incorrect size", afterInsert(sql`UPDATE gallery_original SET size=size-1`)],
+	["incorrect file identity", afterInsert(sql`UPDATE gallery_original SET file_identity='1/1/1'`)],
+] as const)("an %s rolls back the frame and removes its file", async (mode, trigger) => {
+	await using f = await openDelivery();
+	const h = await completed(f, models[1]);
+	const before = await members(f);
+	const writer = await h.take(h.pending[0]);
+	await f.db.use((db) => db.run(trigger));
+	const result = h.tracker.capture(writer, binary);
+	if (mode === "ignored charge deletion")
+		await expect(result).rejects.toThrow("Pair capture did not commit");
+	else expect(await result).toBe("fenced");
+	expect(await members(f)).toEqual(before);
+	expect(await originalStorage(f.db).list(h.row.id)).toBeEmpty();
+	expect(await privateFiles(f)).toBeEmpty();
+	expect(h.permits.size).toBe(0);
+	expect(h.tracker.ready(h.row, writer, h.clock())).toBeFalse();
+});
 
 test("an uncommitted deferral cannot renew the frame primary", async () => {
 	await using f = await openDelivery();

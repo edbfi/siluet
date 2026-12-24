@@ -57,18 +57,18 @@ function captures(
 	now: () => number,
 	readable: (job: ImageJob, db: Pick<InstallationTransaction, "get">) => Promise<boolean>,
 	start: Start,
-	profile: "happywan" | SeedanceReady,
+	ready: "happywan" | SeedanceReady,
 ) {
 	const active = new Set<string>();
 	const saves =
-		profile === "happywan"
+		ready === "happywan"
 			? saveIntentStore(installation, enabled)
-			: seedancePairWriters(installation, enabled, profile);
+			: seedancePairWriters(installation, enabled, ready);
 	const publish =
-		profile === "happywan"
+		ready === "happywan"
 			? originalStorage(installation).publish
 			: seedancePairPublisher(installation);
-	const claimed = profile === "happywan" ? claimedPairWork : seedanceCaptureWork(installation);
+	const claimed = ready === "happywan" ? claimedPairWork : seedanceCaptureWork(installation);
 	return async (
 		claim: PairWriter,
 		transport: Transport,
