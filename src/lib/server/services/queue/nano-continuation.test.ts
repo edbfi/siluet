@@ -14,6 +14,7 @@ import { parseDerivedRequest } from "./derived";
 import { claimNanoIn, reviewNanoIn } from "./nano-continuation";
 import { completedNano } from "./nano-continuation.fixture";
 import { dispatchNano } from "./nano-dispatch";
+import { withProviderSendLock } from "./submit-gate";
 
 async function setup() {
 	const { h, live, parent } = await completedNano();
@@ -35,6 +36,17 @@ async function setup() {
 	const ack = { object: "generation.task", model: live.key.model, id: "tsk_child" };
 	let pins: Record<keyof typeof nanoEvidence, string> | null = { ...nanoEvidence };
 	const controls = {
+		loseReadToken(stage: "reserve" | "release") {
+			const when =
+				stage === "reserve"
+					? sql`NEW.read_token IS NOT NULL`
+					: sql`OLD.read_token IS NOT NULL AND NEW.read_token IS NULL`;
+			return h.db.use((db) =>
+				db.run(
+					sql`CREATE TRIGGER lost BEFORE UPDATE OF read_token ON image_job WHEN ${when} BEGIN SELECT RAISE(IGNORE); END`,
+				),
+			);
+		},
 		now: h.clock,
 		terms: () => {},
 		status: async () => Response.json(query),
@@ -48,6 +60,7 @@ async function setup() {
 	});
 	const stop = new AbortController();
 	const context = () => ({
+		installation: h.db,
 		owner: h.scope.owner,
 		now: () => controls.now(),
 		credential: providerStore(h.db).credential,
@@ -540,7 +553,21 @@ test("a readable task without a continuation flag resets the parent's transport 
 	}
 });
 
-test.each(["claim", "reservation", "GET", "POST"] as const)(
+test("a lost parent read token rolls back the reservation before any GET", async () => {
+	const { h, queue, calls, job, history, controls } = await setup();
+	try {
+		const item = await queue();
+		await controls.loseReadToken("reserve");
+		await item.run();
+		expect(calls).toEqual([]);
+		expect((await job(item.id))?.skipped).toBe("continuation-unconfirmed");
+		expect((await history())?.reservation).toBeNull();
+	} finally {
+		await h.close();
+	}
+});
+
+test.each(["claim", "reservation", "GET", "GET with lost release", "POST"] as const)(
 	"an image listing expiring just before %s stops the follow-up",
 	async (stage) => {
 		const { h, review, claim, controls, queue, history, calls, get, parent, job } = await setup();
@@ -560,11 +587,13 @@ test.each(["claim", "reservation", "GET", "POST"] as const)(
 			}
 			const item = await queue();
 			const before = await job(parent);
+			const lostRelease = stage === "GET with lost release";
+			if (lostRelease) await controls.loseReadToken("release");
 			let grants = 0;
 			controls.terms = () => {
 				// Dispatch checks the parent, the submit gate and finally the outgoing body.
 				if (++grants !== (stage === "POST" ? 3 : 1)) return;
-				if (stage === "GET") {
+				if (stage === "GET" || lostRelease) {
 					const fresh = h.clock();
 					controls.now = () => {
 						controls.now = h.clock;
@@ -576,6 +605,12 @@ test.each(["claim", "reservation", "GET", "POST"] as const)(
 			await item.run();
 			expect(calls).toEqual(stage === "POST" ? [get] : []);
 			expect((await job(item.id))?.skipped).toBe("continuation-unconfirmed");
+			if (lostRelease) {
+				const reservation = (await history())?.reservation;
+				expect(reservation).toBeTruthy();
+				expect((await job(parent))?.read_token).toBe(reservation);
+				return;
+			}
 			expect((await history())?.reservation).toBeNull();
 			if (stage !== "POST") {
 				expect(await job(parent)).toEqual(before);
@@ -591,3 +626,130 @@ test.each(["claim", "reservation", "GET", "POST"] as const)(
 		}
 	},
 );
+
+test.each([
+	"unchanged",
+	"refused",
+	"limited",
+	"expired",
+	"deadline",
+	"lost token",
+	"submit hold",
+] as const)("a text handoff waits for a sibling's parent read (%s)", async (outcome) => {
+	const { h, queue, controls, query, ack, calls, get, posts, job, history, review } = await setup();
+	const release = Promise.withResolvers<void>();
+	try {
+		const first = await queue();
+		const second = await queue();
+		const checked = Promise.withResolvers<void>();
+		const reading = Promise.withResolvers<void>();
+		controls.status = async () => {
+			if (calls.length === 1) {
+				checked.resolve();
+				return Response.json(query);
+			}
+			reading.resolve();
+			await release.promise;
+			if (outcome === "limited")
+				return new Response(null, { status: 429, headers: { "Retry-After": "10" } });
+			if (outcome === "refused")
+				return Response.json({
+					...query,
+					result: { ...query.result, continuation_available: false },
+				});
+			return Response.json({
+				...query,
+				expires_at: outcome === "expired" ? h.clock() / 1000 : undefined,
+			});
+		};
+		controls.post = async () => Response.json({ ...ack, id: `tsk_child_${posts.length}` });
+		// Start at 23 s so the second GET starts at 28 s, just before the 30 s limit.
+		h.advance(23_000);
+		const { pending } = await withProviderSendLock(h.db, "toapis", async () => {
+			const one = first.run();
+			await checked.promise;
+			const two = second.run();
+			await reading.promise;
+			return { pending: Promise.all([one, two]) };
+		});
+		// Another sender can acquire the lock before the sibling's GET settles.
+		const during = await withProviderSendLock(h.db, "toapis", () => job(first.id));
+		const before = [...calls];
+		expect(
+			await h.db.use((db) =>
+				db.all(
+					sql`SELECT 1 FROM provider_start WHERE kind='submit' AND started>=${h.clock() - 5_000}`,
+				),
+			),
+		).toBeEmpty();
+		if (outcome === "lost token") await controls.loseReadToken("release");
+		if (outcome === "submit hold")
+			await h.db.use((db) =>
+				db.run(
+					sql`UPDATE provider_gate SET submit_after=${h.clock() + 60_000} WHERE provider='toapis'`,
+				),
+			);
+		if (outcome === "deadline") h.advance(2_000);
+		release.resolve();
+		await pending;
+		expect(before).toEqual([get, get]);
+		expect(during?.skipped).toBeNull();
+		expect(during?.state).toBe("submitting");
+		const checkedSends = ["unchanged", "refused", "limited"].includes(outcome);
+		const firstJob = await job(first.id);
+		const secondJob = await job(second.id);
+		if (checkedSends) expect(firstJob?.state).toBe("waiting");
+		else
+			expect(firstJob?.skipped).toBe(
+				outcome === "submit hold" ? "cooldown" : "continuation-unconfirmed",
+			);
+		if (outcome === "unchanged") expect(secondJob?.state).toBe("waiting");
+		else
+			expect(secondJob?.skipped).toBe(
+				outcome === "refused"
+					? "continuation-refused"
+					: outcome === "limited" || outcome === "submit hold"
+						? "cooldown"
+						: "continuation-unconfirmed",
+			);
+		if (outcome === "lost token") {
+			expect((await history())?.reservation).toBeTruthy();
+			expect(await review()).toBeUndefined();
+		}
+		expect(posts).toHaveLength(outcome === "unchanged" ? 2 : checkedSends ? 1 : 0);
+		expect(calls).toHaveLength(2 + posts.length);
+	} finally {
+		release.resolve();
+		await h.close();
+	}
+});
+
+test("text Review and Queue accept a live parent read until its reservation expires", async () => {
+	const { h, queue, controls, query, review, claim, calls, get } = await setup();
+	const reader = await queue();
+	const offered = await review();
+	const unused = await review();
+	if (!offered || !unused) throw Error("Missing Review");
+	const begun = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	controls.status = async () => {
+		begun.resolve();
+		await release.promise;
+		return Response.json(query);
+	};
+	const pending = reader.run();
+	try {
+		await begun.promise;
+		const fresh = await review();
+		const accepted = await claim(offered.token);
+		h.advance(15_000);
+		expect(await review()).toBeUndefined();
+		expect(await claim(unused.token)).toBeUndefined();
+		expect(calls).toEqual([get]);
+		expect({ review: !!fresh, claim: !!accepted?.dispatch }).toEqual({ review: true, claim: true });
+	} finally {
+		release.resolve();
+		await pending;
+		await h.close();
+	}
+});

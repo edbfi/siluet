@@ -38,7 +38,7 @@ import { measuredExtension } from "../media-staging/extension-stage";
 import { bodySnapshot } from "../prompts/snapshot";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
-import { awaitNanoRead, type NanoReadWait } from "../queue/nano-dispatch";
+import { awaitNanoRead, type NanoReadWait } from "../queue/nano-reads";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";

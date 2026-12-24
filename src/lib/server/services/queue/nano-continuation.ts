@@ -12,7 +12,7 @@ import {
 	modelAccessAt,
 } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
-import type { InstallationTransaction } from "../../db/installation";
+import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { nanoBindingPrefix, nanoParentIn } from "../../db/nano-continuation";
 import { imagePollWindowMs } from "../../db/poll-windows";
@@ -36,12 +36,14 @@ import {
 	type ImageContracts,
 	resolveDerived,
 } from "./derived";
+import { pendingNanoRead } from "./nano-reads";
 import { reviewBinding } from "./review-binding";
 import { reviewIdV4, sameContract, tokenFormat } from "./review-signature";
 
 type Reader = Pick<InstallationTransaction, "get">;
 
 export type NanoContext = {
+	installation: Installation;
 	rows?: DerivedRows;
 	contracts?: ImageContracts;
 	verify?: (signed: string, expected: string, accepted: string) => string | null;
@@ -190,7 +192,12 @@ export async function reviewNanoIn(
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign) return;
 	const offer = await resolve(tx, context, live, continues, sign);
-	if (!offer || offer.parent.reservation) return;
+	if (
+		!offer ||
+		(offer.parent.reservation &&
+			!pendingNanoRead(context.installation, context.now(), offer.parent))
+	)
+		return;
 	const { terms, notice, reviewed } = offer;
 	const line = accessLine(offer.access, nanoOfficial);
 	const id = crypto.randomUUID();
@@ -279,7 +286,6 @@ export async function claimNanoIn(
 	if (
 		!offer ||
 		offer.listedAt === null ||
-		offer.parent.reservation ||
 		offer.terms !== terms ||
 		(offer.reviewed.requiresConsent && !live.acceptUnknown) ||
 		!acknowledgementMatches(live.acknowledgeD4, offer.row.d4)
@@ -288,6 +294,8 @@ export async function claimNanoIn(
 	const { revision, contract } = offer;
 	const created = context.now();
 	if (!isFresh(offer.listedAt, created) || created >= offer.parent.cutoff) return;
+	const reader = pendingNanoRead(context.installation, created, offer.parent);
+	if (offer.parent.reservation && !reader) return;
 	const until = await nextProviderStart(tx, "toapis", "submit", created);
 	if (until > created) return { id, until };
 	await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
@@ -307,7 +315,8 @@ export async function claimNanoIn(
 		batchDraft: offer.batchDraft,
 		snapshot: offer.snapshot,
 		listedAt: offer.listedAt,
-		cutoff: offer.parent.cutoff,
+		cutoff: reader?.until ?? offer.parent.cutoff,
+		reader: reader?.settled,
 	};
 }
 

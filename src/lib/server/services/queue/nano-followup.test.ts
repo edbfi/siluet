@@ -40,7 +40,7 @@ function input(continues: string, edit = false) {
 		acceptUnknown: false,
 	};
 }
-async function fixture() {
+async function fixture(onSave?: (count: number) => void) {
 	const { h, parent } = await completedNano();
 	const { owner, session } = h.scope;
 	const editor = { composer: crypto.randomUUID(), attachments: [], revision: 1 };
@@ -50,6 +50,7 @@ async function fixture() {
 	const prompts = promptClaims(admission, {
 		async save(id, _, snapshot) {
 			saved.push({ id, snapshot });
+			onSave?.(saved.length);
 		},
 	});
 	const options: DerivedQueueOptions = { prompts, drafts: { batches, runtime: "nano" } };
@@ -143,6 +144,31 @@ test("Nano follow-ups use a signed editor claim once, save, replay after restart
 		]),
 	);
 	expect(h.reads).toEqual(["tsk_img_kite_1", "tsk_img_kite_1", "tsk_img_kite_2", "tsk_img_kite_2"]);
+});
+
+test("Queue accepts a text sibling during a live parent check and sends both children", async () => {
+	const reading = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	await using app = await fixture((count) => {
+		// Prompt saving runs after the claim commits, before dispatch waits for the reader.
+		if (count === 2) release.resolve();
+	});
+	const { h, prepare, send, job } = app;
+	const reader = await prepare();
+	const sibling = await prepare();
+	h.onRead(async () => {
+		reading.resolve();
+		await release.promise;
+		return undefined;
+	});
+	const first = send("submit", reader);
+	await reading.promise;
+	const second = send("submit", sibling).finally(release.resolve);
+	const [one, two] = await Promise.all([first, second]);
+	expect(one.jobId).not.toBe(two.jobId);
+	for (const { jobId } of [one, two]) expect((await job(jobId))?.state).toBe("waiting");
+	expect(h.reads.slice(1)).toEqual(["tsk_img_kite_1", "tsk_img_kite_1"]);
+	expect(h.posts).toHaveLength(3);
 });
 
 test("a submit hold stops a Nano follow-up before claim or parent check", async () => {
