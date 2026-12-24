@@ -1,21 +1,35 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { openDelivery } from "../services/gallery/original-delivery.fixture";
 import { originalStorage } from "../services/gallery/original-storage";
 import { frame } from "../services/gallery/pair-verification.fixture";
 import { pendingReplacement, setup } from "../services/gallery/seedance-pair-verification.fixture";
-import { models } from "../services/queue/seedance-pair.fixture";
+import {
+	seedanceTaskContract,
+	validSeedancePairAgreement,
+} from "../services/queue/contracts/seedance-pair-claim";
+import { historicalFastPair, models } from "../services/queue/seedance-pair.fixture";
+import { deliveryRevision } from "./delivery-revision";
+import { discardSeedanceCapture } from "./gallery-original";
 import { stagingWriters } from "./gallery-staging";
+import { deliveryIdentity } from "./job-delivery";
 import { pairRemoval } from "./pair-removal";
 import { completedRemoval, removalReservations } from "./pair-removal-receipt";
 import { providerStore } from "./provider-store";
+import { reviewSignerIn } from "./review-signature";
+import { bytes } from "./seedance-pair-staging.fixture";
 
-test.each(models)(
-	"%s removes the primary pair and staged replacement only with its own receipt",
-	async (model) => {
+const replacements = models.flatMap((model) =>
+	["candidate", "retirement"].map((kind) => ({ model, kind })),
+);
+test.each(replacements)(
+	"$model joint removal requires its own receipt with a pending $kind",
+	async ({ model, kind }) => {
 		await using f = await openDelivery();
-		const { h, prior, slot, row, writer } = await pendingReplacement(f, undefined, model);
+		const pair = await pendingReplacement(f, undefined, model);
+		const { h, prior, slot, row, writer } = pair;
+		if (kind === "retirement") await pair.finish(slot.position);
 		const id = h.row.id;
 		h.tracker.clear();
 		await providerStore(f.db).remove("toapis");
@@ -30,7 +44,13 @@ test.each(models)(
 		const intent = await fence(removal());
 		expect(revoke).toHaveBeenCalledTimes(1);
 		expect(intent?.files).toHaveLength(3);
-		expect(intent?.charges).toMatchObject([{ kind: "candidate", token: writer.token }]);
+		expect(intent?.charges).toMatchObject([{ kind, token: writer.token }]);
+		expect(intent?.files).toContainEqual(
+			expect.objectContaining({
+				role: kind === "retirement" ? "displaced" : "candidate",
+				revision: row.revision,
+			}),
+		);
 		expect(await happy.hasPending()).toBeFalse();
 		expect(await happy.finish(id, () => true, unlink)).toBe("quarantined");
 		expect(unlink).not.toHaveBeenCalled();
@@ -60,6 +80,57 @@ test.each(models)(
 		expect(await f.db.use(removalReservations)).toBeUndefined();
 		await generation(true);
 		expect(await confirmation()).toBeUndefined();
+	},
+);
+
+test.each(["missing signer", "retired Fast agreement", "tampered receipt"])(
+	"%s blocks joint cleanup and rollback without releasing the writer charge",
+	async (fault) => {
+		await using f = await openDelivery();
+		const { h, save, imageWriter } = await setup(f);
+		const { id, task_id, submission_recorded_at, expires_at } = h.row;
+		await save(1);
+		const [clip] = await originalStorage(f.db).list(id);
+		const removal = pairRemoval(f.db, () => true, "seedance");
+		const intent = await removal.fence(id, 1, clip.revision, "remove-both", () => {});
+		if (!intent) throw Error("Missing removal receipt");
+		const run = (query: SQL) => f.db.use((db) => db.run(query));
+		let revision = clip.revision;
+		if (fault === "retired Fast agreement") {
+			// Bind the file and receipt to a genuine replay-only agreement.
+			if (!task_id || submission_recorded_at === null || expires_at === null)
+				throw Error("Missing Fast task");
+			const sign = await f.db.use(reviewSignerIn);
+			const { prior, sealed } = historicalFastPair(h.row, sign);
+			const contract = seedanceTaskContract(sealed(prior), sign, task_id, submission_recorded_at);
+			const old = { ...h.row, contract };
+			expect(validSeedancePairAgreement(old, sign, "replay")).toBeTrue();
+			const [file] = intent.files;
+			revision = deliveryRevision(old, file.attempt, file.position, file.digest);
+			file.revision = revision;
+			const expiry = { type: "integer", value: String(expires_at) };
+			const seal = sign("pair-removal-v1", deliveryIdentity(old), expiry, intent);
+			const receipt = JSON.stringify({ pairRemoval: intent, seal });
+			await fs.rename(clip.path, `${f.db.directory}/original-${revision}`);
+			await run(sql`UPDATE gallery_original_removal SET revision=${revision} WHERE job_id=${id}`);
+			await run(
+				sql`UPDATE image_job SET contract=${contract},save_outcome=${receipt} WHERE id=${id}`,
+			);
+		} else if (fault === "missing signer") await run(sql`DELETE FROM image_review_key`);
+		else
+			await run(
+				sql`UPDATE image_job SET save_outcome=json_set(save_outcome,'$.seal','invalid') WHERE id=${id}`,
+			);
+		const unlink = mock(async () => {});
+		expect(await removal.finish(id, () => true, unlink)).toBe("quarantined");
+		await expect(
+			discardSeedanceCapture(f.db, "another-job", "a".repeat(32), unlink),
+		).rejects.toThrow("Uncertain revision ownership");
+		expect(unlink).not.toHaveBeenCalled();
+		expect(await f.db.use((db) => stagingWriters(db, "recovery"))).toEqual([
+			{ attempt: imageWriter.token, bytes },
+		]);
+		expect(await Bun.file(`${f.db.directory}/original-${revision}`).exists()).toBeTrue();
 	},
 );
 
@@ -147,4 +218,7 @@ test("a lost publication reply keeps the committed frame after simulated joint r
 	}
 	expect(await f.db.use((db) => completedRemoval(db, id, "seedance"))).toBeTruthy();
 	expect(await fs.readFile(`${f.db.directory}/original-${published}`)).toEqual(frame);
+	const unlink = mock(async () => {});
+	await discardSeedanceCapture(f.db, "another-job", "a".repeat(32), unlink);
+	expect(unlink).toHaveBeenCalledTimes(1);
 });
