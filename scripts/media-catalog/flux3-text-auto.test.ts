@@ -13,6 +13,7 @@ import {
 	contractFrameAllowance,
 	videoJobContract,
 } from "../../src/lib/server/services/queue/contract";
+import { documentedFrame } from "../../src/lib/server/services/queue/derived-video/review/poyo/frames";
 import { flux3AutoDigest } from "../../tests/fixtures/video/flux3-auto";
 import { flux3AutoFixture } from "../../tests/fixtures/video/text-frame-candidate";
 import { textFrameKey } from "../../tests/fixtures/video/text-frame-cases";
@@ -129,7 +130,20 @@ test("FLUX 3 Auto bounds cannot enter fixed derivations or restore Auto after wi
 	const records = { bounds: flux3TextBounds };
 	expect(textFrameCandidate(source, records)?.contract).toBe(fixed.contract);
 	expect(queueRow(source, "text-to-video", { records })).toEqual(fixed);
+	const rerouted = { ...source, route: "POST /changed" };
+	expect(queueRow(rerouted, "text-to-video", { records })).toEqual(
+		queueRow(rerouted, "text-to-video"),
+	);
 	expect(queueRow(source, "text-to-video", { records, textFrameIssuers: [] })).toEqual(
 		queueRow(source, "text-to-video", { textFrameIssuers: [] }),
 	);
+});
+
+test("FLUX 3 Auto Review discloses the inferred HD limits and charge risk", () => {
+	const { row } = flux3AutoFixture();
+	const note = documentedFrame(row, { resolution: "720p", aspect_ratio: "auto" });
+	expect(note).toContain("assumes 720p means HD");
+	expect(note).toContain("the prompt selects one of eight sizes listed by Black Forest Labs");
+	expect(note).toContain("1,440 px per edge and 921,600 pixels in total");
+	expect(note).toContain("A clip outside Gallery's limits is still charged");
 });
