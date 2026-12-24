@@ -167,8 +167,9 @@ function originalsFor(
 		read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
 	const classifying = purpose === "classify";
 	const inspectable = (member: Member, candidate: boolean) =>
-		read !== seedanceCompletionWork ||
-		(!member.attempt && !member.retirement && (!member.candidate || (classifying && candidate)));
+		!member.retirement &&
+		(read !== seedanceCompletionWork ||
+			(!member.attempt && (!member.candidate || (classifying && candidate))));
 	async function current(tx: InstallationTransaction, row: PairFile) {
 		const work = await local(tx, row.job_id);
 		const target = work?.members.find((m) => m.position === row.position);
@@ -219,7 +220,6 @@ function originalsFor(
 								member.attempt ||
 								(mode === "prior" &&
 									(member.classification !== "damaged" ||
-										member.retirement ||
 										member.candidate ||
 										(!includeHeld && member.due === null))) ||
 								(pendingOnly && !member.candidate && member.classification !== "pending")

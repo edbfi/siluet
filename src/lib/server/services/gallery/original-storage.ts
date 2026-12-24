@@ -31,7 +31,7 @@ import {
 	sameIdentity,
 } from "./file-integrity";
 import { pairPosterFilename } from "./pair-poster-name";
-import { pairUnlinker } from "./pair-retirement";
+import { pairUnlinker, retireTerminalPair } from "./pair-retirement";
 import { reconcilePairFiles } from "./pair-verification";
 import { type Publication, syncDirectory } from "./storage";
 
@@ -191,7 +191,7 @@ export function originalStorage(installation: Installation) {
 		{ retirement: r, survivor, available }: BoundRetirement,
 		signal?: AbortSignal,
 	) {
-		if (!r.candidate) return;
+		if (!r.candidate) throw Error("Missing pair retry metadata");
 		// A later file at a lost revision cannot restore its publication.
 		// Still authenticate the rejected candidate before discarding the only remaining copy.
 		const path = pathOf(r.survivor);
@@ -236,6 +236,7 @@ export function originalStorage(installation: Installation) {
 			retry: PairRetry,
 			signal: AbortSignal,
 		) {
+			if (!row.retirement.candidate) return retireTerminalPair(installation, enabled, row, signal);
 			const inspection = await inspectRetirement(row, signal);
 			await pairRetirements(installation, enabled).finish(
 				row,
@@ -319,12 +320,11 @@ export function originalStorage(installation: Installation) {
 			if (enabled && offlinePair) {
 				const retirements = pairRetirements(installation, offlinePair);
 				for (const row of await retirements.pending()) {
+					if (!offlinePair()) break;
 					if (row.retirement.candidate) continue;
-					await retirements
-						.finish(row, (file) => unlinkPairAndSync([file], offlinePair))
-						.catch(() => {
-							/* The durable charge remains for a later pass. */
-						});
+					await retireTerminalPair(installation, offlinePair, row).catch(() => {
+						/* The durable charge remains for a later pass. */
+					});
 				}
 			}
 			const keep = new Set<string>();

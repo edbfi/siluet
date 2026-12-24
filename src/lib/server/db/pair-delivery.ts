@@ -101,13 +101,8 @@ export async function pairDelivery(
 		handle,
 		async inspect() {
 			const fresh = await lookup();
-			// Timed retirement must choose the surviving revision before recording loss.
-			if (
-				fresh &&
-				!fresh.row.member.attempt &&
-				!fresh.row.member.retirement?.candidate &&
-				matches(fresh.row)
-			)
+			// Only retirement cleanup may update a survivor while the displaced file is reserved.
+			if (fresh && !fresh.row.member.attempt && !fresh.row.member.retirement && matches(fresh.row))
 				return fresh.row;
 		},
 		// Serialize only the short release of an already checked chunk or file.
