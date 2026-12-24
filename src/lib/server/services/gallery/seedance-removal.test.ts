@@ -93,7 +93,8 @@ test.each(models)(
 		expect(await removeGalleryPair(id, sibling.position, sibling.revision, "retry", signal)).toBe(
 			"refused",
 		);
-		expect(await removePair(id, slot.position, prior.revision, "retry", signal)).toBe("refused");
+		expect(await removePair(id, slot.position, sibling.revision, "retry", signal)).toBe("refused");
+		expect(await removePair(id, sibling.position, prior.revision, "retry", signal)).toBe("refused");
 		expect(await retry()).toBe("complete");
 		expect(await charged()).toBeUndefined();
 		expect(await f.db.use((db) => completedRemoval(db, id, "seedance"))).toBeTruthy();
@@ -202,6 +203,47 @@ test("concurrent and cancelled cleanups wait for the owner to retry and sync", a
 	expect(await retry()).toBe("complete");
 	expect(attempts).toBe(2);
 	expect(await charged()).toBeUndefined();
+});
+
+test("withdrawing the fixture refuses removal and stops an active cleanup after one unlink", async () => {
+	await using f = await openDelivery();
+	const { h, prior, slot, charged } = await pendingReplacement(f);
+	const remove = (mode: "remove-both" | "retry") =>
+		h.tracker.removePair(h.row.id, slot.position, prior.revision, mode, signal);
+	h.controls.enabled = false;
+	expect(await remove("remove-both")).toBe("refused");
+	expect(h.timers.size).toBe(1);
+	h.controls.enabled = true;
+	const rm = fs.rm;
+	{
+		using unlink = spyOn(fs, "rm").mockImplementationOnce(async (path, options) => {
+			await rm(path, options);
+			h.controls.enabled = false;
+		});
+		expect(await remove("remove-both")).toBe("pending");
+		expect(unlink).toHaveBeenCalledTimes(1);
+	}
+	expect(await charged()).toBeDefined();
+	h.controls.enabled = true;
+	expect(await remove("retry")).toBe("complete");
+	expect(await charged()).toBeUndefined();
+});
+
+test("a path lookup loop cannot confirm a missing Seedance file", async () => {
+	await using f = await openDelivery();
+	const { h, prior, slot, charged } = await pendingReplacement(f);
+	const remove = (mode: "remove-both" | "retry") =>
+		h.tracker.removePair(h.row.id, slot.position, prior.revision, mode, signal);
+	{
+		using _loop = spyOn(fs, "lstat").mockRejectedValueOnce(
+			Object.assign(Error("loop"), { code: "ELOOP" }),
+		);
+		expect(await remove("remove-both")).toBe("pending");
+	}
+	expect(await charged()).toBeDefined();
+	expect(await Bun.file(prior.path).exists()).toBeTrue();
+	expect(await remove("retry")).toBe("complete");
+	expect(await Bun.file(prior.path).exists()).toBeFalse();
 });
 
 test("a second tracker prevents either from removing files", async () => {

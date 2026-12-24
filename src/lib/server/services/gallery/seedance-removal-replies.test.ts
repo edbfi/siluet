@@ -11,6 +11,7 @@ type Fault =
 	| "rollback"
 	| "uncertain rollback"
 	| "lost fence"
+	| "uncertain fence"
 	| "missing signer"
 	| "lost confirmation"
 	| "uncertain confirmation";
@@ -35,8 +36,7 @@ async function interrupt(f: DeliveryFixture, model: string, fault: Fault) {
 			using _tx = spyOn(db, "transaction").mockImplementation(async (run, options) => {
 				if (interrupted) {
 					checkedUnderLock = true;
-					if (fault === "uncertain rollback" || fault === "uncertain confirmation")
-						throw Error("reconciliation unavailable");
+					if (fault.startsWith("uncertain ")) throw Error("reconciliation unavailable");
 					return transaction(run, options);
 				}
 				const result = await transaction(async (tx) => {
@@ -104,6 +104,17 @@ for (const fault of ["rollback", "uncertain rollback"] as const) {
 		await r.files(true);
 	});
 }
+
+test("an unreconciled committed fence grants no cleanup authority on a later read", async () => {
+	await using f = await openDelivery();
+	const r = await interrupt(f, models[0], "uncertain fence");
+	expect(r.result).toBe("pending");
+	expect(r.timers.size).toBe(1);
+	expect((await r.receipt())?.raw).toBe(r.raw);
+	expect(await r.retry()).toBe("refused");
+	expect(await r.charged()).toBeDefined();
+	await r.files(true);
+});
 
 test.each(models)("%s retains a committed fence while its signer is missing", async (model) => {
 	await using f = await openDelivery();
