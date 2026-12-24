@@ -876,7 +876,7 @@ describe("Review, claim and replay", () => {
 		expect(seen.posts).toBe(0);
 	});
 
-	// Fixed-ratio contracts from 2d718ad93, before the 720p Auto offer.
+	// Fixed-ratio contracts from 69a7c2ff2, before the 720p Auto offer.
 	for (const [model, short, long, previousContract] of [
 		[
 			"flux-3.1/text-to-video",

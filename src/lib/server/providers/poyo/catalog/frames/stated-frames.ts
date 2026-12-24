@@ -6,7 +6,7 @@ import {
 import { happyWanMaker } from "../video/happywan";
 import { pixverseManual } from "../video/pixverse";
 import type { StatedFrame, StatedSource } from "./evidence";
-import { flux31Grid, flux31Overview, flux31TextModels } from "./flux31-text";
+import { flux31Grid, flux31Manual, flux31Overview, flux31TextModels } from "./flux31-text";
 import { standardFrames } from "./seedance26";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
@@ -116,10 +116,10 @@ export const statedFrames: readonly StatedFrame[] = [
 						? [
 								...sources,
 								{
-									url: "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
+									url: flux31Manual.url,
 									accessedAt: "2026-12-13",
 									quote: "For `16:9` output at `720p`, the rendered frame size is `1280×704`.",
-									sha256: "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+									sha256: flux31Manual.sha256,
 								},
 							]
 						: sources,
