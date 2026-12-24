@@ -292,13 +292,20 @@ test("a rollback during the final survivor check defers the rank after unlink", 
 	const { h, prior, charged, writer, cleanup, item } = await timed(f);
 	const open = fs.open;
 	const stat = fs.lstat;
-	let reads = 0;
+	let syncing = false;
+	let rechecked = false;
 	using _key = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
-		if (path === `${f.db.directory}/${providerKeyFilename}`) reads++;
+		if (path === f.db.directory) syncing = true;
+		if (syncing && path === `${f.db.directory}/${providerKeyFilename}`) rechecked = true;
 		return open(path, ...args);
 	});
 	using _stat = spyOn(fs, "lstat").mockImplementation((async (path, options) => {
-		if (reads === 2 && path === prior.path) h.controls.time--;
+		if (rechecked && path === prior.path) {
+			expect(
+				await Bun.file(`${f.db.directory}/original-${item.retirement.revision}`).exists(),
+			).toBeFalse();
+			h.controls.time--;
+		}
 		return stat(path, options);
 	}) as typeof fs.lstat);
 	await expect(cleanup.finish(item, signal)).rejects.toThrow("Pair retry clock moved back");
