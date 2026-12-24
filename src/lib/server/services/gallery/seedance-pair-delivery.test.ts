@@ -1,18 +1,21 @@
 import { expect, spyOn, test } from "bun:test";
 import * as disk from "node:fs";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { providerStore } from "../../db/provider-store";
 import { runtimeEntry } from "../../db/runtime-installation";
 import { freeSpaceFloor, ScratchFull } from "../media-staging/disk-space";
 import { models } from "../queue/seedance-pair.fixture";
 import { videoByteLimit } from "../video-media/limits";
 import type { CaptureRef } from "./captured-original";
+import { fileIdentity } from "./file-integrity";
 import { createGallery, seedanceOriginalDelivery } from "./gallery";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { frame } from "./pair-verification.fixture";
 import { clip, damaged, pendingReplacement, setup } from "./seedance-pair-verification.fixture";
+import { productionSave } from "./seedream-save.fixture";
 
 const signal = new AbortController().signal;
 const access = (h: Awaited<ReturnType<typeof setup>>["h"]) => ({
@@ -126,23 +129,48 @@ test.each(models)(
 	},
 );
 
-test("losing an unchecked Seedance capture releases its private link after its sibling finishes", async () => {
-	await using f = await openDelivery();
-	const { h, save, finish } = await setup(f);
-	await save(1);
-	await save(2);
-	await finish(2);
-	const row = (await originalStorage(f.db).list(h.row.id)).find((o) => o.position === 1);
-	if (!row) throw Error("Missing clip");
-	expect(h.timers.size).toBe(1);
-	await unlink(row.path);
-	const gallery = seedanceOriginalDelivery(f.db, access(h), h.tracker.dropLost);
-	expect(await gallery.exportOriginal(h.row.id, signal, row)).toBeNull();
-	expect(h.timers.size).toBe(0);
-});
+test.each(["attachment", "export"])(
+	"Seedance %s rechecks a digest mismatch despite a matching file identity",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { h, save, finish } = await setup(f);
+		await save(1);
+		await save(2);
+		await finish(2);
+		const primary = async () =>
+			(await originalStorage(f.db).list(h.row.id)).find((o) => o.position === 1);
+		const row = await primary();
+		if (!row) throw Error("Missing clip");
+		// Simulate incorrect bytes behind an unchanged identity. Keep the authenticated digest.
+		await writeFile(row.path, Buffer.alloc(row.size));
+		const identity = fileIdentity(await lstat(row.path, { bigint: true }));
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE gallery_original SET file_identity=${identity} WHERE revision=${row.revision}`,
+			),
+		);
+		const gallery = seedanceOriginalDelivery(f.db, access(h), h.tracker.dropLost);
+		const copy = () => gallery.exportOriginal(h.row.id, signal, row);
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET read_token='reserved',next_read_at=-1`));
+		expect(await copy()).toBeNull();
+		expect(await primary()).toMatchObject({ available: 1 });
+		expect(h.timers.size).toBe(1);
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET next_read_at=${h.clock()}`));
+		if (mode === "attachment") {
+			const response = await gallery.downloadCapture(h.row.id, row, signal);
+			if (!response) throw Error("No attachment");
+			await expect(response.arrayBuffer()).rejects.toThrow("Saved file unavailable.");
+		} else expect(await copy()).toBeNull();
+		expect(await primary()).toMatchObject({ available: 0 });
+		expect(h.timers.size).toBe(0);
+	},
+);
 
 test("an export counts the copy and legacy video allowance once while a replacement awaits cleanup", async () => {
-	await using f = await openDelivery();
+	await using ordinary = await productionSave();
+	await ordinary.start().idle();
+	const { f } = ordinary;
+	await f.worker?.close();
 	const { h, prior, row, verify, charged } = await pendingReplacement(f);
 	const gallery = seedanceOriginalDelivery(f.db, access(h));
 	const copy = () => gallery.exportOriginal(h.row.id, signal, prior);
@@ -150,14 +178,24 @@ test("an export counts the copy and legacy video allowance once while a replacem
 	const floor = freeSpaceFloor + BigInt(videoByteLimit + prior.size);
 	const space = { ...disk.statfsSync(f.db.directory, { bigint: true }), bsize: 1n, bavail: floor };
 	using free = spyOn(disk, "statfsSync").mockReturnValue(space);
+	const ordinaryCopy = async () => {
+		free.mockReturnValue({
+			...space,
+			bavail: freeSpaceFloor + BigInt(videoByteLimit + referencePng.length),
+		});
+		expect(await createGallery(f.db).exportOriginal(ordinary.id, signal)).not.toBeNull();
+		free.mockReturnValue(space);
+	};
 	const before = await charged();
 	expect(before).toBeDefined();
 	expect(await copy()).not.toBeNull();
+	await ordinaryCopy();
 	await verify.finish(row, signal);
 	free.mockReturnValue({ ...space, bavail: floor - 1n });
 	await expect(copy()).rejects.toBeInstanceOf(ScratchFull);
 	free.mockReturnValue(space);
 	expect(await copy()).not.toBeNull();
+	await ordinaryCopy();
 	expect(await charged()).toEqual(before);
 	expect(entry.pendingDisk).toBe(0n);
 });

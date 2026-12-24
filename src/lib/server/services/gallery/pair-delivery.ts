@@ -129,8 +129,8 @@ export async function pairSource(
 				: originalFileName(id, position),
 		pair: true,
 		recheck,
-		// An interrupted stream need not hash an unchanged file again.
-		// A failed integrity check does, even when the file identity matches.
+		// Seedance and verified reads rehash after a failed integrity check
+		// even when the file identity matches.
 		unavailable: () => recheck(mode !== "original"),
 		async publish<T>(commit: () => Promise<T>, full = false) {
 			const result = await delivery.publish(full, async () => {

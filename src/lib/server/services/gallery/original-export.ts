@@ -274,7 +274,7 @@ export function originalExports(installation: RuntimeInstallation, scope: Export
 					await entry.saveRecheck;
 					// Keep the snapshot and reservations in claimStaged's connection queue.
 					using space = await installation.use(async (db) => {
-						const writers = await stagingWriters(db, seedance ? "seedance-export" : "export");
+						const writers = await stagingWriters(db);
 						signal.throwIfAborted();
 						return reserveExport(installation, folder, source.size, writers);
 					});
