@@ -212,19 +212,20 @@ async function pendingReplacement(
 	return { ...state, writer, row, read };
 }
 
+async function timed(f: DeliveryFixture, model = models[0]) {
+	const state = await pendingReplacement(f, undefined, model);
+	await state.verify.finish(state.row, signal);
+	const cleanup = state.h.tracker.retryRetirements();
+	const [item] = await cleanup.pending();
+	return { ...state, cleanup, item };
+}
+
 test.each(models)(
 	"%s releases a timed replacement at its original due time after the clock catches up",
 	async (model) => {
 		await using f = await openDelivery();
-		const { h, prior, row, verify, read, charged, writer } = await pendingReplacement(
-			f,
-			undefined,
-			model,
-		);
-		await verify.finish(row, signal);
+		const { h, prior, read, charged, writer, cleanup, item } = await timed(f, model);
 		const due = h.clock() + 120_000;
-		const cleanup = h.tracker.retryRetirements();
-		const [item] = await cleanup.pending();
 		h.controls.time += 2_000;
 		const [wake] = h.timers.keys();
 		await wake();
@@ -250,37 +251,117 @@ test.each(models)(
 	},
 );
 
-test("losing the prior before release keeps the damaged candidate and the cleanup charge", async () => {
+test("rollback before classification defers cleanup only while retry authority holds", async () => {
 	await using f = await openDelivery();
-	const { h, prior, row, verify, read, charged, writer, body } = await pendingReplacement(f);
-	await verify.finish(row, signal);
-	const cleanup = h.tracker.retryRetirements();
-	const [item] = await cleanup.pending();
-	await fs.unlink(prior.path);
+	const { h, prior, charged, read, cleanup, item } = await timed(f);
+	h.controls.time--;
+	await expect(cleanup.finish(item, signal)).rejects.toThrow("Pair retry clock moved back");
+	expect(await cleanup.pending()).toEqual([item]);
+	await fs.unlink(`${f.db.directory}/${providerKeyFilename}`);
 	await cleanup.finish(item, signal);
+	expect(await charged()).toBeUndefined();
 	expect(await read()).toMatchObject({
-		original: row.revision,
-		tries: 2,
+		original: prior.revision,
 		hold: "failed",
 		due: null,
-		retirement: { kind: "promoted", revision: prior.revision },
+		rank: null,
 	});
-	expect(await charged()).toEqual({ bytes, attempt: writer.token });
-	expect(await fs.readFile(`${f.db.directory}/original-${row.revision}`)).toEqual(body);
-	expect(h.timers.size).toBe(0);
-	const terminal = h.tracker.retirements();
-	const [displaced] = await terminal.pending();
-	await terminal.finish(displaced, signal);
-	expect(await charged()).toBeUndefined();
-	expect(await h.slots()).toBeEmpty();
 });
+
+test("a lost retirement commit reply still binds the private source to the final try", async () => {
+	await using f = await openDelivery();
+	const { h, prior, cleanup, item } = await timed(f);
+	const db = await f.db.use(async (db) => db);
+	const transaction = db.transaction.bind(db);
+	using _commit = spyOn(db, "transaction").mockImplementationOnce(async (work, options) => {
+		await transaction(work, options);
+		throw Error("lost retirement reply");
+	});
+	await expect(cleanup.finish(item, signal)).rejects.toThrow("lost retirement reply");
+	const [next] = await h.slots();
+	h.controls.time = next.due;
+	const retry = await h.take(
+		{ ...next, previousRevision: prior.revision },
+		h.tracker.claimReplacement,
+	);
+	expect(retry.tries).toBe(2);
+});
+
+test("a rollback during the final survivor check defers the rank after unlink", async () => {
+	await using f = await openDelivery();
+	const { h, prior, charged, writer, cleanup, item } = await timed(f);
+	const open = fs.open;
+	const stat = fs.lstat;
+	let reads = 0;
+	using _key = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+		if (path === `${f.db.directory}/${providerKeyFilename}`) reads++;
+		return open(path, ...args);
+	});
+	using _stat = spyOn(fs, "lstat").mockImplementation((async (path, options) => {
+		if (reads === 2 && path === prior.path) h.controls.time--;
+		return stat(path, options);
+	}) as typeof fs.lstat);
+	await expect(cleanup.finish(item, signal)).rejects.toThrow("Pair retry clock moved back");
+	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	expect(await cleanup.pending()).toEqual([item]);
+});
+
+test.each(["size", "reason"])(
+	"contradictory candidate %s preserves the file and charge",
+	async (field) => {
+		await using f = await openDelivery();
+		const { row, charged, writer, body, cleanup } = await timed(f);
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE gallery_pair_member SET details=json_set(details,${`$.retirement.candidate.${field}`},${field === "size" ? body.length - 1 : "container"}) WHERE position=2`,
+			),
+		);
+		if (field === "reason") expect(await cleanup.pending()).toBeEmpty();
+		else {
+			const [item] = await cleanup.pending();
+			await expect(cleanup.finish(item, signal)).rejects.toThrow("Pair candidate changed");
+		}
+		expect(await fs.readFile(`${f.db.directory}/original-${row.revision}`)).toEqual(body);
+		expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	},
+);
+
+test.each(models)(
+	"%s keeps the damaged candidate and charge when the prior disappears before release",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, row, prior, read, charged, writer, body, cleanup, item } = await timed(f, model);
+		await fs.unlink(prior.path);
+		if (row.position === 1) {
+			for (const revision of [prior.revision, row.revision]) {
+				const poster = `${f.db.directory}/pair-poster-${revision}`;
+				await fs.link(`${f.db.directory}/original-${row.revision}`, poster);
+				await expect(cleanup.finish(item, signal)).rejects.toThrow("Pair retirement changed");
+				await fs.unlink(poster);
+			}
+		}
+		await cleanup.finish(item, signal);
+		expect(await read()).toMatchObject({
+			original: row.revision,
+			tries: 2,
+			hold: "failed",
+			due: null,
+			retirement: { kind: "promoted", revision: prior.revision },
+		});
+		expect(await charged()).toEqual({ bytes, attempt: writer.token });
+		expect(await fs.readFile(`${f.db.directory}/original-${row.revision}`)).toEqual(body);
+		expect(h.timers.size).toBe(0);
+		const terminal = h.tracker.retirements();
+		const [displaced] = await terminal.pending();
+		await terminal.finish(displaced, signal);
+		expect(await charged()).toBeUndefined();
+		expect(await h.slots()).toBeEmpty();
+	},
+);
 
 test("survivor loss during directory sync keeps the charge until both losses are confirmed", async () => {
 	await using f = await openDelivery();
-	const { h, row, verify, prior, read, charged, writer } = await pendingReplacement(f);
-	await verify.finish(row, signal);
-	const cleanup = h.tracker.retryRetirements();
-	const [item] = await cleanup.pending();
+	const { h, row, prior, read, charged, writer, cleanup, item } = await timed(f);
 	const open = fs.open;
 	{
 		using _sync = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
@@ -305,35 +386,47 @@ test("survivor loss during directory sync keeps the charge until both losses are
 	expect(h.timers.size).toBe(0);
 });
 
-test("withdrawal during release settles locally without a second unlink or sync", async () => {
-	await using f = await openDelivery();
-	const { h, row, verify, prior, read, charged } = await pendingReplacement(f);
-	await verify.finish(row, signal);
-	const cleanup = h.tracker.retryRetirements();
-	const [item] = await cleanup.pending();
-	await f.db.use((db) =>
-		db.run(
-			sql`CREATE TRIGGER unlist AFTER DELETE ON gallery_staging BEGIN DELETE FROM provider_inventory; END`,
-		),
-	);
-	let syncs = 0;
-	const open = fs.open;
-	using _sync = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
-		if (path === f.db.directory) syncs++;
-		return open(path, ...args);
-	});
-	await cleanup.finish(item, signal);
-	expect(syncs).toBe(1);
-	expect(await charged()).toBeUndefined();
-	expect(await read()).toMatchObject({
-		original: prior.revision,
-		tries: 2,
-		due: null,
-		hold: "failed",
-		rank: null,
-	});
-	expect(h.timers.size).toBe(0);
-});
+test.each(["listing withdrawal", "temporary key failure"])(
+	"%s during release settles locally without a second unlink or sync",
+	async (fault) => {
+		await using f = await openDelivery();
+		const { h, prior, read, charged, cleanup, item } = await timed(f);
+		if (fault === "listing withdrawal")
+			await f.db.use((db) =>
+				db.run(
+					sql`CREATE TRIGGER unlist AFTER DELETE ON gallery_staging BEGIN DELETE FROM provider_inventory; END`,
+				),
+			);
+		let syncs = 0;
+		let keyFailed = false;
+		const open = fs.open;
+		using _sync = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+			if (path === f.db.directory) syncs++;
+			if (
+				fault === "temporary key failure" &&
+				syncs &&
+				path === `${f.db.directory}/${providerKeyFilename}`
+			) {
+				keyFailed = true;
+				throw Object.assign(Error("busy"), { code: "EMFILE" });
+			}
+			return open(path, ...args);
+		});
+		await cleanup.finish(item, signal);
+		expect(syncs).toBe(1);
+		expect(keyFailed).toBe(fault === "temporary key failure");
+		expect(await cleanup.pending()).toBeEmpty();
+		expect(await charged()).toBeUndefined();
+		expect(await read()).toMatchObject({
+			original: prior.revision,
+			tries: 2,
+			due: null,
+			hold: "failed",
+			rank: null,
+		});
+		expect(h.timers.size).toBe(0);
+	},
+);
 
 test.each(["persistent", "post-write"])(
 	"temporary key read failure (%s) keeps a verified replacement pending until local recheck",

@@ -150,7 +150,7 @@ async function inspect(
 	};
 }
 
-/** Direct offline fixture only. The terminal pass cannot grant a retry. */
+/** Offline only. Pass retry for timed candidates or omit it for terminal cleanup. */
 export function seedanceCleanup(
 	installation: Installation,
 	enabled: () => boolean,

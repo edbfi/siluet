@@ -581,9 +581,10 @@ function handoffs(
 			if (row?.revision === revision && row.generation === generation && row.cause === cause)
 				return time >= (eligible.get(job.id) ?? 0);
 			const entry = pending.get(job.id);
-			const window = capturedWindow(job, position, revision, generation, cause);
-			if (!entry || !window) return false;
-			if (access.family === "seedance" && (due === undefined || due >= window.cutoff)) return false;
+			const capture = capturedWindow(job, position, revision, generation, cause);
+			if (!entry || !capture) return false;
+			if (access.family === "seedance" && (due === undefined || due >= capture.cutoff))
+				return false;
 			return current(entry, position, time);
 		},
 		bind(

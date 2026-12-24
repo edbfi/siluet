@@ -80,13 +80,13 @@ export async function damageRetry(
 		member.generation,
 		member.cause,
 	];
+	const readCapture = seedance && access.capturedWindow;
 	// Check this sample before a sibling can advance the shared clock during I/O.
-	const window = seedance && access.capturedWindow;
-	if (seedance && !window && !access.available(...source(classifiedAt), due)) return;
+	if (seedance && !readCapture && !access.available(...source(classifiedAt), due)) return;
 	// The classification time sets the delay. A sibling may have used the
 	// same clock since then. Never test a live link at that historical time.
 	const observed = () =>
-		window ? window(job, position, revision, member.generation, member.cause) : undefined;
+		readCapture ? readCapture(job, position, revision, member.generation, member.cause) : undefined;
 	const rollback = () => {
 		throw Error("Pair retry clock moved back");
 	};
@@ -101,7 +101,7 @@ export async function damageRetry(
 	const current = () => {
 		if (!seedance) return true;
 		const time = access.now();
-		if (window) {
+		if (readCapture) {
 			const floor = releaseFloor();
 			if (floor === undefined) return false;
 			if (!Number.isSafeInteger(time) || time < floor) rollback();
@@ -120,7 +120,7 @@ export async function damageRetry(
 	};
 	const valid = async () => {
 		let time: number;
-		if (seedance && window) {
+		if (seedance && readCapture) {
 			const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
 			const checked = listingTime(snapshot, job, Number.MAX_SAFE_INTEGER, job.model, "commit");
 			const updated =
