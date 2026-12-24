@@ -3,6 +3,8 @@ import { sql } from "drizzle-orm";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
 import { capture } from "../services/queue/contracts/original-delivery";
+import { validSeedancePairAgreement } from "../services/queue/contracts/seedance-pair-claim";
+import { standaloneSharedJob } from "../services/queue/contracts/shared-video-claim";
 import { sameContract } from "../services/queue/review-signature";
 import { deliveryRevision } from "./delivery-revision";
 import type { ImageJob } from "./image-job-store";
@@ -14,18 +16,31 @@ import { initialPairSql, isolatedPair, isolatedPairSql } from "./pair-isolation"
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, pairRemovalState } from "./set-retry";
 
+export type RemovalProfile = "happywan" | "seedance";
+export type DiscardMode = "ordinary" | { seedanceJob: string; revision: string };
 type Reader = Pick<InstallationTransaction, "all" | "get">;
 const limit = 4096;
 // A lost or reassigned tombstone may still own a private file. If we cannot
 // establish the complete reservation set, suspend the generic orphan sweep.
-export async function removalReservations(db: Reader) {
+export async function removalReservations(db: Reader, mode: DiscardMode = "ordinary") {
 	const keep = new Set<string>();
 	for (const { id } of await db.all<{ id: string }>(
 		sql`SELECT id FROM image_job WHERE ${pairRemovalState} OR (save_hold='removed' AND ${pairMarkerPresent})`,
 	)) {
-		const intent = await pendingRemoval(db, id);
+		// Only rollback of a newly linked Seedance capture may proceed while
+		// the offline removal fixture still has files on disk.
+		const discard = mode !== "ordinary";
+		const intent =
+			(await pendingRemoval(db, id)) ??
+			(discard ? await pendingRemoval(db, id, "seedance") : undefined);
 		if (!intent) {
 			if (await completedRemoval(db, id)) continue;
+			if (discard && (await completedRemoval(db, id, "seedance"))) {
+				// A confirmation has no filenames. If publication committed but its
+				// reply was lost, this writer's file may have belonged to that pair.
+				if (mode.seedanceJob === id) keep.add(mode.revision);
+				continue;
+			}
 			return;
 		}
 		for (const file of intent.files) keep.add(file.revision);
@@ -131,7 +146,7 @@ function removalIntent(members: PairMember[], end: number, advanced: boolean) {
 }
 type Intent = ReturnType<typeof removalIntent>;
 type Generation = Pick<PairMember, "generation" | "cause">;
-async function evidence(db: Reader, job: ImageJob, rows: Generation[]) {
+async function evidence(db: Reader, job: ImageJob, rows: Generation[], profile: RemovalProfile) {
 	if (!rows.every(({ generation, cause }) => validPairGeneration(generation, cause))) return;
 	// Use the member rows to select the signing purpose, never the incoming envelope.
 	const advanced = rows.some((m) => m.generation > 1);
@@ -148,7 +163,18 @@ async function evidence(db: Reader, job: ImageJob, rows: Generation[]) {
 			WHEN 'blob' THEN hex(expires_at)
 		END AS value FROM image_job WHERE id=${job.id}`);
 	const sign = await availableReviewSignerIn(db);
-	if (!expiry || !sign || !job.task_id || !validPairClaim(job, sign)) return;
+	if (!expiry || !sign || !job.task_id) return;
+	if (profile === "seedance") {
+		// A v1 proof omits generation and cause. Require the original completion
+		// rows even when authenticating a confirmation after a restart.
+		if (
+			rows.length !== 2 ||
+			advanced ||
+			!standaloneSharedJob(job) ||
+			!validSeedancePairAgreement(job, sign, "handoff")
+		)
+			return;
+	} else if (!validPairClaim(job, sign)) return;
 	const end = expiry.type === "null" || expiry.type === "integer" ? (resultExpiresAt(job) ?? 0) : 0;
 	const identity = deliveryIdentity(job);
 	return {
@@ -173,8 +199,13 @@ async function evidence(db: Reader, job: ImageJob, rows: Generation[]) {
 	};
 }
 
-export async function issueRemoval(db: Reader, job: ImageJob, members: PairMember[]) {
-	const context = await evidence(db, job, members);
+export async function issueRemoval(
+	db: Reader,
+	job: ImageJob,
+	members: PairMember[],
+	profile: RemovalProfile = "happywan",
+) {
+	const context = await evidence(db, job, members, profile);
 	if (!context) return;
 	const intent = removalIntent(members, context.end, context.advanced);
 	const raw = context.receipt(intent);
@@ -203,7 +234,7 @@ export async function isolatedPairRead(db: Reader, id: string) {
 	);
 }
 
-async function terminalPair(db: Reader, id: string) {
+async function terminalPair(db: Reader, id: string, profile: RemovalProfile) {
 	const job = await db.get<ImageJob>(
 		sql`SELECT * FROM image_job WHERE id=${id} AND save_hold='removed' AND state='completed' AND completion_seen=1 AND save_attempt IS NULL AND save_due IS NULL AND save_outcome IS NOT NULL`,
 	);
@@ -219,7 +250,7 @@ async function terminalPair(db: Reader, id: string) {
 	>(sql`SELECT position,hold,outcome,tries,details,generation,cause FROM gallery_pair_member WHERE job_id=${id}
  AND due IS NULL AND attempt IS NULL AND claimed_at IS NULL AND revision IS NULL AND width IS NULL AND height IS NULL AND saved_at IS NULL AND duration_ms IS NULL ORDER BY position DESC`);
 	if (rows.length !== 2 || rows[0].position !== 2 || rows[1].position !== 1) return;
-	const context = await evidence(db, job, rows);
+	const context = await evidence(db, job, rows, profile);
 	if (!context) return;
 	// Keep the original confirmation byte-identical for two completion members.
 	const members = context.advanced ? rows : rows.map(({ generation, cause, ...member }) => member);
@@ -245,8 +276,8 @@ async function terminalPair(db: Reader, id: string) {
 }
 
 // The proof authenticates the final rows only. It carries no filenames.
-async function verifiedRemoval(db: Reader, id: string) {
-	const pair = await terminalPair(db, id);
+async function verifiedRemoval(db: Reader, id: string, profile: RemovalProfile = "happywan") {
+	const pair = await terminalPair(db, id, profile);
 	if (
 		!pair ||
 		!sameContract(pair.raw, pair.context.proof(pair.members)) ||
@@ -262,8 +293,12 @@ export async function completedRemovalSnapshot(db: Reader, id: string) {
 	return (await verifiedRemoval(db, id))?.snapshot;
 }
 
-export async function completedRemoval(db: Reader, id: string) {
-	return (await completedRemovalSnapshot(db, id))?.raw;
+export async function completedRemoval(
+	db: Reader,
+	id: string,
+	profile: RemovalProfile = "happywan",
+) {
+	return (await verifiedRemoval(db, id, profile))?.snapshot.raw;
 }
 
 // Use inside the observation transaction when neither position enters Save.
@@ -330,14 +365,14 @@ export async function narrowCompletedRemoval(
 	return changed;
 }
 
-export async function pendingRemoval(db: Reader, id: string) {
-	return (await pendingReceipt(db, id))?.intent;
+export async function pendingRemoval(db: Reader, id: string, profile: RemovalProfile = "happywan") {
+	return (await pendingReceipt(db, id, profile))?.intent;
 }
 
 // Only the issuer constructs the body. Compare the complete canonical envelope
 // before interpreting fields. SQL alone cannot authenticate a removal filename.
-export async function pendingReceipt(db: Reader, id: string) {
-	const pair = await terminalPair(db, id);
+export async function pendingReceipt(db: Reader, id: string, profile: RemovalProfile = "happywan") {
+	const pair = await terminalPair(db, id, profile);
 	if (!pair) return;
 	const { job, raw, context, members } = pair;
 	let intent: Intent;

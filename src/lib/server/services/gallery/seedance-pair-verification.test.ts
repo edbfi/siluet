@@ -494,7 +494,7 @@ test("a competing verifier cannot lose the rejected frame's timed retry or relea
 	expect(await h.tracker.retirements().pending()).toBeEmpty();
 	expect(await charged()).toEqual({ bytes, attempt: writer.token });
 	const unlink = mock(async () => {});
-	await discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink);
+	await discardSeedanceCapture(f.db, h.row.id, "0123456789abcdef0123456789abcdef", unlink);
 	expect(unlink).toHaveBeenCalledTimes(1);
 });
 
@@ -685,7 +685,7 @@ test("Seedance rollback keeps the file when an expired replacement still names i
 	);
 	const unlink = mock(async () => {});
 	await expect(
-		discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink),
+		discardSeedanceCapture(f.db, h.row.id, "0123456789abcdef0123456789abcdef", unlink),
 	).rejects.toThrow("Uncertain revision ownership");
 	expect(unlink).not.toHaveBeenCalled();
 });
@@ -706,7 +706,7 @@ test("Seedance rollback refuses a staged candidate with no previous revision", a
 	);
 	const unlink = mock(async () => {});
 	await expect(
-		discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink),
+		discardSeedanceCapture(f.db, h.row.id, "0123456789abcdef0123456789abcdef", unlink),
 	).rejects.toThrow("Uncertain revision ownership");
 	expect(unlink).not.toHaveBeenCalled();
 });

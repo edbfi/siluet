@@ -121,9 +121,10 @@ export async function stagingWriters(
 			const { firstPairWork, seedanceCompletionWork } = await import("./pair-completion");
 			// Every export shares the disk. Only discount Seedance files already on disk
 			// for space planning, never for recovery or a worker checking its own token.
+			const planningExport = purpose === "export" && token === undefined;
 			const work =
 				(await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle")) ??
-				(purpose === "export" && token === undefined
+				(planningExport
 					? await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle")
 					: undefined);
 			if (
@@ -136,7 +137,9 @@ export async function stagingWriters(
 				continue;
 			if (!work) {
 				const { pendingRemoval } = await import("./pair-removal-receipt");
-				const intent = await pendingRemoval(db, job_id);
+				const intent =
+					(await pendingRemoval(db, job_id)) ??
+					(planningExport ? await pendingRemoval(db, job_id, "seedance") : undefined);
 				if (
 					intent?.charges.some(
 						(c) => c.position === media_position && c.token === attempt && c.kind !== "transfer",
