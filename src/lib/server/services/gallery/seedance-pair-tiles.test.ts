@@ -6,7 +6,7 @@ import { models } from "../queue/seedance-pair.fixture";
 import { createGallery, seedanceDelivery } from "./gallery";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
-import { captured } from "./pair-verification.fixture";
+import { captured, offlineGallery } from "./pair-verification.fixture";
 import { access, pendingReplacement, setup } from "./seedance-pair-verification.fixture";
 
 const signal = new AbortController().signal;
@@ -110,6 +110,9 @@ test("Seedance tiles exclude a verified HappyWan pair", async () => {
 	try {
 		await save(1);
 		await finish(1);
+		expect(await offlineGallery(f, h).pairTiles?.(signal)).toMatchObject([
+			{ jobId: h.id, positions: [1] },
+		]);
 		const gallery = seedanceDelivery(f.db, {
 			enabled: () => true,
 			now: () => h.controls.time,
