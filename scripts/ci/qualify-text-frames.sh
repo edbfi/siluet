@@ -27,3 +27,5 @@ unset SILUET_G14C_AUTO
 measure_text_frames "$1" "$2" "$3" text-frame
 export SILUET_G14C_AUTO=1
 measure_text_frames "$1" "$2" "$3" text-frame-auto
+export SILUET_G14C_AUTO=flux3
+measure_text_frames "$1" "$2" "$3" text-frame-flux3-auto

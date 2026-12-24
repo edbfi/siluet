@@ -1,5 +1,9 @@
 import { flashGrid } from "../../../../src/lib/server/providers/poyo/catalog/frames/flash-text";
 import {
+	flux3Api,
+	flux3Overview,
+} from "../../../../src/lib/server/providers/poyo/catalog/frames/flux3-text";
+import {
 	flux31Api,
 	flux31Overview,
 } from "../../../../src/lib/server/providers/poyo/catalog/frames/flux31-text";
@@ -135,6 +139,8 @@ export type RowSources = {
 const fullPages = [
 	...pageReviews.pages,
 	flashGrid,
+	flux3Overview,
+	flux3Api,
 	flux31Overview,
 	flux31Api,
 	runwayInputs,

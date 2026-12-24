@@ -1,5 +1,6 @@
 import { frameBounds } from "../../../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import { explicitRatios } from "../../../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
+import { flux3Api } from "../../../../src/lib/server/providers/poyo/catalog/frames/flux3-text";
 import { inputFollowing } from "../../../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { statedFrames } from "../../../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { happyWanMaker } from "../../../../src/lib/server/providers/poyo/catalog/video/happywan";
@@ -176,6 +177,8 @@ export function frameSourcePages(watched: readonly WatchedPage[] = []): WatchedP
 	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
 	const sources = [
 		...frameBounds.flatMap(({ model, sources }) => sources.map((source) => ({ model, source }))),
+		// The offline FLUX 3 Auto candidate shares G14c’s existing watch for the maker’s grid.
+		{ model: "flux-3/text-to-video", source: flux3Api },
 		// A vendor's words that `auto` follows the starting frame (decisions, "Vendor frame evidence").
 		...inputFollowing.flatMap(({ model, autoSources = [] }) =>
 			autoSources.map((source) => ({ model, source })),
