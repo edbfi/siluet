@@ -28,6 +28,7 @@ import type { RecordInput } from "../diagnostics/redaction";
 import { createJobTracking } from "../jobs/tracking";
 import { type StageOptions, stageIdleMs } from "../media-staging/stages";
 import type { PromptClaims } from "../prompts/claims";
+import { failSubmitHoldUntilReceipt } from "../queue/submit-hold.fixture";
 import { acceptedFileBinding, r1bReviewSignature, signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
 import { createDraftBatches } from "./draft-batches";
@@ -1360,6 +1361,30 @@ test("a newer small upload cannot overtake the other provider's head when buffer
 	}
 	await until(() => h.uploads.length === 3);
 	expect(h.uploads[2]).toEqual([3]);
+});
+
+test("a pending submit cooldown lets ToAPIs pass a standalone head on the same queue pass", async () => {
+	const h = await harness("poyo", { stages: { buffers: 1 } });
+	const busy = await h.stages.claimAll(owner, [await h.stage(0)], "busy", async () => true);
+	if (!("held" in busy)) throw new Error("Missing buffer claim.");
+	cleanup.push(() => busy.held.release());
+	expect(busy.held.tryBuffer()).toBeTrue();
+	const head = await submitOne(h, 1);
+	await failSubmitHoldUntilReceipt(h.db);
+	cleanup.push(async () => {
+		await h.db.use((tx) => tx.run(sql`DROP TRIGGER refused_hold`));
+	});
+	await h.db.recordSubmitCooldown("poyo", h.now() + 60_000);
+	busy.held.releaseBuffer();
+
+	await submitOne(h, 2, "toapis");
+	expect(await imageJobStore(h.db).get(head)).toMatchObject({
+		file_phase: "waiting",
+		dispatch_started_at: null,
+	});
+	expect(h.settled).toHaveLength(1);
+	await Promise.all(h.settled);
+	expect(h.uploads).toEqual([[2]]);
 });
 
 test("a cooled-down head leaves the buffer to the other provider and rechecks its stage at grant", async () => {

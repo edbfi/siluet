@@ -83,11 +83,33 @@ test("a shortened write rolls back and the next observation persists the longest
 	expect(await stored()).toEqual({ submit_after: 100 });
 });
 
-test("an ignored cooldown retries only the local write, with backoff", async () => {
-	await installation.use((db) =>
-		db.run(sql`CREATE TRIGGER refuse BEFORE UPDATE OF submit_after ON provider_gate
+test("committing a cooldown preserves a longer one observed during the write", async () => {
+	let later: Promise<void> | undefined;
+	await installation.use(async (db) => {
+		const transaction = db.transaction;
+		db.transaction = (work, options) => {
+			db.transaction = transaction;
+			return db.transaction(async (tx) => {
+				const result = await work(tx);
+				// Queue the longer deadline after the first update but before its commit.
+				later = installation.recordSubmitCooldown("poyo", 200);
+				return result;
+			}, options);
+		};
+	});
+	await installation.recordSubmitCooldown("poyo", 100);
+	await later;
+	expect(await stored()).toEqual({ submit_after: 200 });
+});
+
+const refuseCooldownWrites = () =>
+	installation.use((db) =>
+		db.run(sql`CREATE TEMP TRIGGER refuse BEFORE UPDATE OF submit_after ON provider_gate
 		BEGIN SELECT RAISE(IGNORE); END`),
 	);
+
+test("an ignored cooldown retries only the local write, with backoff", async () => {
+	await refuseCooldownWrites();
 	jest.useFakeTimers();
 	try {
 		await installation.recordSubmitCooldown("poyo", 100);
@@ -113,4 +135,22 @@ test("shutdown flushes a failed cooldown before releasing the installation", asy
 	await installation.close();
 	installation = await openInstallation(directory);
 	expect(await stored()).toEqual({ submit_after: now + 90_000 });
+});
+
+test("a reopened installation enforces and retries a cooldown that failed at shutdown", async () => {
+	await refuseCooldownWrites();
+	jest.useFakeTimers();
+	try {
+		await installation.recordSubmitCooldown("poyo", now + 90_000);
+		await installation.close();
+		installation = await openInstallation(directory);
+		expect(await stored()).toEqual({ submit_after: 0 });
+		expect(await installation.use((db) => nextProviderStart(db, "poyo", "submit", now))).toBe(
+			now + 90_000,
+		);
+		jest.advanceTimersByTime(2000);
+		expect(await stored()).toEqual({ submit_after: now + 90_000 });
+	} finally {
+		jest.useRealTimers();
+	}
 });
