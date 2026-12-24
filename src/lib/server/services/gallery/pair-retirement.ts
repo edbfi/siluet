@@ -7,6 +7,7 @@ import {
 	type SeedanceRetirement,
 	seedanceRetirements,
 } from "../../db/pair-retirement";
+import type { RetirementSource } from "../../db/pair-retry";
 import { isRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { capture } from "../queue/contracts/original-delivery";
 import {
@@ -82,57 +83,85 @@ async function inspect(
 	let identity: FileIdentity | undefined;
 	// A poster can outlive a video unlink. Removing an alias would change the
 	// survivor's file identity even if the displaced video is already gone.
-	const stat = available && [...pinned.values()].some(Boolean) ? await observed(path) : null;
+	const timed = !!r.candidate;
+	const stat =
+		available && (timed || [...pinned.values()].some(Boolean)) ? await observed(path) : null;
+	let candidate: string | undefined;
 	if (stat) {
 		for (const file of pinned.values())
 			if (file && file.dev === stat.dev && file.ino === stat.ino)
 				throw Error("Pair files share an identity");
 	}
-	if (displaced && available) {
-		if (!stat) throw Error("Pair survivor missing");
-		identity =
-			stat.size === BigInt(survivor.size) && fileIdentity(stat) === survivor.file_identity
-				? stat
-				: (await checkMember(path, survivor, capture.bytes, false, signal))?.identity;
-		if (!identity) throw Error("Pair survivor changed");
-		if (!sameIdentity(stat, identity)) throw Error("Pair survivor changed");
-	} else if (displaced) {
-		// Both copies were lost at classification. A backup may since have
-		// restored the only intact copy at the displaced path.
-		if (
-			await checkMember(
-				paths[0],
-				{ size: Number(displaced.size), digest: r.digest },
-				capture.bytes,
-				false,
-				signal,
-			)
-		)
-			throw Error("Displaced pair file restored");
+	if ((displaced || timed) && available) {
+		if (stat) {
+			identity =
+				stat.size === BigInt(survivor.size) && fileIdentity(stat) === survivor.file_identity
+					? stat
+					: (await checkMember(path, survivor, capture.bytes, false, signal))?.identity;
+			if (identity && !sameIdentity(stat, identity)) throw Error("Pair survivor changed");
+		}
+		if (!timed && !identity) throw Error(stat ? "Pair survivor changed" : "Pair survivor missing");
 	}
+	// If metadata contradicts intact bytes, preserve the file. A lost
+	// survivor can only be replaced by the exact damaged candidate.
+	if (
+		displaced &&
+		(!available || (r.candidate && (!identity || displaced.size !== BigInt(r.candidate.size))))
+	) {
+		const checked = await checkMember(
+			paths[0],
+			{ size: Number(displaced.size), digest: r.digest },
+			capture.bytes,
+			false,
+			signal,
+		);
+		if (checked) {
+			if (!r.candidate || !available) throw Error("Displaced pair file restored");
+			if (!sameIdentity(displaced, checked.identity) || displaced.size !== BigInt(r.candidate.size))
+				throw Error("Pair candidate changed");
+			candidate = fileIdentity(displaced);
+		}
+	}
+
 	return {
 		pinned,
+		candidate,
 		survivor: identity && fileIdentity(identity),
 		async unchanged(removed: boolean) {
 			for (const [name, before] of pinned) {
 				if (!matches(removed ? null : before, await observed(name))) return false;
 			}
-			return !identity || memberUnchanged(path, identity);
+			if (timed && !matches(stat, await observed(path))) return false;
+			if (candidate && displaced) {
+				// Reversal reserves the old survivor's poster paths for the next cleanup.
+				for (const name of names(directory, { position: r.position, revision: r.survivor }).slice(
+					1,
+				)) {
+					const file = await observed(name);
+					if (file && file.dev === displaced.dev && file.ino === displaced.ino) return false;
+				}
+				for (const name of paths.slice(1)) {
+					const file = pinned.get(name);
+					if (file && file.dev === displaced.dev && file.ino === displaced.ino) return false;
+				}
+			}
+			return timed || !identity || memberUnchanged(path, identity);
 		},
 	};
 }
 
-/** Direct offline fixture only. Never reverse a terminal decision or authorize a new transfer. */
-export function seedanceTerminalCleanup(
+/** Offline only. Pass retry for timed candidates or omit it for terminal cleanup. */
+export function seedanceCleanup(
 	installation: Installation,
 	enabled: () => boolean,
 	dropCaptured: (id: string, position: 1 | 2, revision: string) => void,
+	retry?: RetirementSource,
 ) {
 	const closing = isRuntimeInstallation(installation)
 		? runtimeEntry(installation).closing.signal
 		: undefined;
 	const live = () => !closing?.aborted && enabled();
-	const records = seedanceRetirements(installation, live);
+	const records = seedanceRetirements(installation, live, dropCaptured, retry);
 	const unlink = pairUnlinker(installation.directory);
 	return {
 		pending: records.pending,
@@ -140,7 +169,7 @@ export function seedanceTerminalCleanup(
 			signal.throwIfAborted();
 			const row = structuredClone(expected);
 			const r = row.retirement;
-			if (!live() || r.candidate) throw Error("Pair cleanup stopped");
+			if (!live() || !!r.candidate !== !!retry) throw Error("Pair cleanup stopped");
 			const guard = await inspect(
 				installation.directory,
 				row,
@@ -152,7 +181,6 @@ export function seedanceTerminalCleanup(
 				guard,
 				signal,
 			);
-			dropCaptured(row.job.id, r.position, r.kind === "promoted" ? r.survivor : r.revision);
 		},
 	};
 }

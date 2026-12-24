@@ -1,9 +1,12 @@
 import { sql } from "drizzle-orm";
 import { isFresh } from "../../shared/providers/inventory";
+import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { currentSnapshot } from "./inventory-store";
 import type { PairMember } from "./pair-completion";
+import { listedAt as listingTime } from "./pair-dispatch";
 import { type PairSlot, pairAuthority } from "./pair-staging";
 import type { providerStore } from "./provider-store";
 import { saveBackoff, saveTryLimit } from "./save-retry";
@@ -28,7 +31,17 @@ export type PairRetrySource = {
 	available: (...args: [...Available, due: number]) => boolean;
 	bind: (...args: [...Bind, deadline: { member: number; shared: number }]) => void;
 };
+export type RetirementSource = PairRetrySource & {
+	capturedWindow: (
+		job: ImageJob,
+		position: 1 | 2,
+		revision: string,
+		generation: number,
+		cause: PairMember["cause"],
+	) => { latest: number; cutoff: number } | undefined;
+};
 export type SeedanceRetry = PairRetrySource & {
+	capturedWindow?: RetirementSource["capturedWindow"];
 	credentials: ReturnType<typeof providerStore>;
 };
 
@@ -67,11 +80,32 @@ export async function damageRetry(
 		member.generation,
 		member.cause,
 	];
+	const readCapture = seedance && access.capturedWindow;
 	// Check this sample before a sibling can advance the shared clock during I/O.
-	if (seedance && !access.available(...source(classifiedAt), due)) return;
+	if (seedance && !readCapture && !access.available(...source(classifiedAt), due)) return;
+	// The classification time sets the delay. A sibling may have used the
+	// same clock since then. Never test a live link at that historical time.
+	const observed = () =>
+		readCapture ? readCapture(job, position, revision, member.generation, member.cause) : undefined;
+	const rollback = () => {
+		throw Error("Pair retry clock moved back");
+	};
+	const releaseFloor = () => {
+		const link = observed();
+		if (!link || classifiedAt > link.latest) return;
+		const floor = Math.max(latest, link.latest);
+		const limit = Math.min(shared, end, link.cutoff);
+		if (Math.max(floor, due) >= limit || !isFresh(listedAt, floor)) return;
+		return floor;
+	};
 	const current = () => {
 		if (!seedance) return true;
 		const time = access.now();
+		if (readCapture) {
+			const floor = releaseFloor();
+			if (floor === undefined) return false;
+			if (!Number.isSafeInteger(time) || time < floor) rollback();
+		}
 		if (
 			!Number.isSafeInteger(time) ||
 			time < latest ||
@@ -85,7 +119,29 @@ export async function damageRetry(
 		return true;
 	};
 	const valid = async () => {
-		const time = access.now();
+		let time: number;
+		if (seedance && readCapture) {
+			const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
+			const checked = listingTime(snapshot, job, Number.MAX_SAFE_INTEGER, job.model, "commit");
+			const updated =
+				(
+					await tx.get<{ time: number | null }>(
+						sql`SELECT updated_at AS time FROM image_job WHERE id=${job.id}`,
+					)
+				)?.time ?? 0;
+			if (checked === null || !Number.isSafeInteger(updated) || updated < 0) return false;
+			listedAt = checked;
+			latest = Math.max(latest, updated, checked);
+			const floor = releaseFloor();
+			if (floor === undefined) return false;
+			time = access.now();
+			// On rollback, check for withdrawal at the last known time. This
+			// sample can only postpone cleanup, never grant a new transfer.
+			if (!Number.isSafeInteger(time) || time < floor) {
+				if (await pairAuthority(tx, job, floor, access.credentials)) rollback();
+				return false;
+			}
+		} else time = access.now();
 		if (!Number.isSafeInteger(time) || time < latest || time >= Math.min(end, shared)) return false;
 		if (seedance && !access.available(...source(time), due)) return false;
 		const grant = await pairAuthority(tx, job, time, seedance ? access.credentials : "happywan");

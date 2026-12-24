@@ -290,7 +290,10 @@ function validSeedanceReplacement(m: PairMember) {
 			(m.tries < saveTryLimit || m.outcome === "damaged") &&
 			(m.retirement.kind !== "promoted" ||
 				(m.available === 1 && (m.outcome !== "damaged" || m.tries >= 2))) &&
-			(!m.retirement.candidate || (m.tries === 2 && m.available === 1))
+			(!m.retirement.candidate ||
+				(m.tries === 2 &&
+					m.available === 1 &&
+					m.retirement.candidate.reason === (m.position === 1 ? "container" : "decode")))
 		);
 	}
 	// Require canonical details because json_remove drops only the first duplicate key.
