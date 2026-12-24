@@ -13,6 +13,8 @@ import {
 } from "./pair-retry";
 import { providerStore } from "./provider-store";
 
+export class StalePairOriginal extends Error {}
+
 type Work = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
 type Member = Work["members"][number];
 export type PairFile = {
@@ -127,7 +129,7 @@ export function pairOriginals(
 	return originalsFor(firstPairWork, installation, enabled, readable, retry);
 }
 
-// Only first captures qualify. The listing check also reads the original credential.
+// Only first captures qualify for verification. A pending replacement excludes both files at that position.
 export function seedancePairOriginals(
 	installation: Installation,
 	enabled: () => boolean,
@@ -148,6 +150,8 @@ function originalsFor(
 	// credential access cannot decide whether captured bytes are intact.
 	const local = (tx: InstallationTransaction, id: string) =>
 		read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+	// Seedance candidates stay staged until the separate survivor decision.
+	const inspectable = (member: Member) => read !== seedanceCompletionWork || !member.candidate;
 	async function current(tx: InstallationTransaction, row: PairFile) {
 		const work = await local(tx, row.job_id);
 		const target = work?.members.find((m) => m.position === row.position);
@@ -155,12 +159,16 @@ function originalsFor(
 			!work ||
 			!enabled(work.job) ||
 			!target ||
+			!inspectable(target) ||
 			!isDeepStrictEqual(pairFile(work, target, row.revision !== row.member.original), row)
 		)
-			throw Error("Stale pair original");
+			throw new StalePairOriginal("Stale pair original");
 		return { work, target };
 	}
 	return {
+		async checkInspection(row: PairFile) {
+			await installation.use((db) => db.transaction((tx) => current(tx, row)));
+		},
 		async pending(row: PairFile) {
 			const expected = structuredClone(row);
 			if (
@@ -190,6 +198,7 @@ function originalsFor(
 						if (!work) continue;
 						for (const member of work.members) {
 							if (
+								!inspectable(member) ||
 								member.attempt ||
 								(mode === "prior" &&
 									(member.classification !== "damaged" ||

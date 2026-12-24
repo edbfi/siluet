@@ -60,6 +60,8 @@ export async function inspectPairFile(
 	signal?: AbortSignal,
 	rehash = false,
 ) {
+	// An unchanged stat alone cannot authorize inspecting a staged replacement.
+	await records.checkInspection(row);
 	const path = join(installation.directory, originalName(row.revision));
 	const stat = await memberStat(path);
 	if (

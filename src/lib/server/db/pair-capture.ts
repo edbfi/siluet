@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { capture } from "../services/queue/contracts/original-delivery";
@@ -31,7 +32,6 @@ async function commit(
 	const { job, position, token, rank, due, tries, previousRevision } = writer;
 	const id = job.id;
 	if (
-		(profile === "seedance" && previousRevision !== undefined) ||
 		file.size > capture.bytes ||
 		file.revision !== deliveryRevision(job, token, position, file.digest)
 	)
@@ -56,11 +56,12 @@ async function commit(
 						resultExpiresAt(work.job) ?? 0,
 						cutoff ?? Infinity,
 					);
+					const details = JSON.stringify({ retryUntil, previousRevision });
 					const original =
 						await tx.get(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
 				VALUES(${id},${position},${file.revision},${token},${position === 1 ? "video" : "image"},${file.size},${file.file_identity},${file.digest},'pending',1,${Number(!!previousRevision)}) RETURNING revision`);
 					const member =
-						await tx.get(sql`UPDATE gallery_pair_member SET outcome=${previousRevision ? "damaged" : "captured"},due=NULL,attempt=NULL,claimed_at=NULL,details=${JSON.stringify({ retryUntil, previousRevision })}
+						await tx.get(sql`UPDATE gallery_pair_member SET outcome=${previousRevision ? "damaged" : "captured"},due=NULL,attempt=NULL,claimed_at=NULL,details=${details}
 				WHERE job_id=${id} AND position=${position} AND generation=${writer.generation} AND cause=${writer.cause} AND attempt=${token} AND claimed_at=${writer.claimedAt} AND tries=${tries} AND due=${due} RETURNING position`);
 					const charge =
 						previousRevision ||
@@ -74,6 +75,28 @@ async function commit(
 						});
 					const finished = await published(tx, job, current());
 					const target = finished?.members.find((m) => m.position === position);
+					// Only the target may change in this transaction. A replacement
+					// keeps the damaged original and the writer's exact staging charge.
+					if (
+						profile === "seedance" &&
+						!isDeepStrictEqual(
+							finished?.members,
+							work.members.map((m) => {
+								if (m.position !== position) return m;
+								if (!previousRevision) return target;
+								return {
+									...m,
+									due: null,
+									attempt: null,
+									claimed_at: null,
+									cutoff: retryUntil,
+									details,
+									candidate: target?.candidate,
+								};
+							}),
+						)
+					)
+						throw withdrawn;
 					const saved = previousRevision ? target?.candidate : target;
 					if (
 						!target ||

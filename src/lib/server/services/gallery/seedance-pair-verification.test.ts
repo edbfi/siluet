@@ -11,14 +11,16 @@ import {
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { discardSeedanceCapture, originalRecords } from "../../db/gallery-original";
+import { seedanceCompletionWork } from "../../db/pair-completion";
 import { stagePairIntent } from "../../db/pair-intent.fixture";
 import { stageOrdinary } from "../../db/pair-staging.fixture";
-import { seedancePairOriginals } from "../../db/pair-verification";
+import { pairFile, seedancePairOriginals } from "../../db/pair-verification";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore, seedancePairWriters } from "../../db/save-intent";
 import { bytes, completed } from "../../db/seedance-pair-staging.fixture";
 import { png } from "../media-cleanup/original.fixture";
 import { models } from "../queue/seedance-pair.fixture";
+import type { Transport } from "./download";
 import * as integrity from "./file-integrity";
 import { type DeliveryFixture, now, openDelivery } from "./original-delivery.fixture";
 import { deliveryRevision, originalStorage } from "./original-storage";
@@ -85,6 +87,137 @@ async function damaged(f: DeliveryFixture, model = models[0]) {
 		);
 	return { ...setupPair, slot, prior, body, rank, charged };
 }
+
+test.each(models)(
+	"%s stages a replacement separately and leaves only its sibling eligible for verification",
+	async (model) => {
+		await using f = await openDelivery();
+		const { h, slot, prior, body, save, finish, verify, happyWan, charged, calls } = await damaged(
+			f,
+			model,
+		);
+		const records = seedancePairOriginals(f.db, () => true);
+		const [stale] = await records.scan("prior");
+		const { position } = slot;
+		const replacement = position === 1 ? clip : frame;
+		const writer = await h.take(slot, h.tracker.claimReplacement);
+		const transport: Transport = {
+			resolve: async () => "93.184.216.34",
+			async request(url) {
+				calls.push(url.pathname);
+				return new Response(replacement);
+			},
+		};
+		expect(await h.tracker.capture(writer, transport)).toBe("saved");
+		expect(await h.tracker.capture({ ...writer, releaseWriter() {} }, transport)).toBe("fenced");
+		expect(calls).toEqual(position === 1 ? ["/clip", "/clip"] : ["/frame", "/frame"]);
+		expect(await h.release(writer)).toBeFalse();
+		expect(await h.store.reconcilePairCleanup(writer)).toBeFalse();
+		expect(await h.reserve(slot, undefined, h.tracker.claimReplacement)).toBeUndefined();
+		const work = await f.db.use((db) => seedanceCompletionWork(db, h.row.id, h.clock(), "settle"));
+		const target = work?.members.find((m) => m.position === position);
+		if (!work || !target) throw Error("Missing replacement");
+		const original = pairFile(work, target);
+		const candidate = pairFile(work, target, true);
+		if (!original || !candidate) throw Error("Missing original or candidate");
+		expect(original.revision).toBe(prior.revision);
+		expect(candidate.revision).toBe(
+			deliveryRevision(
+				h.row,
+				writer.token,
+				position,
+				createHash("sha256").update(replacement).digest("hex"),
+			),
+		);
+		expect(await fs.readFile(prior.path)).toEqual(body);
+		expect(await fs.readFile(`${f.db.directory}/original-${candidate.revision}`)).toEqual(
+			replacement,
+		);
+		expect(await records.scan("original")).toBeEmpty();
+		expect(await records.scan("prior", true)).toBeEmpty();
+		expect(await verify.pending()).toBeEmpty();
+		expect(await happyWan.pending()).toBeEmpty();
+		await expect(verify.finish(candidate, signal)).rejects.toThrow("Stale pair original");
+		for (const row of [stale, original, candidate]) {
+			await expect(inspectPairFile(f.db, records, row)).rejects.toThrow("Stale pair original");
+			await expect(happyWan.inspect(row, signal)).rejects.toThrow("Stale pair original");
+			await expect(records.change(row, { kind: "missing" }, async () => true)).rejects.toThrow(
+				"Stale pair original",
+			);
+		}
+		const sibling = position === 1 ? 2 : 1;
+		await save(sibling);
+		await finish(sibling);
+		expect(await records.scan("original")).toMatchObject([
+			{ position: sibling, member: { outcome: "saved" } },
+		]);
+		expect(await charged()).toEqual({ bytes, attempt: writer.token });
+		expect(h.controls.posts).toBe(1);
+		expect(h.controls.reads).toHaveLength(1);
+	},
+);
+
+test("a short replacement retries the same private source once with a new writer", async () => {
+	await using f = await openDelivery();
+	const { h, slot, calls, charged, save, finish } = await damaged(f);
+	await save(1);
+	await finish(1);
+	const transport: Transport = {
+		resolve: async () => "93.184.216.34",
+		async request(url) {
+			calls.push(url.pathname);
+			return calls.length === 3
+				? new Response(frame.subarray(0, -1), {
+						headers: { "content-length": String(frame.length) },
+					})
+				: new Response(frame);
+		},
+	};
+	const writer = await h.take(slot, h.tracker.claimReplacement);
+	expect(await h.tracker.capture(writer, transport)).toBe("failed");
+	expect(await charged()).toEqual({ bytes: 0, attempt: null });
+	h.controls.time += 120_000;
+	const retry = await h.take({ ...slot, tries: 2, due: h.clock() }, h.tracker.claimReplacement);
+	expect(retry.token).not.toBe(writer.token);
+	expect(await h.tracker.capture(retry, transport)).toBe("saved");
+	expect(calls).toEqual(["/frame", "/clip", "/frame", "/frame"]);
+	expect(h.timers.size).toBe(0);
+	expect(await charged()).toEqual({ bytes, attempt: retry.token });
+	expect(h.controls.reads).toHaveLength(1);
+});
+
+test.each(["prior", "candidate"])(
+	"a write that changes the %s rolls back only its own file and charge",
+	async (changed) => {
+		await using f = await openDelivery();
+		const { h, slot, prior, body, charged, videoWriter } = await damaged(f);
+		const writer = await h.take(slot, h.tracker.claimReplacement);
+		const transport: Transport = {
+			resolve: async () => "93.184.216.34",
+			request: async (url) => new Response(url.pathname === "/clip" ? clip : frame),
+		};
+		const sibling = changed === "candidate";
+		if (sibling) expect(await h.tracker.capture(writer, transport)).toBe("saved");
+		const before = await fs.readdir(f.db.directory);
+		await f.db.use((db) =>
+			db.run(
+				sql.raw(`CREATE TRIGGER change_size AFTER INSERT ON gallery_original BEGIN
+		UPDATE gallery_original SET size=size-1 WHERE position=2 AND candidate=${Number(sibling)}; END`),
+			),
+		);
+		expect(await h.tracker.capture(sibling ? videoWriter : writer, transport)).toBe("fenced");
+		expect((await fs.readdir(f.db.directory)).sort()).toEqual(before.sort());
+		expect(await fs.readFile(prior.path)).toEqual(body);
+		if (sibling) {
+			expect(await charged()).toEqual({ bytes, attempt: writer.token });
+			expect(h.permits.size).toBe(0);
+		} else {
+			expect(await charged()).toEqual({ bytes: 0, attempt: null });
+			videoWriter.releaseWriter();
+			expect(await h.release(videoWriter)).toBeTrue();
+		}
+	},
+);
 
 test.each(models)(
 	"%s rolls back a linked sibling while a damaged original waits for replacement",
@@ -154,20 +287,16 @@ test.each(models)(
 		expect(await h.release(writer)).toBeTrue();
 		expect(await h.slots()).toEqual([rank]);
 		const second = await h.take(slot, claimReplacement);
-		let sent = false;
+		// The same bytes in a separately captured file still await a survivor decision.
 		expect(
 			await h.tracker.capture(second, {
-				resolve: async () => {
-					sent = true;
-					return "93.184.216.34";
-				},
+				resolve: async () => "93.184.216.34",
 				request: async () => new Response(body),
 			}),
-		).toBe("fenced");
-		expect(sent).toBeFalse();
+		).toBe("saved");
 		expect(h.permits.size).toBe(0);
-		expect(await h.slots()).toEqual([rank]);
-		expect(h.tracker.ready(h.row, slot, h.clock())).toBeTrue();
+		expect(await charged()).toEqual({ bytes, attempt: second.token });
+		expect(h.tracker.ready(h.row, slot, h.clock())).toBeFalse();
 		expect(h.controls.posts).toBe(1);
 		expect(h.controls.reads).toHaveLength(1);
 	},
@@ -790,7 +919,7 @@ test("a failed retry insert keeps the primary for local reinspection", async () 
 	expect((await states(f))[1]).toMatchObject({ outcome: "damaged", tries: 1, hold: "failed" });
 });
 
-test("a charged candidate cannot replace a waiting Seedance rank", async () => {
+test("a charged candidate cannot share the damaged original’s file identity", async () => {
 	await using f = await openDelivery();
 	const { h, save, finish, verify, videoWriter } = await setup(f);
 	await save(2, frame.subarray(0, -2));
