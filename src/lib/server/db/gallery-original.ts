@@ -11,7 +11,7 @@ import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { pairBatchLimit, settledPairBatch } from "./pair-batch";
-import { firstPairWork } from "./pair-completion";
+import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
 import { removalReservations } from "./pair-removal-receipt";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, saveEnd, singleSaveEnabled } from "./set-retry";
@@ -145,9 +145,14 @@ export async function removeOriginals(tx: InstallationTransaction, id: string, r
 const unownedRevision = sql`NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=gallery_original_removal.revision)`;
 const ordinaryRemoval = ordinaryGallery(sql`gallery_original_removal.job_id`);
 
+type DiscardMode = "ordinary" | "seedance-discard";
+
 // A surviving member may be the last record of a publication. Keep the
 // revision even when its original or job disappeared or changed owners.
-async function pairClaims(db: Pick<InstallationTransaction, "get" | "all">) {
+async function pairClaims(
+	db: Pick<InstallationTransaction, "get" | "all">,
+	mode: DiscardMode = "ordinary",
+) {
 	const reserved = await removalReservations(db);
 	if (!reserved) return;
 	const pending = reserved.size > 0;
@@ -166,6 +171,23 @@ async function pairClaims(db: Pick<InstallationTransaction, "get" | "all">) {
 	}>(sql`SELECT job_id,position,details FROM gallery_pair_member
 		WHERE instr(details,'retirement') OR instr(details,'previousRevision') OR instr(details,'\\u')`)) {
 		const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
+		if (!work && mode === "seedance-discard") {
+			// A damaged prior can still own a cleanup rank after local file loss.
+			const pair = await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
+			const prior = pair?.members.find((m) => m.position === position);
+			if (
+				!prior?.original ||
+				prior.rank === null ||
+				prior.classification !== "damaged" ||
+				prior.candidate ||
+				prior.retirement ||
+				(prior.due === null && !prior.cleanup) ||
+				details !== JSON.stringify({ retryUntil: prior.cutoff, previousRevision: prior.original })
+			)
+				return;
+			reserved.add(prior.original);
+			continue;
+		}
 		const member = work?.members.find((m) => m.position === position);
 		if (!member?.original) return;
 		if (member.retirement) reserved.add(member.retirement.revision);
@@ -176,6 +198,35 @@ async function pairClaims(db: Pick<InstallationTransaction, "get" | "all">) {
 		reserved.add(member.original);
 	}
 	return { reserved, pending };
+}
+
+function discardOriginal(
+	use: Installation["use"],
+	revision: string,
+	unlink: () => Promise<void>,
+	mode: DiscardMode,
+) {
+	return use(async (db) => {
+		if (
+			await db.get(
+				sql`SELECT 1 FROM gallery_original WHERE revision=${revision} UNION ALL SELECT 1 FROM gallery_original_removal WHERE revision=${revision}`,
+			)
+		)
+			return;
+		const reserved = (await pairClaims(db, mode))?.reserved;
+		if (!reserved) throw Error("Uncertain revision ownership");
+		if (!reserved.has(revision)) await unlink();
+	});
+}
+
+// Only the offline publisher may recognize a Seedance replacement during rollback.
+export function discardSeedanceCapture(
+	{ use }: Installation,
+	revision: string,
+	unlink: () => Promise<void>,
+) {
+	originalName(revision);
+	return discardOriginal(use, revision, unlink, "seedance-discard");
 }
 
 /** The caller must retire the files before this transaction commits. */
@@ -454,17 +505,7 @@ export function originalRecords({ use }: Installation) {
 				return { reservations: keep, paired };
 			}),
 		discard(revision: string, unlink: () => Promise<void>) {
-			return use(async (db) => {
-				if (
-					await db.get(
-						sql`SELECT 1 FROM gallery_original WHERE revision=${revision} UNION ALL SELECT 1 FROM gallery_original_removal WHERE revision=${revision}`,
-					)
-				)
-					return;
-				const reserved = (await pairClaims(db))?.reserved;
-				if (!reserved) throw Error("Uncertain revision ownership");
-				if (!reserved.has(revision)) await unlink();
-			});
+			return discardOriginal(use, revision, unlink, "ordinary");
 		},
 		finishRemoval(revision: string, unlink?: () => Promise<void>) {
 			return write(async (tx) => {

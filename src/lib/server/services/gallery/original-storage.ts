@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { deliveryRevision } from "../../db/delivery-revision";
 import {
 	type Classification,
+	discardSeedanceCapture,
 	type Identity,
 	type OriginalClaim,
 	originalName,
@@ -49,7 +50,7 @@ export { deliveryRevision } from "../../db/delivery-revision";
  * Pair members transfer ownership independently under their own claims. */
 async function publishCapture(
 	directory: string,
-	records: ReturnType<typeof originalRecords>,
+	discardOriginal: ReturnType<typeof originalRecords>["discard"],
 	claim: OriginalClaim | PairCapture,
 	file: Captured,
 	commit: (identity: Identity, unchanged: () => Promise<boolean>) => Promise<boolean>,
@@ -75,7 +76,7 @@ async function publishCapture(
 	const discardRevision = async () => {
 		if (!linked) return;
 		// A lost commit reply can leave the revision owned by the database.
-		await records.discard(revision, () => rm(path, { force: true }));
+		await discardOriginal(revision, () => rm(path, { force: true }));
 		linked = false;
 	};
 	const discard = async () => {
@@ -110,11 +111,10 @@ async function publishCapture(
 }
 
 export function seedancePairPublisher(installation: Installation) {
-	const records = originalRecords(installation);
 	return (claim: PairCapture, file: Captured) =>
 		publishCapture(
 			installation.directory,
-			records,
+			(revision, unlink) => discardSeedanceCapture(installation, revision, unlink),
 			claim,
 			file,
 			async (identity, unchanged) =>
@@ -285,7 +285,7 @@ export function originalStorage(installation: Installation) {
 			return reconcilePairFiles(installation, enabled);
 		},
 		publish(claim: OriginalClaim | PairCapture, file: Captured) {
-			return publishCapture(directory, records, claim, file, (identity, unchanged) =>
+			return publishCapture(directory, records.discard, claim, file, (identity, unchanged) =>
 				"writer" in claim
 					? commitPairCapture(installation, claim, identity, unchanged)
 					: records.publish(claim, identity, unchanged),
