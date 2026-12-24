@@ -75,9 +75,9 @@ const queued = [
 	"happy-horse-1.1",
 	"seedance-2-fast",
 	"wan2.7-reference-to-video",
+	"runway-gen-4.5",
 	// The closed-absent rows.
 	"flux-3.1/reference-to-video",
-	"runway-gen-4.5",
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"kling-4.0",

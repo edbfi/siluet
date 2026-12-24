@@ -499,11 +499,14 @@ describe("the Poyo.ai price basis", () => {
 					preselect === undefined ? [] : [[wire, preselect]],
 				),
 			);
+			// Runway guidance accepts a public link only. A local slot cannot be quoted.
+			const runway =
+				row.key.model === "runway-gen-4.5" && row.key.operation === "reference-to-video";
 			const references =
 				"references" in row && row.references
 					? {
 							[row.references.wire]: Array.from({ length: row.references.min }, (_, i) =>
-								slotPlaceholder(i + 1),
+								runway ? "https://example.com/kite.png" : slotPlaceholder(i + 1),
 							),
 						}
 					: {};
@@ -526,6 +529,7 @@ describe("the Poyo.ai price basis", () => {
 						prompt: row.key.operation === "reference-to-video" ? "@image1 moves" : "A kite moves",
 					}),
 				...references,
+				...(runway && { prompt: "A kite moves", enable_safety_checker: false }),
 				...((row.key.model === "kling-2.1/standard" || row.key.model === "hailuo-2.3") &&
 					row.key.operation === "first-frame-to-video" && {
 						prompt: "A kite moves",
