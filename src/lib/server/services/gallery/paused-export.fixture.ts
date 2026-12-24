@@ -29,3 +29,26 @@ export async function pausedExport(start: () => Promise<unknown>, run: () => Pro
 		expect(await result).toHaveProperty("path");
 	}
 }
+
+/** Change the source or its permissions after the temporary copy has been checked. */
+export async function expectRefusedExportBeforeLink(
+	start: () => Promise<unknown>,
+	change: () => Promise<void>,
+) {
+	const open = fs.open;
+	let changed = false;
+	using _late = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+		const file = await open(path, ...args);
+		if (!changed && args[0] !== "wx" && String(path).includes("/exports/.siluet-")) {
+			const close = file.close.bind(file);
+			file.close = async () => {
+				await close();
+				await change();
+				changed = true;
+			};
+		}
+		return file;
+	});
+	expect(await start()).toBeNull();
+	expect(changed).toBe(true);
+}
