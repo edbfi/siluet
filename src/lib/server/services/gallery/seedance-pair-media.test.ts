@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { rename, unlink, writeFile } from "node:fs/promises";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { box } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
@@ -25,6 +25,7 @@ test.each(models)("%s serves only verified media after disconnect and restart", 
 	const id = h.row.id;
 	await save(1);
 	await save(2);
+	const signal = new AbortController().signal;
 	const before = seedanceDelivery(f.db, access(h));
 	const rows = await originalStorage(f.db).list(id);
 	expect(rows).toHaveLength(2);
@@ -32,6 +33,7 @@ test.each(models)("%s serves only verified media after disconnect and restart", 
 		await expect(
 			pairMedia({ gallery: before, origin }, id, position, revision, request()),
 		).rejects.toMatchObject({ status: 404 });
+		expect(await before.exportPairMedia(id, signal, { position, revision })).toBeNull();
 		if (position !== 1 && position !== 2) throw Error("Unexpected pair position");
 		await finish(position);
 	}
@@ -45,7 +47,15 @@ test.each(models)("%s serves only verified media after disconnect and restart", 
 		await expect(
 			pairMedia({ gallery: happy, origin }, id, position, revision, request()),
 		).rejects.toMatchObject({ status: 404 });
+		const ref = { position, revision };
+		expect(await happy.exportPairMedia?.(id, signal, ref)).toBeNull();
 		const body = position === 1 ? clip : frame;
+		const saved = await gallery.exportPairMedia(id, signal, ref);
+		if (!saved) throw Error("No verified export");
+		expect(saved.path).toMatch(
+			position === 1 ? /siluet-video-.*-1-[a-f0-9-]+\.mp4$/ : /siluet-image-.*-2-[a-f0-9-]+\.jpg$/,
+		);
+		expect(await readFile(saved.path)).toEqual(Buffer.from(body));
 		const header = await read(request({ method: "HEAD" }));
 		expect(header.body).toBeNull();
 		expect(header.headers.get("content-length")).toBe(String(body.length));

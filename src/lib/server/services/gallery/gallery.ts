@@ -56,6 +56,8 @@ export function seedanceDelivery(
 			),
 		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
 			downloadCapture(installation, reads, id, ref, signal, scope),
+		exportPairMedia: (id: string, request: AbortSignal, ref: CaptureRef) =>
+			exports.exportFile(id, request, "verified", ref),
 		exportOriginal: (id: string, request: AbortSignal, ref: CaptureRef) =>
 			exports.exportFile(id, request, "original", ref),
 	};

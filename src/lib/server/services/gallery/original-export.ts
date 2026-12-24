@@ -30,10 +30,20 @@ async function exportSource(
 	position?: SetPosition | CaptureRef,
 ) {
 	if (typeof position === "object") {
-		const access = "seedance" in scope ? undefined : scope.offlinePair;
+		const seedance = "seedance" in scope;
+		const access = seedance ? scope.seedance : scope.offlinePair;
 		const source =
 			mode === "verified"
-				? access && (await pairSource(installation, id, position, signal, access, "verified"))
+				? access &&
+					(await pairSource(
+						installation,
+						id,
+						position,
+						signal,
+						access,
+						seedance ? "seedance-verified" : "verified",
+						seedance ? scope.lost : undefined,
+					))
 				: await capturedSource(installation, id, position, signal, scope);
 		return (
 			source && {
@@ -246,8 +256,9 @@ export function originalExports(installation: RuntimeInstallation, scope: Export
 			position?: SetPosition | CaptureRef,
 		) {
 			const seedance = "seedance" in scope;
-			if (seedance && (mode !== "original" || typeof position !== "object")) return null;
-			if (mode === "verified" && (seedance || !scope.offlinePair?.enabled())) return null;
+			if (seedance && typeof position !== "object") return null;
+			if (mode === "verified" && !(seedance ? scope.seedance : scope.offlinePair)?.enabled())
+				return null;
 			const pinned = typeof position === "object" ? captureRef(id, position, seedance) : position;
 			if (typeof id !== "string" || (typeof position === "object" && !pinned)) return null;
 			const entry = runtimeEntry(installation);

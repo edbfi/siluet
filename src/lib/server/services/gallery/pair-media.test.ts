@@ -6,7 +6,7 @@ import { providerStore } from "../../db/provider-store";
 import { runtimeEntry } from "../../db/runtime-installation";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { fileIdentity } from "./file-integrity";
-import { createGallery } from "./gallery";
+import { createGallery, seedanceDelivery } from "./gallery";
 import { pairMedia, savedMedia } from "./media-route";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
@@ -49,6 +49,11 @@ test("both mismatched verified members play offline after restart while position
 	await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
 	h.controls.time = h.controls.expiry;
 	await h.reopen();
+	const seedance = seedanceDelivery(f.db, {
+		reading: () => false,
+		enabled: () => true,
+		now: () => h.controls.time,
+	});
 	const gallery = offlineGallery(f, h);
 	const detail = await gallery.pairDetail?.(h.id, signal);
 	if (!detail?.gallery) throw Error("Missing offline detail");
@@ -64,6 +69,7 @@ test("both mismatched verified members play offline after restart while position
 		if (!original) throw Error("Missing capture");
 		expect(Buffer.from(await original.arrayBuffer())).toEqual(bytes);
 		const mime = position === 1 ? "video/mp4" : "image/jpeg";
+		expect(await seedance.exportPairMedia(h.id, signal, member)).toBeNull();
 		const saved = await gallery.exportPairMedia?.(h.id, signal, member);
 		if (!saved) throw Error("Missing verified export");
 		expect(saved.path).toMatch(
