@@ -169,24 +169,30 @@ async function pairClaims(
 		position: number;
 		details: string;
 	}>(sql`SELECT job_id,position,details FROM gallery_pair_member
-		WHERE instr(details,'retirement') OR instr(details,'previousRevision') OR instr(details,'\\u')`)) {
+		WHERE instr(details,'retirement') OR instr(details,'previousRevision') OR instr(details,'\\u')
+		${
+			mode === "seedance-discard"
+				? sql`OR EXISTS (SELECT 1 FROM gallery_original o
+			WHERE o.job_id=gallery_pair_member.job_id AND o.position=gallery_pair_member.position AND o.candidate=1)`
+				: sql.empty()
+		}`)) {
 		const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
 		if (!work && mode === "seedance-discard") {
 			// firstPairWork only reads HappyWan pairs. A Seedance replacement
-			// reserves its damaged original while waiting, writing or cleaning up.
+			// reserves the damaged original and any pending candidate.
 			const pair = await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
 			const prior = pair?.members.find((m) => m.position === position);
 			if (
 				!prior?.original ||
 				prior.rank === null ||
 				prior.classification !== "damaged" ||
-				prior.candidate ||
 				prior.retirement ||
-				(prior.due === null && !prior.cleanup) ||
+				(prior.due === null && !prior.cleanup && !prior.candidate) ||
 				details !== JSON.stringify({ retryUntil: prior.cutoff, previousRevision: prior.original })
 			)
 				return;
 			reserved.add(prior.original);
+			if (prior.candidate) reserved.add(prior.candidate.revision);
 			continue;
 		}
 		const member = work?.members.find((m) => m.position === position);

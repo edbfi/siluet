@@ -14,7 +14,7 @@ import {
 	pendingSlot,
 	seedanceCaptureWork,
 } from "../../db/pair-staging";
-import { seedancePairOriginals } from "../../db/pair-verification";
+import { StalePairOriginal, seedancePairOriginals } from "../../db/pair-verification";
 import { seedancePairWriters } from "../../db/save-intent";
 import { saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
@@ -100,7 +100,8 @@ export function seedancePairHandoffs(
 			const drop = retryLink(job, slot);
 			if (!drop) return;
 			const checked = await inspectPairFile(installation, records, prior).catch((error) => {
-				if (enabled()) throw error;
+				// A competing claim can win between the scan and the inspection.
+				if (enabled() && !(error instanceof StalePairOriginal)) throw error;
 			});
 			if (!checked) return;
 			if (!checked.unchanged) {

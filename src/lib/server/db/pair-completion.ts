@@ -272,26 +272,23 @@ async function readPairWork(
 	);
 	const tombstones = new Set(removed.map((r) => r.revision));
 	const work = await validatePairMembers(tx, job, members, candidates, tombstones, sign);
-	// A stopped replacement can still own the cleanup charge even if the
-	// prior was lost. Only synced cleanup can retire that terminal rank.
+	if (profile === "seedance" && !work?.members.every(validSeedanceReplacement)) return;
+	return work;
+}
+
+function validSeedanceReplacement(m: PairMember) {
+	if (m.rank === null || m.original === null) return true;
 	// Require canonical details because json_remove drops only the first duplicate key.
 	if (
-		profile === "seedance" &&
-		work?.members.some(
-			(m) =>
-				m.rank !== null &&
-				m.original !== null &&
-				(m.candidate ||
-					m.retirement ||
-					m.details !== JSON.stringify({ retryUntil: m.cutoff, previousRevision: m.original }) ||
-					m.tries < 1 ||
-					(m.due === null
-						? !m.cleanup || m.tries > saveTryLimit
-						: m.available !== 1 || m.tries >= saveTryLimit)),
-		)
+		m.retirement ||
+		m.tries < 1 ||
+		m.details !== JSON.stringify({ retryUntil: m.cutoff, previousRevision: m.original })
 	)
-		return;
-	return work;
+		return false;
+	// A stopped replacement can still own the cleanup charge even if the prior was lost.
+	if (m.due === null && !m.candidate) return !!m.cleanup && m.tries <= saveTryLimit;
+	if (m.available !== 1 || m.tries >= saveTryLimit) return false;
+	return !m.candidate || (m.cleanup === null && m.candidate.file_identity !== m.file_identity);
 }
 
 export async function validatePairMembers(

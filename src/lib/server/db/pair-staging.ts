@@ -207,7 +207,11 @@ async function claimedWork(
 		claim;
 	const job = { ...claim.job };
 	if (!token) return;
-	const work = await candidate(profile, tx, job.id, position, time, job, token, purpose);
+	const access =
+		profile !== "happywan" && profile.ready === "consumed"
+			? { ...profile, previousRevision }
+			: profile;
+	const work = await candidate(access, tx, job.id, position, time, job, token, purpose);
 	if (
 		!work?.members.some(
 			(m) =>
