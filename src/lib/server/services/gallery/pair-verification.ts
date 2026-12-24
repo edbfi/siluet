@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { galleryImageLimits } from "../../../shared/gallery/limits";
 import { originalName } from "../../db/gallery-original";
 import type { Installation } from "../../db/installation";
+import type { PairRetrySource } from "../../db/pair-retry";
 import {
 	type PairClassification,
 	type PairFile,
@@ -115,8 +116,9 @@ export function seedancePairVerification(
 	enabled: () => boolean,
 	now: () => number,
 	verification: ReturnType<typeof createSlots>,
+	source?: Omit<PairRetrySource, "now">,
 ) {
-	const records = seedancePairOriginals(installation, enabled);
+	const records = seedancePairOriginals(installation, enabled, source && { ...source, now });
 	const { pending, finish } = verifier(
 		installation,
 		enabled,

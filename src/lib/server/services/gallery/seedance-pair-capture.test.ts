@@ -103,7 +103,7 @@ test.each(models)(
 			finish.resolve();
 		}
 		expect(await pending).toBe("saved");
-		expect(h.timers.size).toBe(0);
+		expect([...h.timers.values()]).toEqual([now + 300_000]);
 		expect(h.permits.size).toBe(0);
 		expect(calls).toEqual(
 			[first, blocked].map((w) => (w.position === 1 ? item.url : item.last_frame_url)),
