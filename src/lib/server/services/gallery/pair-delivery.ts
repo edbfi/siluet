@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { mediaFileName, originalFileName } from "../../../shared/gallery/file-name";
 import { originalName } from "../../db/gallery-original";
 import type { Installation } from "../../db/installation";
-import { pairDelivery } from "../../db/pair-delivery";
+import { type PairMode, pairDelivery, pairMode } from "../../db/pair-delivery";
 import { type PairFile, pairOriginals, seedancePairOriginals } from "../../db/pair-verification";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { isSharedOriginal } from "../queue/review-signature";
@@ -69,20 +69,20 @@ export async function pairSource(
 	ref: CaptureRef,
 	signal: AbortSignal,
 	access: PairRead,
-	mode: "original" | "verified" | "seedance-original" = "original",
+	mode: PairMode = "original",
 	lost?: SeedanceOriginals["lost"],
 ) {
 	const { position, revision } = ref;
 	const enabled = () => !signal.aborted && access.enabled();
 	if (!enabled() || !isSharedOriginal(id) || (position !== 1 && position !== 2)) return null;
-	const seedance = mode === "seedance-original";
+	const { seedance, verified } = pairMode(mode);
 	const delivery = await pairDelivery(installation, id, position, revision, enabled, mode);
 	if (!delivery || !enabled()) return null;
 	const { digest, size, file_identity } = delivery.handle;
 	const path = join(installation.directory, originalName(revision));
 	// A stale request never adopts new bytes or even a restored file's new
 	// identity. Reconcile under a fresh snapshot after leaving the release lock.
-	const recheck = async (rehash = mode === "verified") => {
+	const recheck = async (rehash = verified) => {
 		if (!enabled() || access.reading(id)) return null;
 		try {
 			const row = await delivery.inspect();
@@ -116,6 +116,7 @@ export async function pairSource(
 		return !!stat?.isFile() && matches(stat);
 	};
 	return {
+		seedance,
 		current,
 		delivery,
 		matches,
@@ -123,10 +124,9 @@ export async function pairSource(
 		digest,
 		size,
 		file_identity,
-		name:
-			mode === "verified"
-				? mediaFileName(id, position === 1 ? "video/mp4" : "image/jpeg", position)
-				: originalFileName(id, position),
+		name: verified
+			? mediaFileName(id, position === 1 ? "video/mp4" : "image/jpeg", position)
+			: originalFileName(id, position),
 		pair: true,
 		recheck,
 		// Seedance and verified reads rehash after a failed integrity check

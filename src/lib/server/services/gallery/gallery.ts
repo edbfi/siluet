@@ -26,8 +26,8 @@ import { encodePoster, encodeThumbnail } from "./thumbnail";
 /** Image buffers the Gallery route holds at once, from read to the end of each response (D5). */
 const imageReads = 2;
 
-/** Direct offline fixture only. No ordinary files or verified media. */
-export function seedanceOriginalDelivery(
+/** Direct offline fixture only. Attachments and verified JPEGs share both read permits. */
+export function seedanceDelivery(
 	installation: RuntimeInstallation,
 	seedance: PairRead,
 	lost?: SeedanceOriginals["lost"],
@@ -36,6 +36,24 @@ export function seedanceOriginalDelivery(
 	const reads = createSlots(imageReads);
 	const exports = originalExports(installation, scope);
 	return {
+		openPairMedia: (
+			id: string,
+			position: number,
+			revision: string,
+			head: boolean,
+			request: AbortSignal,
+		) =>
+			openPairMedia(
+				installation,
+				reads,
+				scope,
+				id,
+				position,
+				revision,
+				head,
+				request,
+				() => undefined,
+			),
 		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
 			downloadCapture(installation, reads, id, ref, signal, scope),
 		exportOriginal: (id: string, request: AbortSignal, ref: CaptureRef) =>
@@ -118,7 +136,7 @@ export function createGallery(
 					openPairMedia(
 						installation,
 						reads,
-						offlinePair,
+						{ offlinePair },
 						id,
 						position,
 						revision,

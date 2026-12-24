@@ -1,9 +1,9 @@
-import { constants } from "node:fs";
+import { constants, fstatSync } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { galleryImageLimits, standardProfile } from "../../../shared/gallery/limits";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
-import { checkMember, memberStat } from "./file-integrity";
-import { type PairRead, pairReader, pairSource } from "./pair-delivery";
+import { checkMember, memberStat, memberStatSync } from "./file-integrity";
+import { type PairRead, pairReader, pairSource, type SeedanceOriginals } from "./pair-delivery";
 import type { createSlots } from "./slots";
 import { encodeThumbnail } from "./thumbnail";
 import type { VideoGuard } from "./video-response";
@@ -51,7 +51,7 @@ async function frameBytes(
 		: original;
 	if (!bytes || !enabled()) return null;
 	return source.delivery.publish(true, async () => {
-		const stat = await memberStat(source.path);
+		const stat = source.seedance ? memberStatSync(source.path) : await memberStat(source.path);
 		if (!enabled()) return null;
 		return stat?.isFile() && source.matches(stat) ? bytes : ("mismatch" as const);
 	});
@@ -115,7 +115,7 @@ export function pairThumbnail(
 export async function openPairMedia(
 	installation: RuntimeInstallation,
 	reads: Slots,
-	access: PairRead,
+	scope: { offlinePair: PairRead } | SeedanceOriginals,
 	id: string,
 	position: number,
 	revision: string,
@@ -126,6 +126,8 @@ export async function openPairMedia(
 	if (!validRequest(id, revision, head, request)) return null;
 	using reader = pairReader(installation, id, request);
 	const { signal } = reader;
+	const seedance = "seedance" in scope;
+	const access = seedance ? scope.seedance : scope.offlinePair;
 	const enabled = () => !signal.aborted && access.enabled();
 	signal.throwIfAborted();
 	const source = await pairSource(
@@ -134,7 +136,8 @@ export async function openPairMedia(
 		{ position, revision },
 		signal,
 		access,
-		"verified",
+		seedance ? "seedance-verified" : "verified",
+		seedance ? scope.lost : undefined,
 	);
 	signal.throwIfAborted();
 	if (!source || !enabled()) return null;
@@ -189,15 +192,19 @@ async function openDescriptor(
 	const { signal } = reader;
 	const { delivery, path, size, digest, matches, recheck } = source;
 	let mismatch = false;
-	async function intact(file: FileHandle) {
+	// Keep the Seedance descriptor, path and enqueue in the same turn.
+	async function intact(file: FileHandle, enqueue?: () => void) {
 		if (!enabled()) return false;
-		const descriptor = await file.stat({ bigint: true });
-		const stat = await memberStat(path);
+		const descriptor = source.seedance
+			? fstatSync(file.fd, { bigint: true })
+			: await file.stat({ bigint: true });
+		const stat = source.seedance ? memberStatSync(path) : await memberStat(path);
 		if (!enabled()) return false;
 		if (!stat?.isFile() || !matches(stat) || !descriptor.isFile() || !matches(descriptor)) {
 			mismatch = true;
 			return false;
 		}
+		enqueue?.();
 		return true;
 	}
 	let file: FileHandle | undefined;
@@ -229,11 +236,7 @@ async function openDescriptor(
 			enabled,
 			signal,
 			async release(last, enqueue) {
-				const send = async () => {
-					if (!(await intact(handle)) || !enabled()) return false;
-					enqueue();
-					return true;
-				};
+				const send = () => intact(handle, enqueue);
 				if (!(await delivery.publish(last, send))) throw Error("Saved file unavailable.");
 			},
 			async reinspect(corrupt) {
