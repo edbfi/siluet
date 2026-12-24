@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { isSharedOriginal } from "../services/queue/review-signature";
-import type { Installation, InstallationTransaction } from "./installation";
+import type { Installation, InstallationTransaction, StudioDatabase } from "./installation";
 import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
 import { publication } from "./pair-delivery";
 import {
@@ -22,12 +22,8 @@ export function pairRemoval(
 	profile: RemovalProfile = "happywan",
 ) {
 	const seedance = profile === "seedance";
-	const read = seedance ? seedanceCompletionWork : firstPairWork;
 	const write = <T>(fn: (tx: InstallationTransaction) => Promise<T>) =>
 		installation.use((db) => db.transaction(fn, { behavior: "immediate" }));
-	function check(value: unknown) {
-		if (!value || !enabled()) throw Error("Pair removal did not commit");
-	}
 	return {
 		pending: () =>
 			installation.use(async (db) => {
@@ -49,6 +45,27 @@ export function pairRemoval(
 				}
 				return false;
 			}),
+		...removalWrites(enabled, profile, write),
+	};
+}
+
+type Write = <T>(fn: (tx: InstallationTransaction) => Promise<T>) => Promise<T>;
+type Proposal = { raw: string; previous: string | null };
+// Proposed values identify the writes to reconcile. Neither proves a commit.
+type ServiceAttempt = { proposed?: Proposal; expected?: string; confirmation?: string };
+
+function removalWrites(
+	enabled: () => boolean,
+	profile: RemovalProfile,
+	write: Write,
+	service?: ServiceAttempt,
+) {
+	const seedance = profile === "seedance";
+	const read = seedance ? seedanceCompletionWork : firstPairWork;
+	function check(value: unknown) {
+		if (!value || !enabled()) throw Error("Pair removal did not commit");
+	}
+	return {
 		fence(
 			id: string,
 			position: number,
@@ -106,6 +123,7 @@ export function pairRemoval(
 				const issued = await issueRemoval(tx, job, members, profile);
 				if (!issued || !enabled()) return;
 				const { intent, raw } = issued;
+				if (service && intent.charges.some((charge) => charge.kind === "transfer")) return;
 				check(
 					await tx.get(
 						sql`UPDATE image_job SET save_hold='removed',read_token=NULL,save_outcome=${raw} WHERE id=${id} AND save_hold IS NULL AND save_outcome IS ${job.save_outcome} RETURNING id`,
@@ -139,6 +157,7 @@ export function pairRemoval(
 						);
 				check((await pendingReceipt(tx, id, profile))?.raw === raw);
 				if (galleryFile && selected) check(await galleryFile(selected));
+				if (service) service.proposed = { raw, previous: job.save_outcome };
 				revoke();
 				check(true);
 				return intent;
@@ -151,7 +170,8 @@ export function pairRemoval(
 		) {
 			return write(async (tx) => {
 				const pending = await pendingReceipt(tx, id, profile);
-				if (!pending || !enabled()) return "quarantined" as const;
+				if (!pending || !enabled() || (service && pending.raw !== service.expected))
+					return "quarantined" as const;
 				const { intent, raw, confirm } = pending;
 				if (intent.charges.some((c) => c.kind === "transfer" && !stopped(c)))
 					return "waiting" as const;
@@ -171,6 +191,7 @@ export function pairRemoval(
 						),
 					);
 				const proof = confirm();
+				if (service) service.confirmation = proof;
 				check(
 					await tx.get(
 						sql`UPDATE image_job SET save_outcome=${proof} WHERE id=${id} AND save_hold='removed' AND save_outcome=${raw} RETURNING id`,
@@ -178,6 +199,88 @@ export function pairRemoval(
 				);
 				check((await completedRemoval(tx, id, profile)) === proof);
 				return "complete" as const;
+			});
+		},
+	};
+}
+
+// A later simulated removal can issue identical bytes. Resolve a lost commit reply
+// in a new transaction before another caller can use this connection.
+async function reconcileFence(db: StudioDatabase, id: string, proposal: Proposal) {
+	return db.transaction(async (tx) => {
+		const row = await tx.get<{ save_hold: string | null; save_outcome: string | null }>(
+			sql`SELECT save_hold,save_outcome FROM image_job WHERE id=${id}`,
+		);
+		if (row?.save_hold === null && row.save_outcome === proposal.previous)
+			return "refused" as const;
+		if (row?.save_hold === "removed" && row.save_outcome === proposal.raw)
+			return "committed" as const;
+		return "pending" as const;
+	});
+}
+
+type Steps = ReturnType<typeof removalWrites>;
+
+/** Only the running Seedance fixture can bind a cleanup to its own removal. */
+export function seedanceRemoval(installation: Installation, enabled: () => boolean) {
+	function steps(db: StudioDatabase, attempt: ServiceAttempt) {
+		return removalWrites(
+			enabled,
+			"seedance",
+			(fn) => db.transaction(fn, { behavior: "immediate" }),
+			attempt,
+		);
+	}
+	return {
+		fence(
+			id: string,
+			position: number,
+			revision: string,
+			revoke: () => void,
+			committed: (raw: string) => void,
+			galleryFile?: Parameters<Steps["fence"]>[5],
+		) {
+			return installation.use(async (db) => {
+				const attempt: ServiceAttempt = {};
+				try {
+					const intent = await steps(db, attempt).fence(
+						id,
+						position,
+						revision,
+						"remove-both",
+						revoke,
+						galleryFile,
+					);
+					if (!intent || !attempt.proposed) return "refused" as const;
+				} catch {
+					if (!attempt.proposed) return "refused" as const;
+					const result = await reconcileFence(db, id, attempt.proposed).catch(
+						() => "pending" as const,
+					);
+					if (result !== "committed") return result;
+				}
+				committed(attempt.proposed.raw);
+				return "committed" as const;
+			});
+		},
+		finish(id: string, expected: string, unlinkAndSync: Parameters<Steps["finish"]>[2]) {
+			return installation.use(async (db) => {
+				const attempt: ServiceAttempt = { expected };
+				try {
+					return await steps(db, attempt).finish(id, () => false, unlinkAndSync);
+				} catch {
+					// Only this call's completed unlink and sync can produce this proof.
+					if (
+						attempt.confirmation &&
+						(await db
+							.transaction(
+								async (tx) => (await completedRemoval(tx, id, "seedance")) === attempt.confirmation,
+							)
+							.catch(() => false))
+					)
+						return "complete" as const;
+					return "pending" as const;
+				}
 			});
 		},
 	};

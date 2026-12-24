@@ -48,7 +48,7 @@ function matches(before: FileIdentity | null, after: FileIdentity | null) {
 	return before && after ? sameIdentity(before, after) : before === after;
 }
 
-export function pairUnlinker(directory: string) {
+export function pairUnlinker(directory: string, profile: "happywan" | "seedance" = "happywan") {
 	return async function unlinkPairAndSync(
 		files: Removal[],
 		live: () => boolean,
@@ -57,7 +57,8 @@ export function pairUnlinker(directory: string) {
 		for (const file of files) {
 			for (const path of names(directory, file)) {
 				if (!live()) throw Error("Pair cleanup stopped");
-				const stat = pinned ? await observed(path) : await memberStat(path);
+				const stat =
+					pinned || profile === "seedance" ? await observed(path) : await memberStat(path);
 				if (stat && !stat.isFile())
 					throw Error("Unexpected entry at a reserved original or poster");
 				if (pinned && !matches(pinned.get(path) ?? null, stat)) throw Error("Pair file changed");
