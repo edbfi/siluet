@@ -221,6 +221,50 @@ test("a competing verifier cannot lose the rejected frame's timed retry or relea
 	expect(await h.store.expirePairStaged(h.row.id, now + 300_000)).toBe(1);
 	expect((await read()).retirement).not.toHaveProperty("retryDue");
 	expect(await charged()).toEqual({ bytes, attempt: writer.token });
+	const unlink = mock(async () => {});
+	await discardSeedanceCapture(f.db, "0123456789abcdef0123456789abcdef", unlink);
+	expect(unlink).toHaveBeenCalledTimes(1);
+});
+
+test("a lost reply after promotion still releases the private source", async () => {
+	await using f = await openDelivery();
+	const { h, row, verify, read } = await pendingFrame(f, frame);
+	const use = f.db.use;
+	let lost = false;
+	{
+		using _drop = spyOn(f.db, "use").mockImplementation(async (work) => {
+			const result = await use(work);
+			if (!lost && (await use((db) => db.get(sql`SELECT 1 FROM gallery_original_removal`)))) {
+				lost = true;
+				throw Error("lost reply");
+			}
+			return result;
+		});
+		await expect(verify.finish(row, signal)).rejects.toThrow("lost reply");
+	}
+	expect(h.timers.size).toBe(0);
+	expect(await read()).toMatchObject({ original: row.revision, outcome: "saved" });
+});
+
+test("a hard link blocks verification until the prior is restored as a separate file", async () => {
+	await using f = await openDelivery();
+	const { prior, body, row, verify, read } = await pendingFrame(f);
+	await fs.unlink(prior.path);
+	await fs.link(`${f.db.directory}/original-${row.revision}`, prior.path);
+	await expect(verify.finish(row, signal)).rejects.toThrow();
+	expect(await verify.pending()).toEqual([row]);
+
+	const copy = `${prior.path}.new`;
+	await fs.writeFile(copy, body);
+	await fs.rename(copy, prior.path);
+	const restored = integrity.fileIdentity(await fs.lstat(prior.path, { bigint: true }));
+	expect(restored).not.toBe(prior.file_identity);
+	await verify.finish(row, signal);
+	expect(await read()).toMatchObject({
+		original: prior.revision,
+		file_identity: restored,
+		retirement: { kind: "rejected" },
+	});
 });
 
 test("a listing withdrawn during a timed decision spends only one try and keeps no link", async () => {

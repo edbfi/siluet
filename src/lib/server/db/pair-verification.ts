@@ -132,7 +132,7 @@ export function pairOriginals(
 
 export type PairFallback = { unchanged: () => Promise<boolean>; signature?: string };
 
-// Generic inspection cannot reach either file while a replacement is pending.
+// Generic inspection cannot reach either file while a replacement is pending or awaiting retirement.
 export function seedancePairOriginals(installation: Installation, enabled: () => boolean) {
 	return originalsFor(seedanceCompletionWork, installation, enabled);
 }
@@ -169,10 +169,10 @@ function originalsFor(
 	// credential access cannot decide whether captured bytes are intact.
 	const local = (tx: InstallationTransaction, id: string) =>
 		read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
-	const survivor = purpose === "classify";
+	const classifying = purpose === "classify";
 	const inspectable = (member: Member, candidate: boolean) =>
 		read !== seedanceCompletionWork ||
-		(!member.attempt && !member.retirement && (!member.candidate || (survivor && candidate)));
+		(!member.attempt && !member.retirement && (!member.candidate || (classifying && candidate)));
 	async function current(tx: InstallationTransaction, row: PairFile) {
 		const work = await local(tx, row.job_id);
 		const target = work?.members.find((m) => m.position === row.position);
@@ -188,7 +188,6 @@ function originalsFor(
 	}
 	return {
 		async checkInspection(row: PairFile) {
-			if (survivor && row.member.candidate) throw new StalePairOriginal("Stale pair original");
 			await installation.use((db) => db.transaction((tx) => current(tx, row)));
 		},
 		async pending(row: PairFile) {
@@ -275,7 +274,7 @@ function originalsFor(
 						const replacement = member.candidate?.revision === revision;
 						// Seedance observes the prior without changing it. Persist any
 						// loss or restoration only with the final survivor decision.
-						if (replacement && survivor && fallback) {
+						if (replacement && classifying && fallback) {
 							if (fallback.signature) expected.file_identity = fallback.signature;
 							else Object.assign(expected, { available: 0, outcome: "unavailable" });
 						}
@@ -312,7 +311,7 @@ function originalsFor(
 									)
 								: undefined;
 						const needsKey = promote && expected.available === 1;
-						if (replacement && survivor) await check();
+						if (replacement && classifying) await check();
 						if (replacement) await replace(tx, expected, change, promote);
 						if (
 							timed &&
@@ -411,7 +410,7 @@ function originalsFor(
 						}
 						const original =
 							replacement && !promote
-								? !survivor ||
+								? !classifying ||
 									(await tx.get(sql`UPDATE gallery_original SET available=${expected.available},file_identity=${expected.file_identity}
 								WHERE revision=${member.original} AND file_identity=${member.file_identity} AND available=1 AND candidate=0 RETURNING revision`))
 								: await tx.get(sql`UPDATE gallery_original SET candidate=0,classification=${expected.classification},reason=${expected.reason},available=${expected.available},file_identity=${expected.file_identity}
