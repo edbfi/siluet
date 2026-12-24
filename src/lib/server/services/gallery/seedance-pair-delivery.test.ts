@@ -14,15 +14,16 @@ import { createGallery, seedanceDelivery } from "./gallery";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { frame } from "./pair-verification.fixture";
-import { clip, damaged, pendingReplacement, setup } from "./seedance-pair-verification.fixture";
+import {
+	access,
+	clip,
+	damaged,
+	pendingReplacement,
+	setup,
+} from "./seedance-pair-verification.fixture";
 import { productionSave } from "./seedream-save.fixture";
 
 const signal = new AbortController().signal;
-const access = (h: Awaited<ReturnType<typeof setup>>["h"]) => ({
-	enabled: () => h.controls.enabled,
-	reading: () => false,
-	now: h.clock,
-});
 
 test.each(models)(
 	"%s delivers only an explicit primary as a private attachment or exact export without a key",

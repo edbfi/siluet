@@ -36,6 +36,7 @@ export function seedanceDelivery(
 	const reads = createSlots(imageReads);
 	const exports = originalExports(installation, scope);
 	return {
+		pairDetail: (id: string, signal: AbortSignal) => pairDetail(installation, scope, id, signal),
 		openPairMedia: (
 			id: string,
 			position: number,
@@ -125,7 +126,7 @@ export function createGallery(
 			: undefined,
 		pairDetail: offlinePair
 			? (id: string, signal: AbortSignal, withPoster = false) =>
-					pairDetail(installation, offlinePair, id, signal, withPoster)
+					pairDetail(installation, { offlinePair, withPoster }, id, signal)
 			: undefined,
 		pairPosterEnabled: () => !!offlinePair?.enabled(),
 		pairPoster: posters?.read,

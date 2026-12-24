@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { firstPairWork, scheduledRetirement, seedanceCompletionWork } from "./pair-completion";
+import { firstPairWork, seedanceCompletionWork, unexpiredRetirementRetry } from "./pair-completion";
 import { narrowPairIntent } from "./pair-intent";
 import type { PairWriter } from "./pair-staging";
 import { isRuntimeInstallation, runtimeEntry } from "./runtime-installation";
@@ -63,12 +63,7 @@ async function settle(
 			retirement &&
 			(retirement.retryDue !== undefined || retirement.classifiedAt !== undefined)
 		) {
-			// A clock rollback delays a Seedance retry. It cannot expire one.
-			const at =
-				readWork === seedanceCompletionWork && Number.isSafeInteger(retirement.classifiedAt)
-					? Math.max(now, retirement.classifiedAt ?? now)
-					: now;
-			if (scheduledRetirement(job, member, at)) continue;
+			if (unexpiredRetirementRetry(job, member, now)) continue;
 			// Keep the displaced file and its charge bound until authenticated cleanup.
 			if (
 				!(await tx.get(sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.retirement.retryDue','$.retirement.classifiedAt')

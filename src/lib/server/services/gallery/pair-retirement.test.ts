@@ -430,17 +430,46 @@ test("the pending clip spends the only read while frame retirement is blocked, a
 	await h.jobs.close();
 });
 
+async function retiredFrameWithHeldClip(f: DeliveryFixture) {
+	const { h, retirement } = await retiredFrame(f, true);
+	const clip = await h.claim(1);
+	clip.releaseWriter();
+	expect(await h.saves.settlePairStaged(clip, () => h.controls.time, "destination")).toEqual({
+		kind: "held",
+	});
+	return { h, retirement };
+}
+
+test("HappyWan hides and expires a queued replacement before its classification time", async () => {
+	await using f = await openDelivery();
+	const { h, retirement } = await retiredFrameWithHeldClip(f);
+	try {
+		const { pairDetail } = offlineGallery(f, h);
+		const signal = new AbortController().signal;
+		const frame = async () => (await pairDetail?.(h.id, signal))?.jobs[1];
+		expect(await frame()).toMatchObject({ status: "damaged", replacement: "queued" });
+		// A pending clip dated after rollback would block settlement of both files.
+		h.controls.time -= 1;
+		const rolledBack = await frame();
+		expect(rolledBack).toMatchObject({ status: "damaged" });
+		expect(rolledBack).not.toHaveProperty("replacement");
+		expect(await h.saves.expirePairStaged(h.id, h.controls.time)).toBe(1);
+		expect((await charges(f))[1]).toMatchObject({
+			retiring: retirement.revision,
+			retry: null,
+			bytes: capture.bytes,
+		});
+	} finally {
+		await h.jobs.close();
+	}
+});
+
 test.each(["live", "invalid delay"])(
 	"Refresh shortens Save only for a live retirement and expiry preserves cleanup (%s)",
 	async (mode) => {
 		await using f = await openDelivery();
-		const { h, retirement } = await retiredFrame(f, true);
+		const { h, retirement } = await retiredFrameWithHeldClip(f);
 		const { controls, id, saves } = h;
-		const clip = await h.claim(1);
-		clip.releaseWriter();
-		expect(await saves.settlePairStaged(clip, () => controls.time, "destination")).toEqual({
-			kind: "held",
-		});
 		const previous = controls.expiry;
 		const due = controls.time + 120000;
 		if (mode === "invalid delay")

@@ -412,6 +412,16 @@ export async function validatePairMembers(
 	return { job, members };
 }
 
+// Only for expiry and display. Releasing a retry still checks the actual clock.
+export function unexpiredRetirementRetry(job: ImageJob, member: PairMember, now: number) {
+	const at = member.retirement?.classifiedAt;
+	const time =
+		isSeedancePairModel(job.model) && at !== undefined && Number.isSafeInteger(at)
+			? Math.max(now, at)
+			: now;
+	return scheduledRetirement(job, member, time);
+}
+
 export function scheduledRetirement(
 	job: ImageJob,
 	member: Pick<

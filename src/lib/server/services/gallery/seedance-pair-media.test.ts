@@ -10,14 +10,9 @@ import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture"
 import { originalStorage } from "./original-storage";
 import { frame } from "./pair-verification.fixture";
 import { expectRefusedExportBeforeLink } from "./paused-export.fixture";
-import { clip, setup } from "./seedance-pair-verification.fixture";
+import { access, clip, setup } from "./seedance-pair-verification.fixture";
 
 const origin = new URL("http://studio.test");
-const access = (h: Awaited<ReturnType<typeof setup>>["h"]) => ({
-	now: h.clock,
-	enabled: () => h.controls.enabled,
-	reading: () => false,
-});
 const request = (options?: RequestInit) => new Request(origin, options);
 
 test.each(models)("%s serves only verified media after disconnect and restart", async (model) => {
