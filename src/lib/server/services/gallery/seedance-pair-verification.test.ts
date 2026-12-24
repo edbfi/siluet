@@ -229,7 +229,7 @@ test.each(models)(
 		const [wake] = h.timers.keys();
 		await wake();
 		h.controls.time--;
-		await expect(cleanup.finish(item, signal)).rejects.toThrow();
+		await expect(cleanup.finish(item, signal)).rejects.toThrow("Pair retry clock moved back");
 		expect(await charged()).toEqual({ bytes, attempt: writer.token });
 		expect(await cleanup.pending()).toEqual([item]);
 		h.controls.time++;
