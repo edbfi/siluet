@@ -50,10 +50,11 @@ function heldSizes(model: string) {
 		);
 }
 
-// Standard and Fast text, 2026-12-23. Generation 60–85, 193–201 and 289–293
-// describe one Auto choice. Use -1 for the 15 s deposit (line 70, pricing 7–11)
-// and the BytePlus 4–15 s bound (592–608). Infer prompt framing from the
-// 2.0 column (526–542, 551–564, 622). ToAPIs does not guarantee these sizes.
+// Standard and Fast text, 2026-12-23. Generation 60–70 and 292 describe Auto
+// duration, 72–85 list Adaptive framing, and 193–201 and 293 give the tiers.
+// Use -1 for the 15 s deposit (line 70, pricing 7–11) and the BytePlus 4–15 s
+// bound (592–608). Infer prompt framing from the 2.0 column (526–542,
+// 551–564, 622). ToAPIs does not guarantee these sizes.
 export const seedance2AdaptiveLimits = {
 	"480p": { edge: 992, area: 428_544 },
 	"720p": { edge: 1470, area: 927_408 },
