@@ -7,6 +7,8 @@ import { resultExpiresAt } from "../services/jobs/result-window";
 import { isActive } from "../services/jobs/state";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
 import { capture } from "../services/queue/contracts/original-delivery";
+import { validSeedancePairAgreement } from "../services/queue/contracts/seedance-pair-claim";
+import { standaloneSharedJob } from "../services/queue/contracts/shared-video-claim";
 import { deliveryRevision } from "./delivery-revision";
 import type { OriginalRow } from "./gallery-original";
 import { type ImageJob, unpausedSql } from "./image-job-store";
@@ -227,7 +229,11 @@ export function pairMembers(
 // Inspect both current generations. A pending sibling may have its own
 // writer, but its rank and charge must agree with the member's attempt.
 // Settlement can inspect paused work. A started transfer can finish after expiry.
-export async function firstPairWork(
+export const firstPairWork = readPairWork.bind(null, "happywan");
+export const seedanceCompletionWork = readPairWork.bind(null, "seedance");
+
+async function readPairWork(
+	profile: "happywan" | "seedance",
 	tx: Pick<InstallationTransaction, "get" | "all">,
 	id: string,
 	now: number,
@@ -244,11 +250,22 @@ export async function firstPairWork(
 	)
 		return;
 	const sign = await availableReviewSignerIn(tx);
-	if (!sign || !validPairClaim(job, sign)) return;
+	if (!sign) return;
+	if (profile === "seedance") {
+		// An unsigned intent is valid only for generation one on both members.
+		if (
+			purpose === "commit" ||
+			job.save_outcome !== null ||
+			!standaloneSharedJob(job) ||
+			!validSeedancePairAgreement(job, sign, "handoff")
+		)
+			return;
+	} else if (!validPairClaim(job, sign)) return;
 	const members = await tx.all<PairMember>(
 		pairMembers(sql`m.job_id=${id}`, job.submission_recorded_at, now),
 	);
 	if (members.length !== 2) return;
+	if (profile === "seedance" && members.some((m) => m.rank !== null && m.original !== null)) return;
 	const candidates = await tx.all<OriginalRow>(
 		sql`SELECT * FROM gallery_original WHERE job_id=${id} AND candidate=1`,
 	);

@@ -7,10 +7,16 @@ import { chargeStagedSave, imageStagingLimit, roomForStagedSave } from "./galler
 import { currentCredential, type ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
-import { firstPairWork, type PairMember, uncommittedPairToken } from "./pair-completion";
-import { pairListing } from "./pair-dispatch";
+import {
+	firstPairWork,
+	type PairMember,
+	seedanceCompletionWork,
+	uncommittedPairToken,
+} from "./pair-completion";
+import { pairListing, seedanceListing } from "./pair-dispatch";
 import { validPairGeneration } from "./pair-intent";
 import { nextProviderStart } from "./provider-gate";
+import { providerStore } from "./provider-store";
 import { readAllowedAt } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 
@@ -51,9 +57,17 @@ type Earlier = (
 	canSchedule: CanSchedule,
 ) => Promise<boolean>;
 
+export type SeedanceReady = (job: ImageJob, slot: PairSlot, time: number) => boolean;
+type Profile = "happywan" | { credentials: ReturnType<typeof providerStore>; ready: SeedanceReady };
+
+function workReader(profile: Profile) {
+	return profile === "happywan" ? firstPairWork : seedanceCompletionWork;
+}
+
 // A sibling may have its own active writer.
 // Every pending member must still own its original charge or empty rank.
 async function candidate(
+	profile: Profile,
 	tx: InstallationTransaction,
 	id: string,
 	position: Position,
@@ -62,20 +76,23 @@ async function candidate(
 	attempt: string | null = null,
 	purpose: "retrieve" | "commit" = "retrieve",
 ) {
-	const work = await firstPairWork(tx, id, time, purpose);
+	const work = await workReader(profile)(tx, id, time, purpose);
+	const member = work?.members.find((m) => m.position === position);
 	if (
-		!work?.members.some(
-			(m) =>
-				m.position === position &&
-				!m.cleanup &&
-				m.attempt === attempt &&
-				m.due !== null &&
-				m.due <= time &&
-				(purpose === "commit" || time < (m.cutoff ?? Infinity)),
-		)
+		!work ||
+		!member ||
+		member.cleanup ||
+		member.attempt !== attempt ||
+		member.due === null ||
+		member.due > time ||
+		(purpose !== "commit" && time >= (member.cutoff ?? Infinity))
 	)
 		return;
-	return pairAuthority(tx, work, time, purpose, expected);
+	if (profile !== "happywan") {
+		const slot = pendingSlot(member);
+		if (!slot || !profile.ready(work.job, slot, time)) return;
+	}
+	return authority(profile, tx, work, time, purpose, expected);
 }
 
 type PairWork = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
@@ -108,7 +125,10 @@ function onlyWriterChanged(
 	);
 }
 
-export async function pairAuthority(
+export const pairAuthority = authority.bind(null, "happywan");
+
+async function authority(
+	profile: Profile,
 	tx: InstallationTransaction,
 	work: PairWork,
 	time: number,
@@ -130,13 +150,19 @@ export async function pairAuthority(
 			AND instr(ciphertext,${toapisCredentialPrefix})=1)`))
 	)
 		return;
-	const checkedAt = await pairListing(tx, job, time, purpose);
+	const checkedAt =
+		profile === "happywan"
+			? await pairListing(tx, job, time, purpose)
+			: await seedanceListing(tx, profile.credentials, job, time);
 	if (checkedAt !== null) return { job, checkedAt, members: work.members };
 }
 
 // A cached primary belongs to the exact intent and its
 // currently charged writer. Recheck both ranks even after admission.
-export async function claimedPairWork(
+export const claimedPairWork = claimedWork.bind(null, "happywan");
+
+async function claimedWork(
+	profile: Profile,
 	tx: InstallationTransaction,
 	claim: PairWriter,
 	time: number,
@@ -146,7 +172,7 @@ export async function claimedPairWork(
 		claim;
 	const job = { ...claim.job };
 	if (!token) return;
-	const work = await candidate(tx, job.id, position, time, job, token, purpose);
+	const work = await candidate(profile, tx, job.id, position, time, job, token, purpose);
 	if (
 		!work?.members.some(
 			(m) =>
@@ -171,7 +197,10 @@ export function pendingSlot(member: PairWork["members"][number]): PairSlot | und
 	return { position, rank, due, tries, generation, cause, previousRevision: original ?? undefined };
 }
 
-export async function earlierPair(
+// Each fixture sees only its own pair type. Before sharing a worker,
+// compare ready HappyWan and Seedance ranks in one queue.
+async function earlierPair(
+	profile: Profile,
 	tx: InstallationTransaction,
 	id: string,
 	position: 0 | Position,
@@ -185,7 +214,7 @@ export async function earlierPair(
 		WHERE media_position<>0 AND attempt IS NULL AND position<(SELECT position FROM gallery_staging
 			WHERE job_id=${id} AND media_position=${position}) ORDER BY position`);
 	for (const row of rows) {
-		const ready = await candidate(tx, row.job_id, row.media_position, time);
+		const ready = await candidate(profile, tx, row.job_id, row.media_position, time);
 		if (!ready) continue;
 		const target = ready.members.find((m) => m.position === row.media_position);
 		const slot = target && pendingSlot(target);
@@ -197,9 +226,66 @@ export async function earlierPair(
 export function pairStaging(
 	installation: Installation,
 	enabled: (() => boolean) | undefined,
-	earlier: Earlier,
+	earlierOrdinary: Earlier,
 ) {
+	return staging("happywan", installation, enabled, earlierOrdinary);
+}
+
+// Direct first-completion fixtures have no worker, recovery or settlement API.
+export function seedanceStaging(
+	installation: Installation,
+	enabled: () => boolean,
+	earlierOrdinary: Earlier,
+	ready: SeedanceReady,
+) {
+	const profile = { credentials: providerStore(installation), ready };
+	const { claimPairStaged, releasePairStaged } = staging(
+		profile,
+		installation,
+		enabled,
+		earlierOrdinary,
+	);
 	return {
+		claimPairStaged,
+		releasePairStaged,
+		async revalidate(writer: PairWriter, clock: () => number) {
+			const claim = { ...writer, job: { ...writer.job } };
+			if (!enabled()) return false;
+			return installation.use((db) =>
+				db.transaction(async (tx) => {
+					const time = clock();
+					const work = await claimedWork(profile, tx, claim, time);
+					if (!work) return false;
+					const end = clock();
+					const member = work.members.find((m) => m.position === claim.position);
+					return (
+						Number.isSafeInteger(end) &&
+						end >= time &&
+						isFresh(work.checkedAt, end) &&
+						end < Math.min(member?.cutoff ?? Infinity, resultExpiresAt(work.job) ?? 0) &&
+						enabled() &&
+						ready(work.job, claim, end)
+					);
+				}),
+			);
+		},
+	};
+}
+
+function staging(
+	profile: Profile,
+	installation: Installation,
+	enabled: (() => boolean) | undefined,
+	earlierOrdinary: Earlier,
+) {
+	const earlier: Earlier = async (tx, id, position, time, canSchedule) => {
+		if (await earlierOrdinary(tx, id, position, time, canSchedule)) return true;
+		return (
+			(position !== 0 || !!enabled?.()) && earlierPair(profile, tx, id, position, time, canSchedule)
+		);
+	};
+	return {
+		earlierStaged: earlier,
 		// Read-only shortlist. A pending row alone cannot arm a transfer or a read.
 		async stagedPairs(
 			time: number,
@@ -270,7 +356,7 @@ export function pairStaging(
 						async (tx) => {
 							const time = options.clock();
 							if (!Number.isSafeInteger(time)) return;
-							const ready = await candidate(tx, job.id, position, time, job);
+							const ready = await candidate(profile, tx, job.id, position, time, job);
 							if (!ready) return;
 							const target = ready.members.find((m) => m.position === position);
 							if (!target || target.generation !== generation || target.cause !== cause) return;
@@ -310,7 +396,7 @@ export function pairStaging(
 									AND attempt IS NULL RETURNING position`);
 							if (!member || !(await chargeStagedSave(tx, job.id, token, capture.bytes, position)))
 								throw withdrawn;
-							const charged = await candidate(tx, job.id, position, time, job, token);
+							const charged = await candidate(profile, tx, job.id, position, time, job, token);
 							// The fallback can disappear between the local inspection and admission.
 							if (previousRevision && options.priorUnchanged && !(await options.priorUnchanged()))
 								throw refresh;
@@ -324,6 +410,7 @@ export function pairStaging(
 							if (options.refresh?.(end, slot)) throw refresh;
 							if (
 								!enabled() ||
+								(profile !== "happywan" && !profile.ready(ready.job, slot, end)) ||
 								!charged ||
 								!onlyWriterChanged(ready, charged, position, token, time) ||
 								!isFresh(charged.checkedAt, end) ||
@@ -375,7 +462,7 @@ export function pairStaging(
 			return installation.use((db) =>
 				db.transaction(
 					async (tx) => {
-						const before = await firstPairWork(tx, job.id, Number.MAX_SAFE_INTEGER, "settle");
+						const before = await workReader(profile)(tx, job.id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!before) return false;
 						const owned = sql`WHERE job_id=${job.id} AND position=${position} AND attempt=${token} AND claimed_at=${claimedAt}
 							AND generation=${generation} AND cause=${cause} AND due=${due} AND tries=${tries}
@@ -394,7 +481,7 @@ export function pairStaging(
 							WHERE job_id=${job.id} AND media_position=${position} AND attempt=${token} RETURNING position`))
 						)
 							throw Error("Pair charge was not released");
-						const after = await firstPairWork(tx, job.id, Number.MAX_SAFE_INTEGER, "settle");
+						const after = await workReader(profile)(tx, job.id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!after || !onlyWriterChanged(before, after, position, null, null))
 							throw Error("Pair charge was not released");
 						return true;

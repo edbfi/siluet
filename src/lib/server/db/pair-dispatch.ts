@@ -13,6 +13,7 @@ import type { VideoTarget } from "../services/queue/video";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { currentSnapshot, type InventorySnapshot } from "./inventory-store";
+import type { providerStore } from "./provider-store";
 import { availableReviewSignerIn } from "./review-signature";
 
 export type PairDispatch = {
@@ -72,6 +73,20 @@ export async function pairListing(
 	purpose: "retrieve" | "commit" = "retrieve",
 ) {
 	return listedAt(await currentSnapshot(tx, toapisOrigin, "video"), job, now, "happywan", purpose);
+}
+
+// For a previously authenticated Seedance agreement on this connection.
+export async function seedanceListing(
+	tx: InstallationTransaction,
+	credentials: ReturnType<typeof providerStore>,
+	job: ImageJob,
+	now: number,
+) {
+	const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
+	const checkedAt = listedAt(snapshot, job, now, job.model);
+	if (checkedAt === null) return null;
+	const saved = await credentials.credential("toapis", job.revision, "toapis-video", "job", tx);
+	return saved?.origin === toapisOrigin ? checkedAt : null;
 }
 
 /** The listing rule alone, for a caller that has already read the snapshot. */
