@@ -12,7 +12,7 @@ import { type CaptureRef, downloadCapture } from "./captured-original";
 import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
 import { originalStorage } from "./original-storage";
-import type { PairRead } from "./pair-delivery";
+import type { PairRead, SeedanceOriginals } from "./pair-delivery";
 import { pairDetail } from "./pair-detail";
 import { openPairMedia, pairThumbnail } from "./pair-media";
 import { pairPosters } from "./pair-poster";
@@ -25,6 +25,23 @@ import { encodePoster, encodeThumbnail } from "./thumbnail";
 
 /** Image buffers the Gallery route holds at once, from read to the end of each response (D5). */
 const imageReads = 2;
+
+/** Direct offline fixture only. No ordinary files or verified media. */
+export function seedanceOriginalDelivery(
+	installation: RuntimeInstallation,
+	seedance: PairRead,
+	lost?: SeedanceOriginals["lost"],
+) {
+	const scope = { seedance, lost };
+	const reads = createSlots(imageReads);
+	const exports = originalExports(installation, scope);
+	return {
+		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
+			downloadCapture(installation, reads, id, ref, signal, scope),
+		exportOriginal: (id: string, request: AbortSignal, ref: CaptureRef) =>
+			exports.exportFile(id, request, "original", ref),
+	};
+}
 
 /** The owner's view of the local Gallery. Automatic Save (auto-save.ts) publishes into it. */
 export function createGallery(
@@ -43,7 +60,7 @@ export function createGallery(
 ) {
 	const storage = galleryStorage(installation, record);
 	const originals = originalStorage(installation);
-	const exports = originalExports(installation, storage, offlinePair);
+	const exports = originalExports(installation, { storage, offlinePair });
 	const reads = createSlots(imageReads);
 	const posters = offlinePair && pairPosters(installation, offlinePair, verification);
 	const thumbnails = createSlots(1);
@@ -145,7 +162,7 @@ export function createGallery(
 					exports.exportFile(id, request, "verified", ref)
 			: undefined,
 		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
-			downloadCapture(installation, reads, id, ref, signal, offlinePair),
+			downloadCapture(installation, reads, id, ref, signal, { offlinePair }),
 		openVideo: storage.openVideo,
 		poster: storage.poster,
 		async savePoster(

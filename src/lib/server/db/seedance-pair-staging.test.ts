@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { inventoryFreshMs } from "../../shared/providers/inventory";
 import { now, openDelivery } from "../services/gallery/original-delivery.fixture";
+import { pendingReplacement } from "../services/gallery/seedance-pair-verification.fixture";
 import { item, setup } from "../services/jobs/seedance-pair-lookup.fixture";
 import {
 	seedanceTaskContract,
@@ -16,6 +17,20 @@ import { stageOrdinary } from "./pair-staging.fixture";
 import { reviewSignerIn } from "./review-signature";
 import { saveIntentStore, seedancePairWriters } from "./save-intent";
 import { bytes, completed, writers } from "./seedance-pair-staging.fixture";
+
+test("only export planning omits the charge for a staged or displaced Seedance file", async () => {
+	await using f = await openDelivery();
+	const { writer, verify, row } = await pendingReplacement(f);
+	const charge = [{ attempt: writer.token, bytes }];
+	const check = async () => {
+		expect(await f.db.use(stagingWriters)).toBeEmpty();
+		expect(await f.db.use((db) => stagingWriters(db, "recovery"))).toEqual(charge);
+		expect(await f.db.use((db) => stagingWriters(db, "export", writer.token))).toEqual(charge);
+	};
+	await check();
+	await verify.finish(row, new AbortController().signal);
+	await check();
+});
 
 test.each(models)(
 	"%s first completion reserves the frame before the clip and returns both ranks unused",

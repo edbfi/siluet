@@ -118,8 +118,14 @@ export async function stagingWriters(
 	const writers = [];
 	for (const { job_id, media_position, attempt, bytes } of rows) {
 		if (media_position) {
-			const { firstPairWork } = await import("./pair-completion");
-			const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
+			const { firstPairWork, seedanceCompletionWork } = await import("./pair-completion");
+			// Every export shares the disk. Only discount Seedance files already on disk
+			// for space planning, never for recovery or a worker checking its own token.
+			const work =
+				(await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle")) ??
+				(purpose === "export" && token === undefined
+					? await seedanceCompletionWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle")
+					: undefined);
 			if (
 				work?.members.some(
 					(m) =>

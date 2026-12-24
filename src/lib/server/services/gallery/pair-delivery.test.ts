@@ -5,7 +5,7 @@ import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { type CaptureRef, capturedSource } from "./captured-original";
-import { createGallery } from "./gallery";
+import { createGallery, seedanceOriginalDelivery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { pairSource } from "./pair-delivery";
@@ -59,6 +59,13 @@ test("only explicit guarded capture references deliver a private pair member", a
 	await using f = await openDelivery();
 	const { h, gallery, ref } = await captured(f);
 	const g = gallery();
+	const seedance = seedanceOriginalDelivery(f.db, {
+		reading: () => false,
+		enabled: () => true,
+		now: () => h.controls.time,
+	});
+	expect(await seedance.downloadCapture(h.id, ref, signal)).toBeNull();
+	expect(await seedance.exportOriginal(h.id, signal, ref)).toBeNull();
 	expect(await createGallery(f.db).downloadCapture(h.id, ref, signal)).toBeNull();
 	expect(await createGallery(f.db).exportOriginal(h.id, signal, ref)).toBeNull();
 	h.controls.enabled = false;
@@ -99,7 +106,7 @@ test("an ordinary Gallery collision withdraws pair detail, attachments and open 
 	await finish();
 	if (!h.jobs.pairWorker) throw Error("missing pair access");
 	const access = { ...h.jobs.pairWorker, now: () => h.controls.time };
-	const original = () => capturedSource(f.db, h.id, ref, signal, access);
+	const original = () => capturedSource(f.db, h.id, ref, signal, { offlinePair: access });
 	const saved = () => pairSource(f.db, h.id, ref, signal, access, "verified");
 	const attachment = await original();
 	const preview = await saved();

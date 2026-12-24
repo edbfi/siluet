@@ -3,20 +3,22 @@ import { deliverCurrent } from "../../db/gallery-delivery";
 import { originalRecords } from "../../db/gallery-original";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { mediaHeaders } from "../../http/security-headers";
+import { isSharedOriginal } from "../queue/review-signature";
 import { checkMember, fileIdentity, memberStat } from "./file-integrity";
 import { imageIdleMs } from "./image-response";
 import { originalStorage } from "./original-storage";
-import { type PairRead, pairReader, pairSource } from "./pair-delivery";
+import { type PairRead, pairReader, pairSource, type SeedanceOriginals } from "./pair-delivery";
 import type { createSlots } from "./slots";
 
 export type CaptureRef = { position: number; revision: string };
 
-export function captureRef(id: string, ref: CaptureRef) {
+export function captureRef(id: string, ref: CaptureRef, seedance = false) {
 	if (typeof id !== "string" || !ref || typeof ref !== "object") return;
 	const { position, revision } = ref;
 	if (
 		!Number.isSafeInteger(position) ||
 		position < 1 ||
+		(seedance && (position > 2 || !isSharedOriginal(id))) ||
 		typeof revision !== "string" ||
 		!/^[a-f0-9]{32}$/.test(revision)
 	)
@@ -29,9 +31,20 @@ export async function capturedSource(
 	id: string,
 	ref: CaptureRef,
 	signal: AbortSignal,
-	offlinePair?: PairRead,
+	scope: { offlinePair?: PairRead } | SeedanceOriginals,
 ) {
 	signal.throwIfAborted();
+	if ("seedance" in scope)
+		return pairSource(
+			installation,
+			id,
+			ref,
+			signal,
+			scope.seedance,
+			"seedance-original",
+			scope.lost,
+		);
+	const { offlinePair } = scope;
 	const storage = originalStorage(installation);
 	const recheck = () => storage.get(id, ref.position, signal, ref.revision);
 	const row = await recheck();
@@ -71,15 +84,15 @@ export async function downloadCapture(
 	id: string,
 	ref: CaptureRef,
 	request: AbortSignal,
-	offlinePair?: PairRead,
+	scope: { offlinePair?: PairRead } | SeedanceOriginals,
 ) {
-	const pinned = captureRef(id, ref);
+	const pinned = captureRef(id, ref, "seedance" in scope);
 	if (!pinned) return null;
-	using reader = pairReader(installation, id, request, !!offlinePair);
+	using reader = pairReader(installation, id, request, "seedance" in scope || !!scope.offlinePair);
 	const { signal } = reader;
 	let release = await reads.take(signal);
 	try {
-		const source = await capturedSource(installation, id, pinned, signal, offlinePair);
+		const source = await capturedSource(installation, id, pinned, signal, scope);
 		signal.throwIfAborted();
 		if (!source) {
 			release();

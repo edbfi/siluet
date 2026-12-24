@@ -4,7 +4,7 @@ import { galleryImageLimits } from "../../shared/gallery/limits";
 import { happyWanPreviewTrial, videoByteLimit } from "../services/video-media/limits";
 import type { Installation } from "./installation";
 import { sameDelivery } from "./job-delivery";
-import { firstPairWork } from "./pair-completion";
+import { firstPairWork, seedanceCompletionWork } from "./pair-completion";
 import { initialPairSql, isolatedPairSql } from "./pair-isolation";
 import { type PairFile, pairFile } from "./pair-verification";
 
@@ -59,13 +59,15 @@ export async function pairDelivery(
 	position: 1 | 2,
 	revision: string,
 	enabled: () => boolean,
-	mode: "original" | "verified" = "original",
+	mode: "original" | "verified" | "seedance-original" = "original",
 ) {
+	const seedance = mode === "seedance-original";
+	const read = seedance ? seedanceCompletionWork : firstPairWork;
 	const lookup = () =>
 		installation.use((db) =>
 			db.transaction(async (tx) => {
 				if (!enabled()) return;
-				const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+				const work = await read(tx, id, Number.MAX_SAFE_INTEGER, "settle");
 				if (!work) return;
 				const member = work.members.find((m) => m.position === position && m.original === revision);
 				const row = member && pairFile(work, member);
@@ -102,7 +104,13 @@ export async function pairDelivery(
 		async inspect() {
 			const fresh = await lookup();
 			// Only retirement cleanup may update a survivor while the displaced file is reserved.
-			if (fresh && !fresh.row.member.attempt && !fresh.row.member.retirement && matches(fresh.row))
+			if (
+				fresh &&
+				!fresh.row.member.attempt &&
+				!fresh.row.member.retirement &&
+				(!seedance || !fresh.row.member.candidate) &&
+				matches(fresh.row)
+			)
 				return fresh.row;
 		},
 		// Serialize only the short release of an already checked chunk or file.
@@ -110,8 +118,9 @@ export async function pairDelivery(
 			return installation.use(async (db) => {
 				if (!enabled()) return null;
 				// Reauthenticate both generations when a sibling starts a retry during playback.
-				if (full || job.save_outcome !== null || !(await db.get(current))) {
-					const work = await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle");
+				// The HappyWan shortcut cannot establish Seedance ownership of both writers.
+				if (seedance || full || job.save_outcome !== null || !(await db.get(current))) {
+					const work = await read(db, id, Number.MAX_SAFE_INTEGER, "settle");
 					const member = work?.members.find((m) => m.position === position);
 					const row = member && work && pairFile(work, member);
 					if (!row || !matches(row)) return null;

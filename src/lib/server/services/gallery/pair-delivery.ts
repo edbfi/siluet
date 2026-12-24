@@ -4,7 +4,7 @@ import { mediaFileName, originalFileName } from "../../../shared/gallery/file-na
 import { originalName } from "../../db/gallery-original";
 import type { Installation } from "../../db/installation";
 import { pairDelivery } from "../../db/pair-delivery";
-import { pairOriginals } from "../../db/pair-verification";
+import { type PairFile, pairOriginals, seedancePairOriginals } from "../../db/pair-verification";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { isSharedOriginal } from "../queue/review-signature";
 import type { CaptureRef } from "./captured-original";
@@ -58,45 +58,50 @@ export type PairRead = {
 	enabled: () => boolean;
 	now: () => number;
 };
+export type SeedanceOriginals = {
+	seedance: PairRead;
+	lost?: (row: PairFile) => void;
+};
+
 export async function pairSource(
 	installation: Installation,
 	id: string,
 	ref: CaptureRef,
 	signal: AbortSignal,
 	access: PairRead,
-	mode: "original" | "verified" = "original",
+	mode: "original" | "verified" | "seedance-original" = "original",
+	lost?: SeedanceOriginals["lost"],
 ) {
 	const { position, revision } = ref;
 	const enabled = () => !signal.aborted && access.enabled();
 	if (!enabled() || !isSharedOriginal(id) || (position !== 1 && position !== 2)) return null;
+	const seedance = mode === "seedance-original";
 	const delivery = await pairDelivery(installation, id, position, revision, enabled, mode);
 	if (!delivery || !enabled()) return null;
 	const { digest, size, file_identity } = delivery.handle;
 	const path = join(installation.directory, originalName(revision));
 	// A stale request never adopts new bytes or even a restored file's new
 	// identity. Reconcile under a fresh snapshot after leaving the release lock.
-	const recheck = async () => {
+	const recheck = async (rehash = mode === "verified") => {
 		if (!enabled() || access.reading(id)) return null;
 		try {
 			const row = await delivery.inspect();
-			if (row && enabled())
-				await inspectPairFile(
-					installation,
-					// Recheck the read reservation in the transaction changing the file.
-					pairOriginals(
-						installation,
-						(job) =>
-							enabled() &&
-							!access.reading(id) &&
-							(!job ||
-								job.read_token === null ||
-								(job.next_read_at !== null && access.now() >= job.next_read_at)),
-					),
-					row,
-					signal,
-					// A media digest mismatch can disprove the cached file identity.
-					mode === "verified",
+			if (!row || !enabled()) return null;
+			// Recheck the read reservation in the transaction changing the file.
+			const records = (seedance ? seedancePairOriginals : pairOriginals)(installation, (job) => {
+				if (!enabled() || access.reading(id)) return false;
+				if (!job || job.read_token === null) return true;
+				const due = job.next_read_at;
+				if (due === null) return false;
+				const now = access.now();
+				return (
+					(!seedance || (Number.isSafeInteger(due) && due >= 0 && Number.isSafeInteger(now))) &&
+					now >= due
 				);
+			});
+			// A digest mismatch can disprove the cached file identity.
+			const checked = await inspectPairFile(installation, records, row, signal, rehash);
+			if (seedance && !checked.unchanged) lost?.(row);
 		} catch {
 			signal.throwIfAborted();
 			// A transient inspection can wait for the next explicit read or restart.
@@ -124,10 +129,12 @@ export async function pairSource(
 				: originalFileName(id, position),
 		pair: true,
 		recheck,
-		unavailable: recheck,
+		// Seedance and verified reads rehash after a failed integrity check
+		// even when the file identity matches.
+		unavailable: () => recheck(mode !== "original"),
 		async publish<T>(commit: () => Promise<T>, full = false) {
 			const result = await delivery.publish(full, async () => {
-				if (full) return current() ? commit() : null;
+				if (seedance || full) return current() ? commit() : null;
 				const stat = await memberStat(path);
 				if (!stat?.isFile() || !matches(stat)) return null;
 				return commit();

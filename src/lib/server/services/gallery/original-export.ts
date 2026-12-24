@@ -10,7 +10,7 @@ import { closeAfterFailure, diskFull, reserveDisk } from "../media-staging/disk-
 import { videoByteLimit } from "../video-media/limits";
 import { type CaptureRef, capturedSource, captureRef } from "./captured-original";
 import { checkMember, type FileIdentity, sameIdentity } from "./file-integrity";
-import { type PairRead, pairReader, pairSource } from "./pair-delivery";
+import { type PairRead, pairReader, pairSource, type SeedanceOriginals } from "./pair-delivery";
 import { createSlots } from "./slots";
 import { type galleryStorage, syncDirectory } from "./storage";
 
@@ -18,22 +18,23 @@ export class ExportLinkRefused extends Error {}
 
 const partial =
 	/^\.siluet-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.part$/;
+type ExportScope =
+	{ storage: ReturnType<typeof galleryStorage>; offlinePair?: PairRead } | SeedanceOriginals;
 type ExportMode = "original" | "verified";
 async function exportSource(
 	installation: RuntimeInstallation,
-	storage: ReturnType<typeof galleryStorage>,
+	scope: ExportScope,
 	id: string,
 	signal: AbortSignal,
 	mode: ExportMode,
 	position?: SetPosition | CaptureRef,
-	offlinePair?: PairRead,
 ) {
 	if (typeof position === "object") {
+		const access = "seedance" in scope ? undefined : scope.offlinePair;
 		const source =
 			mode === "verified"
-				? offlinePair &&
-					(await pairSource(installation, id, position, signal, offlinePair, "verified"))
-				: await capturedSource(installation, id, position, signal, offlinePair);
+				? access && (await pairSource(installation, id, position, signal, access, "verified"))
+				: await capturedSource(installation, id, position, signal, scope);
 		return (
 			source && {
 				...source,
@@ -43,8 +44,8 @@ async function exportSource(
 			}
 		);
 	}
-	if (mode === "verified") return null;
-	const source = await storage.exportSource(id, signal, position);
+	if ("seedance" in scope || mode === "verified") return null;
+	const source = await scope.storage.exportSource(id, signal, position);
 	if (!source) return null;
 	return {
 		...source,
@@ -223,11 +224,7 @@ async function copy(
 	}
 }
 
-export function originalExports(
-	installation: RuntimeInstallation,
-	storage: ReturnType<typeof galleryStorage>,
-	offlinePair?: PairRead,
-) {
+export function originalExports(installation: RuntimeInstallation, scope: ExportScope) {
 	const folder = join(installation.directory, "exports");
 	const slots = createSlots(1);
 	return {
@@ -248,15 +245,17 @@ export function originalExports(
 			mode: ExportMode,
 			position?: SetPosition | CaptureRef,
 		) {
-			if (mode === "verified" && !offlinePair?.enabled()) return null;
-			const pinned = typeof position === "object" ? captureRef(id, position) : position;
+			const seedance = "seedance" in scope;
+			if (seedance && (mode !== "original" || typeof position !== "object")) return null;
+			if (mode === "verified" && (seedance || !scope.offlinePair?.enabled())) return null;
+			const pinned = typeof position === "object" ? captureRef(id, position, seedance) : position;
 			if (typeof id !== "string" || (typeof position === "object" && !pinned)) return null;
 			const entry = runtimeEntry(installation);
 			using reader = pairReader(
 				installation,
 				id,
 				request,
-				!!offlinePair && typeof pinned === "object",
+				(seedance || !!scope.offlinePair) && typeof pinned === "object",
 			);
 			const { signal } = reader;
 			return await slots.run(signal, async () => {
@@ -264,15 +263,7 @@ export function originalExports(
 				const done = Promise.withResolvers<void>();
 				entry.exporting = { settled: done.promise };
 				try {
-					const source = await exportSource(
-						installation,
-						storage,
-						id,
-						signal,
-						mode,
-						pinned,
-						offlinePair,
-					);
+					const source = await exportSource(installation, scope, id, signal, mode, pinned);
 					signal.throwIfAborted();
 					if (!source) return null;
 					await mkdir(folder, { mode: 0o700, recursive: true });
