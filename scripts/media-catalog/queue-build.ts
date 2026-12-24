@@ -65,6 +65,7 @@ import { g14cTextFrameIssuers } from "../../src/lib/server/providers/poyo/text-f
 import { textFrameEvidence } from "../../src/lib/server/providers/poyo/text-frame-evidence";
 import {
 	historicalSeedanceAllowances,
+	isTextFrameModel,
 	matchesTextFrameIssuer,
 	seedance2TextSources,
 	standardAutoDigest,
@@ -920,7 +921,8 @@ export function queueRow(
 	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
 	// Keep Auto bounds out of fixed G14c rows and their unqualified fallbacks.
 	const bounds = records?.bounds;
-	if (model) records = { ...records, bounds: [] };
+	if (operation === "text-to-video" && isTextFrameModel(row.model))
+		records = { ...records, bounds: [] };
 	if (model && textFrameIssuers.some((issuer) => issuer.model === model)) {
 		const issued = (digest: string) =>
 			textFrameIssuers.some((issuer) => matchesTextFrameIssuer(issuer, model, digest));
