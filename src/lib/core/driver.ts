@@ -1,0 +1,73 @@
+import type { JsonObject } from "./json";
+import type { OutputKind } from "./model";
+
+/** At most `count` starts in any window of `perMs`. */
+export type Rate = { count: number; perMs: number };
+
+/** Everything a driver may use. It has no database access. */
+export type DriverContext = {
+	key: string;
+	fetch: (url: string, init: RequestInit) => Promise<Response>;
+	signal: AbortSignal;
+};
+
+/**
+ * A request the provider documents. CI matches a page's route to it. `{name}` in a route stands for
+ * one path segment, which becomes part of the operation's name.
+ */
+export type Operation = { route: `POST /${string}`; output?: OutputKind };
+
+export type Submission = {
+	operation: string;
+	model: string;
+	input: JsonObject;
+	/** Siluet's own reference for the job, sent only when the model's page documents a field for it. */
+	reference?: { field: string; value: string };
+};
+
+export type Submitted =
+	| { outcome: "accepted"; task: string }
+	/** The provider said no, so nothing was started or charged. */
+	| { outcome: "refused"; message: string; code?: string; retryAfterMs?: number }
+	/** The reply was lost or unreadable. The request is never sent again. */
+	| { outcome: "unknown"; message: string };
+
+export type ResultFile = { url: string; name?: string; expiresAt?: Date };
+
+export type Charge =
+	| { state: "settled"; amount: number; currency: "credits" | "USD" }
+	| { state: "pending" | "unavailable" };
+
+export type TaskState = {
+	progress?: number;
+	message?: string;
+	charge?: Charge;
+} & (
+	| { state: "queued" | "running" | "failed" }
+	/** The task continues once the user sends the named operation with this input. */
+	| { state: "needs-input"; label: string; operation: string; input: JsonObject }
+	| { state: "finished"; files: ResultFile[] }
+	/** The provider does not know the task. This never proves that a request was not received. */
+	| { state: "missing" }
+);
+
+export type UploadFile = { name: string; type: string; size: number; stream: () => ReadableStream };
+
+/** The only application code that knows a provider's addresses, field names and error format. */
+export type Driver = {
+	id: string;
+	name: string;
+	limits: { submit: Rate; status: Rate; upload: Rate };
+	operations: Record<string, Operation>;
+	/** Input fields the driver sets itself. The composer hides them and the server refuses them. */
+	reservedFields: string[];
+	checkKey(context: DriverContext): Promise<"valid" | "invalid" | "unreachable">;
+	submit(context: DriverContext, submission: Submission): Promise<Submitted>;
+	status(context: DriverContext, operation: string, task: string): Promise<TaskState>;
+
+	// The app offers a feature only when its function exists.
+	find?(context: DriverContext, operation: string, reference: string): Promise<string | null>;
+	upload?(context: DriverContext, file: UploadFile): Promise<{ url: string; expiresAt?: Date }>;
+	balance?(context: DriverContext): Promise<{ amount: number; currency: "credits" | "USD" }>;
+	cancel?(context: DriverContext, operation: string, task: string): Promise<void>;
+};
