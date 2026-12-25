@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import { fixtureKeys } from "../fixtures/driver";
 import type { BuiltStudio } from "./built-studio";
 import { answerJobs, changeStudio, fixtureJob } from "./fixture-studio";
-import { test } from "./studio-test";
+import { openFile, test } from "./studio-test";
 
 async function connect(page: Page, studio: BuiltStudio) {
 	await page.goto(`${studio.origin}/settings/providers`);
@@ -255,4 +255,21 @@ test("the jobs page follows a job until its files are there", async ({ page, stu
 	const dialog = page.getByRole("alertdialog");
 	await dialog.getByRole("button", { name: "Remove" }).click();
 	await expect(jobs.getByText("Every job you send appears here")).toBeVisible();
+});
+
+test("an open file stays open while a job changes in the background", async ({
+	page,
+	studio,
+	folder,
+}) => {
+	const job = fixtureJob("live", { state: "running", progress: 10 });
+	await changeStudio(folder, () => ({ jobs: [job] }));
+	await answerJobs(page, folder);
+	await openFile(page, studio, "Tide study.webp");
+	const refreshed = page.waitForResponse((response) => response.url().includes("/gallery/__data"));
+	await changeStudio(folder, () => ({ jobs: [{ ...job, state: "failed" }] }));
+	await refreshed;
+	// The page takes in the answer just after it arrives.
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await expect(page.getByRole("dialog")).toBeVisible();
 });

@@ -8,7 +8,7 @@ import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-const refresh = () => invalidate(jobsKey);
+const refresh = () => invalidate(jobsKey, true);
 const live = followJobs(() => data.items, refresh);
 
 /** Jobs of one press of Send, in the order they were asked for. */

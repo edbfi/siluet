@@ -30,7 +30,7 @@ followJobs(
 	async () => {
 		earlier = joinItems(earlier, data.items);
 		oldest ??= { next: data.next };
-		await invalidate(jobsKey);
+		await invalidate(jobsKey, true);
 	},
 );
 

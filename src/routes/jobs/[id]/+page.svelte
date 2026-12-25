@@ -17,7 +17,7 @@ import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 const workspace = getWorkspace();
-const refresh = () => invalidate(jobsKey);
+const refresh = () => invalidate(jobsKey, true);
 const live = followJobs(() => [data.job], refresh);
 const job = $derived(live(data.job));
 
