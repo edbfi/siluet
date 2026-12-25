@@ -1,0 +1,18 @@
+{
+	"format": 1,
+	"builtAt": "2026-12-25T22:45:48.183Z",
+	"files": {
+		"poyo/models.json": {
+			"sha256": "2d977c9042144ecb7808f24b471f9ecb1c4e2e6447f091d407e625743a599e89",
+			"bytes": 898069
+		},
+		"poyo/LICENSE": {
+			"sha256": "13e9fb3aa9efa99f51bb35c8276100f435e03eea8f983538bc7841efc66128aa",
+			"bytes": 1064
+		},
+		"toapis/models.json": {
+			"sha256": "0f38f180aad9fd03d1168b6de6a313481510a7a063813ce73859d62b83b32497",
+			"bytes": 554405
+		}
+	}
+}
