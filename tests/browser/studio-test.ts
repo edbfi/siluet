@@ -1,8 +1,9 @@
-import { appendFile, copyFile, mkdtemp, rm } from "node:fs/promises";
+import { appendFile, copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { type BuiltStudio, startStudio } from "./built-studio";
+import { firstStudio, studioFile } from "./fixture-studio";
 
 export const password = "a sensible local passphrase";
 
@@ -23,6 +24,13 @@ export async function signIn(page: Page) {
 	await page.getByRole("button", { name: "Sign in" }).click();
 }
 
+/** Open one saved file in Gallery. */
+export async function openFile(page: Page, studio: BuiltStudio, name: string) {
+	await page.goto(`${studio.origin}/gallery`);
+	await page.getByRole("button", { name: `Open ${name}` }).click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+}
+
 /** A clip longer than one ranged reply: its own bytes, then padding that players skip. */
 async function createClip(path: string) {
 	await copyFile("tests/fixtures/tide-loop.webm", path);
@@ -40,23 +48,31 @@ type Start = (options?: { port?: string; host?: string }) => Promise<BuiltStudio
  */
 export const test = base.extend<{
 	cspViolations: string[];
+	/** Where the test build finds its files and the jobs that a test sets. */
+	folder: string;
 	/** Start, or start again, the test build on one data directory. */
 	start: Start;
 	/** A running studio whose owner is signed in on `page`. */
 	studio: BuiltStudio;
 }>({
 	// biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures from this pattern.
-	start: async ({}, use) => {
-		const root = await mkdtemp(join(tmpdir(), "siluet-journey-"));
+	folder: async ({}, use) => {
+		const folder = await mkdtemp(join(tmpdir(), "siluet-journey-"));
+		await copyFile("tests/fixtures/tide-study.webp", join(folder, "tide.webp"));
+		await createClip(join(folder, "tide.webm"));
+		await writeFile(join(folder, "tide.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+		await writeFile(join(folder, studioFile), JSON.stringify(firstStudio));
+		await use(folder);
+		await rm(folder, { recursive: true, force: true });
+	},
+	start: async ({ folder }, use) => {
 		const running = new Set<BuiltStudio>();
-		await copyFile("tests/fixtures/tide-study.webp", join(root, "tide.webp"));
-		await createClip(join(root, "tide.webm"));
 		try {
 			await use(async ({ port, host = "127.0.0.1" } = {}) => {
-				const studio = await startStudio(join(root, "data"), {
+				const studio = await startStudio(join(folder, "data"), {
 					build: resolve("tests/browser/build"),
 					port,
-					env: { SILUET_TEST_FIXTURES: root, SILUET_SERVER_HOST: host },
+					env: { SILUET_TEST_FIXTURES: folder, SILUET_SERVER_HOST: host },
 				});
 				running.add(studio);
 				return {
@@ -69,7 +85,6 @@ export const test = base.extend<{
 			});
 		} finally {
 			for (const studio of running) await studio.stop();
-			await rm(root, { recursive: true, force: true });
 		}
 	},
 	studio: async ({ page, start }, use) => {

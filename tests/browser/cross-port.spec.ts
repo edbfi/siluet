@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { claimStudio, test } from "./studio-test";
+import { claimStudio, openFile, test } from "./studio-test";
 
 /** Another web app on the same computer, which the owner might visit in the same browser. */
 function otherApp(hostname: string) {
@@ -36,8 +36,8 @@ for (const host of ["127.0.0.1", "::1"])
 				if (authorization) bearers.add(authorization);
 			});
 			await claimStudio(page, studio);
-			await page.goto(`${origin}/gallery`);
-			const image = page.getByAltText("Tide study.webp");
+			await openFile(page, studio, "Tide study.webp");
+			const image = page.getByRole("dialog").getByAltText("Tide study.webp");
 			await expect
 				.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
 				.toBeGreaterThan(0);

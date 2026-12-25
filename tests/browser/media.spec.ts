@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import { test } from "./studio-test";
+import { openFile, test } from "./studio-test";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const image = (page: Page) => page.getByAltText("Tide study.webp");
+const image = (page: Page) => page.getByRole("dialog").getByAltText("Tide study.webp");
 const video = (page: Page) => page.getByLabel("Tide loop.webm", { exact: true });
 const imageWidth = (page: Page) =>
 	image(page).evaluate((element: HTMLImageElement) => element.naturalWidth);
@@ -32,9 +32,10 @@ test("private images and video load, and play on after the bearer is lost", asyn
 }) => {
 	const addresses: string[] = [];
 	page.on("request", (request) => addresses.push(request.url()));
-	await page.goto(`${studio.origin}/gallery`);
+	await openFile(page, studio, "Tide study.webp");
 	await expect.poll(() => imageWidth(page)).toBeGreaterThan(0);
 	await expect(image(page)).toHaveAttribute("src", "/media/tide.webp");
+	await page.getByRole("button", { name: "Older file" }).click();
 	await loaded(page);
 	expect(await seek(page, 2)).toBeCloseTo(2, 1);
 
@@ -54,7 +55,7 @@ test("private images and video load, and play on after the bearer is lost", asyn
 });
 
 test("a forced reload still shows private files", async ({ page, studio, browserName }) => {
-	await page.goto(`${studio.origin}/gallery`);
+	await openFile(page, studio, "Tide study.webp");
 	await expect.poll(() => imageWidth(page)).toBeGreaterThan(0);
 	if (browserName === "chromium") {
 		const devtools = await page.context().newCDPSession(page);
@@ -68,13 +69,15 @@ test("a forced reload still shows private files", async ({ page, studio, browser
 			// Firefox alone skips the worker for this argument.
 			page.evaluate(() => (location.reload as (force: boolean) => void)(true)),
 		]);
+	await page.getByRole("button", { name: "Open Tide study.webp" }).click();
 	await expect.poll(() => imageWidth(page)).toBeGreaterThan(0);
 	await expect(image(page)).toHaveAttribute("src", "/media/tide.webp");
+	await page.getByRole("button", { name: "Older file" }).click();
 	await loaded(page);
 });
 
 test("a download is whole, keeps its name, and its code works once", async ({ page, studio }) => {
-	await page.goto(`${studio.origin}/gallery`);
+	await openFile(page, studio, "Tide loop.webm");
 	const sent = page.waitForRequest((request) => request.url().endsWith("/download"));
 	const [download] = await Promise.all([
 		page.waitForEvent("download"),
@@ -102,7 +105,7 @@ test("signing out in one tab clears the players in the others", async ({
 	context,
 	studio,
 }) => {
-	await page.goto(`${studio.origin}/gallery`);
+	await openFile(page, studio, "Tide loop.webm");
 	await loaded(page);
 	const other = await context.newPage();
 	await other.goto(studio.origin);
@@ -115,9 +118,10 @@ test.describe("without a service worker", () => {
 	test.use({ serviceWorkers: "block" });
 
 	test("images still load, and video offers the download", async ({ page, studio }) => {
-		await page.goto(`${studio.origin}/gallery`);
+		await openFile(page, studio, "Tide study.webp");
 		await expect(image(page)).toHaveAttribute("src", /^blob:/, { timeout: 10_000 });
 		await expect.poll(() => imageWidth(page)).toBeGreaterThan(0);
+		await page.getByRole("button", { name: "Older file" }).click();
 		await expect(page.getByText("This browser cannot play this video.")).toBeVisible();
 		const [download] = await Promise.all([
 			page.waitForEvent("download"),
@@ -128,7 +132,7 @@ test.describe("without a service worker", () => {
 });
 
 test("a poster frame is taken from a private video", async ({ page, studio }) => {
-	await page.goto(`${studio.origin}/gallery`);
+	await openFile(page, studio, "Tide loop.webm");
 	await loaded(page);
 	const built = await Bun.build({
 		entrypoints: ["src/lib/media/poster.ts"],

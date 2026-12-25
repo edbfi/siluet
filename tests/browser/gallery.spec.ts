@@ -1,0 +1,122 @@
+import { expect } from "@playwright/test";
+import { changeStudio } from "./fixture-studio";
+import { openFile, test } from "./studio-test";
+
+test("Gallery needs nothing but the studio, shows a job's files and removes one", async ({
+	page,
+	studio,
+}) => {
+	const elsewhere: string[] = [];
+	await page.context().route(/.*/, (route) => {
+		const { origin, protocol } = new URL(route.request().url());
+		if (origin === studio.origin || protocol === "blob:") return route.fallback();
+		elsewhere.push(origin);
+		return route.abort("internetdisconnected");
+	});
+	await openFile(page, studio, "Tide study.webp");
+	const dialog = page.getByRole("dialog", { name: "Sketch 1" });
+	const shown = dialog.getByAltText("Tide study.webp");
+	await expect
+		.poll(() => shown.evaluate((image: HTMLImageElement) => image.naturalWidth))
+		.toBeGreaterThan(0);
+	await expect(dialog.getByText("2 files from this job")).toBeVisible();
+
+	await page.keyboard.press("ArrowRight");
+	const player = dialog.getByLabel("Tide loop.webm", { exact: true });
+	await expect
+		.poll(() => player.evaluate((video: HTMLVideoElement) => video.readyState))
+		.toBeGreaterThanOrEqual(1);
+	await dialog.getByRole("button", { name: "Older file" }).click();
+	await expect(dialog.getByText("The browser cannot show this file.")).toBeVisible();
+	const [download] = await Promise.all([
+		page.waitForEvent("download"),
+		dialog.getByRole("button", { name: "Download Tide lines.svg" }).click(),
+	]);
+	expect(download.suggestedFilename()).toBe("Tide lines.svg");
+
+	await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+	const question = page.getByRole("alertdialog");
+	await expect(question.getByText("This cannot be undone.")).toBeVisible();
+	await question.getByRole("button", { name: "Cancel" }).click();
+	await expect(dialog).toBeVisible();
+	await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+	await question.getByRole("button", { name: "Remove" }).click();
+	await expect(dialog.getByLabel("Tide loop.webm", { exact: true })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Open Tide lines.svg" })).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByRole("button", { name: /^Open Tide/ })).toHaveCount(2);
+	expect(elsewhere).toEqual([]);
+});
+
+test("a file is written to the place that the user picks", async ({ page, studio }) => {
+	await page.addInitScript(() => {
+		const showSaveFilePicker = async ({ suggestedName }: { suggestedName: string }) =>
+			(await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true });
+		Object.assign(window, { showSaveFilePicker });
+	});
+	await openFile(page, studio, "Tide loop.webm");
+	await page.getByRole("button", { name: "Save Tide loop.webm to…" }).click();
+	await expect(page.getByRole("status").getByText("Saved.")).toBeVisible();
+	const size = await page.evaluate(async () => {
+		const place = await navigator.storage.getDirectory();
+		return (await (await place.getFileHandle("Tide loop.webm")).getFile()).size;
+	});
+	expect(size).toBeGreaterThan(5 * 1024 * 1024);
+});
+
+test("Gallery reads older files on request, and Back closes a file", async ({
+	page,
+	studio,
+	folder,
+}) => {
+	await changeStudio(folder, ({ gallery: [first] }) => ({
+		gallery: Array.from({ length: 30 }, (_, at) => ({
+			...(first as NonNullable<typeof first>),
+			id: `file-${at}`,
+			name: `File ${at}.webp`,
+			job: `job-${at}`,
+			preview: "/media/tide.webp",
+			savedAt: Date.now() - at * 1000,
+		})),
+	}));
+	await page.goto(`${studio.origin}/gallery`);
+	const files = page.getByRole("button", { name: /^Open File/ });
+	await expect(files).toHaveCount(24);
+	await page.getByRole("button", { name: "Load more" }).click();
+	await expect(files).toHaveCount(30);
+	await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+	await files.last().click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(files).toHaveCount(30);
+	await expect(files.last()).toBeFocused();
+});
+
+test("every studio page fits a phone", async ({ page, studio }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	const fits = () =>
+		expect
+			.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+			.toBeLessThanOrEqual(0);
+	for (const path of ["/image", "/video", "/jobs", "/jobs/tide", "/gallery"]) {
+		await page.goto(studio.origin + path);
+		await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+		await fits();
+	}
+	await page.goto(`${studio.origin}/video`);
+	await page.getByRole("combobox", { name: "Model" }).fill("reel");
+	await page.getByRole("option", { name: "Reel 2 (Generate)" }).click();
+	await expect(page.getByRole("link", { name: "Add a Fixture Provider key" })).toBeInViewport();
+	await fits();
+	await openFile(page, studio, "Tide study.webp");
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport();
+	const picture = await dialog.getByAltText("Tide study.webp").boundingBox();
+	const close = await dialog.getByRole("button", { name: "Close" }).boundingBox();
+	expect((picture?.y ?? 0) + (picture?.height ?? 0)).toBeLessThanOrEqual(close?.y ?? 0);
+	await dialog.getByRole("button", { name: "Close" }).click();
+	await expect(dialog).toHaveCount(0);
+});
