@@ -99,10 +99,14 @@ test("carries accepted values to another model, without untouched defaults", () 
 	).toEqual({});
 });
 
-test("finds reserved fields at the top and anywhere inside metadata", () => {
+test("finds reserved fields at the top and anywhere inside metadata and extra", () => {
 	expect(findReserved({ prompt: "model", actor: { model: "x" } }, reserved)).toBeUndefined();
 	expect(findReserved({ model: "x" }, reserved)).toBe("model");
 	expect(findReserved({ metadata: { list: [{ callback_url: "x" }] } }, reserved)).toBe(
 		"callback_url",
 	);
+	expect(findReserved({ extra: { model: "x" } }, reserved)).toBe("model");
+	const extra = { type: "object", properties: { model: { type: "string" } } } as const;
+	const [field] = readForm({ type: "object", properties: { extra } }, reserved);
+	expect(field?.control).toEqual({ kind: "json" });
 });

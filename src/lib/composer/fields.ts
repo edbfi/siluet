@@ -1,3 +1,4 @@
+import { settingsFields } from "#lib/core/driver.ts";
 import { isObject, type Json } from "#lib/core/json.ts";
 import type { JsonSchema, SchemaType } from "#lib/core/schema.ts";
 import { isTaskField, kindFromName, type MediaKind, mediaField, mediaKinds } from "./media.ts";
@@ -37,13 +38,13 @@ type Scope = {
 	reserved: string[];
 };
 
-/** Every option of a model. `reserved` names are left out here and anywhere inside `metadata`. */
+/** Every option of a model. `reserved` names are left out here and anywhere inside `settingsFields`. */
 export function readForm(schema: JsonSchema, reserved: string[]): Field[] {
 	return readProperties(schema, { around: [], reserved });
 }
 
 function readProperties(schema: JsonSchema, scope: Scope): Field[] {
-	const hides = !scope.around.length || scope.around.includes("metadata");
+	const hides = !scope.around.length || scope.around.some((name) => settingsFields.includes(name));
 	const fields: Field[] = [];
 	for (const [name, { schema: property, required }] of collectProperties(schema))
 		if (!(hides && scope.reserved.includes(name)))

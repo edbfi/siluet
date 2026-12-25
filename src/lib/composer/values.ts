@@ -1,3 +1,4 @@
+import { settingsFields } from "#lib/core/driver.ts";
 import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
 import { isAttachmentId } from "./attachments.ts";
 import { type Field, mediaRank, shows } from "./fields.ts";
@@ -188,7 +189,7 @@ export function replaceFiles(value: Value, replace: (id: string) => string | und
 	);
 }
 
-/** The first reserved field in a request, at the top or anywhere inside `metadata`. */
+/** The first reserved field in a request, at the top or anywhere inside `settingsFields`. */
 export function findReserved(
 	input: Value,
 	reserved: string[],
@@ -205,7 +206,7 @@ export function findReserved(
 	for (const [name, entry] of Object.entries(input)) {
 		if (reserved.includes(name)) return name;
 		const found =
-			everywhere || name === "metadata" ? findReserved(entry, reserved, true) : undefined;
+			everywhere || settingsFields.includes(name) ? findReserved(entry, reserved, true) : undefined;
 		if (found) return found;
 	}
 }

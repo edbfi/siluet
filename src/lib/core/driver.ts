@@ -18,6 +18,9 @@ export type DriverContext = {
  */
 export type Operation = { route: `POST /${string}`; output?: OutputKind };
 
+/** Input fields that hold further settings, where a reserved field counts as well. */
+export const settingsFields: readonly string[] = ["metadata", "extra"];
+
 export type Submission = {
 	operation: string;
 	model: string;
@@ -85,8 +88,8 @@ export type Driver = {
 	limits: { submit: Rate; status: Rate; upload: Rate };
 	operations: Record<string, Operation>;
 	/**
-	 * Input fields the driver sets itself, also anywhere inside `metadata`. The composer hides them and
-	 * the server refuses them.
+	 * Input fields the driver sets itself, also anywhere inside `settingsFields`. The composer hides them
+	 * and the server refuses them.
 	 */
 	reservedFields: string[];
 	checkKey(context: DriverContext): Promise<"valid" | "invalid" | "unreachable">;
