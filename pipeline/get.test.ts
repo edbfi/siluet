@@ -18,17 +18,30 @@ test("reads only the given hosts over HTTPS", async () => {
 	expect(fetched).not.toHaveBeenCalled();
 });
 
-test("follows no redirect and sends a token only when asked", async () => {
-	const { fetched } = reply(new Response("one"), new Response("two"));
-	expect(await get("https://docs.example.com/a")).toBe("one");
-	expect(await get("https://docs.example.com/b", { token: "secret" })).toBe("two");
-	const options = fetched.mock.calls.map(([, init]) => init);
-	expect(options[0]).toMatchObject({
-		redirect: "error",
+test("says who it is, and follows a redirect only to a given host", async () => {
+	const to = (location: string) => new Response("", { status: 308, headers: { location } });
+	const { fetched } = reply(to("/b"), new Response("two"), to("https://example.com/c"));
+	expect(await get("https://docs.example.com/a")).toBe("two");
+	expect(fetched.mock.calls.map(([url]) => String(url))).toEqual([
+		"https://docs.example.com/a",
+		"https://docs.example.com/b",
+	]);
+	expect(fetched.mock.calls[0]?.[1]).toMatchObject({
+		redirect: "manual",
 		headers: { "user-agent": "catalog-builder" },
 	});
-	expect(options[0]?.headers).not.toHaveProperty("authorization");
-	expect(options[1]?.headers).toHaveProperty("authorization", "Bearer secret");
+	expect(get("https://docs.example.com/a")).rejects.toThrow("Refused to read");
+});
+
+test("does not ask again after a clear answer", async () => {
+	for (const status of [403, 404, 429]) {
+		const { fetched } = reply(new Response("", { status }));
+		expect(await get("https://docs.example.com/a").catch((error) => error)).toMatchObject({
+			status,
+		});
+		expect(fetched).toHaveBeenCalledTimes(1);
+		mock.restore();
+	}
 });
 
 test("tries again, then gives up", async () => {

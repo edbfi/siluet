@@ -5,7 +5,7 @@ import type { JsonSchema } from "../../src/lib/core/schema";
 import { fingerprint } from "../fingerprint";
 import { mediaPaths, options } from "../schema";
 import type { Corrections } from "../source";
-import { findOption, readFormula, unlessSet } from "./formula";
+import { findOption, leaves, readFormula, unlessSet, usedValues } from "./formula";
 
 type Model = { id: string; description?: string; input: JsonSchema; rawInput: Json };
 
@@ -76,29 +76,6 @@ const mainFormula = (billing: JsonObject) =>
 	typeof billing.credits === "number"
 		? "credits"
 		: String(billing.formula ?? "").split(";")[0] || "a formula that is not given";
-
-/** Every single value inside price data or an option, with the names that lead to it. */
-function leaves(value: Json | undefined, path: string[] = []): [string[], Json][] {
-	if (value === undefined || value === null) return [];
-	if (Array.isArray(value)) return value.flatMap((item) => leaves(item, path));
-	if (!isObject(value)) return [[path, value]];
-	return Object.entries(value).flatMap(([name, inner]) => leaves(inner, [...path, name]));
-}
-
-/** What can be chosen for the options that a formula names, and for two that rarely come free. */
-function usedValues(formula: string, terms: Record<string, string>, schema: JsonSchema) {
-	const namesIn = (text: string) => text.match(/[A-Za-z_][\w.]*/g) ?? [];
-	const names = new Set(["resolution", "quality", ...namesIn(formula)]);
-	// The loop also visits the names that it adds.
-	for (const name of names)
-		if (Object.hasOwn(terms, name))
-			for (const inner of namesIn(terms[name] ?? "")) names.add(inner);
-	return [...names].flatMap((name) =>
-		leaves(findOption(schema, name.split(".")) as Json | undefined)
-			.filter(([path]) => !path.some((key) => /^(?:title|description|examples)$/.test(key)))
-			.map(([path, value]) => `${[name, ...path].join(".")}=${value}`),
-	);
-}
 
 type Clause = { name?: string; text: string };
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the model catalog from the providers' public pages every day and publishes it to the
-# `catalog` branch. The job that reads those pages has no secret and cannot write. The jobs that have
-# a secret or can write use no action, and run only code from the default branch.
+# `catalog` branch. It needs no provider key. The job that reads those pages has no secret and cannot
+# write. The jobs that can write use no action, and run only code from the default branch.
 name: Model catalog
 on:
   pull_request:
@@ -39,46 +39,12 @@ jobs:
         with: { bun-version-file: package.json }
       - run: bun test ./pipeline ./src/lib/core ./src/lib/providers ./src/lib/server/catalog
 
-  prices:
-    name: Read the price lists that need a token
+  build:
+    name: Build the catalog
     if: &trusted >-
       github.event_name != 'pull_request' &&
       github.repository == 'edbfi/siluet' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: { contents: read }
-    outputs:
-      lists: ${{ steps.read.outputs.lists }}
-    steps:
-      - &load_code
-        name: Load Siluet's code and Bun
-        env:
-          BUN_URL: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
-          BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
-        run: |
-          git init --quiet "$RUNNER_TEMP/siluet"
-          cd "$RUNNER_TEMP/siluet"
-          git fetch --quiet --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          git -c core.hooksPath=/dev/null checkout --quiet FETCH_HEAD
-          curl -fsSL --retry 3 "$BUN_URL" -o "$RUNNER_TEMP/bun.zip"
-          echo "$BUN_SHA256  $RUNNER_TEMP/bun.zip" | sha256sum --check --quiet
-          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
-      - name: Read the price lists
-        id: read
-        working-directory: ${{ runner.temp }}/siluet
-        env:
-          # Optional. Without it, the prices it would give stay unknown.
-          TOAPIS_PRICING_TOKEN: ${{ secrets.TOAPIS_PRICING_TOKEN }}
-        run: |
-          lists=$(bun pipeline/publish/prices.ts)
-          echo "lists=$lists" >> "$GITHUB_OUTPUT"
-
-  build:
-    name: Build the catalog
-    if: *trusted
-    needs: prices
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: { contents: read }
@@ -89,8 +55,6 @@ jobs:
       - *setup_bun
       - name: Read the providers' pages
         id: build
-        env:
-          PRICE_LISTS: ${{ needs.prices.outputs.lists }}
         run: bun pipeline/publish/prepare.ts "$RUNNER_TEMP/catalog" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -109,7 +73,20 @@ jobs:
       actions: read # Download the built catalog.
       contents: write # Advance the catalog branch.
     steps:
-      - *load_code
+      - &load_code
+        name: Load Siluet's code and Bun
+        env:
+          BUN_URL: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
+          BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+        run: |
+          git init --quiet "$RUNNER_TEMP/siluet"
+          cd "$RUNNER_TEMP/siluet"
+          git fetch --quiet --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git -c core.hooksPath=/dev/null checkout --quiet FETCH_HEAD
+          curl -fsSL --retry 3 "$BUN_URL" -o "$RUNNER_TEMP/bun.zip"
+          echo "$BUN_SHA256  $RUNNER_TEMP/bun.zip" | sha256sum --check --quiet
+          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
       - name: Check the catalog and publish it
         working-directory: ${{ runner.temp }}/siluet
         env:
@@ -126,7 +103,7 @@ jobs:
       github.event_name != 'pull_request' &&
       github.repository == 'edbfi/siluet' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: [prices, build, publish]
+    needs: [build, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

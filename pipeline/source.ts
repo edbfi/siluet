@@ -8,8 +8,6 @@ export type SourceFile = {
 	hosts: readonly string[];
 	/** File beside the source with a license that must accompany its data. */
 	license?: string;
-	/** Environment variable with a read-only token for its prices. */
-	priceToken?: string;
 } & (JsonCatalogSource | DocPagesSource);
 
 /** A source with the requests its driver can send. A documented route that matches none is reported. */
@@ -34,10 +32,12 @@ export type DocPagesSource = {
 	models: { url: string; headings: Record<OutputKind, string> };
 	referenceField: string;
 	prices: {
-		/** Full price tables. Read only with a token. */
-		account: string;
 		/** A public list with one example price for each model. */
-		public: string;
+		list: string;
+		/** Start of the address of a public page for each model, which ends with its ID. */
+		guides: string;
+		/** Name of the price tables in the data of such a page. */
+		field: string;
 	};
 };
 
@@ -54,14 +54,17 @@ export type Corrections = {
 	/** Names that every price formula may use, as expressions. */
 	priceTerms?: Record<string, string>;
 	prices?: PriceCorrection[];
+	/** Operations that cost nothing, each with the words of its page that say so. */
+	free?: Record<string, string>;
 };
 
 /** How to read a price whose text needs a person. It holds only while that text stays the same. */
-type PriceCorrection = {
+export type PriceCorrection = {
 	/** Fingerprint of the reviewed price text of each model. */
 	models: Record<string, string>;
 	/** Why this reading is right. */
 	note: string;
+	/** In a price read from a table of settings, `table` stands for what the table says. */
 	formula?: string;
 	terms?: Record<string, string>;
 	/** Values to expect in a field whose schema lists none. Others have no known price. */
@@ -80,4 +83,4 @@ export type Note = {
 	urgent?: true;
 };
 
-export type Get = (url: string, options?: { token?: string }) => Promise<string>;
+export type Get = (url: string) => Promise<string>;

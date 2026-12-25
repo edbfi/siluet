@@ -1,8 +1,9 @@
 import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { ModelKey, ModelSpec, OutputKind } from "../../src/lib/core/model";
+import type { Price } from "../../src/lib/core/price";
 import type { JsonSchema, SchemaType } from "../../src/lib/core/schema";
 import { validate } from "../../src/lib/core/validate";
-import { readPriceList } from "../prices/price-list";
+import { readPrices } from "../prices/price-list";
 import type { Draft, Reading } from "../read";
 import { cleanSchema, mergeSchemas, onlyInExample } from "../schema";
 import type { Corrections, DocPagesSource, Get, Note, Source } from "../source";
@@ -19,17 +20,15 @@ export async function readDocPages(
 	corrections: Corrections,
 	get: Get,
 	readAt: string,
-	token?: string,
 ): Promise<Reading> {
 	const context = { source, corrections, readAt };
 	const notes: Note[] = [];
 	const outputs = await readModelList(source, get);
-	const prices = await readPriceList(source.prices, get, readAt, token);
-	notes.push(...prices.notes);
 
 	const documented = new Set<string>();
 	let complete = true;
 	const found = new Map<string, Draft>();
+	const free = new Set<string>();
 	const addresses = links(await get(source.index))
 		.map(({ url }) => url.replace(/\.md$/, ""))
 		.filter((url) => source.pages.some((part) => url.includes(part)));
@@ -51,6 +50,8 @@ export async function readDocPages(
 		const ids = modelIds(page, outputs);
 		for (const { operation, route } of pageOperations(page, context, note)) {
 			if (!ids.length) note("page", url, "It names no known model.");
+			const words = corrections.free?.[operation];
+			if (words && page.text.includes(words)) free.add(operation);
 			for (const id of ids) {
 				documented.add(id);
 				const key = { provider: source.provider, operation, id };
@@ -66,8 +67,23 @@ export async function readDocPages(
 			if (draft.key.operation === operation)
 				copyFields(draft, found.get(`${from} ${draft.key.id}`), fields);
 	const operations = Map.groupBy(found.values(), ({ key }) => key.id);
-	for (const { key, spec } of found.values())
-		if (spec) prices.apply(spec, operations.get(key.id)?.length === 1, notes);
+	const prices = await readPrices(source.prices, operations.keys(), corrections, get, readAt);
+	notes.push(...prices.notes);
+	for (const draft of found.values()) {
+		const { key, spec } = draft;
+		if (!spec) continue;
+		const isRead = prices.apply(spec, operations.get(key.id)?.length === 1, notes);
+		const words = corrections.free?.[key.operation];
+		if (words && free.has(key.operation)) spec.price = freePrice(words, readAt);
+		else if (!isRead) draft.isPriceUnread = true;
+		if (words && !free.has(key.operation))
+			notes.push({
+				about: "price",
+				subject: `${key.operation} ${key.id}`,
+				text: `Its page does not say "${words}"`,
+				urgent: true,
+			});
+	}
 	for (const id of outputs.keys())
 		if (!documented.has(id))
 			notes.push({ about: "model", subject: id, text: "It is listed but no page describes it." });
@@ -78,6 +94,14 @@ export async function readDocPages(
 		complete,
 	};
 }
+
+const freePrice = (text: string, readAt: string): Price => ({
+	currency: "USD",
+	basis: "exact",
+	rule: { kind: "number", value: 0 },
+	text,
+	readAt,
+});
 
 async function readModelList({ models }: DocPagesSource, get: Get) {
 	const page = await get(models.url);

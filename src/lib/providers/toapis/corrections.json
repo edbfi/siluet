@@ -7,6 +7,78 @@
 		"video.extend-url grok-video-1.0": "Its page only names this route to point to another model."
 	},
 	"output": { "midjourney.video": "video" },
+	"free": {
+		"midjourney.modal": "`modal` continues the parent task's workflow, reuses and returns the same `task_id`, and does not charge a second time."
+	},
+	"priceTerms": {
+		"midjourney_action": "operation",
+		"midjourney_speed": "speed",
+		"midjourney_batch_size": "batch_size",
+		"midjourney_video_type": "video_type"
+	},
+	"prices": [
+		{
+			"models": {
+				"Veo3.1-fast-official": "a2f3b5d3985efe9f",
+				"Veo3.1-lite-official": "7e8e736876ee7390",
+				"Veo3.1-quality-official": "a2f3b5d3985efe9f"
+			},
+			"note": "The page describes metadata.generateAudio as the audio that is billed. Its default differs by model, so there is no price without it.",
+			"terms": { "audio": "metadata.generateAudio" }
+		},
+		{
+			"models": { "kling-v3": "239d4fd18f6307d9" },
+			"note": "A motion video selects motion control. Text and first frames cost the same.",
+			"terms": {
+				"capability": "present(video_list.video_url) ? 'motion-control' : 'text2video'"
+			}
+		},
+		{
+			"models": { "seedance-2.5-ext": "80927d07a12bc121" },
+			"note": "The option seconds sets the length with and without reference videos.",
+			"terms": { "has_video_input": "present(video_with_roles.url)" }
+		},
+		{
+			"models": {
+				"doubao-seedream-5-0-pro": "571b5852d0d22f31",
+				"doubao-seedream-5-5": "28d312b71d48f54b"
+			},
+			"note": "Splitting an image into layers returns an unknown number of images.",
+			"formula": "layer_decomposition ? unknown : table"
+		},
+		{
+			"models": { "doubao-seedream-5-0": "45356bfcb864405e" },
+			"note": "A series returns several images, and the price of tools is not stated.",
+			"formula": "metadata.sequential_image_generation == 'disabled' ? (present(metadata.tools) ? unknown : table) : unknown",
+			"choices": { "metadata.sequential_image_generation": ["disabled", "auto"] }
+		},
+		{
+			"models": { "gemini-3.1-flash-image-preview": "b6b6b8da5bee1735" },
+			"note": "Searching is billed for each query on top.",
+			"formula": "metadata.grounding == 'none' ? table : unknown",
+			"choices": { "metadata.grounding": ["none", "web", "image", "web_image"] }
+		},
+		{
+			"models": { "gemini-nano-banana-3": "261e065d1a282286" },
+			"note": "Upscaling returns and bills one image for each source. In other modes the model decides how many images it returns.",
+			"terms": { "n": "max(1, len(image_urls))" }
+		},
+		{
+			"models": {
+				"viduq3": "31c476285fe45e41",
+				"viduq3-pro": "ce9633eb43df0ed1",
+				"viduq3-turbo": "ce9633eb43df0ed1",
+				"viduq4-preview": "1328b4dad09c11ab"
+			},
+			"note": "Off-peak videos cost less, and the table does not say how much.",
+			"formula": "present(metadata.off_peak) ? unknown : table"
+		},
+		{
+			"models": { "kling-4.5-preview": "3cfe48cd35c1ecfd" },
+			"note": "A draft upgrade inherits a duration that the request does not state.",
+			"formula": "present(draft_task_id) ? unknown : table"
+		}
+	],
 	"copyFields": {
 		"midjourney.edits": {
 			"from": "midjourney.imagine",

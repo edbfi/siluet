@@ -4,7 +4,13 @@ import { readJsonCatalog } from "./formats/json-catalog";
 import type { Corrections, Get, Note, Source } from "./source";
 
 /** One model as read, before any check. `spec` is missing when its description cannot be read. */
-export type Draft = { key: ModelKey; spec: ModelSpec | undefined; evidence: Evidence[] };
+export type Draft = {
+	key: ModelKey;
+	spec: ModelSpec | undefined;
+	evidence: Evidence[];
+	/** Its price could not be read, so the last one is better than what the spec has. */
+	isPriceUnread?: true;
+};
 
 export type Reading = {
 	drafts: Draft[];
@@ -20,9 +26,8 @@ export function read(
 	corrections: Corrections,
 	get: Get,
 	readAt: string,
-	token?: string,
 ): Promise<Reading> {
 	return source.format === "json-catalog"
 		? readJsonCatalog(source, corrections, get, readAt)
-		: readDocPages(source, corrections, get, readAt, token);
+		: readDocPages(source, corrections, get, readAt);
 }

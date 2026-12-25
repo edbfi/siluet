@@ -190,8 +190,11 @@ class Reader {
 		if (rule.kind === "number")
 			return this.#select(table, { is: "text", text: String(rule.value) });
 		const property = rule.kind === "field" ? findOption(this.#names.schema, rule.path) : undefined;
-		const isNumber = property?.type === "integer" || property?.type === "number";
-		if (rule.kind !== "field" && !(rule.kind === "quantity" && rule.name === "present"))
+		const isNumber =
+			property?.type === "integer" ||
+			property?.type === "number" ||
+			(rule.kind === "quantity" && rule.name === "count");
+		if (rule.kind !== "field" && !(rule.kind === "quantity" && rule.name !== "seconds"))
 			throw new Error("looks up a price by a calculated number");
 		const values: Json[] = isNumber ? Object.keys(rates).map(Number) : this.#domain(rule);
 		return {
@@ -330,4 +333,27 @@ export function findOption(schema: JsonSchema, path: string[]): JsonSchema | und
 		option = properties && Object.hasOwn(properties, name) ? properties[name] : undefined;
 	}
 	return option;
+}
+
+/** Every single value inside price data or an option, with the names that lead to it. */
+export function leaves(value: Json | undefined, path: string[] = []): [string[], Json][] {
+	if (value === undefined || value === null) return [];
+	if (Array.isArray(value)) return value.flatMap((item) => leaves(item, path));
+	if (!isObject(value)) return [[path, value]];
+	return Object.entries(value).flatMap(([name, inner]) => leaves(inner, [...path, name]));
+}
+
+/** What can be chosen for the options that a formula names, and for two that rarely come free. */
+export function usedValues(formula: string, terms: Record<string, string>, schema: JsonSchema) {
+	const namesIn = (text: string) => text.match(/[A-Za-z_][\w.]*/g) ?? [];
+	const names = new Set(["resolution", "quality", ...namesIn(formula)]);
+	// The loop also visits the names that it adds.
+	for (const name of names)
+		if (Object.hasOwn(terms, name))
+			for (const inner of namesIn(terms[name] ?? "")) names.add(inner);
+	return [...names].flatMap((name) =>
+		leaves(findOption(schema, name.split(".")) as Json | undefined)
+			.filter(([path]) => !path.some((key) => /^(?:title|description|examples)$/.test(key)))
+			.map(([path, value]) => `${[name, ...path].join(".")}=${value}`),
+	);
 }

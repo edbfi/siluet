@@ -19,7 +19,7 @@ const source: Source & DocPagesSource = {
 		"studio.{action}": { route: "POST /v1/studio/{action}", output: "image" },
 	},
 	referenceField: "order_id",
-	prices: { account: `${docs}/account`, public: `${docs}/prices` },
+	prices: { list: `${docs}/prices`, guides: `${docs}/guide/`, field: "tables" },
 };
 
 type Field = {
@@ -323,6 +323,27 @@ test("applies corrections and reports what only one listing has", async () => {
 		["demo-1", "demo-9"],
 	]);
 	expect(complete).toBe(true);
+});
+
+test("an operation is free only while its page says so", async () => {
+	const words = "This does not charge again.";
+	const about = (text: string) =>
+		page({ route: "/v1/studio/finish", text, fields: [model("<code>demo-1</code>")] });
+	const corrections: Corrections = { free: { "studio.finish": words } };
+	const free = await read([about(`<p>${words}</p>`)], corrections);
+	expect(free.spec("studio.finish", "demo-1")?.price).toMatchObject({
+		basis: "exact",
+		text: words,
+		rule: { kind: "number", value: 0 },
+	});
+	const paid = await read([about("<p>This is charged.</p>")], corrections);
+	expect(paid.spec("studio.finish", "demo-1")?.price?.rule).toBeUndefined();
+	expect(paid.notes).toContainEqual({
+		about: "price",
+		subject: "studio.finish demo-1",
+		text: `Its page does not say "${words}"`,
+		urgent: true,
+	});
 });
 
 test("keeps going past a page with another layout", async () => {

@@ -21,6 +21,8 @@ export type Page = {
 	title: string;
 	summary: string;
 	hash: string;
+	/** Everything the page says. */
+	text: string;
 	routes: string[];
 	fields: Field[];
 	examples: Example[];
@@ -39,12 +41,14 @@ export function readPage(url: string, html: string): Page | undefined {
 	const [main] = findAll(parseHtml(html), (node) => hasClass(node, "docs-api-main"));
 	if (!main || !Array.isArray(description.fields))
 		throw new Error("The page has a different layout.");
+	const text = prose(main);
 	const printed = [...textOf(main).matchAll(/\bPOST\s+(?:https:\/\/[\w.]+)?(\/[\w/{}-]+)/g)];
 	return {
 		url,
 		title: String(description.title),
 		summary: String(description.description ?? ""),
-		hash: sha256(JSON.stringify([description, prose(main)])),
+		hash: sha256(JSON.stringify([description, text])),
+		text,
 		routes: [...new Set([new URL(address).pathname, ...printed.map(([, path = ""]) => path)])].map(
 			(path) => decodeURIComponent(path),
 		),

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ModelSpec } from "../src/lib/core/model";
+import type { Price } from "../src/lib/core/price";
 import type { JsonSchema } from "../src/lib/core/schema";
 import { compare } from "./compare";
 
@@ -39,6 +40,32 @@ test("draws no conclusion from a build that missed a page", () => {
 	const { models, changes } = compare([spec("a")], none, { listings: [], complete: false });
 	expect(models).toEqual([spec("a")]);
 	expect(changes.withdrawn).toEqual([]);
+});
+
+test("keeps the last price and its date while the price cannot be read", () => {
+	const price = (value: number, readAt: string): Price => ({
+		currency: "USD",
+		basis: "list",
+		text: `$${value}`,
+		readAt,
+		rule: { kind: "number", value },
+	});
+	const last = { ...spec("a"), price: price(1, "2030-01-01") };
+	const { provider, operation, id } = last;
+	const next = (input: JsonSchema) => {
+		const read = { ...spec("a"), input, price: price(2, "2030-01-02") };
+		const key = { provider, operation, id };
+		const passed = [{ key, spec: read, evidence: [], isPriceUnread: true as const }];
+		return compare([last], { ...none, passed }, { listings: [new Set(["a"])], complete: true });
+	};
+	const same = next(last.input);
+	expect(same.models[0]?.price).toEqual(last.price);
+	expect(same.changes.changed).toEqual([]);
+
+	// The total was worked out for other options, so only the rates are still worth showing.
+	const wider = next({ type: "object", properties: { hd: { type: "boolean" } } });
+	const { rule: _, ...rates } = last.price;
+	expect(wider.models[0]?.price).toEqual(rates);
 });
 
 test("names a change to what a list holds", () => {

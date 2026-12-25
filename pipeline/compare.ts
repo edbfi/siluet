@@ -27,9 +27,10 @@ export function compare(
 	const broken = new Set(failed.map(({ key }) => modelKey(key)));
 	const unwanted = new Set(excluded.map(({ key }) => modelKey(key)));
 	const models: ModelSpec[] = [];
-	for (const { key, spec } of passed) {
-		if (!spec) continue;
+	for (const { key, spec: read, isPriceUnread } of passed) {
+		if (!read) continue;
 		const last = before.get(modelKey(key));
+		const spec = isPriceUnread && last?.price ? withLastPrice(read, last) : read;
 		before.delete(modelKey(key));
 		if (last && lostMostOptions(last, spec)) {
 			notes.push({
@@ -70,6 +71,14 @@ export function compare(
 	return { models, changes, notes };
 }
 
+/** The last price keeps its date. Its total holds only for the options that it was read for. */
+function withLastPrice(spec: ModelSpec, { price, input }: ModelSpec): ModelSpec {
+	if (!price || same(input, spec.input)) return { ...spec, price };
+	const { rule: _, ...rates } = price;
+	return { ...spec, price: rates };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const names = (spec: ModelSpec) => new Set(options(spec.input).map(([path]) => path.join(".")));
 
@@ -90,7 +99,6 @@ function differences(last: ModelSpec, next: ModelSpec): string[] {
 		...[...now].filter((name) => !then.has(name)).map((name) => `Added ${name}`),
 		...[...then].filter((name) => !now.has(name)).map((name) => `Removed ${name}`),
 	];
-	const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 	const later = new Map(options(next.input).map(([path, option]) => [path.join("."), option]));
 	for (const [path, option] of options(last.input)) {
 		const other = later.get(path.join(".")) ?? option;
