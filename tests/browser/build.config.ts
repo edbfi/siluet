@@ -5,7 +5,7 @@ import { studioConfig } from "../../vite.config.ts";
 
 const folder = resolve(import.meta.dirname, "build");
 
-/** The same app with a fixture provider and two saved files. The launcher expects itself beside it. */
+/** The same app with a fixture provider. The launcher expects itself beside it. */
 const fixtures: Plugin = {
 	name: "siluet-test-sources",
 	enforce: "pre",

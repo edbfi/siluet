@@ -1,6 +1,7 @@
+import { join } from "node:path";
 import { expect } from "@playwright/test";
-import { changeStudio } from "./fixture-studio";
-import { openFile, test } from "./studio-test";
+import { addFile, withStorage } from "./first-studio";
+import { claimStudio, openFile, test } from "./studio-test";
 
 test("Gallery needs nothing but the studio, shows a job's files and removes one", async ({
 	page,
@@ -68,30 +69,31 @@ test("a file is written to the place that the user picks", async ({ page, studio
 
 test("Gallery reads older files on request, and Back closes a file", async ({
 	page,
-	studio,
+	start,
 	folder,
 }) => {
-	await changeStudio(folder, ({ gallery: [first] }) => ({
-		gallery: Array.from({ length: 30 }, (_, at) => ({
-			...(first as NonNullable<typeof first>),
-			id: `file-${at}`,
-			name: `File ${at}.webp`,
-			job: `job-${at}`,
-			preview: "/media/tide.webp",
-			savedAt: Date.now() - at * 1000,
-		})),
-	}));
+	await withStorage(join(folder, "data"), async (storage) => {
+		for (let at = 70; at > 0; at--)
+			await addFile(
+				storage,
+				join(folder, "tide.webp"),
+				{ id: `file-${at}`, name: `File ${at}.webp`, type: "image/webp" },
+				Date.now() + 1000 - at,
+			);
+	});
+	const studio = await start();
+	await claimStudio(page, studio);
 	await page.goto(`${studio.origin}/gallery`);
 	const files = page.getByRole("button", { name: /^Open File/ });
-	await expect(files).toHaveCount(24);
+	await expect(files).toHaveCount(60);
 	await page.getByRole("button", { name: "Load more" }).click();
-	await expect(files).toHaveCount(30);
+	await expect(files).toHaveCount(70);
 	await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 	await files.last().click();
 	await expect(page.getByRole("dialog")).toBeVisible();
 	await page.goBack();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
-	await expect(files).toHaveCount(30);
+	await expect(files).toHaveCount(70);
 	await expect(files.last()).toBeFocused();
 });
 

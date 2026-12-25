@@ -1,8 +1,9 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import type { SendRequest } from "../../src/lib/jobs/types";
 import { fixtureKeys } from "../fixtures/driver";
 import type { BuiltStudio } from "./built-studio";
-import { answerJobs, changeStudio, fixtureJob } from "./fixture-studio";
 import { openFile, test } from "./studio-test";
 
 async function connect(page: Page, studio: BuiltStudio) {
@@ -15,20 +16,39 @@ async function choose(page: Page, search: string, name: string) {
 	await page.getByRole("combobox", { name: "Model" }).fill(search);
 	await page.getByRole("option", { name }).click();
 }
-const visit = (page: Page, name: string) =>
-	page.getByRole("navigation", { name: "Studio navigation" }).getByRole("link", { name }).click();
+async function visit(page: Page, name: string) {
+	const navigation = page.getByRole("navigation", { name: "Studio navigation" });
+	await navigation.getByRole("link", { name }).click();
+	await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+}
 const prompt = (page: Page) => page.getByLabel("Prompt", { exact: true });
 const send = (page: Page) => page.getByRole("button", { name: "Send", exact: true });
 const recent = (page: Page) =>
 	page.getByRole("region", { name: "Recent jobs" }).getByRole("listitem");
 const picture = (folder: string) => join(folder, "tide.webp");
+/** The bodies of the page's own sends, and the methods of its uploads. The studio answers them. */
+async function watch(page: Page) {
+	const seen = { sends: [] as SendRequest[], uploads: [] as string[] };
+	page.on("request", (request) => {
+		if (new URL(request.url()).pathname.startsWith("/attachments/"))
+			seen.uploads.push(request.method());
+	});
+	await page.route("**/send", (route) => {
+		seen.sends.push(route.request().postDataJSON());
+		return route.fallback();
+	});
+	return seen;
+}
+/** The provider takes no more requests for now, so whatever is sent next has to wait. */
+const holdOff = { outcome: "refused", message: "Slow down.", retryAfterMs: 60_000 } as const;
 
 test("five quick sends each take the draft as it is, share one upload and show up at once", async ({
 	page,
 	studio,
 	folder,
+	outside,
 }) => {
-	const seen = await answerJobs(page, folder);
+	const seen = await watch(page);
 	await connect(page, studio);
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
@@ -43,60 +63,67 @@ test("five quick sends each take the draft as it is, share one upload and show u
 	// The cursor stays where the user was typing.
 	await expect(prompt(page)).toBeFocused();
 
-	await expect.poll(() => seen.sends.length).toBe(5);
-	expect(seen.sends.map(({ input }) => input.prompt).sort()).toEqual([
+	// They reach the provider at its own pace, each with the same link.
+	await expect.poll(() => outside.submissions.length).toBe(5);
+	expect(outside.submissions.map(({ input }) => input.prompt).sort()).toEqual([
 		"A harbor at dawn",
 		"A harbor at dawn",
 		"A harbor at dawn",
 		"A harbor at dusk",
 		"A harbor at dusk",
 	]);
+	for (const { input } of outside.submissions)
+		expect(input.image_urls).toEqual(["https://files.example.com/upload-1"]);
+	expect(outside.uploads).toHaveLength(1);
+	expect(seen.uploads).toEqual(["POST"]);
 	expect(new Set(seen.sends.map(({ sendId }) => sendId)).size).toBe(5);
-	expect(new Set(seen.sends.flatMap(({ attachments }) => attachments)).size).toBe(1);
-	expect(seen.uploads).toEqual(["POST tide.webp"]);
-	await expect(recent(page).getByText("Waiting to send")).toHaveCount(5);
+	await expect(recent(page).getByText("Running")).toHaveCount(5);
 
 	// The draft is still there after a look at the results.
+	outside.answers.push(holdOff);
+	await send(page).click();
 	await visit(page, "Jobs");
-	await expect(page.getByRole("heading", { name: "Sketch 1" })).toHaveCount(6);
-	await page.getByRole("button", { name: "Cancel: Sketch 1" }).first().click();
-	await expect(page.getByText("Not sent", { exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Sketch 1" })).toHaveCount(7);
+	await page.getByRole("button", { name: "Cancel: Sketch 1" }).click();
+	await expect(page.getByRole("main").getByText("Not sent", { exact: true })).toBeVisible();
 	await visit(page, "Image Studio");
 	await expect(prompt(page)).toHaveValue("A harbor at dusk");
 	await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
-	expect(seen.uploads).toEqual(["POST tide.webp"]);
+	expect(seen.uploads).toEqual(["POST"]);
 });
 
 test("a send whose answer is lost is repeated as the same send, and a refused one waits", async ({
 	page,
 	studio,
-	folder,
+	outside,
 }) => {
-	const seen = await answerJobs(page, folder);
+	const seen = await watch(page);
 	await connect(page, studio);
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A harbor");
 
-	const ids: string[] = [];
+	// The studio takes the first two tries, but the page never hears of it.
 	await page.route(
 		"**/send",
-		(route) => {
-			ids.push(route.request().postDataJSON().sendId);
-			return route.abort("connectionreset");
+		async (route) => {
+			seen.sends.push(route.request().postDataJSON());
+			await route.fetch();
+			await route.abort("connectionreset");
 		},
 		{ times: 2 },
 	);
 	await send(page).click();
 	await expect(page.getByText("Siluet does not answer. Trying again…")).toBeVisible();
-	await expect.poll(() => seen.sends.length).toBe(1);
-	expect(ids).toEqual([seen.sends[0]?.sendId, seen.sends[0]?.sendId]);
-	await expect(recent(page).getByText("Waiting to send")).toHaveCount(1);
+	await expect.poll(() => seen.sends.length).toBe(3);
+	expect(new Set(seen.sends.map(({ sendId }) => sendId)).size).toBe(1);
+	await expect(recent(page).getByText("Running")).toHaveCount(1);
+	expect(outside.submissions).toHaveLength(1);
 
 	await page.route(
 		"**/send",
 		(route) => {
-			ids.push(route.request().postDataJSON().sendId);
+			seen.sends.push(route.request().postDataJSON());
 			return route.fulfill({ status: 409, json: { message: "The disk is full." } });
 		},
 		{ times: 1 },
@@ -108,7 +135,9 @@ test("a send whose answer is lost is repeated as the same send, and a refused on
 	await prompt(page).fill("Something else");
 	await page.getByRole("button", { name: "Try again" }).click();
 	await expect(alert).toHaveCount(0);
-	expect(seen.sends[1]).toMatchObject({ sendId: ids[2], input: { prompt: "A harbor" } });
+	expect(seen.sends[4]).toEqual(seen.sends[3]);
+	await expect.poll(() => outside.submissions.length).toBe(2);
+	expect(outside.submissions[1]?.input).toMatchObject({ prompt: "A harbor" });
 });
 
 test("a failed upload can be repeated, and an uncleaned image needs a decision", async ({
@@ -116,38 +145,29 @@ test("a failed upload can be repeated, and an uncleaned image needs a decision",
 	studio,
 	folder,
 }) => {
-	const seen = await answerJobs(page, folder);
+	const seen = await watch(page);
+	const stored = () => readdir(join(folder, "data", "attachments"));
 	await connect(page, studio);
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A harbor");
+	const damaged = join(folder, "damaged.webp");
+	await writeFile(damaged, (await readFile(picture(folder))).subarray(0, 2000));
 	await page.route("**/attachments/*", (route) => route.abort("connectionreset"), { times: 1 });
-	await page.getByLabel("Add image for Images").setInputFiles(picture(folder));
+	await page.getByLabel("Add image for Images").setInputFiles(damaged);
 	await expect(page.getByText("Upload failed. Siluet did not answer.")).toBeVisible();
 	await expect(page.getByText("Jobs that use it wait until you retry.")).toBeVisible();
 
-	await page.route(
-		"**/attachments/*",
-		(route) => {
-			expect(route.request().headers()["x-send-unchanged"]).toBeUndefined();
-			return route.fulfill({
-				status: 422,
-				json: { message: "Its metadata could not be removed.", uncleaned: true },
-			});
-		},
-		{ times: 1 },
-	);
-	await page.getByRole("button", { name: "Retry: tide.webp" }).click();
-	await expect(page.getByText("Its metadata could not be removed.")).toBeVisible();
-	const unchanged = page.waitForRequest(
-		(request) => request.headers()["x-send-unchanged"] === "true",
-	);
-	await page.getByRole("button", { name: "Send unchanged: tide.webp" }).click();
-	await unchanged;
-	await expect(page.getByRole("button", { name: "Send unchanged: tide.webp" })).toHaveCount(0);
-	expect(seen.uploads).toEqual(["POST tide.webp"]);
+	await page.getByRole("button", { name: "Retry: damaged.webp" }).click();
+	await expect(
+		page.getByText("Siluet could not remove the metadata from damaged.webp."),
+	).toBeVisible();
+	expect(await stored()).toEqual([]);
+	await page.getByRole("button", { name: "Send unchanged: damaged.webp" }).click();
+	await expect(page.getByRole("button", { name: "Send unchanged: damaged.webp" })).toHaveCount(0);
+	await expect.poll(stored).toHaveLength(1);
 	await page.getByRole("button", { name: "Remove Images 1" }).click();
-	await expect.poll(() => seen.uploads.at(-1)).toBe("DELETE");
+	await expect.poll(() => seen.uploads).toEqual(["POST", "POST", "POST", "DELETE"]);
 });
 
 test("without a key the studio links to Settings and sends nothing", async ({
@@ -155,7 +175,10 @@ test("without a key the studio links to Settings and sends nothing", async ({
 	studio,
 	folder,
 }) => {
-	const seen = await answerJobs(page, folder);
+	const sends: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().endsWith("/send")) sends.push(request.url());
+	});
 	await page.goto(`${studio.origin}/video`);
 	await choose(page, "reel", "Reel 2 (Extend)");
 	await expect(page.getByText(/^Model list from 2 days ago$/)).toBeVisible();
@@ -168,31 +191,29 @@ test("without a key the studio links to Settings and sends nothing", async ({
 	await expect(page.getByText("Sent as it is", { exact: true })).toBeVisible();
 	await page.getByRole("link", { name: "Add a Fixture Provider key" }).click();
 	await expect(page).toHaveURL(`${studio.origin}/settings/providers`);
-	expect(seen.sends).toEqual([]);
+	expect(sends).toEqual([]);
 });
 
 test("run again, use in and continue fill a studio and send nothing by themselves", async ({
 	page,
 	studio,
-	folder,
+	outside,
 }) => {
-	const seen = await answerJobs(page, folder);
-	await changeStudio(folder, ({ jobs }) => ({
-		jobs: [
-			...jobs,
-			fixtureJob("mask", {
-				title: "Reel 2",
-				state: "needs-input",
-				message: "Needs a mask",
-				output: "video",
-				model: { provider: "fixture", operation: "generate", id: "reel-2" },
-				task: "task-mask",
-				next: { operation: "extend", input: { parent_task_id: "task-mask" } },
-				actions: ["check"],
-			}),
-		],
-	}));
+	const seen = await watch(page);
 	await connect(page, studio);
+	// A clip that stops to ask for more.
+	outside.tasks.set("task-1", {
+		state: "needs-input",
+		label: "Needs a mask",
+		operation: "extend",
+		input: { parent_task_id: "task-1" },
+	});
+	await visit(page, "Video Studio");
+	await choose(page, "reel", "Reel 2 (Generate)");
+	await prompt(page).fill("Waves");
+	await send(page).click();
+	await expect(recent(page).getByText("Needs input")).toBeVisible();
+
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("My own draft");
@@ -216,60 +237,134 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 
 	await visit(page, "Jobs");
 	await page.getByRole("link", { name: "Open job, Reel 2" }).click();
+	await expect(page.getByText("Needs a mask")).toBeVisible();
 	await page.getByRole("button", { name: "Continue" }).click();
 	await expect(page.getByText("This continues your Reel 2 job.")).toBeVisible();
-	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-mask");
+	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-1");
 	await expect(page.getByLabel("Jobs per Send")).toHaveCount(0);
-	expect(seen.sends).toEqual([]);
+	expect(seen.sends).toHaveLength(1);
+	outside.finish("task-1", ["a finished clip"]);
+	outside.answers.push({ outcome: "accepted", task: "task-1" });
 	await send(page).click();
-	await expect.poll(() => seen.sends.length).toBe(1);
-	expect(seen.sends[0]).toMatchObject({
-		continues: "mask",
-		jobs: 1,
-		model: { operation: "extend" },
-		input: { parent_task_id: "task-mask" },
+	await expect(recent(page).getByText("Continued")).toBeVisible();
+	await expect(recent(page).getByText("Done", { exact: true })).toHaveCount(1);
+	expect(outside.submissions[1]).toMatchObject({
+		operation: "extend",
+		input: { parent_task_id: "task-1" },
 	});
 });
 
-test("the jobs page follows a job until its files are there", async ({ page, studio, folder }) => {
-	const job = fixtureJob("live", { state: "running", progress: 10, actions: ["check"] });
-	await changeStudio(folder, () => ({ jobs: [job] }));
-	await answerJobs(page, folder);
-	await page.goto(`${studio.origin}/jobs`);
+test("options come back without a saved prompt", async ({ page, studio, outside }) => {
+	await connect(page, studio);
+	await page.goto(`${studio.origin}/settings/privacy`);
+	await page.getByRole("switch", { name: "Save prompts" }).click();
+	await expect(page.getByText("Saved.")).toBeVisible();
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A private harbor");
+	await page.getByLabel("Count", { exact: true }).fill("3");
+	await send(page).click();
+	await expect.poll(() => outside.submissions[0]?.input.n).toBe(3);
+	await page.reload();
+	await visit(page, "Jobs");
+	await page.getByRole("link", { name: "Open job, Sketch 1" }).first().click();
+	await expect(page.getByText("A private harbor")).toHaveCount(0);
+	await page.getByRole("button", { name: "Run again" }).click();
+	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("3");
+	await expect(prompt(page)).toHaveValue("");
+});
+
+test("the jobs page follows a job until its files are there", async ({
+	page,
+	studio,
+	folder,
+	outside,
+}) => {
+	outside.tasks.set("task-1", { state: "running", progress: 10 });
+	outside.answers.push({ outcome: "accepted", task: "task-1" }, "lost");
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await send(page).click();
+	await visit(page, "Jobs");
 	const jobs = page.getByRole("main");
 	await expect(jobs.getByText("Running 10%")).toBeVisible();
-	await changeStudio(folder, () => ({ jobs: [{ ...job, progress: 55 }] }));
+	outside.tasks.set("task-1", { state: "running", progress: 55 });
 	await expect(jobs.getByText("Running 55%")).toBeVisible();
-	const files = [{ id: "tide.webp", name: "Tide study.webp", type: "image/webp" }];
-	await changeStudio(folder, () => ({ jobs: [{ ...job, state: "done", files, actions: [] }] }));
-	await expect(jobs.getByText("Done", { exact: true })).toBeVisible();
-	await expect(jobs.locator("img")).toHaveAttribute("src", "/media/tide.webp");
+	outside.finish("task-1", [await readFile(picture(folder))]);
+	await expect(jobs.getByText("Done", { exact: true })).toHaveCount(2);
 	await expect(jobs.getByRole("progressbar")).toHaveCount(0);
+	await expect(jobs.locator("img").first()).toHaveAttribute("src", /^\/media\/.+\.preview$/);
+	await expect
+		.poll(() =>
+			jobs
+				.locator("img")
+				.first()
+				.evaluate((image: HTMLImageElement) => image.naturalWidth),
+		)
+		.toBeGreaterThan(0);
 
-	await changeStudio(folder, () => ({
-		jobs: [{ ...job, state: "uncertain", actions: ["check", "remove"] }],
-	}));
-	await page.reload();
+	await visit(page, "Image Studio");
+	await send(page).click();
+	await visit(page, "Jobs");
 	await expect(jobs.getByText("Siluet will not send it again.")).toBeVisible();
-	await jobs.getByRole("button", { name: "Remove" }).click();
+	await jobs.getByRole("button", { name: "Remove", exact: true }).click();
 	const dialog = page.getByRole("alertdialog");
 	await dialog.getByRole("button", { name: "Remove" }).click();
+	await expect(jobs.getByText("Siluet will not send it again.")).toHaveCount(0);
+	for (const left of [1, 0]) {
+		await jobs.getByRole("button", { name: "Remove: Sketch 1" }).first().click();
+		await expect(jobs.getByRole("heading", { name: "Sketch 1" })).toHaveCount(left);
+	}
 	await expect(jobs.getByText("Every job you send appears here")).toBeVisible();
+	expect(outside.submissions).toHaveLength(2);
+});
+
+test("a job that waits after a key change says so and goes on when asked", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	outside.answers.push({ ...holdOff, retryAfterMs: 4000 });
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await send(page).click();
+	await expect(recent(page).getByText("Waiting to send")).toBeVisible();
+	await page.goto(`${studio.origin}/settings/providers`);
+	await page.getByLabel("API key").fill(fixtureKeys.valid);
+	await page.getByRole("button", { name: "Replace key" }).click();
+	await expect(page.getByText("Key accepted and saved.")).toBeVisible();
+	await visit(page, "Jobs");
+	const jobs = page.getByRole("main");
+	await expect(jobs.getByText("Paused", { exact: true })).toBeVisible();
+	await expect(jobs.getByText("key changed after you sent this")).toBeVisible();
+	expect(outside.submissions).toHaveLength(1);
+	await jobs.getByRole("button", { name: "Resume: Sketch 1" }).click();
+	await expect(jobs.getByText("Running")).toBeVisible();
+	expect(outside.submissions).toHaveLength(2);
 });
 
 test("an open file stays open while a job changes in the background", async ({
 	page,
 	studio,
-	folder,
+	outside,
 }) => {
-	const job = fixtureJob("live", { state: "running", progress: 10 });
-	await changeStudio(folder, () => ({ jobs: [job] }));
-	await answerJobs(page, folder);
+	outside.tasks.set("task-1", { state: "running", progress: 10 });
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await send(page).click();
+	await expect(recent(page).getByText("Running 10%")).toBeVisible();
 	await openFile(page, studio, "Tide study.webp");
 	const refreshed = page.waitForResponse((response) => response.url().includes("/gallery/__data"));
-	await changeStudio(folder, () => ({ jobs: [{ ...job, state: "failed" }] }));
+	outside.finish("task-1", ["a new file"]);
 	await refreshed;
 	// The page takes in the answer just after it arrives.
 	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
 	await expect(page.getByRole("dialog")).toBeVisible();
+	await expect(page.getByRole("dialog").getByAltText("Tide study.webp")).toBeVisible();
 });

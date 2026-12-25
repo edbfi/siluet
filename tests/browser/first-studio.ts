@@ -1,0 +1,108 @@
+import { copyFile, mkdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { reel, sketch } from "../../src/lib/composer/models.fixture";
+import type { ModelSpec } from "../../src/lib/core/model";
+import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
+import { insertJob } from "../../src/lib/server/jobs/table";
+import { openStorage, type Storage } from "../../src/lib/server/storage/storage";
+
+const day = 86_400_000;
+const readAt = "2026-01-02T03:04:05.000Z";
+const own = (spec: ModelSpec): ModelSpec => ({
+	...spec,
+	provider: "fixture",
+	source: { ...spec.source, readAt },
+});
+const extend = own({
+	...reel,
+	operation: "extend",
+	input: {
+		...reel.input,
+		properties: { ...reel.input.properties, video_url: { type: "string", format: "uri" } },
+	},
+});
+
+/** Put a file into Gallery, as if a job had saved it. Files added later are newer. */
+export async function addFile(
+	storage: Storage,
+	source: string,
+	{ id, name, type, job }: { id: string; name: string; type: string; job?: string },
+	savedAt = Date.now(),
+) {
+	await copyFile(source, join(storage.directory, "gallery", name));
+	const { size } = await stat(source);
+	await storage.use((db) =>
+		db.run(sql`INSERT INTO asset (id, job, position, title, file, type, size, saved_at)
+			VALUES (${id}, ${job ?? null}, 0, 'Sketch 1', ${name}, ${type}, ${size}, ${savedAt})`),
+	);
+}
+
+/** Change a studio's data while it is stopped. */
+export async function withStorage(directory: string, work: (storage: Storage) => Promise<void>) {
+	const storage = (await openStorage(directory)) as Storage;
+	try {
+		await work(storage);
+	} finally {
+		await storage.close();
+	}
+}
+
+/** A studio without an owner that already has three models, one finished job and three files. */
+export const createFirstStudio = (directory: string, media: string) =>
+	withStorage(directory, async (storage) => {
+		const models = JSON.stringify({
+			provider: "fixture",
+			models: [own(sketch), own(reel), extend],
+		});
+		const builtAt = new Date(Date.now() - 2 * day).toISOString();
+		await writeFiles(
+			join(directory, "catalog", "a".repeat(40)),
+			withIndex({ "fixture/models.json": models }, builtAt),
+		);
+		const createdAt = Date.now() - 60_000;
+		await storage.transaction((tx) =>
+			insertJob(tx, {
+				id: "tide",
+				send: crypto.randomUUID(),
+				position: 1,
+				batchJobs: 1,
+				provider: "fixture",
+				operation: "generate",
+				model: "sketch-1",
+				title: "Sketch 1",
+				output: "image",
+				options: [{ label: "Count", value: 2 }],
+				estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+				referenceField: null,
+				continues: null,
+				claimedBy: null,
+				keyRevision: 1,
+				requestKept: 1,
+				state: "done",
+				paused: 0,
+				attempts: 0,
+				message: null,
+				progress: null,
+				task: "task-tide",
+				next: null,
+				charge: { state: "settled", amount: 3.5, currency: "credits" },
+				createdAt,
+				sentAt: createdAt,
+				answeredAt: createdAt,
+				endedAt: createdAt,
+				actAt: null,
+				chargeAt: null,
+			}),
+		);
+		await writeFiles(join(directory, "requests"), {
+			"tide.json": JSON.stringify({ prompt: "Tide over black sand", n: 2 }),
+		});
+		await mkdir(join(directory, "gallery"), { mode: 0o700 });
+		for (const file of [
+			{ id: "tide.svg", name: "Tide lines.svg", type: "image/svg+xml" },
+			{ id: "tide.webm", name: "Tide loop.webm", type: "video/webm", job: "tide" },
+			{ id: "tide.webp", name: "Tide study.webp", type: "image/webp", job: "tide" },
+		])
+			await addFile(storage, join(media, file.id), file);
+	});

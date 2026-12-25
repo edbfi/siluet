@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { type BuiltStudio, startStudio } from "./built-studio";
-import { firstStudio, studioFile } from "./fixture-studio";
+import { createFirstStudio } from "./first-studio";
+import { type Outside, openOutside } from "./outside";
 
 export const password = "a sensible local passphrase";
 
@@ -48,8 +49,10 @@ type Start = (options?: { port?: string; host?: string }) => Promise<BuiltStudio
  */
 export const test = base.extend<{
 	cspViolations: string[];
-	/** Where the test build finds its files and the jobs that a test sets. */
+	/** Files to attach, beside the studio's `data`. */
 	folder: string;
+	/** The provider and its files, which the test answers for. */
+	outside: Outside;
 	/** Start, or start again, the test build on one data directory. */
 	start: Start;
 	/** A running studio whose owner is signed in on `page`. */
@@ -61,18 +64,24 @@ export const test = base.extend<{
 		await copyFile("tests/fixtures/tide-study.webp", join(folder, "tide.webp"));
 		await createClip(join(folder, "tide.webm"));
 		await writeFile(join(folder, "tide.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
-		await writeFile(join(folder, studioFile), JSON.stringify(firstStudio));
+		await createFirstStudio(join(folder, "data"), folder);
 		await use(folder);
 		await rm(folder, { recursive: true, force: true });
 	},
-	start: async ({ folder }, use) => {
+	// biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures from this pattern.
+	outside: async ({}, use) => {
+		const outside = openOutside();
+		await use(outside);
+		await outside.close();
+	},
+	start: async ({ folder, outside }, use) => {
 		const running = new Set<BuiltStudio>();
 		try {
 			await use(async ({ port, host = "127.0.0.1" } = {}) => {
 				const studio = await startStudio(join(folder, "data"), {
 					build: resolve("tests/browser/build"),
 					port,
-					env: { SILUET_TEST_FIXTURES: folder, SILUET_SERVER_HOST: host },
+					env: { SILUET_TEST_OUTSIDE: String(outside.port), SILUET_SERVER_HOST: host },
 				});
 				running.add(studio);
 				return {

@@ -16,7 +16,14 @@ export async function startStudio(
 	const launcher = fork(resolve(build, "scripts/start.ts"), [], {
 		execPath: process.execPath,
 		execArgv: ["--preload", resolve("tests/browser/launcher-control.ts")],
-		env: { ...process.env, ...env, SILUET_DATA_DIR: directory, SILUET_SERVER_PORT: port },
+		env: {
+			...process.env,
+			...env,
+			// The launcher starts the server as a process of its own, which only this reaches.
+			BUN_OPTIONS: `--preload=${resolve("tests/browser/outside-preload.ts")}`,
+			SILUET_DATA_DIR: directory,
+			SILUET_SERVER_PORT: port,
+		},
 		stdio: ["ignore", "pipe", "pipe", "ipc"],
 	});
 	const { stdout, stderr } = launcher;

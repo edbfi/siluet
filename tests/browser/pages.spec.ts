@@ -83,6 +83,7 @@ test("a provider key is checked, kept, checked again and removed", async ({ page
 	await page.getByRole("button", { name: "Show" }).click();
 	await expect(page.getByText("No events.")).toBeVisible();
 	await page.getByLabel("Level").selectOption("");
+	await page.getByLabel("Provider").selectOption("fixture");
 	await page.getByRole("button", { name: "Show" }).click();
 	await expect(page.getByRole("list", { name: "Events" }).getByRole("listitem")).toHaveCount(1);
 	await page.getByRole("button", { name: "Clear events" }).click();
