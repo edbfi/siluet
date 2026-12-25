@@ -1,6 +1,6 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
-import { admit, fromOwnOrigin } from "#lib/server/http/admission.ts";
+import { admit, fromOwnOrigin, isTooLarge } from "#lib/server/http/admission.ts";
 import { studioOrigin } from "#lib/server/http/origin.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { closeRequestlessOnStop } from "#lib/server/http/stop-connections.ts";
@@ -25,12 +25,12 @@ export const init: ServerInit = async () => {
 	const origin = studioOrigin(process.env, dev);
 	if (!dev && !lifecycle.listenerCount("siluet:ready"))
 		throw new Error("Start Siluet with bun run start.");
-	const [{ openStudio }, { drivers, media, pages }, { dataDirectory }] = await Promise.all([
+	const [{ openStudio }, { drivers }, { dataDirectory }] = await Promise.all([
 		import("#lib/server/studio.ts"),
 		import("#lib/server/sources.ts"),
 		import("#lib/server/storage/data-directory.ts"),
 	]);
-	const open = () => openStudio({ directory: dataDirectory(dev), origin, drivers, media, pages });
+	const open = () => openStudio({ directory: dataDirectory(dev), origin, drivers });
 	if (dev) {
 		const previous = host[slot];
 		const opening = Promise.resolve(previous)
@@ -66,9 +66,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	watchServer(event.platform?.server);
 	let response: Response;
 	try {
-		response = fromOwnOrigin(event, studio.origin)
-			? await admit(event, resolve, studio)
-			: new Response(`Open the studio at ${studio.origin.origin}/.`, { status: 403 });
+		if (!fromOwnOrigin(event, studio.origin))
+			response = new Response(`Open the studio at ${studio.origin.origin}/.`, { status: 403 });
+		else if (isTooLarge(event))
+			response = Response.json({ message: "This is too large." }, { status: 413 });
+		else response = await admit(event, resolve, studio);
 	} catch (error) {
 		reportFailure(event, error);
 		response = new Response(failure, { status: 500 });

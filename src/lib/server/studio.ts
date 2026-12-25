@@ -1,68 +1,152 @@
-import type { Activity } from "../activity/activity";
+import { join } from "node:path";
 import type { Driver } from "../core/driver";
+import { type ModelKey, modelKey } from "../core/model";
+import { openCatalog, type Refreshed } from "./catalog/catalog";
+import { fileLimit } from "./catalog/check";
 import { createDiagnostics } from "./diagnostics";
-import { createMedia, type MediaSource } from "./media/media";
+import { createDisk } from "./disk";
+import { createGallery } from "./gallery";
+import { createAttachments } from "./jobs/attachments";
+import { createJobs } from "./jobs/jobs";
+import { createRequests } from "./jobs/requests";
+import { createUploads } from "./jobs/uploads";
+import { createWorker } from "./jobs/worker";
+import type { Disk } from "./jobs/write-file";
+import { createMedia } from "./media/media";
+import type { Network } from "./net/network";
+import { createProviderFetch } from "./net/provider-fetch";
 import { claimMs, createOwnerAccess } from "./owner/access";
 import { createBrowserSessions } from "./owner/browser-session";
 import { createChallenges } from "./owner/challenges";
-import type { PageSources } from "./pages";
-import { createPreferences } from "./preferences";
+import { createPreferences, type PreferenceName } from "./preferences";
 import { createProviderKeys } from "./provider-keys";
+import { checkout } from "./storage/private-directory";
 import { openStorage, type Storage } from "./storage/storage";
+
+const catalogEvents: Record<Refreshed["result"], { level: "info" | "warning"; message: string }> = {
+	updated: { level: "info", message: "Siluet has a newer model list." },
+	unchanged: { level: "info", message: "The model list is up to date." },
+	"needs-update": { level: "warning", message: "The newest model list needs a newer Siluet." },
+	failed: { level: "warning", message: "Siluet could not check for a newer model list." },
+};
 
 /** Open everything the studio needs from one data directory. */
 export async function openStudio({
 	directory,
 	origin,
 	drivers,
-	media,
-	pages,
+	bundled = join(checkout, "catalog"),
+	network,
+	now = Date.now,
+	disk,
 }: {
 	directory: string;
 	origin: URL;
 	drivers: readonly Driver[];
-	media: MediaSource;
-	pages: PageSources;
+	/** The model list that came with Siluet. */
+	bundled?: string;
+	network?: Network;
+	now?: () => number;
+	disk?: Disk;
 }) {
 	const storage = (await openStorage(directory)) as Storage;
-	const shutdown = new AbortController();
-	const diagnostics = createDiagnostics(storage);
-	const access = createOwnerAccess(storage);
-	let claimTimer: ReturnType<typeof setTimeout> | undefined;
-
-	/** Until the studio has an owner, print where to set it up and a fresh token. */
-	async function announceSetup(): Promise<void> {
-		if (shutdown.signal.aborted || (await access.hasOwner())) return;
-		console.info("Setup URL:", new URL("/setup", origin).href);
-		console.info("Claim token:", access.createClaimToken());
-		claimTimer = setTimeout(() => announceSetup().catch(() => {}), claimMs).unref();
+	try {
+		return await assemble();
+	} catch (error) {
+		await storage.close();
+		throw error;
 	}
 
-	return {
-		id: storage.id,
-		origin,
-		drivers,
-		access,
-		diagnostics,
-		announceSetup,
-		browserSessions: createBrowserSessions({
-			access,
-			challenges: createChallenges(),
+	async function assemble() {
+		const shutdown = new AbortController();
+		const { signal } = shutdown;
+		const space = disk ?? createDisk(storage.directory);
+		const diagnostics = createDiagnostics(storage, now);
+		const access = createOwnerAccess(storage);
+		const preferences = createPreferences(storage);
+		const providerKeys = createProviderKeys(storage, drivers, diagnostics, {
+			signal,
+			network,
+			now,
+		});
+
+		const catalog = await openCatalog({
+			drivers,
+			folder: join(storage.directory, "catalog"),
+			bundled,
+			fetch: createProviderFetch({ network, signal, maxBytes: fileLimit }),
+		});
+		const findModel = (key: ModelKey) =>
+			catalog.models.find((spec) => modelKey(spec) === modelKey(key));
+
+		const gallery = await createGallery({ storage, disk: space, diagnostics, network, now });
+		const requests = await createRequests(storage);
+		const attachments = await createAttachments({
+			storage,
+			disk: space,
+			diagnostics,
+			now,
+			onStored: () => worker.wake(),
+		});
+		const uploads = createUploads({ storage, attachments, diagnostics, network, now, signal });
+		const parts = { storage, drivers, keys: providerKeys, requests, uploads, now };
+		const worker = createWorker({ ...parts, attachments, gallery, diagnostics, network, signal });
+		const jobs = createJobs({ ...parts, catalog: findModel, worker });
+
+		let claimTimer: ReturnType<typeof setTimeout> | undefined;
+		/** Until the studio has an owner, print where to set it up and a fresh token. */
+		async function announceSetup(): Promise<void> {
+			if (signal.aborted || (await access.hasOwner())) return;
+			console.info("Setup URL:", new URL("/setup", origin).href);
+			console.info("Claim token:", access.createClaimToken());
+			claimTimer = setTimeout(() => announceSetup().catch(() => {}), claimMs).unref();
+		}
+
+		await worker.start();
+		const refreshed = catalog.refresh().then((refresh) => {
+			if (signal.aborted) return;
+			const text = refresh.result === "failed" ? refresh.reason : undefined;
+			diagnostics.record({
+				...catalogEvents[refresh.result],
+				type: "catalog.refresh",
+				detail: { text },
+			});
+		});
+		return {
+			id: storage.id,
 			origin,
-			installation: storage.id,
-		}),
-		providerKeys: createProviderKeys(storage, drivers, diagnostics, { signal: shutdown.signal }),
-		preferences: createPreferences(storage),
-		...pages,
-		media: createMedia(media, access, { shutdown: shutdown.signal }),
-		activity: async (): Promise<Activity> => ({ items: [], more: 0 }),
-		/** End open requests at once, so the server can finish them and stop. */
-		stop: () => shutdown.abort(),
-		async close() {
-			shutdown.abort();
-			clearTimeout(claimTimer);
-			await storage.close();
-		},
-	};
+			drivers,
+			access,
+			diagnostics,
+			announceSetup,
+			browserSessions: createBrowserSessions({
+				access,
+				challenges: createChallenges(),
+				origin,
+				installation: storage.id,
+			}),
+			providerKeys,
+			preferences: {
+				read: preferences.read,
+				set: (name: PreferenceName, value: boolean) =>
+					name === "savePrompts" ? requests.savePrompts(value) : preferences.set(name, value),
+			},
+			catalog,
+			media: createMedia(gallery, access, { shutdown: signal }),
+			jobs,
+			attachments,
+			gallery,
+			/** Do everything that jobs have due at the current time. */
+			settled: worker.settled,
+			/** End open requests at once, so the server can finish them and stop. */
+			stop: () => shutdown.abort(),
+			async close() {
+				shutdown.abort();
+				clearTimeout(claimTimer);
+				await Promise.all([worker.close(), refreshed]);
+				await storage.close();
+			},
+		};
+	}
 }
 export type Studio = Awaited<ReturnType<typeof openStudio>>;

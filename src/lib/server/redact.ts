@@ -15,14 +15,16 @@ const patterns: [RegExp, string][] = [
 	[/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{20,}\b/gi, "[secret]"],
 ];
 
+const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
+
 /**
  * Make provider text safe to store: known private values go first, then anything shaped like a key,
  * link, path or address. A value of three characters or fewer would match by accident.
  */
 export function redact(text: string, known: readonly string[] = []) {
-	let clean = text.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
-	for (const value of [...known].sort((a, b) => b.length - a.length))
-		if (value.trim().length > 3) clean = clean.replaceAll(value.trim(), "[withheld]");
+	let clean = oneLine(text);
+	for (const value of known.map(oneLine).sort((a, b) => b.length - a.length))
+		if (value.length > 3) clean = clean.replaceAll(value, "[withheld]");
 	for (const [pattern, replacement] of patterns) clean = clean.replace(pattern, replacement);
 	return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
 }

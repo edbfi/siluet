@@ -3,7 +3,14 @@ import { dirname } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import { Glob } from "bun";
 import type { Studio } from "../studio";
-import { admit, classify, fromOwnOrigin, pageRoutes, selfCheckedRoutes } from "./admission";
+import {
+	admit,
+	classify,
+	fromOwnOrigin,
+	isTooLarge,
+	pageRoutes,
+	selfCheckedRoutes,
+} from "./admission";
 
 const origin = new URL("http://127.0.0.1:4321");
 function request(
@@ -34,7 +41,7 @@ describe("the route tree", () => {
 	test("every endpoint needs a bearer, apart from those that check the request themselves", () => {
 		const endpoints = routes("**/+server.ts");
 		for (const route of endpoints)
-			for (const method of ["GET", "HEAD", "POST", "DELETE"]) {
+			for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE"]) {
 				const kind = classify(method, route, false);
 				if (route === "/healthz") expect(kind).toBe("health");
 				else if (method === "POST" && selfCheckedRoutes.has(route))
@@ -88,6 +95,26 @@ describe("the request's origin", () => {
 			false,
 		);
 	});
+});
+
+test("only a file's own route takes a large body, or one that does not state its length", () => {
+	const send = (route: string, length?: number) => {
+		const event = request("POST", route);
+		const headers = length === undefined ? undefined : { "content-length": String(length) };
+		const body = new Response("x").body;
+		return isTooLarge({
+			...event,
+			request: new Request(event.url, { method: "POST", headers, body }),
+		} as RequestEvent);
+	};
+	for (const route of ["/download", "/owner/sign-in", "/send", "/media/[id]/poster"])
+		expect([send(route, 512 * 1024), send(route, 512 * 1024 + 1), send(route)]).toEqual([
+			false,
+			true,
+			true,
+		]);
+	expect(send("/attachments/[id]", 100 * 1024 * 1024)).toBe(false);
+	expect(isTooLarge(request("POST", "/owner/sign-out"))).toBe(false);
 });
 
 describe("admission", () => {

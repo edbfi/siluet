@@ -12,7 +12,8 @@ export const studioConfig = ({ out = "build", plugins = [] as Plugin[] } = {}) =
 				adapter: adapter({
 					out,
 					envPrefix: "SILUET_SERVER_",
-					serverOptions: { hostname: "127.0.0.1" },
+					// For attachments. Admission holds every other route to much less.
+					serverOptions: { hostname: "127.0.0.1", maxRequestBodySize: 100 * 1024 * 1024 },
 				}),
 				// The page registers the worker itself, once it can answer it.
 				serviceWorker: { register: false },

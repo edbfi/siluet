@@ -2,10 +2,13 @@ import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { RequestEvent } from "@sveltejs/kit";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
+import { network } from "./lib/server/net/network";
 import type { Studio } from "./lib/server/studio";
 
 // Under Bun the hooks run as they do in `vite dev`.
 mock.module("$app/env", () => ({ building: false, dev: true }));
+// The studio asks for a newer model list by itself, which must not leave this computer.
+Object.assign(network, { resolve: () => Promise.reject(new Error("Offline")) });
 const hooks = await import("./hooks.server");
 const origin = "http://127.0.0.1:5173";
 let directory: string;
@@ -90,7 +93,7 @@ test("a failure is recorded by route and kind, without the error's own text", as
 	expect(hooks.handleError({ event, kind: "unknown", error: new RangeError("private") })).toEqual({
 		message: "The studio could not complete the request.",
 	});
-	const { events } = await studio.diagnostics.list({});
+	const { events } = await studio.diagnostics.list({ level: "error" });
 	expect(events.map(({ message }) => message)).toEqual([
 		"GET /activity failed with RangeError.",
 		"GET /healthz failed with TypeError.",

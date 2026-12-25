@@ -1,11 +1,9 @@
-import type { MediaItem } from "../../media/types";
 import type { OwnerAccess } from "../owner/access";
 import { digestOf, randomToken } from "../owner/credentials";
 import { fileReply, type MediaFile } from "./reply";
 
 /** Where saved files come from. */
 export type MediaSource = {
-	list(): Promise<MediaItem[]>;
 	open(id: string): Promise<MediaFile | null>;
 };
 
@@ -56,7 +54,6 @@ export function createMedia(
 	}
 
 	return {
-		list: source.list,
 		reply: (request: Request, id: string, session: string) => reply(request, id, session),
 		/** A code that downloads one file once, for this session, within a minute. */
 		createCode(id: string, session: string) {

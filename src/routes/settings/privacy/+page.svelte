@@ -25,6 +25,10 @@ let { data }: PageProps = $props();
 			audio files are sent as they are.
 		</PreferenceSwitch>
 	</div>
+	<p class={setting.band}>
+		Each time it starts, Siluet asks GitHub for the newest model list. GitHub sees your network
+		address, as with any website, and nothing about you or your work.
+	</p>
 	{#if data.offer}
 		<p class={setting.band}><a href="/">Continue to studio</a></p>
 	{/if}

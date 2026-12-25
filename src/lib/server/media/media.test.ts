@@ -26,7 +26,6 @@ afterEach(() => rm(directory, { recursive: true, force: true }));
 function create(type = "video/webm", name = "clip.webm") {
 	return createMedia(
 		{
-			list: async () => [],
 			async open(id) {
 				if (id !== "clip") return null;
 				const handle = await open(join(directory, "file"));

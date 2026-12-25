@@ -61,6 +61,17 @@ export function fromOwnOrigin(event: RequestEvent, origin: URL) {
 	);
 }
 
+const defaultBodyBytes = 512 * 1024;
+/** Routes that write a body to disk instead of holding it in memory. They stop at their own limit. */
+const streamedRoutes: ReadonlySet<string> = new Set(["/attachments/[id]"]);
+
+/** Whether a body is larger than its route reads, or does not say how large it is. */
+export function isTooLarge({ request, route }: RequestEvent) {
+	if (!request.body || (route.id !== null && streamedRoutes.has(route.id))) return false;
+	const length = request.headers.get("content-length");
+	return !length || !(Number(length) <= defaultBodyBytes);
+}
+
 type Resolve = (event: RequestEvent, options?: ResolveOptions) => Response | Promise<Response>;
 type Gate = Pick<Studio, "id"> & {
 	access: Pick<Studio["access"], "hasOwner" | "session">;
