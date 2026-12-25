@@ -9,6 +9,8 @@ import type { MediaItem } from "../media/types";
 export const fileNameHeader = "x-file-name";
 /** Set to `true` once the user agreed to send an image whose metadata could not be removed. */
 export const unchangedHeader = "x-send-unchanged";
+/** Larger files are refused. */
+export const maxAttachmentBytes = 100 * 1024 * 1024;
 export type AttachmentReply = {
 	/** `cleaned`: metadata was removed. `as-is`: the file goes to the provider unchanged. */
 	treatment: "cleaned" | "as-is";
