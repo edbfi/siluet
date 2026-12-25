@@ -69,6 +69,8 @@ export type JobSummary = ActivityItem & {
 	/** Until when the provider keeps files that are not saved yet. */
 	saveBy?: number;
 	estimate: Estimate;
+	/** It went on with another job's task, so its charge covers the earlier steps too. */
+	continues?: true;
 	charge?: Charge;
 	/** Why the job is in this state: the provider's own words, or what Siluet waits for. */
 	message?: string;

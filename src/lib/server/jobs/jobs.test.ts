@@ -841,8 +841,12 @@ test("a mask continues the task in one other job, which alone saves it and recor
 	expect((await test.job(child)).state).toBe("running");
 	provider.tasks.set("task-1", finished([test.host("a", serve(image))]));
 	await test.after(30_000);
-	expect(await test.job(child)).toMatchObject({ state: "done", charge: { amount: 4 } });
-	expect((await test.job(parent)).charge).toBeUndefined();
+	expect(await test.job(child)).toMatchObject({
+		state: "done",
+		continues: true,
+		charge: { amount: 4 },
+	});
+	expect(await test.job(parent)).not.toContainAnyKeys(["charge", "continues"]);
 	expect(await gallery(test)).toHaveLength(1);
 });
 

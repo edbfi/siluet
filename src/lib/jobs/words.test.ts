@@ -23,6 +23,10 @@ test("puts the estimate beside the actual charge", () => {
 	expect(
 		costText({ ...job, estimate: { known: false, text: "" }, charge: { state: "pending" } }),
 	).toBe("Estimate: unknown. Charge not reported yet");
+	const mask = { ...job, estimate: { ...job.estimate, amount: 0 }, continues: true } as JobSummary;
+	expect(costText({ ...mask, charge: { ...settled, amount: 40, currency: "credits" } })).toBe(
+		"Estimate for this step: no extra charge. Charged for the whole task: 40 credits",
+	);
 });
 
 test("says that an uncertain job is never sent again", () => {

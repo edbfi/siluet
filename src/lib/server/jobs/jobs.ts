@@ -287,6 +287,7 @@ export function createJobs({
 				files: files.get(job.id) ?? [],
 				...(saveBy ? { saveBy } : {}),
 				estimate: job.estimate,
+				...(job.continues ? { continues: true as const } : {}),
 				...(job.charge ? { charge: job.charge } : {}),
 				...(job.message ? { message: job.message } : {}),
 				actions: actionsFor(job, now()),

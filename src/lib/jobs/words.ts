@@ -26,16 +26,19 @@ export function ageText(from: number, now: number) {
 }
 
 /** The estimate beside what the provider charged. */
-export function costText({ estimate, charge, state }: JobSummary) {
-	const expected = estimate.known ? `Estimate: ${priceText(estimate, 1).toLowerCase()}` : "";
+export function costText({ estimate, charge, state, continues }: JobSummary) {
+	const expected = estimate.known ? priceText(estimate, 1).toLowerCase() : "unknown";
 	const actual = {
 		settled:
-			charge?.state === "settled" && `Charged: ${amountText(charge.amount, charge.currency)}`,
+			charge?.state === "settled" &&
+			`Charged${continues ? " for the whole task" : ""}: ${amountText(charge.amount, charge.currency)}`,
 		pending: "Charge not reported yet",
 		unavailable: "The provider did not report the charge",
 		none: state === "not-sent" ? "Nothing was charged" : "",
 	}[charge?.state ?? "none"];
-	return [expected || "Estimate: unknown", actual].filter(Boolean).join(". ");
+	return [`Estimate${continues ? " for this step" : ""}: ${expected}`, actual]
+		.filter(Boolean)
+		.join(". ");
 }
 
 /** What removing the job gives up that the user may still want. Then Siluet asks first. */
