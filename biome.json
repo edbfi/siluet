@@ -9,7 +9,8 @@
 			"!!.claude",
 			"!!.codex",
 			"!!.impeccable",
-			"!!skills-lock.json"
+			"!!skills-lock.json",
+			"!!catalog"
 		]
 	},
 	"formatter": { "enabled": true, "lineWidth": 100 },

@@ -18,8 +18,8 @@ repos:
       - id: check-case-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
-        # Impeccable ships larger scripts and data files.
-        exclude: ^(\.agents|\.claude)/skills/impeccable/scripts/
+        # Impeccable ships larger scripts and data files, and the catalog describes hundreds of models.
+        exclude: ^((\.agents|\.claude)/skills/impeccable/scripts|catalog)/
       - id: detect-private-key
       - id: check-json
       - id: check-toml
