@@ -82,20 +82,26 @@ test("carries accepted values to another model, without untouched defaults", () 
 	};
 	const chosen = touched(reelFields, values);
 	expect(chosen).not.toHaveProperty("duration");
+	const files = ["attachment:1"];
 	const next = carry(
 		chosen,
+		files,
 		sketchFields,
 		() => true,
 		() => "image",
 	);
-	expect(next).toEqual({ prompt: "Waves", image_urls: ["attachment:1"] });
+	expect(next).toEqual({
+		values: { prompt: "Waves", image_urls: files },
+		leftOut: ["start_image_url", "canvas"],
+	});
 	expect(
 		carry(
 			chosen,
+			files,
 			sketchFields,
 			() => false,
 			() => undefined,
-		),
+		).values,
 	).toEqual({});
 });
 

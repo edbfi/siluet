@@ -4,7 +4,7 @@ import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
 import type { Estimate } from "#lib/core/price.ts";
 import type { JsonSchema } from "#lib/core/schema.ts";
 import { type Attachment, newAttachmentId, readSeconds, type Upload } from "./attachments.ts";
-import { labelAt, readForm } from "./fields.ts";
+import { type Field, hasText, labelAt, readForm } from "./fields.ts";
 import { kindOfFile, type MediaKind } from "./media.ts";
 import { type Provider, reservedFor } from "./models.ts";
 import type { Estimator } from "./price.ts";
@@ -13,18 +13,32 @@ import {
 	buildRequest,
 	carry,
 	findReserved,
+	isOnlyFiles,
 	type Path,
 	place,
 	replaceFiles,
 	touched,
+	type Value,
 	type Values,
 	withLinks,
 } from "./values.ts";
 
+/** What the user set and the chosen model does not take. It is offered to the next one. */
+type LeftOut = {
+	/** By field name, until the user edits a field of that name. */
+	values: Record<string, { field: Field; value: Value }>;
+	/** Files without a place in the request. */
+	files: string[];
+};
+const nothingLeft: LeftOut = { values: {}, files: [] };
+
 export type Draft = {
 	model?: ModelKey;
 	values: Values;
+	leftOut?: LeftOut;
 	attachments: Attachment[];
+	/** It holds text that the user entered. */
+	written?: boolean;
 	/** Jobs for each Send, as typed. */
 	jobs?: string;
 	/** The job whose task this request continues. */
@@ -55,7 +69,7 @@ type FailedSends = {
 	dismiss: () => void;
 };
 
-export type Issue = { path: Path; message: string };
+export type Issue = { path: Path; message: string; length?: true };
 export type Validator = (schema: JsonSchema, value: Json) => Issue[];
 
 /** An earlier job that a task ID field can point to. */
@@ -85,11 +99,24 @@ export type ComposerProps = {
 
 export const jobLimit = 20;
 
+/** Edited JSON can hold a name that the form does not list. */
+const fieldNamed = (fields: Field[], name: string): Field =>
+	fields.find((field) => field.name === name) ?? {
+		name,
+		label: name,
+		required: false,
+		schema: {},
+		control: { kind: "json" },
+	};
+
+const isWritten = (fields: Field[], values: Values, leftOut: LeftOut) =>
+	Object.entries(touched(fields, values)).some(([name, value]) =>
+		hasText(fieldNamed(fields, name), value),
+	) || Object.values(leftOut.values).some(({ field, value }) => hasText(field, value));
+
 /** The draft and everything that follows from it. */
 export class Composer {
 	readonly #props: ComposerProps;
-	/** Values set for other models, offered again when a model takes them. */
-	#earlier: Values = {};
 	/** What the user typed as JSON, while it differs from the form. */
 	#json = $state<{ text: string; error?: string }>();
 	/** Jobs handed over since the page opened. */
@@ -122,6 +149,17 @@ export class Composer {
 			({ path, message }) => `${labelAt(this.fields, path) || "This request"} ${message}.`,
 		),
 	);
+	/** Names what the user set and this model does not take. */
+	readonly leftOut = $derived.by(() => {
+		const { values, files } = this.draft.leftOut ?? nothingLeft;
+		const used = new Set(attachmentIds(this.request));
+		return [
+			...Object.values(values).flatMap(({ field, value }) =>
+				isOnlyFiles(value) ? [] : field.label,
+			),
+			...files.flatMap((id) => (used.has(id) ? [] : (this.attachment(id)?.name ?? []))),
+		];
+	});
 	readonly estimate = $derived.by(() => {
 		if (!this.spec?.price) return;
 		const clipSeconds = Object.fromEntries(
@@ -173,33 +211,73 @@ export class Composer {
 	change(values: Values) {
 		const kept = new Set(attachmentIds(values));
 		const removed = new Set(attachmentIds(this.draft.values).filter((id) => !kept.has(id)));
-		if (removed.size)
-			this.#earlier = replaceFiles(this.#earlier, (id) =>
-				removed.has(id) ? undefined : id,
-			) as Values;
-		this.#update({ values });
+		this.#setValues(values, removed);
 		if (!this.#json?.error) this.#json = undefined;
 		this.fileNotice = "";
 		this.#detachUnused();
 	}
 
+	/** An edit replaces what was left out under the same name. */
+	#setValues(values: Values, removed = new Set<string>()) {
+		const { values: before, leftOut = nothingLeft } = this.draft;
+		const rest = Object.entries(leftOut.values).flatMap(([name, { field, value }]) => {
+			if (JSON.stringify(values[name]) !== JSON.stringify(before[name])) return [];
+			const kept = replaceFiles(value, (id) => (removed.has(id) ? undefined : id));
+			if (isOnlyFiles(kept) && !attachmentIds(kept).length) return [];
+			return [[name, { field, value: kept }] as const];
+		});
+		const next = { ...leftOut, values: Object.fromEntries(rest) };
+		this.#update({ values, leftOut: next, written: isWritten(this.fields, values, next) });
+	}
+
 	chooseModel(spec: ModelSpec) {
-		const { values, attachments } = this.draft;
-		const known = new Set(this.fields.map((field) => field.name));
-		const others = Object.entries(this.#earlier).filter(([name]) => !known.has(name));
-		this.#earlier = { ...Object.fromEntries(others), ...touched(this.fields, values) };
+		const { values, attachments, leftOut = nothingLeft } = this.draft;
+		const set = touched(this.fields, values);
+		const offered = {
+			...Object.fromEntries(
+				Object.entries(set).map(([name, value]) => [
+					name,
+					{ field: fieldNamed(this.fields, name), value },
+				]),
+			),
+			// The user has not edited these since, so what stands in their place is not a choice.
+			...leftOut.values,
+		};
+		const offeredValues = Object.fromEntries(
+			Object.entries(offered).map(([name, { value }]) => [name, value]),
+		);
+		const files = [
+			...new Set([...attachmentIds(offeredValues), ...attachmentIds(set), ...leftOut.files]),
+		];
+		const fields = readForm(spec.input, this.#reservedOf(spec));
 		this.#json = undefined;
 		this.fileNotice = "";
 		const next = carry(
-			this.#earlier,
-			readForm(spec.input, this.#reservedOf(spec)),
+			offeredValues,
+			files,
+			fields,
+			// A text of the wrong length goes along, since only the user can shorten it well.
 			(field, value) =>
-				!this.#props.validate(field.schema, withLinks(buildRequest({ value }).value ?? null))
-					.length,
+				this.#props
+					.validate(field.schema, withLinks(buildRequest({ value }).value ?? null))
+					.every(({ length }) => length),
 			(id) => attachments.find((attachment) => attachment.id === id)?.kind,
 		);
+		const placed = new Set(attachmentIds(next.values));
+		const left: LeftOut = {
+			values: Object.fromEntries(
+				Object.entries(offered).filter(([name]) => next.leftOut.includes(name)),
+			),
+			files: files.filter((id) => !placed.has(id)),
+		};
 		const { provider, operation, id } = spec;
-		this.#update({ model: { provider, operation, id }, values: next, continues: undefined });
+		this.#update({
+			model: { provider, operation, id },
+			values: next.values,
+			leftOut: left,
+			written: isWritten(fields, next.values, left),
+			continues: undefined,
+		});
 	}
 
 	/** Reads edited JSON. The form changes only when the text is a request that can be sent. */
@@ -210,7 +288,7 @@ export class Composer {
 			const reserved = findReserved(input, this.#reserved);
 			if (!isObject(input)) error = "The request must be an object in braces.";
 			else if (reserved) error = `Siluet sets ${reserved} itself. Remove it here.`;
-			else this.#update({ values: input });
+			else this.#setValues(input);
 		} catch {
 			error = "This is not complete JSON.";
 		}
@@ -286,7 +364,9 @@ export class Composer {
 	}
 
 	#detachUnused() {
-		const used = new Set([...attachmentIds(this.draft.values), ...attachmentIds(this.#earlier)]);
+		const { values, leftOut = nothingLeft } = this.draft;
+		const others = Object.values(leftOut.values).flatMap(({ value }) => attachmentIds(value));
+		const used = new Set([...attachmentIds(values), ...others, ...leftOut.files]);
 		const unused = this.draft.attachments.filter(({ id }) => !used.has(id));
 		if (!unused.length) return;
 		this.#update({ attachments: this.draft.attachments.filter(({ id }) => used.has(id)) });

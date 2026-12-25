@@ -146,6 +146,12 @@ function paste(event: ClipboardEvent) {
 				{#if composer.fileNotice}
 					<p class={caution} role="status">{composer.fileNotice}</p>
 				{/if}
+				{#if composer.spec && composer.leftOut.length}
+					<p class={note} role="status">
+						Not used with {composer.spec.title}: {composer.leftOut.join(", ")}. Kept for a model
+						that takes {composer.leftOut.length === 1 ? "it" : "them"}.
+					</p>
+				{/if}
 				{#if composer.spec}
 					{@const values = composer.draft.values}
 					<Fields

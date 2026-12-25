@@ -348,6 +348,29 @@ export function shows({ control }: Field, value: unknown): boolean {
 	}
 }
 
+/** Whether a value holds text or a link that the user entered, not only choices. */
+export function hasText({ control }: Field, value: unknown): boolean {
+	if (typeof value === "string")
+		switch (control.kind) {
+			case "text":
+				return value.trim() !== "" && !control.suggestions.includes(value);
+			case "forms":
+				return control.forms.every((form) => !shows(form, value) || hasText(form, value));
+			default:
+				return control.kind !== "choice";
+		}
+	if (Array.isArray(value))
+		return value.some((entry) =>
+			control.kind === "list" ? hasText(control.item, entry) : typeof entry === "string",
+		);
+	if (!isObject(value)) return false;
+	const fields = fieldsIn(control);
+	return Object.entries(value).some(([name, entry]) => {
+		const field = fields.find((field) => field.name === name);
+		return field ? hasText(field, entry) : entry !== undefined;
+	});
+}
+
 /** The readable place of a problem, such as `Shots 2 › Prompt`. Empty for the request itself. */
 export function labelAt(fields: Field[], path: (string | number)[]) {
 	const labels: string[] = [];

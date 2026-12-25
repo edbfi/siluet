@@ -78,6 +78,12 @@ export function attachmentIds(value: Value): string[] {
 	return Object.values(value).flatMap(attachmentIds);
 }
 
+/** Whether a value says nothing beyond which files it holds, if any. */
+export const isOnlyFiles = (value: Value): boolean =>
+	value === undefined ||
+	isAttachmentId(value) ||
+	(typeof value === "object" && value !== null && Object.values(value).every(isOnlyFiles));
+
 /** The request as it will look with links in place of attached files, for checking only. */
 export function withLinks(value: Json): Json {
 	if (isAttachmentId(value)) return "https://files.invalid/attachment";
@@ -147,28 +153,31 @@ export function touched(fields: Field[], values: Values): Values {
 }
 
 /**
- * Fills another model's form. A value is used when the model has the field and accepts it. Files that
- * have no such field go to another slot that takes them.
+ * Fills another model's form. A value is used when the model has the field and accepts it, and
+ * `leftOut` names the others. Files that have no such field go to another slot that takes them.
  */
 export function carry(
 	values: Values,
+	files: string[],
 	fields: Field[],
 	accepts: (field: Field, value: Value) => boolean,
 	kindOf: (address: string) => MediaKind | undefined,
-): Values {
+) {
 	let next = startValues(fields);
+	const leftOut = new Set(Object.keys(values).filter((name) => values[name] !== undefined));
 	for (const field of fields) {
 		const value = values[field.name];
-		if (value !== undefined && shows(field, value) && accepts(field, value))
-			next = withEntry(next, field.name, value);
+		if (value === undefined || !shows(field, value) || !accepts(field, value)) continue;
+		next = withEntry(next, field.name, value);
+		leftOut.delete(field.name);
 	}
 	const placed = new Set(attachmentIds(next));
-	for (const id of attachmentIds(values)) {
+	for (const id of files) {
 		const kind = placed.has(id) ? undefined : kindOf(id);
 		next = (kind && place(fields, next, id, kind)) || next;
 		placed.add(id);
 	}
-	return next;
+	return { values: next, leftOut: [...leftOut] };
 }
 
 /**

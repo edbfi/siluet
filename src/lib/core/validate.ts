@@ -1,7 +1,12 @@
 import { isObject, type Json } from "./json";
 import type { JsonSchema, SchemaType } from "./schema";
 
-export type Issue = { path: (string | number)[]; message: string };
+export type Issue = {
+	path: (string | number)[];
+	message: string;
+	/** Only the length of a text is wrong. */
+	length?: true;
+};
 
 /** Longer patterns are not run, and longer texts are not matched against a pattern. */
 const patternLimit = 300;
@@ -57,9 +62,14 @@ function checkText(schema: JsonSchema, value: string, path: Issue["path"]): Issu
 				schema.minLength === 1
 					? "must not be empty"
 					: `must have at least ${schema.minLength} characters`,
+			length: true,
 		});
 	if (schema.maxLength !== undefined && length > schema.maxLength)
-		issues.push({ path, message: `must have at most ${schema.maxLength} characters` });
+		issues.push({
+			path,
+			message: `must have at most ${schema.maxLength} characters`,
+			length: true,
+		});
 	if (schema.format === "uri" && !URL.canParse(value))
 		issues.push({ path, message: "must be a full address, such as https://example.com/file" });
 	if (

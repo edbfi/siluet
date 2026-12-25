@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import type { ModelSpec } from "#lib/core/model.ts";
+import { validate } from "#lib/core/validate.ts";
 import type { Attachment } from "./attachments.ts";
-import type { Sending, Validator } from "./composer.svelte.ts";
+import type { ComposerProps, Sending, Validator } from "./composer.svelte.ts";
 import { reel, reserved, sketch } from "./models.fixture.ts";
 import "./runes.fixture.ts";
 
@@ -12,23 +14,33 @@ const requires: Validator = (schema, value) =>
 		.filter((name) => !Object.hasOwn(value as object, name))
 		.map((name) => ({ path: [name], message: "is required" }));
 
-function setUp() {
+function setUp({
+	models = [sketch, reel],
+	validate = requires,
+	props,
+}: {
+	models?: ModelSpec[];
+	validate?: Validator;
+	/** Of an earlier page, whose draft goes on here. */
+	props?: ComposerProps;
+} = {}) {
 	const sent: Sending[] = [];
 	const attached: Attachment[] = [];
 	const detached: string[] = [];
-	const composer = new Composer(
+	const bound =
+		props ??
 		boundProps({
-			models: [sketch, reel],
+			models,
 			providers: [{ id: "north", name: "North", reservedFields: reserved, connected: true }],
-			validate: requires,
+			validate,
 			estimate: () => ({ known: false, text: "" }),
 			onsend: (sending) => sent.push(sending),
 			onattach: (attachment) => attached.push(attachment),
 			ondetach: (id) => detached.push(id),
 			onretry: () => {},
-		}),
-	);
-	return { composer, sent, attached, detached };
+		});
+	const composer = new Composer(bound);
+	return { composer, props: bound, sent, attached, detached };
 }
 const picture = (name: string) => new File(["x"], name, { type: "image/png" });
 
@@ -117,6 +129,82 @@ test("a value returns with the model that takes it", () => {
 	expect(composer.request).not.toHaveProperty("quality");
 	composer.chooseModel(sketch);
 	expect(composer.request).toEqual({ prompt: "p", quality: "2" });
+});
+
+const short: ModelSpec = {
+	...sketch,
+	id: "short-1",
+	title: "Short 1",
+	input: {
+		type: "object",
+		required: ["prompt"],
+		properties: {
+			prompt: { type: "string", maxLength: 5 },
+			n: { type: "integer", title: "Count", maximum: 1 },
+			image_urls: { type: "array", items: { type: "string", format: "uri" }, maxItems: 1 },
+		},
+	},
+};
+
+test("a prompt over the next model's limit goes along, with the warning, and is sent", () => {
+	const { composer, sent } = setUp({ models: [sketch, short], validate });
+	composer.chooseModel(sketch);
+	composer.change({ prompt: "A harbor at dawn" });
+	composer.chooseModel(short);
+	expect(composer.warnings).toEqual(["Prompt must have at most 5 characters."]);
+	expect(composer.leftOut).toEqual([]);
+	composer.send();
+	expect(sent[0]?.input).toEqual({ prompt: "A harbor at dawn" });
+});
+
+test("what a model does not take is named, and returns also after another page", () => {
+	const first = setUp({ models: [sketch, short, reel], validate });
+	const { composer, attached, detached } = first;
+	composer.chooseModel(sketch);
+	composer.change({ prompt: "p", n: 3, quality: "2" });
+	composer.addFiles([picture("a.png"), picture("b.png")]);
+	const [a, b] = attached.map(({ id }) => id);
+	composer.chooseModel(short);
+	expect(composer.request).toEqual({ prompt: "p", image_urls: [a] });
+	expect(composer.leftOut).toEqual(["Count", "Quality", "b.png"]);
+	composer.chooseModel(reel);
+
+	const later = setUp({ models: [sketch, short, reel], validate, props: first.props }).composer;
+	later.chooseModel(sketch);
+	expect(later.request).toEqual({ prompt: "p", n: 3, quality: "2", image_urls: [a, b] });
+	expect(later.leftOut).toEqual([]);
+	expect(detached).toEqual([]);
+});
+
+test("an edit replaces what was left out, but no file the user still has", () => {
+	const { composer, attached, detached } = setUp({ models: [sketch, short], validate });
+	composer.chooseModel(sketch);
+	composer.change({ prompt: "p", n: 3 });
+	composer.addFiles([picture("a.png"), picture("b.png")]);
+	const [a, b] = attached.map(({ id }) => id as string);
+	composer.chooseModel(short);
+	const id = composer.attach(picture("c.png"), "image");
+	composer.change({ prompt: "p", n: 1, image_urls: [id] });
+	expect(detached).toEqual([a as string]);
+	expect(composer.leftOut).toEqual(["b.png"]);
+	composer.chooseModel(sketch);
+	expect(composer.request).toEqual({ prompt: "p", n: 1, image_urls: [id, b] });
+});
+
+test("only text that the user wrote marks a draft as written", () => {
+	const { composer } = setUp({ models: [sketch, reel] });
+	composer.chooseModel(reel);
+	composer.change({ ...composer.draft.values, sound: true, canvas: "wide" });
+	expect(composer.draft.written).toBe(false);
+	composer.change({ ...composer.draft.values, shots: [{ prompt: "Waves" }] });
+	expect(composer.draft.written).toBe(true);
+	composer.chooseModel(sketch);
+	expect(composer.leftOut).toContain("Shots");
+	expect(composer.draft.written).toBe(true);
+	composer.change({ size: "16:9" });
+	composer.chooseModel(reel);
+	composer.change({});
+	expect(composer.draft.written).toBe(false);
 });
 
 test("a file without a free slot is not uploaded", () => {
