@@ -2,15 +2,18 @@ import type { Operation } from "../src/lib/core/driver";
 import type { OutputKind } from "../src/lib/core/model";
 
 /** Where a provider describes its models. Everything specific to one provider is data. */
-export type Source = {
+export type SourceFile = {
 	provider: string;
 	/** The only hosts that are read for this provider. */
 	hosts: readonly string[];
-	/** The requests Siluet can send. A documented route that matches none is reported. */
-	operations: Record<string, Operation>;
 	/** File beside the source with a license that must accompany its data. */
 	license?: string;
+	/** Environment variable with a read-only token for its prices. */
+	priceToken?: string;
 } & (JsonCatalogSource | DocPagesSource);
+
+/** A source with the requests its driver can send. A documented route that matches none is reported. */
+export type Source = SourceFile & { operations: Record<string, Operation> };
 
 /** A paged JSON list that already holds a JSON Schema for each model. */
 export type JsonCatalogSource = {

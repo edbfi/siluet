@@ -40,7 +40,11 @@ const operations: Record<string, Operation & { status: string }> = {
 	"video.extend": { route: "POST /v1/videos/{video_id}/extend", output: "video", status: videos },
 	"video.extend-url": { route: "POST /v1/videos/extend", output: "video", status: videos },
 	"video.remix": { route: "POST /v1/videos/{video_id}/remix", output: "video", status: videos },
-	[midjourney]: { route: "POST /v1/midjourney/generations/{action}", status: "/v1/midjourney" },
+	[midjourney]: {
+		route: "POST /v1/midjourney/generations/{action}",
+		output: "image",
+		status: "/v1/midjourney",
+	},
 };
 
 const uploadPaths: Record<string, string> = {

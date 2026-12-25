@@ -3,33 +3,38 @@
  *
  *     bun pipeline/build.ts --out <folder> [--previous <folder>]
  *
- * It needs no key. With a read-only `TOAPIS_PRICING_TOKEN` it also reads full price tables.
+ * It needs no key. A provider whose full price tables need a read-only token names its variable in
+ * `source.ts`. Without the token, those prices stay unknown.
  */
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import type { Evidence } from "../src/lib/core/model";
 import { modelKey } from "../src/lib/core/model";
-import poyoCorrections from "../src/lib/providers/poyo/corrections.json";
-import { source as poyo } from "../src/lib/providers/poyo/source";
-import toapisCorrections from "../src/lib/providers/toapis/corrections.json";
-import { source as toapis } from "../src/lib/providers/toapis/source";
+import { drivers } from "../src/lib/providers";
 import { check } from "./check";
 import { compare } from "./compare";
 import { politeGet } from "./get";
 import { read } from "./read";
-import type { Corrections, Get, Source } from "./source";
+import type { Corrections, Get, Source, SourceFile } from "./source";
 import { type Built, readPrevious, writeCatalog } from "./write";
 
 type Entry = { source: Source; corrections: Corrections; token?: string };
 
-const providers: Entry[] = [
-	{ source: poyo, corrections: poyoCorrections as unknown as Corrections },
-	{
-		source: toapis,
-		corrections: toapisCorrections as Corrections,
-		token: process.env.TOAPIS_PRICING_TOKEN,
-	},
-];
+/** Every provider in the app's list, with the source and corrections from its folder. */
+export function loadProviders(): Promise<Entry[]> {
+	return Promise.all(
+		drivers.map(async ({ id, operations }) => {
+			const folder = `../src/lib/providers/${id}`;
+			const { source }: { source: SourceFile } = await import(`${folder}/source`);
+			const corrections = new URL(`${folder}/corrections.json`, import.meta.url);
+			return {
+				source: { ...source, operations },
+				corrections: JSON.parse(await readFile(corrections, "utf8")),
+				token: source.priceToken && process.env[source.priceToken],
+			};
+		}),
+	);
+}
 
 export async function buildProvider(
 	{ source, corrections, token }: Entry,
@@ -93,7 +98,7 @@ if (import.meta.main) {
 	const now = new Date().toISOString();
 	// Different hosts, so reading them together stays polite.
 	const built = await Promise.all(
-		providers.map((entry) => buildProvider(entry, values.previous, now)),
+		(await loadProviders()).map((entry) => buildProvider(entry, values.previous, now)),
 	);
 	await writeCatalog(values.out, built, now);
 	for (const result of built) console.log(JSON.stringify(summarize(result), null, 2));

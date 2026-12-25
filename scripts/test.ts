@@ -19,7 +19,13 @@ import { constants, tmpdir, totalmem } from "node:os";
 import { join, relative } from "node:path";
 import type { Subprocess } from "bun";
 
-export const roots = ["./src", "./scripts", "./design/workspace/tests", "./tests/fixtures"];
+export const roots = [
+	"./src",
+	"./pipeline",
+	"./scripts",
+	"./design/workspace/tests",
+	"./tests/fixtures",
+];
 export const ignore = "**/*.qualification.test.ts";
 const MiB = 1024 * 1024;
 const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;

@@ -1,11 +1,12 @@
+import type { SourceFile } from "../../../../pipeline/source";
+
 /** Where CI reads Poyo.ai's models. The app does not use this file. */
-export const source = {
+export const source: SourceFile = {
 	provider: "poyo",
 	hosts: ["api.poyo.ai"],
 	format: "json-catalog",
 	url: "https://api.poyo.ai/v1/catalog/models",
 	operation: "generate",
-	operations: { generate: { route: "POST /api/generate/submit" } },
 	categories: {
 		image: "image",
 		image_tools: "image",
@@ -18,4 +19,4 @@ export const source = {
 		video2video: "video",
 	},
 	license: "LICENSE.poyo",
-} as const;
+};

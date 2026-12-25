@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject } from "../src/lib/core/json";
-import { buildProvider, summarize } from "./build";
+import { drivers } from "../src/lib/providers";
+import { buildProvider, loadProviders, summarize } from "./build";
 import type { Corrections, Source } from "./source";
 import { writeCatalog } from "./write";
 
@@ -171,4 +172,11 @@ test("refuses a last catalog that was altered", async () => {
 	await writeCatalog(altered, [await build([row("a")])], now);
 	await writeFile(join(altered, "demo/models.json"), "{}");
 	expect(build([row("a")], altered)).rejects.toThrow("does not match its index");
+});
+
+test("every provider in the app's list has a source for the catalog", async () => {
+	const loaded = await loadProviders();
+	expect(loaded.map(({ source }) => [source.provider, source.operations])).toEqual(
+		drivers.map(({ id, operations }) => [id, operations]),
+	);
 });
