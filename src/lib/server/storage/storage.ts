@@ -1,202 +1,163 @@
+import { Database } from "bun:sqlite";
 import { constants } from "node:fs";
-import { chmod, lstat, open, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { requireSupportedPlatform } from "../platform";
-import { initializeSchema } from "./installation-schema";
+import { DirectoryError, preparePrivateDirectory } from "./private-directory";
+import { schema, schemaId } from "./schema";
+import { createKey, createSecrets, readKey, type Secrets } from "./secrets";
 
-import { DirectoryPolicyError, preparePrivateDirectory } from "./private-directory";
-import {
-	acquireRecoveryLock,
-	initializationInProgress,
-	installationInUse as inUse,
-	lockFilename,
-} from "./recovery-lock";
-import { verifyInstallationSchema, verifyRecoverySchema } from "./recovery-schema";
-import { submitHolds } from "./submit-holds";
+export const markerFile = "installation.id";
+export const databaseFile = "studio.db";
+export const keyFile = "studio.key";
+export const lockFile = "studio.lock";
 
-const storageError = () =>
-	new Error(
-		"Studio storage could not be verified. Check the installation directory. If initialization was interrupted, restore the installation backup or choose a new empty directory for a fresh setup.",
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const markerText = (id: string) => `siluet ${schemaId} ${id}\n`;
+
+const unrecognized = (directory: string) =>
+	new DirectoryError(
+		`Siluet does not recognize the files in ${directory}. Set SILUET_DATA_DIR to an empty directory.`,
 	);
+const inUse = () => new DirectoryError("Siluet is already running with this data directory.");
 
-const oldSchemaMessage =
-	"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.";
-const markerModeMessage =
-	"The installation marker must be private. In the data directory, run chmod 600 installation.id, then try again.";
-/** The canonical schema's marker version (D3). */
-export const markerVersion = "v16";
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const inspect = (path: string) =>
-	lstat(path).catch((error: NodeJS.ErrnoException) => {
-		if (error.code !== "ENOENT") throw error;
-		return null;
-	});
-
-async function markerText(path: string) {
-	const info = await inspect(path);
-	if (!info) return null;
-	if (
-		!info.isFile() ||
-		info.uid !== process.getuid?.() ||
-		info.nlink !== 1 ||
-		(info.size !== 36 && info.size !== 39 && info.size !== 40)
-	)
-		throw storageError();
-	if (info.mode & 0o077) throw new DirectoryPolicyError(markerModeMessage);
+/**
+ * The installation ID in the directory's marker, or null for an empty directory. Anything else is
+ * refused. This only reads, and runs before Siluet touches any other file there.
+ */
+async function readMarker(directory: string) {
+	const names = await readdir(directory);
+	if (!names.length) return null;
+	if (!names.includes(markerFile)) throw unrecognized(directory);
 	const file = await open(
-		path,
-		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | (constants.O_NOATIME ?? 0),
-	);
+		join(directory, markerFile),
+		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+	).catch(() => {
+		throw unrecognized(directory);
+	});
 	try {
-		const stat = await file.stat();
-		if (!stat.isFile() || stat.dev !== info.dev || stat.ino !== info.ino || stat.size !== info.size)
-			throw storageError();
-		const bytes = Buffer.alloc(40);
+		const bytes = Buffer.alloc(128);
 		const { bytesRead } = await file.read(bytes);
-		if (bytesRead !== info.size) throw storageError();
-		return bytes.toString("utf8", 0, bytesRead);
+		const text = bytes.toString("utf8", 0, bytesRead);
+		const id = text.trimEnd().split(" ")[2] ?? "";
+		if (!uuid.test(id) || text !== markerText(id)) throw unrecognized(directory);
+		return id;
+	} catch {
+		throw unrecognized(directory);
 	} finally {
 		await file.close();
 	}
 }
 
-async function inspectLayout(directory: string, recovery: boolean) {
-	const marker = await markerText(join(directory, "installation.id"));
-	const file = await inspect(join(directory, "studio.db"));
-	const database = file?.isFile() && file.size > 0;
-	if (marker !== null) {
-		const id = marker.slice(markerVersion.length + 1);
-		if (
-			database &&
-			markerVersion.startsWith("v") &&
-			(uuid.test(marker) ||
-				(/^v(?:[1-9]|1[0-5])\n/.test(marker) && uuid.test(marker.slice(marker.indexOf("\n") + 1))))
-		)
-			throw new DirectoryPolicyError(oldSchemaMessage);
-		if (!marker.startsWith(`${markerVersion}\n`) || !uuid.test(id)) throw storageError();
-		if (database) return id;
-	} else if (
-		!recovery &&
-		!file &&
-		(await readdir(directory)).every(
-			(name) => name === lockFilename || name === `${lockFilename}-journal`,
-		)
-	) {
-		return null;
-	}
-	if (!recovery && (await initializationInProgress(directory))) throw inUse();
-	throw storageError();
-}
-
-/** Publish the complete marker while the initializer still holds the exclusive lock. */
-async function publishMarker(marker: string, id: string) {
-	const temporary = `${marker}.${id}.tmp`;
+/** Held until the process closes it or exits, so only one process uses the directory. */
+function acquireLock(directory: string) {
+	const lock = new Database(join(directory, lockFile), { create: true });
 	try {
-		await writeFile(temporary, `${markerVersion}\n${id}`, { flag: "wx", mode: 0o600, flush: true });
-		if (await inspect(marker)) throw storageError();
-		await rename(temporary, marker);
-	} finally {
-		await rm(temporary, { force: true }).catch(() => {});
+		lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
+		return lock;
+	} catch {
+		lock.close();
+		throw inUse();
 	}
 }
 
-export async function openInstallation(
-	directory: string,
-	mode: "startup" | "recovery" = "startup",
-) {
-	const recovery = mode === "recovery";
-	let lock: Awaited<ReturnType<typeof acquireRecoveryLock>> | undefined;
-	let client: Awaited<ReturnType<typeof connect>> | undefined;
+const exists = (path: string) =>
+	lstat(path).then(
+		() => true,
+		() => false,
+	);
+
+/** Open the data directory. Recovery needs one that an owner has already set up. */
+export async function openStorage(path: string, mode: "studio" | "recovery" = "studio") {
 	requireSupportedPlatform();
+	const recovery = mode === "recovery";
+	const directory = await preparePrivateDirectory(path, { create: !recovery });
+	const marked = await readMarker(directory);
+	if (!marked && recovery)
+		throw new DirectoryError(`There is no Siluet studio in ${directory}. Check SILUET_DATA_DIR.`);
+	const id = marked ?? crypto.randomUUID();
+	if (!marked)
+		await writeFile(join(directory, markerFile), markerText(id), {
+			flag: "wx",
+			mode: 0o600,
+			flush: true,
+		});
+
+	const lock = acquireLock(directory);
+	let client: Awaited<ReturnType<typeof connect>> | undefined;
 	try {
-		directory = await preparePrivateDirectory(directory, recovery);
-		const marker = join(directory, "installation.id");
-		const database = join(directory, "studio.db");
-		// Check the marker before opening either database, then recheck under the lock.
-		const inspected = await inspectLayout(directory, recovery);
-		const fresh = inspected === null;
-		lock = await acquireRecoveryLock(directory, recovery, fresh);
-		if ((await inspectLayout(directory, recovery)) !== inspected) throw inUse();
-		const id = inspected ?? crypto.randomUUID();
-		// The embedded Turso driver waits for a competing writer for at most 500 ms.
-		client = await connect(database, { fileMustExist: !fresh, timeout: 500 });
+		const keyPath = join(directory, keyFile);
+		const database = join(directory, databaseFile);
+		let key = await readKey(keyPath);
+		// The key is written last, so a directory without one never finished being set up.
+		const lost = () =>
+			new DirectoryError(`${database} is missing. Restore the whole directory from a backup.`);
+		if (key && !(await exists(database))) throw lost();
+		client = await connect(database, { timeout: 500 });
 		const db = drizzle({ client });
-		if (fresh) {
-			await initializeSchema(db, id);
-			await publishMarker(marker, id);
-			// Admit other readers of the recovery sentinel only after initialization.
-			lock.exec("COMMIT; BEGIN");
-			lock.query("SELECT version FROM recovery_lock").get();
-		} else if (recovery) await verifyRecoverySchema(db);
-		else await verifyInstallationSchema(db);
-		async function hasOwner() {
-			const row = await db.get<{ installation_id: string; claimed: number; owners: number }>(
-				sql`SELECT installation_id, claimed, (SELECT count(*) FROM owner) AS owners FROM installation WHERE singleton=1`,
+		const ready = await db.get(
+			sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='installation'`,
+		);
+		if (!ready && key) throw lost();
+		if (!ready)
+			await db.transaction(async (tx) => {
+				for (const statement of schema) await tx.run(sql.raw(statement));
+				await tx.run(sql`INSERT INTO installation VALUES (1, ${id})`);
+			});
+		const row = await db.get<{ id: string; owned: number }>(
+			sql`SELECT id, EXISTS (SELECT 1 FROM owner) AS owned FROM installation`,
+		);
+		if (row?.id !== id) throw unrecognized(directory);
+		if (!row.owned && recovery)
+			throw new DirectoryError(
+				"This studio has no owner yet. Start Siluet and open its setup URL.",
 			);
-			if (
-				!row ||
-				row.installation_id !== id ||
-				(row.claimed !== 0 && row.claimed !== 1) ||
-				row.owners !== row.claimed
-			)
-				throw storageError();
-			return row.claimed === 1;
-		}
-		if (!(await hasOwner()) && recovery) throw storageError();
-		// Older versions created the database under the shell's umask. The entry points now
-		// set 0077; tighten files that already exist.
-		for (const name of ["studio.db", "studio.db-wal", "studio.db-shm"]) {
-			const file = await lstat(join(directory, name)).catch(() => null);
-			if (file?.isFile() && file.mode & 0o077) await chmod(join(directory, name), 0o600);
-		}
-		const opened = client;
-		// Keep work on this connection outside any other caller's open transaction.
-		let tail = Promise.resolve();
+		if (!key && !row.owned) key = await createKey(directory, keyPath);
+		if (!key && !recovery)
+			throw new DirectoryError(
+				`${keyPath} is missing. Restore it from your backup, or run bun run owner:recover to replace it and the secrets it protects.`,
+			);
+
+		// One connection, so work that arrives during a transaction waits for it to end.
+		let tail: Promise<unknown> = Promise.resolve();
 		function use<T>(work: (connection: typeof db) => Promise<T>) {
 			const result = tail.then(() => work(db));
-			tail = result.then(
-				() => {},
-				() => {},
-			);
+			tail = result.catch(() => {});
 			return result;
 		}
-		const holds = submitHolds(id, use, !recovery);
+		const opened = client;
+		let closing: Promise<void> | undefined;
 		return {
-			recordSubmitCooldown: holds.record,
 			id,
 			directory,
-			mode,
+			/** Null only in recovery, when the key file is missing. */
+			secrets: key && createSecrets(key, id),
 			use,
-			hasOwner: () => use(hasOwner),
-			async close() {
-				await holds.close();
-				await use(async () => {
+			transaction: <T>(
+				work: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
+			) => use((connection) => connection.transaction(work, { behavior: "immediate" })),
+			async replaceKey() {
+				return createSecrets(await createKey(directory, keyPath), id);
+			},
+			close() {
+				closing ??= use(async () => {
 					await opened.close();
-					lock?.close();
+					lock.close();
 				});
+				return closing;
 			},
 		};
 	} catch (error) {
 		await client?.close().catch(() => {});
-		lock?.close();
-		// Turso holds an exclusive process lock on studio.db while a runtime has it open.
-		// https://github.com/tursodatabase/turso/blob/v0.8.3/core/io/unix.rs
-		if (
-			error instanceof Error &&
-			/Locking error: Failed locking file|locked by another process/i.test(error.message)
-		)
-			throw inUse();
-		if (error instanceof DirectoryPolicyError) throw error;
-		throw storageError();
+		lock.close();
+		throw error;
 	}
 }
-export type Installation = Awaited<ReturnType<typeof openInstallation>> & {
-	/** Committed owner changes report the session digests they removed. */
-	retireSessions?: (digests: ReadonlySet<string>) => void;
-};
-export type StudioDatabase = Parameters<Parameters<Installation["use"]>[0]>[0];
-export type InstallationTransaction = Parameters<Parameters<StudioDatabase["transaction"]>[0]>[0];
-export type OwnerTransaction = InstallationTransaction;
+
+type Opened = Awaited<ReturnType<typeof openStorage>>;
+export type Storage = Opened & { secrets: Secrets };
+export type Connection = Parameters<Parameters<Opened["use"]>[0]>[0];
+export type Transaction = Parameters<Parameters<Opened["transaction"]>[0]>[0];

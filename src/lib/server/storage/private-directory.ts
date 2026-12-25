@@ -5,12 +5,13 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { requireSupportedPlatform } from "../platform";
 import { isUserPrivateGroup, type ReadLocalAccounts, readLocalAccounts } from "./private-group";
 
-export class DirectoryPolicyError extends Error {}
+/** Says in plain words why a data directory cannot be used. Its message is safe to print. */
+export class DirectoryError extends Error {}
 
 function requireOutsideCheckout(checkout: string, directory: string) {
 	const fromStudio = relative(checkout, directory);
 	if (!isAbsolute(fromStudio) && fromStudio !== ".." && !fromStudio.startsWith(`..${sep}`))
-		throw new DirectoryPolicyError("Choose a data directory outside the studio files.");
+		throw new DirectoryError("Choose a data directory outside the studio files.");
 }
 
 const missing = (error: unknown) =>
@@ -28,7 +29,7 @@ const shellQuote = (path: string) =>
 
 // Shown in the terminal that starts the studio or runs recovery.
 const replaceable = (folder: string, owned: boolean) =>
-	new DirectoryPolicyError(
+	new DirectoryError(
 		owned
 			? `Another user could replace the data directory through ${folder}. Run chmod g-w,o-w ${shellQuote(folder)}, or choose another data directory.`
 			: `Another user could replace the data directory through ${folder}, which belongs to another user. Choose another data directory.`,
@@ -59,7 +60,7 @@ export async function requireStableFolder(
 	readAccounts: ReadLocalAccounts,
 ) {
 	if (!info.isDirectory())
-		throw new DirectoryPolicyError(
+		throw new DirectoryError(
 			`The data directory cannot pass through ${folder}, which is not a folder. Choose another data directory.`,
 		);
 	const owned = info.uid === process.getuid?.();
@@ -93,7 +94,7 @@ export async function resolveStablePath(path: string, readAccounts: ReadLocalAcc
 			const folder = await lstatIfPresent(resolved);
 			if (folder) await requireStableFolder(resolved, folder, readAccounts);
 			else if (name === "..")
-				throw new DirectoryPolicyError(
+				throw new DirectoryError(
 					`The data directory cannot pass through ${resolved}, which does not exist. Choose another data directory.`,
 				);
 			stable.add(resolved);
@@ -106,7 +107,7 @@ export async function resolveStablePath(path: string, readAccounts: ReadLocalAcc
 		const info = await lstatIfPresent(entry);
 		if (info?.isSymbolicLink()) {
 			if (++links > maxLinks)
-				throw new DirectoryPolicyError(
+				throw new DirectoryError(
 					`The data directory cannot pass through ${entry}, which leads through too many links. Choose another data directory.`,
 				);
 			if (info.uid !== 0 && info.uid !== process.getuid?.()) throw replaceable(entry, false);
@@ -137,20 +138,24 @@ async function createPrivatePath(path: string, readAccounts: ReadLocalAccounts) 
  */
 export async function preparePrivateDirectory(
 	directory: string,
-	existing = false,
-	readAccounts: ReadLocalAccounts = readLocalAccounts,
+	{
+		create = true,
+		readAccounts = readLocalAccounts,
+	}: { create?: boolean; readAccounts?: ReadLocalAccounts } = {},
 ) {
 	requireSupportedPlatform();
-	if (!isAbsolute(directory))
-		throw new DirectoryPolicyError("An absolute data directory is required.");
+	if (!isAbsolute(directory)) throw new DirectoryError("An absolute data directory is required.");
 	const checkout = dirname(createRequire(import.meta.url).resolve("#studio-manifest"));
 	requireOutsideCheckout(checkout, directory);
 	const canonical = await resolveStablePath(directory, readAccounts);
 	requireOutsideCheckout(await realpath(checkout), canonical);
-	if (!existing) await createPrivatePath(canonical, readAccounts);
-	const info = await lstat(canonical);
-	if (!info.isDirectory()) throw new DirectoryPolicyError("Expected a private directory.");
+	if (create) await createPrivatePath(canonical, readAccounts);
+	const info = await lstatIfPresent(canonical);
+	if (!info?.isDirectory())
+		throw new DirectoryError(`There is no data directory at ${canonical}. Check SILUET_DATA_DIR.`);
 	if (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)
-		throw new DirectoryPolicyError("The data directory must be private.");
+		throw new DirectoryError(
+			`The data directory must be private. Run chmod 700 ${shellQuote(canonical)}, or choose another one.`,
+		);
 	return canonical;
 }

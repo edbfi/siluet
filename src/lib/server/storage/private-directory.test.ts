@@ -4,7 +4,6 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { UnsupportedPlatformError } from "../platform";
-import { openInstallation } from "./installation";
 import {
 	preparePrivateDirectory,
 	requireStableFolder,
@@ -40,14 +39,15 @@ test("startup and recovery refuse a data directory below a folder others can wri
 		for (const mode of [0o707, 0o777]) {
 			await chmod(shared, mode);
 			await expect(preparePrivateDirectory(directory)).rejects.toThrow(replaceable);
-			await expect(preparePrivateDirectory(directory, true)).rejects.toThrow(replaceable);
-			await expect(openInstallation(directory, "recovery")).rejects.toThrow(replaceable);
+			await expect(preparePrivateDirectory(directory, { create: false })).rejects.toThrow(
+				replaceable,
+			);
 		}
 		// A sticky folder, like /tmp, keeps each entry its creator's.
 		await chmod(shared, 0o1777);
 		await preparePrivateDirectory(directory);
 		await chmod(shared, 0o755);
-		await preparePrivateDirectory(directory, true);
+		await preparePrivateDirectory(directory, { create: false });
 	} finally {
 		await chmod(shared, 0o700).catch(() => {});
 		await rm(parent, { recursive: true, force: true });
@@ -62,7 +62,9 @@ test("a data directory below a folder another user owns is refused", async () =>
 		await preparePrivateDirectory(directory);
 		// Seen as another user, the temporary folders belong to someone else; / and /tmp to root.
 		process.getuid = () => (real?.() ?? 0) + 1;
-		await expect(preparePrivateDirectory(directory, true)).rejects.toThrow(replaceable);
+		await expect(preparePrivateDirectory(directory, { create: false })).rejects.toThrow(
+			replaceable,
+		);
 	} finally {
 		process.getuid = real;
 		await rm(parent, { recursive: true, force: true });
@@ -97,7 +99,7 @@ test("a folder only this user's private group can write is stable", async () => 
 	try {
 		await mkdir(shared, { mode: 0o700 });
 		await chmod(shared, 0o775);
-		await preparePrivateDirectory(directory, false, privateGroup);
+		await preparePrivateDirectory(directory, { readAccounts: privateGroup });
 		for (const readAccounts of [
 			accounts(`${name}:x:${gid}:${name},guest\n`),
 			accounts(`staff:x:${gid}:\n`),
@@ -110,20 +112,20 @@ test("a folder only this user's private group can write is stable", async () => 
 				throw new Error("EACCES");
 			},
 		])
-			await expect(preparePrivateDirectory(directory, true, readAccounts)).rejects.toThrow(
-				replaceable,
-			);
+			await expect(
+				preparePrivateDirectory(directory, { create: false, readAccounts }),
+			).rejects.toThrow(replaceable);
 		await chmod(shared, 0o777);
-		await expect(preparePrivateDirectory(directory, true, privateGroup)).rejects.toThrow(
-			replaceable,
-		);
+		await expect(
+			preparePrivateDirectory(directory, { create: false, readAccounts: privateGroup }),
+		).rejects.toThrow(replaceable);
 		await chmod(shared, 0o775);
 		const realGid = process.getgid;
 		try {
 			process.getgid = () => gid + 1;
-			await expect(preparePrivateDirectory(directory, true, privateGroup)).rejects.toThrow(
-				replaceable,
-			);
+			await expect(
+				preparePrivateDirectory(directory, { create: false, readAccounts: privateGroup }),
+			).rejects.toThrow(replaceable);
 		} finally {
 			process.getgid = realGid;
 		}
@@ -168,13 +170,15 @@ test("a link in the configured path is checked where it sits, then the canonical
 		await symlink(target, join(open, "link"));
 		const canonical = join(await realpath(target), "siluet");
 		expect(await preparePrivateDirectory(join(open, "link", "siluet"))).toBe(canonical);
-		expect(await preparePrivateDirectory(join(open, "link", "siluet"), true)).toBe(canonical);
+		expect(await preparePrivateDirectory(join(open, "link", "siluet"), { create: false })).toBe(
+			canonical,
+		);
 		// Another user could repoint the link, whatever its target.
 		await chmod(open, 0o777);
-		for (const existing of [false, true])
-			await expect(preparePrivateDirectory(join(open, "link", "siluet"), existing)).rejects.toThrow(
-				replaceable,
-			);
+		for (const create of [false, true])
+			await expect(
+				preparePrivateDirectory(join(open, "link", "siluet"), { create }),
+			).rejects.toThrow(replaceable);
 	} finally {
 		await chmod(open, 0o700).catch(() => {});
 		await rm(parent, { recursive: true, force: true });
@@ -194,8 +198,8 @@ test("every link on the way is checked, including a link a link leads to", async
 		expect(await preparePrivateDirectory(directory)).toBe(join(await realpath(target), "siluet"));
 		// Another user could repoint link2, which the configured path never names.
 		await chmod(open, 0o777);
-		for (const existing of [false, true])
-			await expect(preparePrivateDirectory(directory, existing)).rejects.toThrow(replaceable);
+		for (const create of [false, true])
+			await expect(preparePrivateDirectory(directory, { create })).rejects.toThrow(replaceable);
 	} finally {
 		await chmod(open, 0o700).catch(() => {});
 		await rm(parent, { recursive: true, force: true });
@@ -210,13 +214,13 @@ test("a configured link with a trailing slash is checked as a link", async () =>
 		await mkdir(open, { mode: 0o700 });
 		await mkdir(target, { recursive: true, mode: 0o700 });
 		await symlink(target, join(open, "link"));
-		expect(await preparePrivateDirectory(`${join(open, "link")}//`, true)).toBe(
+		expect(await preparePrivateDirectory(`${join(open, "link")}//`, { create: false })).toBe(
 			await realpath(target),
 		);
 		await chmod(open, 0o777);
-		await expect(preparePrivateDirectory(`${join(open, "link")}/`, true)).rejects.toThrow(
-			replaceable,
-		);
+		await expect(
+			preparePrivateDirectory(`${join(open, "link")}/`, { create: false }),
+		).rejects.toThrow(replaceable);
 	} finally {
 		await chmod(open, 0o700).catch(() => {});
 		await rm(parent, { recursive: true, force: true });
@@ -232,9 +236,9 @@ test("relative and system links resolve to the path the kernel opens", async () 
 		await symlink("../var/.", join(parent, "private", "up"));
 		const real = await realpath(join(parent, "private", "var"));
 		expect(await preparePrivateDirectory(join(parent, "var", "siluet"))).toBe(join(real, "siluet"));
-		expect(await preparePrivateDirectory(join(parent, "private", "up", "siluet"), true)).toBe(
-			join(real, "siluet"),
-		);
+		expect(
+			await preparePrivateDirectory(join(parent, "private", "up", "siluet"), { create: false }),
+		).toBe(join(real, "siluet"));
 		// Root's own links, such as /tmp on macOS or /bin/sh on Debian, are trusted.
 		for (const path of ["/", "/tmp", "/bin/sh", tmpdir()])
 			expect(await resolveStablePath(path, readLocalAccounts)).toBe(await realpath(path));
@@ -250,8 +254,8 @@ test("a link loop is refused", async () => {
 		await symlink("a", join(parent, "b"));
 		await symlink("self", join(parent, "self"));
 		for (const directory of [join(parent, "a", "siluet"), join(parent, "self")])
-			for (const existing of [false, true])
-				await expect(preparePrivateDirectory(directory, existing)).rejects.toThrow(
+			for (const create of [false, true])
+				await expect(preparePrivateDirectory(directory, { create })).rejects.toThrow(
 					"too many links",
 				);
 	} finally {
@@ -294,9 +298,9 @@ test("the refusal names the folder and how to close it", async () => {
 		const realUid = process.getuid;
 		try {
 			process.getuid = () => (realUid?.() ?? 0) + 1;
-			const foreign = await preparePrivateDirectory(join(shared, "siluet"), true).catch(
-				(e: unknown) => e,
-			);
+			const foreign = await preparePrivateDirectory(join(shared, "siluet"), {
+				create: false,
+			}).catch((e: unknown) => e);
 			expect((foreign as Error).message).toContain("belongs to another user");
 			expect((foreign as Error).message).not.toContain("chmod");
 		} finally {
