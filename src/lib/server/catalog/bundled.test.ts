@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
+import { arrange, type Field, readForm } from "../../composer/fields";
 import type { ModelSpec } from "../../core/model";
 import { validate } from "../../core/validate";
 import { drivers } from "../../providers";
@@ -14,13 +15,25 @@ beforeAll(async () => {
 	models = (await readFiles(index, readFrom(bundled))).models;
 });
 
-test("the bundled catalog has models of every provider, and the app can send them all", async () => {
+test("the bundled catalog has models of every provider, and the app keeps them all", async () => {
 	const fetch = () => Promise.reject(new Error("No network"));
 	const catalog = await openCatalog({ drivers, folder: join(root, "none"), bundled, fetch });
 	expect(catalog.models).toEqual(models);
 	expect(new Set(models.map(({ provider }) => provider))).toEqual(
 		new Set(drivers.map(({ id }) => id)),
 	);
+});
+
+test("a form can be made for every model of the bundled catalog", () => {
+	const names = (fields: Field[]) => fields.map(({ name }) => name).sort();
+	for (const { provider, id, input, referenceField } of models) {
+		const { reservedFields = [] } = drivers.find((driver) => driver.id === provider) ?? {};
+		const reserved = [...reservedFields, ...(referenceField ? [referenceField] : [])];
+		const { common, more } = arrange(readForm(input, reserved));
+		const expected = Object.keys(input.properties ?? {}).filter((name) => !reserved.includes(name));
+		expect(common.length, id).toBeGreaterThan(0);
+		expect(names([...common, ...more]), id).toEqual(expect.arrayContaining(expected.sort()));
+	}
 });
 
 test("every example in the bundled catalog fits its model", () => {
