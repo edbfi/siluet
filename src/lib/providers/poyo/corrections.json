@@ -34,29 +34,29 @@
 	"prices": [
 		{
 			"models": {
-				"wan2.5-text-to-video": "b09b2bb77586a140"
+				"wan2.5-text-to-video": "d3801c3c69dfeacb"
 			},
 			"note": "aspect_ratio holds the sizes that the table lists. The audio setting has no stated price.",
 			"formula": "present(audio) ? unknown : price_table[aspect_ratio][duration]"
 		},
 		{
 			"models": {
-				"flux-3-klein": "9d65e4f8154d69bf",
-				"flux-3-klein-edit": "9d65e4f8154d69bf"
+				"flux-3-klein": "c16358adcf9aeadc",
+				"flux-3-klein-edit": "c16358adcf9aeadc"
 			},
 			"note": "A custom size needs the matching resolution tier, so the tier always sets the price."
 		},
 		{
 			"models": {
-				"gpt-image-2.5-fixed": "a49c0ee49b7e1018",
-				"gpt-image-2.6-fixed": "78753c91a46ac2d4"
+				"gpt-image-2.5-fixed": "c4288276da7edb45",
+				"gpt-image-2.6-fixed": "dfa68c50c85664eb"
 			},
 			"note": "Only the resolution sets the price."
 		},
 		{
 			"models": {
-				"gpt-image-2.5-flare": "f837085164571532",
-				"gpt-image-2.5-sunburst": "f837085164571532"
+				"gpt-image-2.5-flare": "efa494f954f0a4ee",
+				"gpt-image-2.5-sunburst": "efa494f954f0a4ee"
 			},
 			"note": "The auto size is billed at 1K. A custom size is billed by its pixels, which gives no price here. Usage can only lower the charge.",
 			"terms": {
@@ -70,8 +70,8 @@
 		},
 		{
 			"models": {
-				"gpt-image-2.6-flare": "0a8d05d29bdc2f79",
-				"gpt-image-2.6-sunburst": "0a8d05d29bdc2f79"
+				"gpt-image-2.6-flare": "91c16e634a8c4ba5",
+				"gpt-image-2.6-sunburst": "91c16e634a8c4ba5"
 			},
 			"note": "Auto is billed at 1K and a GIF at 2K. A custom size gives no price here. Usage can only lower the charge.",
 			"terms": {
@@ -85,8 +85,7 @@
 		},
 		{
 			"models": {
-				"grok-imagine-image-2.0": "c599c5662f6e1307",
-				"grok-imagine-image-quality": "d1f1d23726710fb7"
+				"grok-imagine-image-2.0": "1d7265b5a02fee56"
 			},
 			"note": "image_urls is the only field for reference images.",
 			"terms": {
@@ -95,7 +94,14 @@
 		},
 		{
 			"models": {
-				"ideogram-v4.6": "2584063237dc5846"
+				"grok-imagine-image-quality": "96ab772ce2545b10"
+			},
+			"note": "The formula writes the listed rate for reference images as 2.",
+			"formula": "n * resolution_credits[resolution] + len(image_urls) * input_image_credits"
+		},
+		{
+			"models": {
+				"ideogram-v4.6": "854d3ff675e21210"
 			},
 			"note": "Every preset is 2K. A custom size depends on its pixels. Images that are not delivered are refunded.",
 			"terms": {
@@ -108,7 +114,7 @@
 		},
 		{
 			"models": {
-				"ideogram-v4.6-edit": "40c4a46664e0e331"
+				"ideogram-v4.6-edit": "5d4b423f8d34964c"
 			},
 			"note": "With auto, only very_low is sure to be 2K. Images that are not delivered are refunded.",
 			"terms": {
@@ -121,21 +127,21 @@
 		},
 		{
 			"models": {
-				"ideogram-vector-1.0/image-to-vector": "76b2589e184b7dd7"
+				"ideogram-vector-1.0/image-to-vector": "88e6cc67a68a7cd9"
 			},
 			"note": "One fixed charge.",
 			"formula": "edit_credits"
 		},
 		{
 			"models": {
-				"ideogram-vector-1.0/text-to-vector": "b05af208503d24fc"
+				"ideogram-vector-1.0/text-to-vector": "e195c4eb419bd972"
 			},
 			"note": "High quality has its own rate with reference images.",
 			"formula": "n * (quality == 'high' ? (present(image_urls) ? high_reference_credits : quality_credits['high']) : quality_credits[quality])"
 		},
 		{
 			"models": {
-				"kling-4.0-image": "7e349be40a124467"
+				"kling-4.0-image": "e6a4bb0a7711eaaf"
 			},
 			"note": "A series defaults to four images.",
 			"terms": {
@@ -144,7 +150,7 @@
 		},
 		{
 			"models": {
-				"kling-4.0-long-image": "b5359c05d3512590"
+				"kling-4.0-long-image": "27c5cc6660c44298"
 			},
 			"note": "An ecommerce page is priced by its length.",
 			"terms": {
@@ -154,22 +160,22 @@
 		},
 		{
 			"models": {
-				"kling-o1-image-edit": "7d89c6067a6dff2e",
-				"kling-o3-image": "7d89c6067a6dff2e",
-				"kling-o3-image-edit": "7d89c6067a6dff2e"
+				"kling-o1-image-edit": "3ea343d257c322f7",
+				"kling-o3-image": "8b416aa6205db04c",
+				"kling-o3-image-edit": "8b416aa6205db04c"
 			},
 			"note": "The option n says that billing also depends on it.",
 			"formula": "n * resolution_credits[resolution]"
 		},
 		{
 			"models": {
-				"midjourney": "c619f8a251212f90"
+				"midjourney": "ba009c6f965bd5d5"
 			},
 			"note": "Only the speed sets the price."
 		},
 		{
 			"models": {
-				"minimax-h3-image": "f86caf27515eba15"
+				"minimax-h3-image": "8cf7b317ddf22329"
 			},
 			"note": "A custom size is billed by its pixels, which gives no price here.",
 			"terms": {
@@ -182,8 +188,8 @@
 		},
 		{
 			"models": {
-				"qwen-image-3": "a0ad180481e005c2",
-				"qwen-image-3-pro": "a0ad180481e005c2"
+				"qwen-image-3": "e81211fad7cde206",
+				"qwen-image-3-pro": "e81211fad7cde206"
 			},
 			"note": "The formula omits the listed rate for reference images, so there is no price with them.",
 			"formula": "present(image_urls) ? unknown : resolution_credits[resolution]",
@@ -191,12 +197,12 @@
 		},
 		{
 			"models": {
-				"seedream-4.5": "cf9bc183e401308f",
-				"seedream-4.5-edit": "cf9bc183e401308f",
-				"seedream-5.0-lite": "cf9bc183e401308f",
-				"seedream-5.0-lite-edit": "cf9bc183e401308f",
-				"seedream-4": "7ae239c8f4e74f3c",
-				"seedream-4-edit": "7ae239c8f4e74f3c"
+				"seedream-4.5": "052d6929f3a49fb0",
+				"seedream-4.5-edit": "052d6929f3a49fb0",
+				"seedream-5.0-lite": "052d6929f3a49fb0",
+				"seedream-5.0-lite-edit": "052d6929f3a49fb0",
+				"seedream-4": "284b1244e9f38101",
+				"seedream-4-edit": "284b1244e9f38101"
 			},
 			"note": "The option n says that credits are reserved for each image. Missing images are refunded.",
 			"formula": "n * credits",
@@ -204,15 +210,15 @@
 		},
 		{
 			"models": {
-				"wan-2.7-image": "c9ac538db749d893",
-				"wan-2.7-image-pro": "c9ac538db749d893"
+				"wan-2.7-image": "a9d84e1a65fecb3f",
+				"wan-2.7-image-pro": "a9d84e1a65fecb3f"
 			},
 			"note": "The option n says that credits are charged by image count.",
 			"formula": "n * credits"
 		},
 		{
 			"models": {
-				"seedream-5.5": "cecf9f7856791a8c"
+				"seedream-5.5": "8639737177140295"
 			},
 			"note": "image_urls is the only field for reference images.",
 			"terms": {
@@ -221,7 +227,7 @@
 		},
 		{
 			"models": {
-				"seedream-5.5-layerize": "72f84f9c31996006"
+				"seedream-5.5-layerize": "bb0d769f7282031b"
 			},
 			"note": "The number of images is quoted at max_images and settled at the actual count.",
 			"terms": {
@@ -231,8 +237,8 @@
 		},
 		{
 			"models": {
-				"gpt-image-2": "80feca1783a787db",
-				"gpt-image-2-edit": "80feca1783a787db"
+				"gpt-image-2": "b01a1566794c6516",
+				"gpt-image-2-edit": "b01a1566794c6516"
 			},
 			"note": "Without a size, or with auto, images use 1K. 4K billing applies to three ratios only. A custom size gives no price here.",
 			"terms": {
@@ -244,14 +250,14 @@
 		},
 		{
 			"models": {
-				"nano-banana-2.1": "3d30220208f679d6"
+				"nano-banana-2.1": "7b193f3c90be6289"
 			},
 			"note": "The rates are per image by resolution, and a request makes one image.",
 			"formula": "resolution_credits[resolution]"
 		},
 		{
 			"models": {
-				"hailuo-02": "e22a374d8f81724a"
+				"hailuo-02": "b47c13693cbbc7f5"
 			},
 			"note": "An image selects image-to-video.",
 			"terms": {
@@ -262,13 +268,13 @@
 		},
 		{
 			"models": {
-				"veo3.1-lite": "e654bf268f7a0d4b"
+				"veo3.1-lite": "1eb490f6d632fb03"
 			},
 			"note": "The unit is one video."
 		},
 		{
 			"models": {
-				"gemini-omni-1.1-flash": "82943db10567726a"
+				"gemini-omni-1.1-flash": "c5ab6ef3760d3b28"
 			},
 			"note": "A reference video has one price whatever the duration.",
 			"terms": {
@@ -278,7 +284,7 @@
 		},
 		{
 			"models": {
-				"omni-flash": "7ad61c86bbd31982"
+				"omni-flash": "e56a28184975e83e"
 			},
 			"note": "A source video has one price whatever the duration.",
 			"terms": {
@@ -288,8 +294,8 @@
 		},
 		{
 			"models": {
-				"veo3.1-fast-official": "30a24961926f9e0d",
-				"veo3.1-quality-official": "30a24961926f9e0d"
+				"veo3.1-fast-official": "378f22410c3325b1",
+				"veo3.1-quality-official": "378f22410c3325b1"
 			},
 			"note": "The table has one group for 4k and one for the rest.",
 			"terms": {
@@ -298,7 +304,7 @@
 		},
 		{
 			"models": {
-				"gemini-omni-1.2-flash": "d3234dfa4c0312ef"
+				"gemini-omni-1.2-flash": "2f188a119878b84f"
 			},
 			"note": "Editing bills the source length rounded up. Reference videos are not billed.",
 			"terms": {
@@ -307,7 +313,7 @@
 		},
 		{
 			"models": {
-				"grok-imagine-video-1.5": "e705d75c56ce2292"
+				"grok-imagine-video-1.5": "6447342b74482585"
 			},
 			"note": "Rates are per second, plus one charge for a first frame. Reference images are not priced.",
 			"formula": "present(reference_image_urls) ? unknown : length * resolution_credits[resolution] + len(image_urls) * input_image_credits",
@@ -317,7 +323,7 @@
 		},
 		{
 			"models": {
-				"h3-max": "089697eb750a42f4"
+				"h3-max": "125bfd5294f6db97"
 			},
 			"note": "Reference tokens are counted by the provider and are zero without references.",
 			"terms": {
@@ -326,7 +332,7 @@
 		},
 		{
 			"models": {
-				"hailuo-03": "cd9904d8d8563e14"
+				"hailuo-03": "c47076c6840c0551"
 			},
 			"note": "The rounding of reference video seconds is not stated.",
 			"terms": {
@@ -336,7 +342,7 @@
 		},
 		{
 			"models": {
-				"happy-horse": "569b09c16bb1629f"
+				"happy-horse": "cf5c62a98eb26fe8"
 			},
 			"note": "The rounding of an edited video's seconds is not stated.",
 			"terms": {
@@ -345,8 +351,8 @@
 		},
 		{
 			"models": {
-				"happywan": "71879c6bab49bf77",
-				"happywan-prime": "e3901b3fa9bfb6dd"
+				"happywan": "15c1df9d7aa78034",
+				"happywan-prime": "c48e9ea9547196bc"
 			},
 			"note": "The rounding of input video seconds is not stated.",
 			"terms": {
@@ -358,8 +364,8 @@
 		},
 		{
 			"models": {
-				"heygen-avatar-6": "2879129cd27afa2c",
-				"heygen-avatar-6-turbo": "2879129cd27afa2c"
+				"heygen-avatar-6": "a29e72b6371a4a71",
+				"heygen-avatar-6-turbo": "a29e72b6371a4a71"
 			},
 			"note": "Audio is billed by its length. Text is billed by the finished video.",
 			"terms": {
@@ -368,7 +374,7 @@
 		},
 		{
 			"models": {
-				"kling-4.0": "b0a21e3c7911eae4"
+				"kling-4.0": "d0ce682a442761cd"
 			},
 			"note": "The provider's terms, written as expressions. The length of a multi-shot video without a duration is not added up.",
 			"terms": {
@@ -380,7 +386,7 @@
 		},
 		{
 			"models": {
-				"kling-4.0-flash": "8ee4eab52e067979"
+				"kling-4.0-flash": "beb4555cad416362"
 			},
 			"note": "The provider's terms, written as expressions.",
 			"terms": {
@@ -392,50 +398,51 @@
 		},
 		{
 			"models": {
-				"kling-4.5-preview": "205566e63b677573"
+				"kling-4.5-preview": "3ce71fd050e900ed"
 			},
 			"note": "A draft upgrade inherits a duration that the request does not state.",
 			"formula": "present(draft_task_id) ? unknown : duration * resolution_credits[resolution]"
 		},
 		{
 			"models": {
-				"ltx-2.5-fast": "24c5011bd3b62502",
-				"ltx-2.5-pro": "0418b831564e7bb4"
+				"ltx-2.5-fast": "31a98d0d49018ced",
+				"ltx-2.5-pro": "a22db85f1778d5c5"
 			},
 			"note": "Audio is billed by its own length.",
 			"formula": "present(audio_url) ? ceil(seconds(audio_url)) * audio_credits_per_second : duration * resolution_credits_per_second[resolution]"
 		},
 		{
 			"models": {
-				"magi-2": "1b61bc6392b0fbf9"
+				"magi-2": "7d793e4e2339b6ca"
 			},
 			"note": "Every mode has the same rate."
 		},
 		{
 			"models": {
-				"midjourney-video": "be6b260e675ca164"
+				"midjourney-video": "ec03536831324cdf"
 			},
 			"note": "The note only repeats the defaults."
 		},
 		{
 			"models": {
-				"muse-video-2": "3cbeadfa9172c3ae"
+				"muse-video-2": "e316cfb37314b1a3"
 			},
-			"note": "The provider's terms, written as expressions.",
+			"note": "The provider's terms, written as expressions. The one rate is the one for 720p.",
+			"formula": "resolution_credits_per_second[resolution] * (input_video_seconds + duration)",
 			"terms": {
 				"input_video_seconds": "present(video_url) ? min(ceil(seconds(video_url)), 30) : seconds_up(reference_video_urls)"
 			}
 		},
 		{
 			"models": {
-				"pixverse-v6-max": "c0d5f003d7b982c2"
+				"pixverse-v6-max": "c432e0a9721d03bf"
 			},
 			"note": "The table has a rate with audio and one without.",
 			"formula": "duration * audio_resolution_credits_per_second[resolution][audio ? 'audio' : 'silent']"
 		},
 		{
 			"models": {
-				"pixverse-v7": "b7d13c4da220e4a2"
+				"pixverse-v7": "bf94ab90017ef357"
 			},
 			"note": "Reference videos are added up, then rounded up.",
 			"terms": {
@@ -444,10 +451,10 @@
 		},
 		{
 			"models": {
-				"seedance-2": "c6f873cf817a1336",
-				"seedance-2-fast": "c6f873cf817a1336",
-				"seedance-2-mini": "41a87923d249dce4",
-				"seedance-2.5": "c6f873cf817a1336"
+				"seedance-2": "80c98bd1f7a4cba5",
+				"seedance-2-fast": "53b71ed8c36d842f",
+				"seedance-2-mini": "5fd324268c6e4461",
+				"seedance-2.5": "f45b219a41e688aa"
 			},
 			"note": "The rounding of reference video seconds is not stated.",
 			"terms": {
@@ -457,9 +464,9 @@
 		},
 		{
 			"models": {
-				"seedance-2.5-flash": "19634451e8ab4c3f",
-				"seedance-2.6": "60781996e2e42780",
-				"seedance-2.6-flash": "26f7827227950f45"
+				"seedance-2.5-flash": "72d24266794d147f",
+				"seedance-2.6": "9a3de3df567902cb",
+				"seedance-2.6-flash": "65073a6ec9659e55"
 			},
 			"note": "Each reference clip is rounded down before adding.",
 			"terms": {
@@ -469,7 +476,7 @@
 		},
 		{
 			"models": {
-				"sync-lipsync-3": "6243edebb4678c9a"
+				"sync-lipsync-3": "795be71d653f4081"
 			},
 			"note": "The provider's terms, written as expressions.",
 			"terms": {

@@ -70,6 +70,27 @@ test("gives no total for a sentence that is not understood", () => {
 	}
 });
 
+test("gives no total for a field it does not know, and shows its text", () => {
+	const unknown: JsonObject[] = [
+		{ notes: "HD adds 10 credits" },
+		{ resolution_credits: { ...rates, night: "Twice as much" } },
+		{ parameters: { resolution: { hint: "HD adds 10 credits" } } },
+		{ needs_quote: true },
+		// The same number as in the formula, by chance.
+		{ formula: "duration * 15", resolution_credits: 0, credits_per_unit: 15, hd_credits: 15 },
+		{ unit: "minute" },
+		{ type: "auction" },
+	];
+	for (const extra of unknown) {
+		const { problem, total } = read({ ...perSecond, ...extra }, only("duration", "resolution"));
+		expect(problem, JSON.stringify(extra)).toBeDefined();
+		expect(total({})).toBeUndefined();
+	}
+	const { price } = read({ ...perSecond, ...unknown[0] }, only("duration", "resolution"));
+	expect(price.text).toContain("HD adds 10 credits");
+	expect(read({ unit: "second", credits: 4 }, only("size")).problem).toContain('each "second"');
+});
+
 test("notices a price condition beside an option", () => {
 	const schema = only("duration", "resolution");
 	schema.description = "A short clip. Night renders are billed twice.";
@@ -96,20 +117,22 @@ test("limits a price that is silent about results, length or clips", () => {
 	expect(read(fixed, only("duration")).problem).toContain("whether duration changes it");
 });
 
+/** The reviewed reading of a price, with the fingerprint that the build reports for it. */
+function review(billing: JsonObject, schema: JsonSchema, more: JsonObject = {}) {
+	const corrections = (print: string): Corrections => ({
+		prices: [{ models: { demo: print }, note: "", ...more }],
+	});
+	const print = /\[(\w+)\]$/.exec(read(billing, schema, corrections("")).problem ?? "")?.[1];
+	return corrections(print ?? "");
+}
+
 test("uses a reviewed reading only while the text stays the same", () => {
 	const billing = { formula: "billed_seconds * rate; see notes", rate: 3 };
 	const schema = only("duration", "video_url");
-	const print = /\[(\w+)\]$/.exec(read(billing, schema).problem ?? "")?.[1] ?? "";
-	const corrections: Corrections = {
-		prices: [
-			{
-				models: { demo: print },
-				note: "Clips are added.",
-				terms: { billed_seconds: "duration + ceil(seconds(video_url))" },
-				basis: "maximum",
-			},
-		],
-	};
+	const corrections = review(billing, schema, {
+		terms: { billed_seconds: "duration + ceil(seconds(video_url))" },
+		basis: "maximum",
+	});
 	const reviewed = read(billing, schema, corrections);
 	expect(reviewed.problem).toBeUndefined();
 	expect(reviewed.price.basis).toBe("maximum");
@@ -127,4 +150,21 @@ test("uses a reviewed reading only while the text stays the same", () => {
 
 	const wider = only("duration", "video_url", "n");
 	expect(read(billing, wider, corrections).problem).toContain("changed since it was reviewed");
+});
+
+test("a review ends with a new rate or a new value of an option, not with a new amount", () => {
+	const schema = only("duration", "resolution");
+	const billing = { ...perSecond, formula: "length * resolution_credits[tier]" };
+	const corrections = review(billing, schema, {
+		terms: { length: "duration", tier: "resolution" },
+	});
+	const isReviewed = (next: JsonObject, input = schema) =>
+		read(next, input, corrections).problem === undefined;
+	expect(isReviewed(billing)).toBe(true);
+	expect(isReviewed({ ...billing, resolution_credits: { ...rates, "4k": 7 } })).toBe(true);
+	expect(isReviewed({ ...billing, resolution_credits: { ...rates, "8k": 20 } })).toBe(false);
+	expect(isReviewed({ ...billing, unit: "request" })).toBe(false);
+	const resolution: JsonSchema = { type: "string", enum: ["720p", "4K", "8K"], default: "720p" };
+	const wider = { ...schema, properties: { ...schema.properties, resolution } };
+	expect(isReviewed(billing, wider)).toBe(false);
 });

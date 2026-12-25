@@ -11,6 +11,9 @@ type Model = { id: string; description?: string; input: JsonSchema; rawInput: Js
 
 /** Keys of the price data that hold no rate. */
 const words = ["type", "unit", "formula", "parameters", "settlement", "display"];
+const types = ["fixed", "tiered", "parameterized", "dynamic"];
+/** What a fixed price can be for. A rate for each second also needs a formula. */
+const units = ["request", "task", "image", "video", "clip"];
 const aboutMoney = /\b(?:credits?|charg\w+|bill\w*|pric\w+|costs?|refund\w*|surcharge)\b/i;
 
 /**
@@ -27,19 +30,28 @@ export function readBilling(
 	const clauses = priceClauses(billing, model);
 	const reviewed = corrections.prices?.find(({ models }) => Object.hasOwn(models, model.id));
 	const drivers = priceDrivers(model.input);
-	// A reading also expires when the rates or the options that usually matter change.
-	const names = [...drivers.map(({ path }) => path.join(".")), ...Object.keys(billing)].sort();
-	const print = fingerprint([...clauses.map(({ text }) => text), ...names].join("\n"));
+	const formula = reviewed?.formula ?? mainFormula(billing);
+	const terms = { ...corrections.priceTerms, ...reviewed?.terms };
+	// A reading holds for these words, rates and options. Other amounts for the same rates may follow.
+	const basis = [
+		...clauses.filter(({ name }) => !name).map(({ text }) => text),
+		...leaves(billing).map(([path, rate]) =>
+			typeof rate === "number" ? path.join(".") : `${path.join(".")}=${rate}`,
+		),
+		...drivers.map(({ path }) => path.join(".")),
+		...usedValues(formula, terms, model.input),
+	];
+	const print = fingerprint(basis.sort().join("\n"));
 	const needsReview = reviewed && reviewed.models[model.id] !== print;
 	try {
 		if (needsReview)
 			throw new Error(`The price text changed since it was reviewed. It is now ${print}.`);
 		const defaults = reviewed ? {} : understand(clauses, billing, model.input);
 		const parameters = asEntries(billing.parameters);
-		const { rule, used } = readFormula(reviewed?.formula ?? mainFormula(billing), {
+		const { rule, used } = readFormula(formula, {
 			schema: model.input,
 			rates: { ...parameters, ...billing },
-			terms: { ...corrections.priceTerms, ...reviewed?.terms },
+			terms,
 			choices: reviewed?.choices ?? {},
 			defaults: { ...statedDefaults(parameters), ...defaults },
 		});
@@ -65,15 +77,40 @@ const mainFormula = (billing: JsonObject) =>
 		? "credits"
 		: String(billing.formula ?? "").split(";")[0] || "a formula that is not given";
 
+/** Every single value inside price data or an option, with the names that lead to it. */
+function leaves(value: Json | undefined, path: string[] = []): [string[], Json][] {
+	if (value === undefined || value === null) return [];
+	if (Array.isArray(value)) return value.flatMap((item) => leaves(item, path));
+	if (!isObject(value)) return [[path, value]];
+	return Object.entries(value).flatMap(([name, inner]) => leaves(inner, [...path, name]));
+}
+
+/** What can be chosen for the options that a formula names, and for two that rarely come free. */
+function usedValues(formula: string, terms: Record<string, string>, schema: JsonSchema) {
+	const namesIn = (text: string) => text.match(/[A-Za-z_][\w.]*/g) ?? [];
+	const names = new Set(["resolution", "quality", ...namesIn(formula)]);
+	// The loop also visits the names that it adds.
+	for (const name of names)
+		if (Object.hasOwn(terms, name))
+			for (const inner of namesIn(terms[name] ?? "")) names.add(inner);
+	return [...names].flatMap((name) =>
+		leaves(findOption(schema, name.split(".")) as Json | undefined)
+			.filter(([path]) => !path.some((key) => /^(?:title|description|examples)$/.test(key)))
+			.map(([path, value]) => `${[name, ...path].join(".")}=${value}`),
+	);
+}
+
 type Clause = { name?: string; text: string };
 
 /** Everything the provider says about a price, including what it says beside an option. */
 function priceClauses(billing: JsonObject, model: Model): Clause[] {
 	const clauses: Clause[] = [];
-	for (const key of ["formula", "settlement", "display"])
-		if (typeof billing[key] === "string") clauses.push({ name: key, text: billing[key] });
-	for (const [name, text] of Object.entries(asEntries(billing.parameters)))
-		if (typeof text === "string") clauses.push({ name, text });
+	for (const [path, text] of leaves(billing)) {
+		const [first = "", ...rest] = path;
+		if (typeof text === "number" || first === "type" || first === "unit") continue;
+		const name = (first === "parameters" ? rest : path).join(".");
+		clauses.push({ name, text: String(text) });
+	}
 	const seen = new Set<string>();
 	const search = (value: Json | undefined) => {
 		if (typeof value === "string")
@@ -115,6 +152,11 @@ const amountClause = /^(\d[\d.]*) credits per (?:image|[\w -]*task(?: \(returns 
 
 /** Checks that every clause has a known meaning, and returns the defaults that they state. */
 function understand(clauses: Clause[], billing: JsonObject, schema: JsonSchema) {
+	const { type, unit, credits } = billing;
+	if (type !== undefined && !types.includes(String(type)))
+		throw new Error(`Not understood: a price of the type "${type}".`);
+	if (!units.includes(String(unit)) && (unit !== "second" || typeof credits === "number"))
+		throw new Error(`Not understood: a price for each "${unit}".`);
 	const defaults: Record<string, Json> = {};
 	for (const { name, text } of clauses) {
 		const isFormula = name === "formula";
@@ -168,16 +210,14 @@ function checkRates(
 ) {
 	const formula = String(billing.formula ?? "");
 	const literals = (formula.match(/(?<![\w.])\d+(?:\.\d+)?/g) ?? []).map(Number);
+	const defaults = Object.keys(statedDefaults(parameters)).map((name) => `default_${name}`);
+	const checked = [...words, ...defaults, "default_credits", ...used, ...ignored];
 	for (const [name, rate] of Object.entries({ ...parameters, ...billing })) {
-		if (
-			name.startsWith("default_") ||
-			words.includes(name) ||
-			used.has(name) ||
-			ignored.includes(name)
-		)
-			continue;
+		if (checked.includes(name)) continue;
 		if (name === "output_images" && rate === 1) continue;
-		if (numbers(rate).every((number) => number === 0 || literals.includes(number))) continue;
+		// Some formulas write their one rate as a number.
+		if (/^credits_per_(?:unit|second)$/.test(name) && literals.includes(Number(rate))) continue;
+		if (leaves(rate).every(([, amount]) => typeof amount !== "number" || amount === 0)) continue;
 		throw new Error(`The formula does not use ${name}.`);
 	}
 }
@@ -251,27 +291,26 @@ function withDefaults(schema: JsonSchema, parameters: JsonObject): JsonSchema {
 	return { ...schema, properties };
 }
 
-function numbers(value: Json | undefined): number[] {
-	if (typeof value === "number") return [value];
-	return typeof value === "object" && value ? Object.values(value).flatMap(numbers) : [];
-}
-
 /** The provider's rates in its own words, for when there is no total. */
 function describe(billing: JsonObject) {
 	const lines: string[] = [];
 	const add = (name: string, text: string) => lines.push(`${name.replaceAll("_", " ")}: ${text}`);
-	const table = (rates: Json): string =>
-		isObject(rates)
-			? Object.entries(rates)
-					.map(([name, rate]) => (isObject(rate) ? `${name} (${table(rate)})` : `${name} ${rate}`))
-					.join(", ")
-			: String(rates);
+	const table = (rates: Json): string => {
+		if (Array.isArray(rates)) return rates.map(table).join(", ");
+		if (!isObject(rates)) return String(rates);
+		return Object.entries(rates)
+			.map(([name, rate]) =>
+				isObject(rate) ? `${name} (${table(rate)})` : `${name} ${table(rate)}`,
+			)
+			.join(", ");
+	};
 	if (typeof billing.formula === "string") lines.push(billing.formula);
 	if (typeof billing.credits === "number") add("credits", `${billing.credits} per ${billing.unit}`);
 	for (const [name, rate] of Object.entries(billing))
-		if (!words.includes(name) && name !== "credits" && numbers(rate).some(Boolean))
+		if (!words.includes(name) && name !== "credits" && leaves(rate).some(([, value]) => value))
 			add(name, table(rate));
-	for (const [name, text] of Object.entries(asEntries(billing.parameters))) add(name, String(text));
-	if (typeof billing.settlement === "string") lines.push(billing.settlement);
+	for (const [name, text] of Object.entries(asEntries(billing.parameters))) add(name, table(text));
+	for (const key of ["settlement", "display"])
+		if (typeof billing[key] === "string") lines.push(billing[key]);
 	return lines.join("\n").slice(0, 3_000);
 }
