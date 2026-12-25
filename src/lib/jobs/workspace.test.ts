@@ -193,6 +193,31 @@ test("an earlier job fills a studio, attaches files again and can be undone", as
 	expect(workspace.filled("image")).toBeUndefined();
 });
 
+test("Run again twice keeps the user's own draft, until they edit the filled one", () => {
+	const { workspace, released } = setUp();
+	const fill = (prompt: string) =>
+		workspace.fill({
+			name: "Sketch 1",
+			output: "image",
+			model: press("a").model,
+			input: { prompt },
+		});
+	workspace.setDraft("image", { values: { prompt: "mine" }, attachments: [file] });
+	fill("first job");
+	workspace.setDraft("image", { ...workspace.draft("image"), jobs: "3" });
+	fill("second job");
+	expect(released).toEqual([]);
+	workspace.restore("image");
+	expect(workspace.draft("image")).toEqual({ values: { prompt: "mine" }, attachments: [file] });
+
+	fill("first job");
+	workspace.setDraft("image", { ...workspace.draft("image"), values: { prompt: "edited" } });
+	fill("second job");
+	expect(released).toEqual([file.id]);
+	workspace.restore("image");
+	expect(workspace.draft("image").values).toEqual({ prompt: "edited" });
+});
+
 test("a change of session empties everything and stops what is under way", async () => {
 	const { workspace, sent, uploads } = setUp([lost]);
 	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });

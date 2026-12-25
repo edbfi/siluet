@@ -38,7 +38,14 @@ type Send = {
 	message?: string;
 };
 /** What stood in a studio before an earlier job filled it. */
-type Filled = { name: string; continues: boolean; previous: Draft; missingFiles: number };
+type Filled = {
+	name: string;
+	continues: boolean;
+	previous: Draft;
+	/** What it was filled with. The draft holds the same values until the user edits them. */
+	values: Values;
+	missingFiles: number;
+};
 
 const noAnswer = "Siluet did not answer.";
 /** Repeating a Send ID never makes a second job, so this is safe however the first try ended. */
@@ -100,7 +107,12 @@ export class Workspace {
 
 	/** Puts an earlier job's request into its studio. It sends nothing. */
 	fill({ name, output, model, input, continues }: Filling) {
-		this.dismissFilled(output);
+		const current = this.draft(output);
+		const filled = this.#filled[output];
+		// The user's own draft is the one before, until they edit what an earlier job filled in.
+		const isCopy = filled?.values === current.values;
+		const previous = filled && isCopy ? filled.previous : current;
+		const replaced = isCopy ? current : filled?.previous;
 		const attachments = new Map<string, Attachment>();
 		const used = new Set(attachmentIds(input));
 		for (const id of used) {
@@ -109,18 +121,25 @@ export class Workspace {
 			if (known?.file) attachments.set(id, { ...known, id: newAttachmentId() });
 		}
 		const values = replaceFiles(input, (id) => attachments.get(id)?.id) as Values;
-		const previous = this.draft(output);
-		this.setDraft(output, { model, values, attachments: [...attachments.values()], continues });
+		this.setDraft(output, {
+			model,
+			values,
+			attachments: [...attachments.values()],
+			written: true,
+			continues,
+		});
 		this.#filled = {
 			...this.#filled,
 			[output]: {
 				name,
 				continues: !!continues,
 				previous,
+				values,
 				missingFiles: used.size - attachments.size,
 			},
 		};
 		for (const attachment of attachments.values()) this.attach(attachment);
+		for (const { id } of replaced?.attachments ?? []) this.detach(id);
 	}
 
 	/** Goes back to what the user had before. */
