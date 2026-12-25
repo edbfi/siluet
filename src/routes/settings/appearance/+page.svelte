@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import { picker, setting, settingsPanel } from "#lib/components/settings/settings-styles.ts";
-import { applyAppearance } from "#lib/shared/styles/appearance.ts";
+import { applyAppearance } from "#lib/styles/appearance.ts";
 
 // Stored in this browser only. The root layout applies it on every load; this page applies it
 // again, since another tab may have changed it since. Anything else stored means System.

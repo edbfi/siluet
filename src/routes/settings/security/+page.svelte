@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onDestroy, onMount } from "svelte";
 import { settingsPanel } from "#lib/components/settings/settings-styles.ts";
-import { sessionClient } from "#lib/shared/owner/session-client.ts";
+import { sessionClient } from "#lib/session/session-client.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { page } from "$app/state";

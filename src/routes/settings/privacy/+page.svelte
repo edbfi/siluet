@@ -1,0 +1,31 @@
+<script lang="ts">
+import { setting, settingsPanel } from "#lib/components/settings/settings-styles.ts";
+import type { PageProps } from "./$types";
+import PreferenceSwitch from "./PreferenceSwitch.svelte";
+
+let { data }: PageProps = $props();
+</script>
+
+<svelte:head><title>Privacy · Settings · Siluet</title></svelte:head>
+<section class={settingsPanel} aria-label="Privacy">
+	<div class={setting.rows}>
+		<PreferenceSwitch
+			name="savePrompts"
+			label="Save prompts"
+			enabled={data.preferences.savePrompts}
+		>
+			Keep each job's prompt and options on this computer, so you can run it again.
+		</PreferenceSwitch>
+		<PreferenceSwitch
+			name="cleanImages"
+			label="Remove metadata from images"
+			enabled={data.preferences.cleanImages}
+		>
+			Remove location, camera and author details from images before they are uploaded. Video and
+			audio files are sent as they are.
+		</PreferenceSwitch>
+	</div>
+	{#if data.offer}
+		<p class={setting.band}><a href="/">Continue to studio</a></p>
+	{/if}
+</section>

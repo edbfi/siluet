@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Attachment } from "svelte/attachments";
+import { categoryOf, settingsCategories } from "#lib/components/settings/categories.ts";
 import { categoryTabs, setting } from "#lib/components/settings/settings-styles.ts";
-import { categoryOf, settingsCategories } from "#lib/shared/settings/categories.ts";
 import { page } from "$app/state";
 import type { LayoutProps } from "./$types";
 
