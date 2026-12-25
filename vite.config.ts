@@ -27,7 +27,8 @@ export const studioConfig = ({ out = "build", plugins = [] as Plugin[] } = {}) =
 						"style-src-attr": ["unsafe-inline"],
 						// data: for the inlined icon, blob: for images loaded without the worker.
 						"img-src": ["self", "data:", "blob:"],
-						"media-src": ["self"],
+						// blob: for clips the user attaches, which the browser previews and measures.
+						"media-src": ["self", "blob:"],
 						"object-src": ["none"],
 						"base-uri": ["none"],
 						"form-action": ["self"],

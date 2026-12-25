@@ -39,11 +39,15 @@ onMount(() => {
 	playsinline
 	preload="metadata"
 	aria-label={item.name}
-	class={css({ display: "block", maxWidth: "100%" })}
+	class={css({ display: "block", maxWidth: "100%", maxHeight: "inherit", margin: "auto" })}
 	hidden={issue === "failed"}
 ></video>
 {#if issue === "slow"}
-	<p>This browser may not be able to show this video. You can download it instead.</p>
+	<p class={css({ padding: "1rem" })}>
+		This browser may not be able to show this video. You can download it instead.
+	</p>
 {:else if issue === "failed"}
-	<p role="alert">This browser cannot play this video. Download it to watch it.</p>
+	<p class={css({ padding: "1rem" })} role="alert">
+		This browser cannot play this video. Download it to watch it.
+	</p>
 {/if}
