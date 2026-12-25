@@ -12,7 +12,7 @@ export const levels = ["info", "warning", "error"] as const;
 export type Level = (typeof levels)[number];
 
 /** Facts Siluet or a provider names by itself. Free text belongs in `text`, which is redacted. */
-export type EventDetail = {
+type EventDetail = {
 	method?: string;
 	endpoint?: string;
 	status?: number;

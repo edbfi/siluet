@@ -38,7 +38,6 @@ Paths are under `src/lib/`.
 - A submission leaves at most once. Its job is `submitting` in the database first, and a lost reply makes it `uncertain`, never sent again.
 - Request text never enters the database. It lives in `requests.ts`, and provider text passes `withoutRequest` before it is stored.
 - Seal secrets with `storage.secrets`. Pass provider text through `redact` before storing it.
-
 - Drafts, uploads and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID.
 
 ## Working here

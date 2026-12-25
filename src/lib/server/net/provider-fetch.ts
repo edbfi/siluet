@@ -4,7 +4,7 @@ import { BlockedAddress, type Network, network, pin, pinnedInit } from "./networ
 
 const maxReplyBytes = 4 * 1024 * 1024;
 
-export type Bounds = {
+type Bounds = {
 	/** From the start until the provider takes the first byte. */
 	connectMs: number;
 	/** Between two parts of the request body. */
@@ -12,7 +12,7 @@ export type Bounds = {
 	/** From the last byte sent until the whole reply is read. */
 	replyMs: number;
 };
-export const requestBounds: Bounds = { connectMs: 30_000, stallMs: 30_000, replyMs: 60_000 };
+const requestBounds: Bounds = { connectMs: 30_000, stallMs: 30_000, replyMs: 60_000 };
 
 /** Bounds for a file: the tail still in buffers when the body ends may leave at only 33 kB/s. */
 export function uploadBounds(size: number): Bounds {
@@ -20,7 +20,7 @@ export function uploadBounds(size: number): Bounds {
 	return { ...requestBounds, stallMs: 60_000, replyMs: 60_000 + Math.ceil(tail / 33) };
 }
 
-export type FailureReason =
+type FailureReason =
 	| "address"
 	| "dns"
 	| "connect"

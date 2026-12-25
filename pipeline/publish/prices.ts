@@ -14,7 +14,7 @@ import type { Get, Source } from "../source";
 /** The next job gets the text in an environment variable, which Linux limits to 128 KiB. */
 const textLimit = 120_000;
 
-export type Replies = Record<string, string>;
+type Replies = Record<string, string>;
 
 export async function record(source: Source, token: string | undefined, get: Get) {
 	const replies: Replies = {};

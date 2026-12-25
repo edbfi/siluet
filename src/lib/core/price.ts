@@ -32,7 +32,7 @@ export type PriceRule =
 	| { kind: "ceil"; of: PriceRule };
 
 /** What a price can depend on besides the request's own values. */
-export type Quantity =
+type Quantity =
 	/** How many entries the fields hold. */
 	| "count"
 	/** Whether any of the fields is set. */

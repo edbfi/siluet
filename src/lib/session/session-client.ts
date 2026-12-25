@@ -19,7 +19,7 @@ import {
  * One tab's view of the owner session. The tab binds to a session ID on its first `resume` and holds
  * short-lived bearers for it in memory. Every answer is classified into one `Row`.
  */
-export type Ids = { sessionId: string; loginId: string };
+type Ids = { sessionId: string; loginId: string };
 /** What a renewal or check found, relative to the session the tab is bound to. */
 export type Row =
 	| { kind: "bound" }
@@ -38,7 +38,7 @@ type Renewal = (
 
 export type CodesNotice = "replaced" | "changed" | "signed-out" | null;
 export type CodesView = { codes: string[]; notice: CodesNotice };
-export type ClientState = {
+type ClientState = {
 	/** Rises to remount the studio, which drops everything tied to the session. */
 	remountKey: number;
 	codes: CodesView | null;

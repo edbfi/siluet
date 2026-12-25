@@ -4,7 +4,7 @@
  * covers browsers or moments where the channel is unavailable.
  */
 export type NoticeKind = "claim" | "sign-in" | "factor" | "security" | "sign-out";
-export type Notice = { id: string; kind: NoticeKind; sessionId: string | null };
+type Notice = { id: string; kind: NoticeKind; sessionId: string | null };
 
 const kinds: readonly string[] = ["claim", "sign-in", "factor", "security", "sign-out"];
 const isNotice = (value: unknown): value is Notice =>

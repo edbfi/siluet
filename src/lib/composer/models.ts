@@ -14,7 +14,7 @@ export type Provider = {
 export const reservedFor = (spec: ModelSpec | undefined, reservedFields: string[] = []) =>
 	spec?.referenceField ? [...reservedFields, spec.referenceField] : reservedFields;
 
-export type ModelGroup = {
+type ModelGroup = {
 	key: string;
 	title: string;
 	/** One entry for each operation, in the order of the catalog. */

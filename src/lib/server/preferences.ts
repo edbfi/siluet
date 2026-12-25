@@ -8,7 +8,7 @@ const defaults = {
 	/** Remove metadata from images before they are uploaded. */
 	cleanImages: true,
 };
-export type Preferences = typeof defaults;
+type Preferences = typeof defaults;
 export type PreferenceName = keyof Preferences;
 export const isPreference = (name: unknown): name is PreferenceName =>
 	typeof name === "string" && Object.hasOwn(defaults, name);

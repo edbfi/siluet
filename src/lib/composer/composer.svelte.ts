@@ -59,7 +59,7 @@ export type Issue = { path: Path; message: string };
 export type Validator = (schema: JsonSchema, value: Json) => Issue[];
 
 /** An earlier job that a task ID field can point to. */
-export type EarlierJob = { task: string; title: string; provider: string };
+type EarlierJob = { task: string; title: string; provider: string };
 
 export type ComposerProps = {
 	/** The models of one studio. */

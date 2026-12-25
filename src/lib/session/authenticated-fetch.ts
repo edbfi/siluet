@@ -1,7 +1,7 @@
 import { authenticatedRequest } from "./authenticated-request";
 import type { SessionClient } from "./session-client";
 
-export type SessionInit = RequestInit & {
+type SessionInit = RequestInit & {
 	/** The session this request belongs to, captured when its draft or retry was created. */
 	siluetSession?: string;
 	__sveltekit_fetch__?: boolean;

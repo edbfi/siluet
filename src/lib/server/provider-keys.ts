@@ -9,7 +9,7 @@ const checkMs = 20_000;
 const checksPerMinute = 5;
 
 type Row = { revision: number; sealed: string | null; checkedAt: number | null };
-export type ProviderStatus = {
+type ProviderStatus = {
 	id: string;
 	name: string;
 	/** `unreadable`: a key is stored but does not open, so it must be entered again. */
