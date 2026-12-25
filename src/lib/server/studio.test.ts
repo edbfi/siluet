@@ -68,8 +68,9 @@ test("a studio that stays open asks for a newer model list every day", async () 
 	});
 	const timers = spyOn(globalThis, "setInterval");
 	try {
-		await using _test = await testStudio(scriptedProvider());
-		while (asked < 1) await Bun.sleep(1);
+		await using test = await testStudio(scriptedProvider());
+		// A refresh that is still under way would take in the next one.
+		while (!(await event(test))) await Bun.sleep(1);
 		const daily = timers.mock.calls.filter(([, ms]) => ms === 24 * 60 * 60_000);
 		expect(daily).toHaveLength(1);
 		for (const [askAgain] of daily) (askAgain as () => void)();
