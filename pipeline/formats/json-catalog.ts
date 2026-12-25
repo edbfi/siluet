@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { ModelSpec } from "../../src/lib/core/model";
 import { sha256 } from "../fingerprint";
@@ -17,7 +18,7 @@ export async function readJsonCatalog(
 	const rows = await readRows(source.url, get);
 	const drafts: Draft[] = [];
 	const notes: Note[] = [];
-	const listed = new Set<string>();
+	const listed = new Map<string, { row: JsonObject; draft: Draft }>();
 	const leftOut = new Set<string>();
 	for (const row of rows) {
 		const { model_id: id, category } = row;
@@ -30,15 +31,21 @@ export async function readJsonCatalog(
 			leftOut.add(category);
 			continue;
 		}
-		if (listed.has(id)) throw new Error(`${source.url} lists ${id} twice`);
-		listed.add(id);
 		const note = (about: Note["about"], text: string, urgent?: true) =>
 			notes.push({ about, subject: id, text, ...(urgent && { urgent }) });
+		const known = listed.get(id);
+		if (known) {
+			if (isDeepStrictEqual(known.row, row)) continue;
+			known.draft.spec = undefined;
+			note("model", "The catalog describes it twice, in different ways.", true);
+			continue;
+		}
 		const evidence: Draft["evidence"] = [];
 		const from = { url: source.url, readAt, hash: sha256(JSON.stringify(row)) };
 		const key = { provider: source.provider, operation: source.operation, id };
 		const draft: Draft = { key, evidence, spec: undefined };
 		drafts.push(draft);
+		listed.set(id, { row, draft });
 		try {
 			const input = cleanSchema(row.input_schema, (path, text) =>
 				note("option", `${path.join(".")}: ${text}`),
@@ -82,7 +89,7 @@ export async function readJsonCatalog(
 			subject: source.url,
 			text: `Left out these categories: ${[...leftOut].sort().join(", ")}.`,
 		});
-	return { drafts, notes, listings: [listed], complete: true };
+	return { drafts, notes, listings: [new Set(listed.keys())], complete: true };
 }
 
 async function readRows(url: string, get: Get): Promise<JsonObject[]> {

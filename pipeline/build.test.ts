@@ -163,6 +163,24 @@ test("keeps the last good version of a model that cannot be read", async () => {
 	expect(next.evidence.filter(({ model }) => model.id === "b")).toHaveLength(5);
 });
 
+test("merges equal entries, and keeps the last version of a model described in two ways", async () => {
+	const other = row("a", { title: "Other" });
+	const next = await build([row("a"), row("b"), row("b"), other], folder);
+	expect(next.models.map(({ id, title }) => [id, title])).toEqual([
+		["a", "A"],
+		["b", "B"],
+	]);
+	expect(next.changes.kept.map(({ id }) => id)).toEqual(["a"]);
+	expect(next.notes.filter(({ urgent }) => urgent)).toEqual([
+		{
+			about: "model",
+			subject: "a",
+			text: "The catalog describes it twice, in different ways.",
+			urgent: true,
+		},
+	]);
+});
+
 test("keeps a model that lost most of its options", async () => {
 	const small = { type: "object", properties: { seed: { type: "integer" } } };
 	const next = await build([row("a", { input_schema: small }), row("b")], folder);
