@@ -10,7 +10,7 @@ import { type Git, openGit, readBranch } from "./branch";
 import { copy } from "./copy";
 import { publish } from "./push";
 
-const providers = [{ provider: "poyo", license: "LICENSE" }];
+const providers = [{ provider: "poyo", license: "Terms" }];
 const [day1, day2] = ["2025-01-01T00:00:00.000Z", "2025-01-02T00:00:00.000Z"] as const;
 
 let root: string;
@@ -94,9 +94,10 @@ test("of two runs at once, one publishes and the other gives way", async () => {
 	const race = async (day: string, base: string) =>
 		(
 			await Promise.all(
-				["left", "right"].map(async (id) =>
-					push(await build(`${id}-${day}`, [sampleModel(id + day.slice(0, 10))], day), base),
-				),
+				["left", "right"].map(async (id) => {
+					const models = [sampleModel("both"), sampleModel(id + day.slice(0, 10))];
+					return push(await build(`${id}-${day}`, models, day), base);
+				}),
 			)
 		).sort();
 	expect(await race(day1, "")).toEqual(["overtaken", "published"]);
@@ -109,6 +110,17 @@ test("of two runs at once, one publishes and the other gives way", async () => {
 	expect(await push(late, first?.commit)).toBe("overtaken");
 	expect(await push(late)).toBe("overtaken");
 	expect(await log()).toHaveLength(2);
+});
+
+test("refuses a catalog in which a provider lost more than half of its models", async () => {
+	const models = ["a", "b", "c", "d"].map((id) => sampleModel(id));
+	await push(await build("all", models, day1));
+	const base = (await readBranch(git, to))?.commit;
+	// Other models in their place do not make up for it.
+	const few = ["a", "x", "y", "z"].map((id) => sampleModel(id));
+	expect(push(await build("few", few, day2), base)).rejects.toThrow("lose 3 of its 4 models");
+	expect((await readBranch(git, to))?.commit).toBe(base ?? "");
+	expect(await push(await build("half", models.slice(0, 2), day2), base)).toBe("published");
 });
 
 test("a push that fails for another reason is an error", async () => {
@@ -151,6 +163,11 @@ const hostile: [string, string, (folder: string) => Promise<unknown>][] = [
 		"a changed file",
 		"does not match",
 		(folder) => writeFile(join(folder, "poyo/LICENSE"), "Other"),
+	],
+	[
+		"a license that differs from the one in the checkout",
+		"not the license in this checkout",
+		(folder) => forge(folder, { "poyo/LICENSE": "Anything goes" }),
 	],
 	["a newer format", "newer format", (folder) => forge(folder, {}, 2)],
 	["broken JSON", "JSON", (folder) => forge(folder, { "poyo/evidence.json": "[" })],

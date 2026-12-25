@@ -3,13 +3,18 @@ import { join, relative } from "node:path";
 import { isObject } from "../../src/lib/core/json";
 import type { ModelKey } from "../../src/lib/core/model";
 import { parseJson, readFiles, readIndex } from "../../src/lib/server/catalog/check";
-import type { Note, SourceFile } from "../source";
+import type { loadProviders } from "../build";
+import type { Note } from "../source";
 import type { Files } from "./branch";
 
 const sizeLimit = 10_000_000;
 const clockSlackMs = 5 * 60_000;
 
-export type Provider = Pick<SourceFile, "provider" | "license">;
+/** A provider with the license from this checkout, which its data must carry unchanged. */
+export type Provider = { provider: string; license?: string };
+export const trusted = (loaded: Awaited<ReturnType<typeof loadProviders>>): Provider[] =>
+	loaded.map(({ source, license }) => ({ provider: source.provider, license }));
+
 /** What a build says about one provider: the parts that a person may want to look at. */
 export type Findings = { provider: string; kept: ModelKey[]; notes: Note[] };
 
@@ -47,7 +52,10 @@ export async function receive(folder: string, providers: Provider[]) {
 	expected.push(changes);
 	requireSame(Object.keys(index.files), expected);
 	requireSame([...files.keys()], [...expected, "index.json"]);
-	await readFiles(index, read, () => true);
+	const { models } = await readFiles(index, read, () => true);
+	for (const { provider, license } of providers)
+		if (license && new TextDecoder().decode(files.get(`${provider}/LICENSE`)) !== license)
+			throw new Error(`${provider}/LICENSE is not the license in this checkout.`);
 
 	const rows = (path: string, fits: (row: unknown) => boolean) => {
 		const list = parseJson(files.get(path) ?? new Uint8Array());
@@ -56,7 +64,7 @@ export async function receive(folder: string, providers: Provider[]) {
 		return list;
 	};
 	for (const { provider } of providers) rows(`${provider}/evidence.json`, isEvidence);
-	return { files, builtAt, findings: rows(changes, isFindings) as Findings[] };
+	return { files, models, builtAt, findings: rows(changes, isFindings) as Findings[] };
 }
 
 function requireSame(names: string[], expected: string[]) {

@@ -7,11 +7,17 @@
  * provider pages, so it treats every file in it as hostile.
  */
 import { rm } from "node:fs/promises";
-import type { CatalogIndex, Evidence, ProviderCatalog } from "../../src/lib/core/model";
+import {
+	type CatalogIndex,
+	type Evidence,
+	type ModelSpec,
+	modelKey,
+	type ProviderCatalog,
+} from "../../src/lib/core/model";
 import { parseJson } from "../../src/lib/server/catalog/check";
 import { loadProviders } from "../build";
 import { branchRef, type Files, findTip, openGit, readBranch, remote } from "./branch";
-import { type Provider, receive } from "./receive";
+import { type Provider, receive, trusted } from "./receive";
 
 type Options = {
 	folder: string;
@@ -23,12 +29,13 @@ type Options = {
 };
 
 export async function publish({ folder, providers, base, to = remote, token }: Options) {
-	const { files, builtAt } = await receive(folder, providers);
+	const { files, models, builtAt } = await receive(folder, providers);
 	const { git, folder: work } = await openGit();
 	try {
 		const last = await readBranch(git, to);
 		if ((last?.commit ?? "") !== base) return "overtaken";
 		if (last && !hasChanged(last.files, files)) return "unchanged";
+		if (last) requireMost(last.files, models, providers);
 
 		const entries: string[] = [];
 		for (const [path, content] of files) {
@@ -67,6 +74,19 @@ export async function publish({ folder, providers, base, to = remote, token }: O
 		return isPushed ? "published" : "overtaken";
 	} finally {
 		await rm(work, { recursive: true, force: true });
+	}
+}
+
+/** Stops a build that lost most of a provider, whatever the build says about it. */
+function requireMost(last: Files, models: ModelSpec[], providers: Provider[]) {
+	const now = new Set(models.map(modelKey));
+	for (const { provider } of providers) {
+		const content = last.get(`${provider}/models.json`);
+		if (!content) continue;
+		const before = (parseJson(content) as ProviderCatalog).models;
+		const lost = before.filter((model) => !now.has(modelKey(model))).length;
+		if (lost > before.length / 2)
+			throw new Error(`${provider} would lose ${lost} of its ${before.length} models.`);
 	}
 }
 
@@ -114,7 +134,7 @@ const outcomes = {
 if (import.meta.main) {
 	const [folder] = process.argv.slice(2);
 	if (!folder) throw new Error("Name the folder with the built catalog.");
-	const providers = (await loadProviders()).map(({ source }) => source);
+	const providers = trusted(await loadProviders());
 	const { CATALOG_BASE: base = "", GITHUB_TOKEN: token } = process.env;
 	console.log(outcomes[await publish({ folder, providers, base, token })]);
 }

@@ -6,7 +6,7 @@
  * The folder is missing if the run stopped before it had a catalog.
  */
 import { loadProviders } from "../build";
-import { type Findings, receive } from "./receive";
+import { type Findings, receive, trusted } from "./receive";
 
 export const title = "The model catalog needs a look";
 const author = "github-actions[bot]";
@@ -96,7 +96,7 @@ if (import.meta.main) {
 		return value;
 	};
 	const failed = env("RUN_FAILED") !== "false";
-	const providers = (await loadProviders()).map(({ source }) => source);
+	const providers = trusted(await loadProviders());
 	// A folder that fails the checks also stopped the publishing job, which says why.
 	const received = folder ? await receive(folder, providers).catch(() => undefined) : undefined;
 	const repository = env("GITHUB_REPOSITORY");
