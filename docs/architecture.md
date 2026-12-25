@@ -15,7 +15,7 @@ Siluet is one SvelteKit app that runs on the owner's computer. The browser shows
 
 1. Send copies the draft and gives the copy a Send ID. The page repeats a lost request with the same ID, and the server answers it with the jobs it already made.
 2. The server stores the jobs. Prompts go into private files, or stay in memory if the owner turned off **Save prompts**. They never enter the database.
-3. A job with files is **Uploading** until the provider has them. The page sends each file to the server once. The server removes metadata from images, unless the owner turned that off, and passes the file on. Jobs that use the same file share one upload.
+3. A job with files is **Uploading** until the provider has them. The page sends each file to the server once, and again only if the server has deleted it meanwhile. The server removes metadata from images, unless the owner turned that off, and passes the file on. Jobs that use the same file share one upload.
 4. The job is **Waiting** until the provider's rate limit has room.
 5. The job becomes **Sending** in the database, and then the request leaves, once. If the reply is lost, the job is **Uncertain** and is not sent again.
 6. While the job is **Running**, the worker asks the provider about it. A task can stop and ask for more, such as a mask. The job that answers then takes the task over.

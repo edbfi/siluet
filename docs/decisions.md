@@ -10,6 +10,7 @@ What was decided, and why. [architecture.md](architecture.md) shows how the part
 - **A mismatch warns and does not block.** The provider decides what its model accepts, and its documentation can be wrong.
 - **A default is sent only for a required field.** Otherwise the provider applies its own.
 - **An unknown price says so.** Siluet shows a total only when it understands every condition. A list price is named as one, since an account may pay something else.
+- **A price that was wrong twice is not used.** Siluet then shows only the provider's words until the next catalog.
 
 ## Models
 
