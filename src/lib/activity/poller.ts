@@ -1,6 +1,6 @@
-import type { Activity } from "./activity";
+import { type Activity, isMoving } from "./activity";
 
-/** Poll intervals while the tab is visible ([upload activity §3](../../../../docs/SPEC-upload-activity.md#3-activity)). */
+/** Poll intervals while the tab is visible. */
 export const activePollMs = 1000;
 export const idlePollMs = 15_000;
 
@@ -16,12 +16,12 @@ type PollerDeps = {
 };
 
 const hasWork = (activity: Activity | null) =>
-	!!activity && (activity.items.length > 0 || activity.overflow > 0);
+	!!activity && (activity.more > 0 || activity.items.some(isMoving));
 
 /**
- * Reads `GET /activity` for every subscriber in a tab: every second while work is active, every
+ * Reads `GET /activity` for every subscriber in a tab: every second while a job is moving, every
  * 15 seconds while none is, and not at all while the tab is hidden. It polls once at the first
- * subscription, when the tab becomes visible, and when this tab queues (`nudge`). Polls never
+ * subscription, when the tab becomes visible, and when this tab sends a job (`nudge`). Polls never
  * overlap, and a failed poll keeps the last answer. The answer is forgotten when the last
  * subscriber leaves, and a response is discarded while hidden or after its subscribers leave.
  */
@@ -96,7 +96,7 @@ export function createActivityPoller(deps: PollerDeps) {
 				lifecycle++;
 			};
 		},
-		/** Poll now, as after this tab queues a job. */
+		/** Poll now, as after this tab sends a job. */
 		nudge() {
 			void poll();
 		},
@@ -105,7 +105,7 @@ export function createActivityPoller(deps: PollerDeps) {
 export type ActivityPoller = ReturnType<typeof createActivityPoller>;
 
 let shared: ActivityPoller | null = null;
-/** The tab's one poller, shared by the activity strip and Jobs. It reads through the session `fetch`. */
+/** The tab's one poller. It reads through the session `fetch`. */
 export function activityPoller() {
 	shared ??= createActivityPoller({
 		fetch: (url, init) => fetch(url, init),

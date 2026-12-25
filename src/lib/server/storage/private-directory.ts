@@ -6,7 +6,10 @@ import { requireSupportedPlatform } from "../platform";
 import { isUserPrivateGroup, type ReadLocalAccounts, readLocalAccounts } from "./private-group";
 
 /** Says in plain words why a data directory cannot be used. Its message is safe to print. */
-export class DirectoryError extends Error {}
+export class DirectoryError extends Error {
+	// The launcher knows it by name, since the built app has its own copy of this class.
+	override name = "DirectoryError";
+}
 
 function requireOutsideCheckout(checkout: string, directory: string) {
 	const fromStudio = relative(checkout, directory);

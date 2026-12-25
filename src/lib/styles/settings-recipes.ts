@@ -1,5 +1,4 @@
-// Panda recipes for Settings (docs/SPEC-settings.md), read by panda.config.ts. Recipes give
-// each part one short class, which keeps Settings' CSS and markup small.
+// Panda recipes for Settings, read by panda.config.ts.
 import { defineRecipe, defineSlotRecipe } from "@pandacss/dev";
 
 const rowHeading = {
@@ -25,10 +24,9 @@ export const settingsRecipes = {
 		variants: {
 			tone: {
 				neutral: {},
-				caution: { color: "caution" },
 				danger: { color: "danger" },
 				success: { background: "successSurface", color: "success" },
-				stale: { background: "staleSurface", color: "stale" },
+				warning: { background: "staleSurface", color: "stale" },
 			},
 		},
 		defaultVariants: { tone: "neutral" },
@@ -85,7 +83,6 @@ export const settingsSlotRecipes = {
 			"control",
 			"action",
 			"alert",
-			"notice",
 			"band",
 			"toggle",
 		],
@@ -101,8 +98,6 @@ export const settingsSlotRecipes = {
 				gap: "0.25rem",
 				paddingBlock: "var(--pad) 1rem",
 				borderBlockEnd: "1px solid {colors.line}",
-				// Sub-tabs draw their own line.
-				"&:has(+ nav)": { borderBlockEnd: 0, paddingBlockEnd: "0.5rem" },
 			},
 			rows: { display: "grid", "& > * + *": { borderBlockStart: "1px solid {colors.line}" } },
 			row: {
@@ -143,15 +138,7 @@ export const settingsSlotRecipes = {
 				"&[aria-disabled=true]": { cursor: "wait" },
 			},
 			alert: { color: "warning", fontSize: "0.875rem" },
-			notice: {
-				padding: "0.75rem 0.875rem",
-				border: "1px solid {colors.line}",
-				borderRadius: "9px",
-				background: "staleSurface",
-				fontSize: "0.875rem",
-				"& strong": { display: "block" },
-			},
-			/** Status lines, the caveat and the job-key notice: spaced only while they hold text. */
+			/** Status lines, spaced only while they hold text. */
 			band: { "&:not(:empty)": { paddingBlock: "1rem" } },
 			toggle: {
 				display: "inline-flex",
@@ -169,7 +156,12 @@ export const settingsSlotRecipes = {
 		className: "settings-tabs",
 		slots: ["nav", "list", "link"],
 		base: {
-			nav: { borderBlockEnd: "1px solid {colors.line}" },
+			nav: {
+				marginBlockEnd: "1.75rem",
+				borderBlockEnd: "1px solid {colors.line}",
+				[narrow]: { marginInline: "calc(-1 * var(--gutter))" },
+			},
+			// On a narrow screen the row scrolls: a fade marks each edge with more to show.
 			list: {
 				position: "relative",
 				display: "flex",
@@ -180,6 +172,17 @@ export const settingsSlotRecipes = {
 				overflowX: "auto",
 				overscrollBehaviorInline: "contain",
 				"& > li": { flex: "none" },
+				scrollbarWidth: "thin",
+				"@media (pointer: coarse)": { scrollbarWidth: "none" },
+				[narrow]: {
+					"--fade-start": "0px",
+					"--fade-end": "2rem",
+					paddingInline: "calc(var(--gutter) - 0.75rem)",
+					maskImage:
+						"linear-gradient(90deg, #0000, #000 var(--fade-start) calc(100% - var(--fade-end)), #0000)",
+					"&[data-scrolled]": { "--fade-start": "2rem" },
+					"&[data-at-end]": { "--fade-end": "0px" },
+				},
 			},
 			link: {
 				position: "relative",
@@ -188,6 +191,7 @@ export const settingsSlotRecipes = {
 				minBlockSize: "2.75rem",
 				paddingInline: "0.75rem",
 				color: "muted",
+				fontSize: "0.9375rem",
 				fontWeight: 620,
 				textDecoration: "none",
 				whiteSpace: "nowrap",
@@ -201,146 +205,6 @@ export const settingsSlotRecipes = {
 				"&:hover": { color: "ink", _after: { background: "line" } },
 				"&[aria-current]": { color: "accent", _after: { background: "accent" } },
 				"&:focus-visible": { outlineOffset: "-3px" },
-			},
-		},
-		variants: {
-			level: {
-				// At 320 px the row scrolls: a fade marks each edge with more to show.
-				category: {
-					nav: {
-						marginBlockEnd: "1.75rem",
-						[narrow]: { marginInline: "calc(-1 * var(--gutter))" },
-					},
-					list: {
-						scrollbarWidth: "thin",
-						"@media (pointer: coarse)": { scrollbarWidth: "none" },
-						[narrow]: {
-							"--fade-start": "0px",
-							"--fade-end": "2rem",
-							paddingInline: "calc(var(--gutter) - 0.75rem)",
-							maskImage:
-								"linear-gradient(90deg, #0000, #000 var(--fade-start) calc(100% - var(--fade-end)), #0000)",
-							"&[data-scrolled]": { "--fade-start": "2rem" },
-							"&[data-at-end]": { "--fade-end": "0px" },
-						},
-					},
-					link: { fontSize: "0.9375rem" },
-				},
-				section: {
-					nav: {
-						marginInline: "calc(-1 * var(--pad))",
-						paddingInline: "calc(var(--pad) - 0.75rem)",
-					},
-					link: { fontSize: "0.875rem" },
-				},
-			},
-		},
-	}),
-	/** One card per provider, its connection state in words and in the mark's shape. */
-	providerTabs: defineSlotRecipe({
-		className: "provider-tabs",
-		slots: ["list", "link", "name", "state"],
-		base: {
-			list: {
-				display: "flex",
-				flexWrap: "wrap",
-				gap: "0.5rem",
-				marginBlock: "0 1rem",
-				padding: 0,
-				listStyle: "none",
-				"@media (max-width: 480px)": {
-					display: "grid",
-					gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-				},
-			},
-			link: {
-				display: "grid",
-				alignContent: "center",
-				minBlockSize: "3rem",
-				padding: "0.375rem 0.875rem",
-				border: "1px solid {colors.line}",
-				borderRadius: "10px",
-				background: "surface",
-				color: "ink",
-				lineHeight: 1.25,
-				textDecoration: "none",
-				"&:hover": { borderColor: "border" },
-				"&[aria-current]": {
-					borderColor: "accent",
-					background: "accentSurface",
-					boxShadow: "inset 0 0 0 1px {colors.accent}",
-				},
-			},
-			name: { fontSize: "0.9375rem", fontWeight: 680 },
-			state: {
-				display: "inline-flex",
-				alignItems: "center",
-				gap: "0.375rem",
-				color: "muted",
-				fontSize: "0.75rem",
-				fontWeight: 560,
-				// A ring when disconnected, a filled dot when connected, a diamond for attention.
-				_before: {
-					content: '""',
-					flex: "none",
-					inlineSize: "0.5rem",
-					aspectRatio: "1",
-					border: "1.5px solid",
-					borderRadius: "50%",
-				},
-				"&[data-state=connected]": { color: "success", _before: { background: "success" } },
-				"&:is([data-state=reconnect], [data-state=repair])": {
-					color: "stale",
-					_before: {
-						background: "stale",
-						borderRadius: "1px",
-						transform: "rotate(45deg) scale(0.85)",
-					},
-				},
-			},
-		},
-	}),
-	/** ToAPIs › Models: every ledger ID in a disclosure, closed by default. */
-	modelList: defineSlotRecipe({
-		className: "model-list",
-		slots: ["disclosure", "list", "word"],
-		base: {
-			disclosure: {
-				gridColumn: "1 / -1",
-				fontSize: "0.875rem",
-				"& summary": {
-					display: "flex",
-					alignItems: "center",
-					minBlockSize: "2.75rem",
-					color: "accent",
-					fontWeight: 650,
-					cursor: "pointer",
-				},
-			},
-			list: {
-				display: "grid",
-				gridTemplateColumns: "repeat(auto-fill, minmax(min(18rem, 100%), 1fr))",
-				columnGap: "2rem",
-				margin: 0,
-				padding: 0,
-				listStyle: "none",
-				"& li": {
-					display: "flex",
-					justifyContent: "space-between",
-					alignItems: "baseline",
-					gap: "0.75rem",
-					paddingBlock: "0.4375rem",
-					borderBlockEnd: "1px solid {colors.line}",
-				},
-				"& code": { overflowWrap: "anywhere" },
-			},
-			word: {
-				flex: "none",
-				color: "muted",
-				fontSize: "0.75rem",
-				fontWeight: 600,
-				"&[data-status=listed]": { color: "success" },
-				"&[data-status=absent]": { color: "stale" },
 			},
 		},
 	}),
@@ -419,10 +283,51 @@ export const settingsSlotRecipes = {
 			},
 		},
 	}),
-	/** An Ark Dialog that confirms one destructive action. */
-	confirmDialog: defineSlotRecipe({
-		className: "confirm-dialog",
-		slots: ["backdrop", "positioner", "content", "title", "description", "error", "actions"],
+	/** Diagnostics: one disclosure per event. */
+	eventList: defineSlotRecipe({
+		className: "event-list",
+		slots: ["filters", "list", "event", "summary", "facts"],
+		base: {
+			filters: {
+				display: "flex",
+				flexWrap: "wrap",
+				alignItems: "end",
+				gap: "0.75rem",
+				fontSize: "0.875rem",
+				"& label": { display: "grid", gap: "0.25rem" },
+				"& select": { minBlockSize: "2.75rem" },
+			},
+			list: { margin: 0, padding: 0, listStyle: "none" },
+			event: {
+				borderBlockStart: "1px solid {colors.line}",
+				paddingBlock: "0.5rem",
+				fontSize: "0.875rem",
+				overflowWrap: "anywhere",
+			},
+			summary: { minBlockSize: "2.75rem", paddingBlock: "0.5rem", cursor: "pointer" },
+			facts: {
+				display: "grid",
+				gridTemplateColumns: "auto minmax(0, 1fr)",
+				gap: "0.25rem 1rem",
+				margin: "0 0 0.75rem",
+				"& dt": { color: "muted" },
+				"& dd": { margin: 0 },
+			},
+		},
+	}),
+	/** An Ark Dialog. */
+	dialog: defineSlotRecipe({
+		className: "dialog",
+		slots: [
+			"backdrop",
+			"positioner",
+			"content",
+			"title",
+			"description",
+			"text",
+			"error",
+			"actions",
+		],
 		base: {
 			backdrop: { position: "fixed", inset: 0, zIndex: 30, background: "rgb(10 16 28 / 0.55)" },
 			positioner: {
@@ -449,6 +354,16 @@ export const settingsSlotRecipes = {
 			},
 			title: { font: "690 1.125rem / 1.35 system-ui, sans-serif", letterSpacing: "normal" },
 			description: { display: "grid", gap: "0.5rem", color: "muted", fontSize: "0.875rem" },
+			text: {
+				inlineSize: "100%",
+				resize: "vertical",
+				padding: "0.75rem",
+				border: "1px solid {colors.border}",
+				borderRadius: "7px",
+				background: "canvas",
+				color: "ink",
+				font: "0.8125rem / 1.5 ui-monospace, monospace",
+			},
 			error: { color: "warning", fontSize: "0.875rem" },
 			actions: {
 				display: "flex",

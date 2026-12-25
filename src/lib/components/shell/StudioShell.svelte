@@ -1,5 +1,5 @@
 <script module lang="ts">
-// Use the same rounded corners for the grid, image, camera and gallery icons.
+/** A rounded rectangle, as an icon path. */
 function rectangle(x: number, y: number, width: number, height: number, radius: number) {
 	const corner = `a${radius} ${radius} 0 0 1`;
 	const w = width - 2 * radius;
@@ -47,38 +47,29 @@ const links = [
 <script lang="ts">
 import { useDialog } from "@ark-ui/svelte/dialog";
 import { onMount, type Snippet } from "svelte";
+import ActivityStrip from "#lib/activity/ActivityStrip.svelte";
 import icon from "#lib/assets/siluet-icon.svg";
-import { setImageDraftContext } from "#lib/components/image-studio/draft-context.ts";
-import type { ImageDraftMemory } from "#lib/shared/image-studio/composer-draft.ts";
-import { categoryOf } from "#lib/shared/settings/categories.ts";
-import { skipLink } from "#lib/shared/styles/navigation.ts";
+import { categoryOf } from "#lib/components/settings/categories.ts";
+import { skipLink } from "#lib/styles/navigation.ts";
 import { cx } from "#styled-system/css";
-import ActivityStrip from "./ActivityStrip.svelte";
 import * as shell from "./studio-shell-styles.ts";
 
 let {
 	pathname,
-	hash,
 	menuOpen = $bindable(false),
 	children,
 }: {
 	pathname: string;
-	hash: string;
 	/** The mobile drawer; the layout closes it before the recovery-codes dialog opens. */
 	menuOpen?: boolean;
 	children: Snippet;
 } = $props();
 let menuReady = $state(false);
 const settings = $derived(pathname.startsWith("/settings"));
-const jobs = $derived(pathname === "/jobs" || pathname.startsWith("/jobs/"));
-const gallery = $derived(pathname === "/gallery" || pathname.startsWith("/gallery/"));
 const active = $derived(links.find((link) => current(link.href)));
 const destination = $derived(
 	settings ? (categoryOf(pathname)?.label ?? "Settings") : (active?.label ?? "Studio home"),
 );
-// Drafts live with this shell; the layout remounts it when the tab's session changes.
-const imageDraftMemory = $state<ImageDraftMemory>({});
-setImageDraftContext(imageDraftMemory);
 
 onMount(() => {
 	menuReady = true;
@@ -99,11 +90,10 @@ const menu = useDialog(() => ({
 	},
 }));
 const triggerProps = $derived(menu().getTriggerProps());
-// The Settings link always redirects to a provider.
 function current(href: string) {
-	if (href === "/settings/providers") return settings ? "location" : undefined;
 	if (href === pathname) return "page";
-	if ((href === "/jobs" && jobs) || (href === "/gallery" && gallery)) return "location";
+	if (href === "/settings/providers" && settings) return "location";
+	if (href !== "/" && pathname.startsWith(`${href}/`)) return "location";
 }
 </script>
 
@@ -129,13 +119,11 @@ function current(href: string) {
 <a class={skipLink} href="#workspace-main">Skip to workspace</a>
 <div
 	class={shell.root}
-	style:--workspace-width={gallery
-		? "100%"
-		: settings
-			? "calc(60rem + 2 * var(--gutter))"
-			: jobs || pathname === "/"
-				? "calc(64rem + 2 * var(--gutter))"
-				: "96rem"}
+	style:--workspace-width={settings
+		? "calc(60rem + 2 * var(--gutter))"
+		: pathname === "/" || pathname.startsWith("/jobs")
+			? "calc(64rem + 2 * var(--gutter))"
+			: "100%"}
 >
 	<aside class={cx(shell.rail, shell.sidebar)} aria-label="Studio sidebar">
 		<span class={shell.identity}><img src={icon} alt="" width="40" height="40">Siluet</span>
@@ -193,7 +181,7 @@ function current(href: string) {
 				<span class={shell.locationCurrent}>{destination}</span>
 			</div>
 		</header>
-		<ActivityStrip {pathname} hash={jobs ? hash : ""} />
+		<ActivityStrip />
 		<main id="workspace-main" tabindex="-1" class={cx(shell.frame, shell.content)}>
 			{@render children()}
 		</main>

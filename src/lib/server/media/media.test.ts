@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codeMs, createMedia } from "./media";
 import { maxRangeBytes } from "./reply";
 
-const bytes = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 251);
+/** Larger than a reply that is read whole. */
+const bytes = new Uint8Array(9 * 1024 * 1024).map((_, i) => i % 251);
 let directory: string;
 let ended: AbortController;
 let live: boolean;
@@ -49,14 +50,21 @@ const reply = async (range?: string, method?: string) => {
 	if (!response) throw new Error("Expected a reply.");
 	return response;
 };
+// Bun decides some headers only when it sends the reply, so those are checked on the wire.
+const server = Bun.serve({
+	hostname: "127.0.0.1",
+	port: 0,
+	fetch: async (request) =>
+		(await create().reply(request, "clip", "session")) ?? new Response(null, { status: 404 }),
+});
+afterAll(() => server.stop(true));
 
-test("a whole file has its length, and is private and inert", async () => {
+test("a whole file is private and inert", async () => {
 	const response = await reply();
 	expect(response.status).toBe(200);
 	expect(Object.fromEntries(response.headers)).toMatchObject({
 		"accept-ranges": "bytes",
 		"cache-control": "private, no-store",
-		"content-length": String(bytes.length),
 		"content-type": "video/webm",
 		"cross-origin-resource-policy": "same-origin",
 	});
@@ -70,9 +78,9 @@ test.each([
 	["bytes=-5", bytes.length - 5, bytes.length - 1],
 	["bytes=0-", 0, maxRangeBytes - 1],
 	["bytes=100-", 100, maxRangeBytes + 99],
-	["bytes=3000000-", 3_000_000, bytes.length - 1],
+	["bytes=9000000-", 9_000_000, bytes.length - 1],
 ])("%s answers exactly bytes %i to %i", async (range, start, end) => {
-	const response = await reply(range);
+	const response = await fetch(server.url, { headers: { range } });
 	expect(response.status).toBe(206);
 	expect(response.headers.get("content-range")).toBe(`bytes ${start}-${end}/${bytes.length}`);
 	expect(response.headers.get("content-length")).toBe(String(end - start + 1));

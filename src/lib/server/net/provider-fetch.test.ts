@@ -68,7 +68,7 @@ test("private addresses, plain HTTP and failed lookups are refused before anythi
 			},
 		},
 	});
-	const blocked = { reason: "address", unsent: true };
+	const blocked = { reason: "address", unsent: true } as const;
 	expect(await failure(local(address, {}))).toEqual(blocked);
 	expect(await failure(create()("http://api.example.com/", {}))).toEqual(blocked);
 	expect(await failure(create()("https://127.0.0.1/", {}))).toEqual(blocked);

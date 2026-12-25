@@ -8,6 +8,7 @@ export type RefusalReason =
 	| "session-live";
 
 export class AccessError extends Error {
+	override name = "AccessError";
 	constructor(
 		message: string,
 		readonly status: 400 | 403 | 409 | 429 | 503,

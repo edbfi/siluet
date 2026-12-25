@@ -1,7 +1,3 @@
-// Settings categories and provider sections (docs/SPEC-settings.md). Browser-safe: the
-// Settings layout and the studio shell's location both read them.
-import type { ProviderId } from "../providers/connections";
-
 export const settingsCategories = [
 	{ id: "providers", label: "Providers", href: "/settings/providers" },
 	{ id: "privacy", label: "Privacy", href: "/settings/privacy" },
@@ -18,14 +14,3 @@ export function categoryOf(pathname: string): SettingsCategory | undefined {
 		({ href }) => pathname === href || pathname.startsWith(`${href}/`),
 	);
 }
-
-export { providerNames } from "../providers/connections";
-
-/** A provider's sections, General first. One section shows no sub-tab row. */
-export const providerSections: Record<ProviderId, readonly { label: string; path: string }[]> = {
-	poyo: [{ label: "General", path: "" }],
-	toapis: [
-		{ label: "General", path: "" },
-		{ label: "Models", path: "/models" },
-	],
-};

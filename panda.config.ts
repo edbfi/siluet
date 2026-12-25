@@ -1,6 +1,5 @@
 import { defineConfig, defineRecipe } from "@pandacss/dev";
-import { diagnosticLog } from "./src/lib/shared/styles/diagnostics-recipes.ts";
-import { settingsRecipes, settingsSlotRecipes } from "./src/lib/shared/styles/settings-recipes.ts";
+import { settingsRecipes, settingsSlotRecipes } from "./src/lib/styles/settings-recipes.ts";
 
 // Explicit token conditions keep the palette and native controls on the same appearance in production.
 // The base palette is light, so choosing Light only has to keep the system's dark palette out.
@@ -26,11 +25,7 @@ export default defineConfig({
 	theme: {
 		extend: {
 			keyframes: {
-				"activity-confirming": { to: { transform: "translateX(185%)" } },
-				localCopyWaiting: {
-					from: { transform: "translateX(0)" },
-					to: { transform: "translateX(200%)" },
-				},
+				"activity-waiting": { to: { transform: "translateX(185%)" } },
 			},
 			semanticTokens: {
 				colors: {
@@ -44,7 +39,6 @@ export default defineConfig({
 					accentSurface: appearanceColor("#e8eeff", "#293d63"),
 					danger: appearanceColor("#992c28", "#ffb7ae"),
 					warning: appearanceColor("#953528", "#ffb7ae"),
-					caution: appearanceColor("#775310", "#f4cd79"),
 					success: appearanceColor("#205c45", "#97dfc1"),
 					successSurface: appearanceColor("#e4f4ec", "#1d3e33"),
 					stale: appearanceColor("#754716", "#f2cc8a"),
@@ -89,7 +83,7 @@ export default defineConfig({
 				}),
 				...settingsRecipes,
 			},
-			slotRecipes: { ...settingsSlotRecipes, diagnosticLog },
+			slotRecipes: settingsSlotRecipes,
 		},
 	},
 	globalCss: {

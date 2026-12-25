@@ -2,21 +2,9 @@ import { expect, test } from "bun:test";
 import type { Activity } from "./activity";
 import { createActivityPoller } from "./poller";
 
-const idle: Activity = { items: [], overflow: 0, recent: [] };
-const busy: Activity = {
-	items: [
-		{
-			job: "j",
-			provider: "poyo",
-			kind: "image",
-			name: "Seedream 5.5",
-			phase: "tracking",
-			since: 1,
-		},
-	],
-	overflow: 0,
-	recent: [],
-};
+const item = { job: "j", title: "Model", provider: "Provider" };
+const idle: Activity = { items: [{ ...item, state: "uncertain" }], more: 0 };
+const busy: Activity = { items: [{ ...item, state: "running" }], more: 0 };
 
 function harness(answers: Activity[]) {
 	const requests: { url: string; init?: RequestInit }[] = [];

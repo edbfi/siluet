@@ -3,25 +3,15 @@ import { css } from "#styled-system/css";
 const narrow = "@media (max-width: 760px)";
 const divider = "1px solid {colors.line}";
 const clipped = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-const track = {
-	height: "0.3125rem",
-	borderRadius: "full",
-	background: "line",
-	"@media (forced-colors: active)": { outline: "1px solid CanvasText" },
-};
-const fill = {
-	background: "accent",
-	"@media (forced-colors: active)": { background: "Highlight", forcedColorAdjust: "none" },
-} as const;
-const attentionStyle = {
-	"&[data-phase=failed], &[data-phase=stopped]": { color: "danger" },
-	"&[data-phase=uncertain]": { color: "warning" },
+const tones = {
+	"&[data-tone=danger]": { color: "danger" },
+	"&[data-tone=warning]": { color: "warning" },
 };
 
 export const root = css({ background: "surface", borderBlockEnd: divider, fontSize: "0.8125rem" });
 export const body = css({
 	display: "flex",
-	// Fit the two-line count and three-line batch card before the first poll.
+	// The height of a card, so nothing moves when the first job appears.
 	minHeight: "5.25rem",
 	[narrow]: {
 		display: "none",
@@ -67,7 +57,7 @@ export const lead = css({
 	gridColumn: "1 / -1",
 	color: "muted",
 	fontWeight: 400,
-	...attentionStyle,
+	...tones,
 });
 export const items = css({
 	flex: 1,
@@ -84,9 +74,9 @@ export const items = css({
 });
 export const item = css({
 	display: "grid",
-	gridTemplateColumns: "minmax(0, 1fr) auto",
+	gridTemplateColumns: "minmax(0, 1fr)",
 	alignContent: "center",
-	gap: "0.25rem 0.5rem",
+	gap: "0.25rem",
 	width: "16.25rem",
 	minHeight: "44px",
 	padding: "0.5rem 1rem",
@@ -95,39 +85,17 @@ export const item = css({
 	textDecoration: "none",
 	_hover: { background: "canvas" },
 	_focusVisible: { outlineOffset: "-3px" },
-	"&[aria-current]": { background: "accentSurface" },
-	"&[data-recent]": { gridTemplateColumns: "minmax(0, 1fr)", width: "14rem" },
 	[narrow]: {
 		width: "auto",
-		"&[data-recent]": { width: "auto" },
 		paddingInline: "var(--gutter)",
 		borderInlineEnd: 0,
 		borderBlockStart: divider,
 	},
 });
-export const cancel = css({
-	color: "accent",
-	background: "transparent",
-	border: 0,
-	padding: 0,
-	textDecoration: "underline",
-	fontSize: "inherit",
-});
 export const icon = css({ width: "1rem", height: "1rem", alignSelf: "center", color: "accent" });
 export const name = css({ ...clipped, fontWeight: 650 });
 export const provider = css({ color: "muted", fontWeight: 400 });
-export const status = css({ overflowWrap: "anywhere", gridColumn: "1 / -1", color: "muted" });
-export const stages = css({
-	gridColumn: "1 / -1",
-	position: "relative",
-	display: "flex",
-	gap: "0.25rem",
-	"& > *": { flex: 1 },
-	"& [data-transfer-figure]": { width: "100%", position: "absolute" },
-	"&:has([data-transfer-figure])": { paddingBlockEnd: "1lh" },
-});
-export const marker = css({ ...track, "&[data-done]": fill });
-export const attention = css(attentionStyle);
+export const status = css({ overflowWrap: "anywhere", color: "muted", ...tones });
 export const all = css({
 	flex: "none",
 	display: "flex",
@@ -140,17 +108,21 @@ export const all = css({
 	[narrow]: { borderBlockStart: divider, paddingInline: "var(--gutter)" },
 });
 
-export const progress = {
-	track: css({ ...track, overflow: "hidden" }),
-	range: css({
-		...fill,
-		height: "100%",
-		borderRadius: "full",
-		"&[data-state=indeterminate]": {
-			width: "35%",
-			animation: "activity-confirming 1.4s ease-in-out infinite alternate",
-			"@media (prefers-reduced-motion: reduce)": { animation: "none" },
-		},
-	}),
-	figure: css({ ...clipped, color: "muted" }),
-};
+export const track = css({
+	height: "0.3125rem",
+	overflow: "hidden",
+	borderRadius: "full",
+	background: "line",
+	"@media (forced-colors: active)": { outline: "1px solid CanvasText" },
+});
+export const range = css({
+	height: "100%",
+	borderRadius: "full",
+	background: "accent",
+	"@media (forced-colors: active)": { background: "Highlight", forcedColorAdjust: "none" },
+	"&[data-state=indeterminate]": {
+		width: "35%",
+		animation: "activity-waiting 1.4s ease-in-out infinite alternate",
+		"@media (prefers-reduced-motion: reduce)": { animation: "none" },
+	},
+});

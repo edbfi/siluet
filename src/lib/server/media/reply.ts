@@ -20,6 +20,8 @@ export type MediaFile = {
 
 /** A ranged reply holds at most this much. The player asks again for more. */
 export const maxRangeBytes = 2 * 1024 * 1024;
+/** A reply up to this size is read before it is sent. */
+const wholeBytes = 8 * 1024 * 1024;
 const chunkBytes = 64 * 1024;
 
 function disposition(kind: "inline" | "attachment", name: string) {
@@ -31,16 +33,33 @@ function disposition(kind: "inline" | "attachment", name: string) {
 	return `${kind}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-/** Send a private file, in full or the range asked for. It stops when `signal` aborts. */
+async function readWhole({ handle }: MediaFile, start: number, length: number) {
+	const bytes = new Uint8Array(length);
+	let read = 0;
+	while (read < length) {
+		const { bytesRead } = await handle.read(bytes, read, length - read, start + read);
+		if (!bytesRead) throw new Error("The file is shorter than expected.");
+		read += bytesRead;
+	}
+	return bytes;
+}
+
+/**
+ * Send a private file, in full or the range asked for. It stops when `signal` aborts.
+ *
+ * Bun 1.5.0 sends a streamed body without its `Content-Length`. Every range and most images are small
+ * enough to send whole, which keeps it. A larger file is streamed, so it can still be stopped.
+ */
 export async function fileReply(
 	request: Request,
-	{ name, type, size, handle }: MediaFile,
+	file: MediaFile,
 	{ signal, download = false }: { signal: AbortSignal; download?: boolean },
 ) {
+	const { name, type, size, handle } = file;
 	const shown = !download && shownAs(type);
 	const headers = new Headers({
 		...mediaHeaders,
-		"content-type": shownAs(type) ? type : "application/octet-stream",
+		"content-type": shown ? type : "application/octet-stream",
 		"content-disposition": disposition(shown ? "inline" : "attachment", name),
 		"accept-ranges": download ? "none" : "bytes",
 	});
@@ -55,9 +74,15 @@ export async function fileReply(
 	}
 	const start = range?.[0] ?? 0;
 	const end = range ? Math.min(range[1], start + maxRangeBytes - 1) : size - 1;
-	headers.set("content-length", String(end - start + 1));
+	const length = end - start + 1;
+	const status = range ? 206 : 200;
 	if (range) headers.set("content-range", `bytes ${start}-${end}/${size}`);
-	if (request.method === "HEAD" || !size) return empty(range ? 206 : 200);
+	if (request.method === "HEAD") headers.set("content-length", String(length));
+	if (request.method === "HEAD" || !size) return empty(status);
+	if (length <= wholeBytes) {
+		const bytes = await readWhole(file, start, length).finally(() => handle.close());
+		return new Response(bytes, { status, headers });
+	}
 
 	const stop = AbortSignal.any([request.signal, signal]);
 	let position = start;
@@ -93,5 +118,5 @@ export async function fileReply(
 		},
 		cancel: () => close(),
 	});
-	return new Response(body, { status: range ? 206 : 200, headers });
+	return new Response(body, { status, headers });
 }
