@@ -24,6 +24,9 @@ const job = $derived(live(data.job));
 let chosen = $state<string>();
 const file = $derived(job.files.find(({ id }) => id === chosen) ?? job.files[0]);
 const prompt = $derived(typeof job.input?.prompt === "string" ? job.input.prompt : "");
+const links = $derived(
+	job.links.filter(({ url }) => URL.canParse(url) && new URL(url).protocol === "https:"),
+);
 let use = $state("0");
 // Links between related jobs keep this page open.
 afterNavigate(() => (use = "0"));
@@ -258,13 +261,13 @@ const shown = (value: unknown) =>
 					<dd>{job.task}</dd>
 				{/if}
 			</dl>
-			{#if job.links.length}
+			{#if links.length}
 				<h3 class={label}>Result links</h3>
 				<p class={note}>Anyone who has a link can open the file until it expires.</p>
 				<ul
 					class={css({ display: "grid", gap: "0.35rem", margin: 0, paddingInlineStart: "1.15rem" })}
 				>
-					{#each job.links as link, at (link.url)}
+					{#each links as link, at (at)}
 						<li>
 							<a
 								class={css({ color: "accent" })}
