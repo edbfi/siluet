@@ -23,6 +23,9 @@ import { createProviderKeys } from "./provider-keys";
 import { checkout } from "./storage/private-directory";
 import { openStorage, type Storage } from "./storage/storage";
 
+/** The model list is built once a day. */
+const refreshMs = 24 * 60 * 60_000;
+
 const catalogEvents: Record<Refreshed["result"], { level: "info" | "warning"; message: string }> = {
 	updated: { level: "info", message: "Siluet has a newer model list." },
 	unchanged: { level: "info", message: "The model list is up to date." },
@@ -103,7 +106,8 @@ export async function openStudio({
 		}
 
 		await worker.start();
-		const refreshed = catalog.refresh().then((refresh) => {
+		async function refreshCatalog() {
+			const refresh = await catalog.refresh();
 			if (signal.aborted) return;
 			const text = refresh.result === "failed" ? refresh.reason : undefined;
 			diagnostics.record({
@@ -111,7 +115,11 @@ export async function openStudio({
 				type: "catalog.refresh",
 				detail: { text },
 			});
-		});
+		}
+		let refreshed = refreshCatalog();
+		const refreshTimer = setInterval(() => {
+			refreshed = refreshCatalog();
+		}, refreshMs).unref();
 		return {
 			id: storage.id,
 			origin,
@@ -143,6 +151,7 @@ export async function openStudio({
 			async close() {
 				shutdown.abort();
 				clearTimeout(claimTimer);
+				clearInterval(refreshTimer);
 				await Promise.all([worker.close(), refreshed]);
 				await storage.close();
 			},

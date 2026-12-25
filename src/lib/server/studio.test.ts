@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { publish, scriptedProvider, sketchModel, testStudio } from "../../../tests/fixtures/studio";
 import { withIndex } from "./catalog/catalog.fixture";
@@ -58,4 +58,23 @@ test("closing does not wait for GitHub", async () => {
 	await asked.promise;
 	await test.studio.close();
 	await rm(test.directory, { recursive: true, force: true });
+});
+
+test("a studio that stays open asks for a newer model list every day", async () => {
+	let asked = 0;
+	using _tip = publish(newest, () => {
+		asked++;
+		return new Response("", { status: 503 });
+	});
+	const timers = spyOn(globalThis, "setInterval");
+	try {
+		await using _test = await testStudio(scriptedProvider());
+		while (asked < 1) await Bun.sleep(1);
+		const daily = timers.mock.calls.filter(([, ms]) => ms === 24 * 60 * 60_000);
+		expect(daily).toHaveLength(1);
+		for (const [askAgain] of daily) (askAgain as () => void)();
+		while (asked < 2) await Bun.sleep(1);
+	} finally {
+		timers.mockRestore();
+	}
 });
