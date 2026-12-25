@@ -54,8 +54,8 @@ test("an authenticator is added, asked for at sign-in, and recovered with a code
 	await page.getByRole("button", { name: "Confirm authenticator" }).click();
 
 	const dialog = page.getByRole("dialog", { name: "Save your recovery codes" });
+	await expect(dialog.getByRole("listitem")).toHaveCount(10);
 	const codes = await dialog.getByRole("listitem").allInnerTexts();
-	expect(codes).toHaveLength(10);
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeVisible();
 	await dialog.getByRole("button", { name: "Done" }).click();
