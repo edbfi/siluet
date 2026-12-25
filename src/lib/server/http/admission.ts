@@ -8,6 +8,7 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/gallery",
 	"/image",
 	"/jobs",
+	"/jobs/[id]",
 	"/settings/appearance",
 	"/settings/diagnostics",
 	"/settings/privacy",

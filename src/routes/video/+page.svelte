@@ -1,9 +1,9 @@
-<svelte:options runes />
-
 <script lang="ts">
-import { css } from "#styled-system/css";
+import StudioPage from "#lib/jobs/StudioPage.svelte";
+import type { PageProps } from "./$types";
+
+let { data }: PageProps = $props();
 </script>
 
 <svelte:head><title>Video Studio · Siluet</title></svelte:head>
-<h1>Video Studio</h1>
-<p class={css({ color: "muted" })}>Create and edit videos here.</p>
+<StudioPage title="Video Studio" output="video" {...data} />

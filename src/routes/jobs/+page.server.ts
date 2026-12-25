@@ -1,4 +1,8 @@
+import { jobsKey } from "#lib/jobs/live.svelte.ts";
 import type { PageServerLoad } from "./$types";
 
-/** The page has no data, but loading it checks the session. */
-export const load: PageServerLoad = () => ({});
+export const load: PageServerLoad = async ({ locals, url, depends }) => {
+	depends(jobsKey);
+	const after = url.searchParams.get("after") ?? undefined;
+	return { ...(await locals.studio.jobs.list(after)), after };
+};

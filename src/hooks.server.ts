@@ -25,12 +25,12 @@ export const init: ServerInit = async () => {
 	const origin = studioOrigin(process.env, dev);
 	if (!dev && !lifecycle.listenerCount("siluet:ready"))
 		throw new Error("Start Siluet with bun run start.");
-	const [{ openStudio }, { drivers, media }, { dataDirectory }] = await Promise.all([
+	const [{ openStudio }, { drivers, media, pages }, { dataDirectory }] = await Promise.all([
 		import("#lib/server/studio.ts"),
 		import("#lib/server/sources.ts"),
 		import("#lib/server/storage/data-directory.ts"),
 	]);
-	const open = () => openStudio({ directory: dataDirectory(dev), origin, drivers, media });
+	const open = () => openStudio({ directory: dataDirectory(dev), origin, drivers, media, pages });
 	if (dev) {
 		const previous = host[slot];
 		const opening = Promise.resolve(previous)

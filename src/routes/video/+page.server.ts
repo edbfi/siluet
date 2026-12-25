@@ -1,4 +1,4 @@
+import { loadStudioPage } from "#lib/server/pages.ts";
 import type { PageServerLoad } from "./$types";
 
-/** The page has no data, but loading it checks the session. */
-export const load: PageServerLoad = () => ({});
+export const load: PageServerLoad = ({ locals }) => loadStudioPage(locals.studio, "video");

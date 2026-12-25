@@ -1,0 +1,49 @@
+import { onMount } from "svelte";
+import { type Activity, isMoving } from "#lib/activity/activity.ts";
+import { activityPoller } from "#lib/activity/poller.ts";
+import type { JobSummary } from "./types.ts";
+
+/** Page loads that show jobs depend on it. */
+export const jobsKey = "siluet:jobs";
+
+/** Whether the shown jobs are behind what the activity poller knows. */
+export function isBehind(shown: JobSummary[], activity: Activity, seen: string | undefined) {
+	const waiting = new Set(activity.items.map(({ job }) => job));
+	const left = !activity.more && shown.some((job) => isMoving(job) && !waiting.has(job.job));
+	return left || seen !== stamp(activity);
+}
+export const stamp = ({ items, more }: Activity) =>
+	[more, ...items.map(({ job, state }) => `${job} ${state}`)].join();
+
+/**
+ * Keeps the jobs of a component current while it is open. Progress comes from every activity poll.
+ * When a job changes state, `refresh` reads the jobs again.
+ */
+export function followJobs(shown: () => JobSummary[], refresh: () => Promise<unknown>) {
+	let activity = $state.raw<Activity>();
+	let seen: string | undefined;
+	let refreshing = false;
+	onMount(() =>
+		activityPoller().subscribe(async (next) => {
+			activity = next;
+			if (refreshing || !isBehind(shown(), next, seen)) return;
+			refreshing = true;
+			const now = stamp(next);
+			try {
+				await refresh();
+				seen = now;
+			} catch {
+				// The next poll tries again.
+			} finally {
+				refreshing = false;
+			}
+		}),
+	);
+	/** The job with its latest progress. */
+	return <Job extends JobSummary>(job: Job): Job => {
+		const item = activity?.items.find((item) => item.job === job.job);
+		return item?.state === job.state
+			? { ...job, progress: item.progress, upload: item.upload }
+			: job;
+	};
+}

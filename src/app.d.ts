@@ -8,6 +8,10 @@ declare global {
 			/** The live session a private request came with. */
 			session: OwnerSession | null;
 		}
+		interface PageState {
+			/** The file that is open in Gallery. */
+			file?: string;
+		}
 		interface Error {
 			message: string;
 			/** Where a signed-out tab goes next. */

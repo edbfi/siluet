@@ -5,6 +5,7 @@ import { createMedia, type MediaSource } from "./media/media";
 import { claimMs, createOwnerAccess } from "./owner/access";
 import { createBrowserSessions } from "./owner/browser-session";
 import { createChallenges } from "./owner/challenges";
+import type { PageSources } from "./pages";
 import { createPreferences } from "./preferences";
 import { createProviderKeys } from "./provider-keys";
 import { openStorage, type Storage } from "./storage/storage";
@@ -15,11 +16,13 @@ export async function openStudio({
 	origin,
 	drivers,
 	media,
+	pages,
 }: {
 	directory: string;
 	origin: URL;
 	drivers: readonly Driver[];
 	media: MediaSource;
+	pages: PageSources;
 }) {
 	const storage = (await openStorage(directory)) as Storage;
 	const shutdown = new AbortController();
@@ -50,6 +53,7 @@ export async function openStudio({
 		}),
 		providerKeys: createProviderKeys(storage, drivers, diagnostics, { signal: shutdown.signal }),
 		preferences: createPreferences(storage),
+		...pages,
 		media: createMedia(media, access, { shutdown: shutdown.signal }),
 		activity: async (): Promise<Activity> => ({ items: [], more: 0 }),
 		/** End open requests at once, so the server can finish them and stop. */

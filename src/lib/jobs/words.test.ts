@@ -1,0 +1,49 @@
+import { expect, test } from "bun:test";
+import type { JobSummary } from "./types.ts";
+import { ageText, costText, sizeText, stateHelp } from "./words.ts";
+
+const job: JobSummary = {
+	job: "1",
+	title: "Sketch 1",
+	provider: "North",
+	state: "done",
+	model: { provider: "north", operation: "generate", id: "sketch-1" },
+	output: "image",
+	createdAt: 0,
+	batch: { id: "b", position: 1, jobs: 1 },
+	files: [],
+	estimate: { known: true, amount: 5, currency: "credits", basis: "maximum" },
+	actions: [],
+};
+
+test("puts the estimate beside the actual charge", () => {
+	const settled = { state: "settled", amount: 0.04, currency: "USD" } as const;
+	expect(costText(job)).toBe("Estimate: up to 5 credits");
+	expect(costText({ ...job, charge: settled })).toBe("Estimate: up to 5 credits. Charged: $0.04");
+	expect(
+		costText({ ...job, estimate: { known: false, text: "" }, charge: { state: "pending" } }),
+	).toBe("Estimate: unknown. Charge not reported yet");
+});
+
+test("says that an uncertain job is never sent again", () => {
+	expect(stateHelp({ ...job, state: "uncertain" })).toContain("Siluet will not send it again");
+	expect(stateHelp(job)).toBe("North returned no file.");
+	expect(stateHelp({ ...job, message: "Blocked." })).toBe("");
+});
+
+test("words sizes and ages", () => {
+	expect([0, 999, 1000, 1_250_000, 52_400_000].map(sizeText)).toEqual([
+		"0 bytes",
+		"999 bytes",
+		"1 KB",
+		"1.3 MB",
+		"52 MB",
+	]);
+	const minute = 60_000;
+	expect([0, minute, 90 * minute, 3 * 1440 * minute].map((ago) => ageText(0, ago))).toEqual([
+		"just now",
+		"1 minute ago",
+		"1 hour ago",
+		"3 days ago",
+	]);
+});
