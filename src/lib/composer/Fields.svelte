@@ -1,0 +1,58 @@
+<script lang="ts">
+import { css } from "#styled-system/css";
+import FieldRow from "./FieldRow.svelte";
+import type { Field } from "./fields.ts";
+import { note } from "./styles.ts";
+import { type Path, type Values, withEntry } from "./values.ts";
+
+let {
+	fields,
+	path,
+	values,
+	unlisted = [],
+	onchange,
+}: {
+	fields: Field[];
+	/** Names in the request that have no field. Only edited JSON can add them. */
+	unlisted?: string[];
+	path: Path;
+	values: Values;
+	onchange: (values: Values) => void;
+} = $props();
+
+function spanOf({ control }: Field) {
+	if (["list", "group", "forms", "json"].includes(control.kind))
+		return css({ gridColumn: "1 / -1" });
+	if (control.kind === "text" && control.long) return css({ gridColumn: "1 / -1" });
+	if (control.kind === "media" || control.kind === "task")
+		return control.kind === "media" && control.many && control.max > 1
+			? css({ gridColumn: "1 / -1" })
+			: css({ gridColumn: "1 / -1", "@container (min-width: 26rem)": { gridColumn: "span 2" } });
+}
+</script>
+
+<div
+	class={css({
+		display: "grid",
+		gridTemplateColumns: "repeat(auto-fill, minmax(min(9rem, 100%), 1fr))",
+		"@container (min-width: 48rem)": {
+			gridTemplateColumns: "repeat(auto-fill, minmax(12rem, 1fr))",
+		},
+		alignItems: "start",
+		gap: "1rem 0.85rem",
+	})}
+>
+	{#each fields as field (field.name)}
+		<div class={[css({ minWidth: 0 }), spanOf(field)]}>
+			<FieldRow
+				{field}
+				path={[...path, field.name]}
+				value={values[field.name]}
+				onchange={(value) => onchange(withEntry(values, field.name, value))}
+			/>
+		</div>
+	{/each}
+</div>
+{#if unlisted.length}
+	<p class={note}>Also sent, from the edited JSON: {unlisted.join(", ")}</p>
+{/if}

@@ -1,0 +1,180 @@
+<script lang="ts">
+import { css } from "#styled-system/css";
+import { Composer, type ComposerProps, emptyDraft, setComposer } from "./composer.svelte.ts";
+import Fields from "./Fields.svelte";
+import { arrange } from "./fields.ts";
+import Help from "./Help.svelte";
+import ModelPicker from "./ModelPicker.svelte";
+import RequestDetails from "./RequestDetails.svelte";
+import SendBar from "./SendBar.svelte";
+import { caution, label, note, panel } from "./styles.ts";
+import { unlistedIn } from "./values.ts";
+
+let {
+	models,
+	providers,
+	draft = $bindable(emptyDraft),
+	uploads,
+	earlierJobs,
+	validate,
+	estimate,
+	onsend,
+	onattach,
+	ondetach,
+}: ComposerProps = $props();
+
+const id = $props.id();
+const composer = setComposer(
+	new Composer({
+		get models() {
+			return models;
+		},
+		get providers() {
+			return providers;
+		},
+		get draft() {
+			return draft;
+		},
+		set draft(next) {
+			draft = next;
+		},
+		get uploads() {
+			return uploads;
+		},
+		get earlierJobs() {
+			return earlierJobs;
+		},
+		validate: (schema, value) => validate(schema, value),
+		estimate: (price, request) => estimate(price, request),
+		onsend: (sending) => onsend(sending),
+		onattach: (attachment) => onattach(attachment),
+		ondetach: (id) => ondetach(id),
+	}),
+);
+
+let root: HTMLElement;
+let detailsOpen = $state(false);
+const { common, more } = $derived(arrange(composer.fields));
+const setInMore = $derived(
+	more.filter((field) => composer.draft.values[field.name] !== undefined).length,
+);
+
+function sendByKey(event: KeyboardEvent) {
+	if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
+	const target = event.target as Element;
+	if (!(root.contains(target) || target === document.body) || target.closest("dialog")) return;
+	event.preventDefault();
+	if (!event.repeat && !event.isComposing) composer.send();
+}
+
+const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
+
+function paste(event: ClipboardEvent) {
+	const files = [...(event.clipboardData?.files ?? [])];
+	// Copied document text can bring a picture of itself. The text is what was meant.
+	if (!files.length || event.clipboardData?.types.includes("text/plain")) return;
+	event.preventDefault();
+	composer.addFiles(files);
+}
+</script>
+
+<svelte:window onkeydown={sendByKey} />
+
+<!-- biome-ignore lint/a11y/noStaticElementInteractions: every slot also has a button to add files. -->
+<div
+	bind:this={root}
+	class={css({ containerType: "inline-size", minWidth: 0 })}
+	role="presentation"
+	ondragover={(event) => {
+		if (hasFiles(event)) event.preventDefault();
+	}}
+	ondrop={(event) => {
+		if (!hasFiles(event)) return;
+		event.preventDefault();
+		composer.addFiles([...(event.dataTransfer?.files ?? [])]);
+	}}
+	onpaste={paste}
+>
+	<div
+		class={[
+			css({ display: "grid", alignItems: "start", gap: "1rem" }),
+			detailsOpen &&
+				css({
+					"@container (min-width: 56rem)": {
+						gridTemplateColumns: "minmax(0, 1.25fr) minmax(0, 1fr)",
+					},
+				}),
+		]}
+	>
+		<section class={[panel, css({ containerType: "inline-size" })]} aria-label="Request">
+			<div
+				class={css({
+					display: "grid",
+					gap: "1.15rem",
+					padding: "clamp(1rem, 2.25vw, 1.5rem)",
+					// The bar below covers the end of the page, also when a field is focused by keyboard.
+					"& :is(input, select, textarea, button)": { scrollMarginBlock: "1rem 10rem" },
+				})}
+			>
+				<div class={css({ display: "grid", gap: "0.35rem" })}>
+					<ModelPicker
+						{models}
+						{providers}
+						selected={composer.spec}
+						onchoose={(spec) => composer.chooseModel(spec)}
+					/>
+					{#if composer.spec?.description}
+						<Help id={`${id}-model-help`} text={composer.spec.description} />
+					{:else if !composer.spec}
+						<p class={note}>
+							{composer.draft.model
+								? "This model is not in the catalog. Choose another one. Your values are kept."
+								: "Choose a model to see its options."}
+						</p>
+					{/if}
+				</div>
+				{#if composer.fileNotice}
+					<p class={caution} role="status">{composer.fileNotice}</p>
+				{/if}
+				{#if composer.spec}
+					{@const values = composer.draft.values}
+					<Fields
+						fields={common}
+						path={[]}
+						{values}
+						unlisted={unlistedIn(values, composer.fields)}
+						onchange={(next) => composer.change(next)}
+					/>
+					{#if more.length}
+						<details class={css({ borderBlockStart: "1px solid {colors.line}" })}>
+							<summary
+								class={[
+									label,
+									css({
+										width: "fit-content",
+										minHeight: "44px",
+										paddingBlock: "0.75rem",
+										cursor: "pointer",
+										"&::marker": { color: "accent" },
+									}),
+								]}
+							>
+								More options
+								<span class={css({ color: "muted", fontWeight: 400 })}>
+									{setInMore ? `${setInMore} of ${more.length} set` : more.length}
+								</span>
+							</summary>
+							<Fields fields={more} path={[]} {values} onchange={(next) => composer.change(next)} />
+						</details>
+					{/if}
+				{/if}
+			</div>
+			{#if composer.spec}
+				<SendBar detailsId={`${id}-details`} bind:detailsOpen />
+			{/if}
+		</section>
+		{#if detailsOpen && composer.spec}
+			<RequestDetails id={`${id}-details`} />
+		{/if}
+	</div>
+</div>
