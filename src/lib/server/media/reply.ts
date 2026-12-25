@@ -1,91 +1,97 @@
-import { byteRange } from "../../../shared/media/range";
-import { mediaHeaders } from "../../http/security-headers";
-export type PrivateMediaLease = {
+import { byteRange } from "../../media/range";
+import { shownAs } from "../../media/types";
+import { mediaHeaders } from "../http/security-headers";
+
+export type MediaFile = {
+	name: string;
+	type: string;
+	size: number;
+	/** An open file, which the reply closes. */
 	handle: {
 		read(
-			bytes: Uint8Array,
+			buffer: Uint8Array,
 			offset: number,
 			length: number,
 			position: number,
 		): Promise<{ bytesRead: number }>;
 		close(): Promise<void>;
 	};
-	size: number;
-	mime: string;
-	signal?: AbortSignal;
 };
-export async function privateMediaResponse(
+
+/** A ranged reply holds at most this much. The player asks again for more. */
+export const maxRangeBytes = 2 * 1024 * 1024;
+const chunkBytes = 64 * 1024;
+
+function disposition(kind: "inline" | "attachment", name: string) {
+	const ascii = name.replace(/[^\w .()+-]/g, "_");
+	const encoded = encodeURIComponent(name).replace(
+		/['()*]/g,
+		(c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+	);
+	return `${kind}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+/** Send a private file, in full or the range asked for. It stops when `signal` aborts. */
+export async function fileReply(
 	request: Request,
-	{ handle, size, mime, signal: stageLifetime }: PrivateMediaLease,
-	disposition = "inline",
+	{ name, type, size, handle }: MediaFile,
+	{ signal, download = false }: { signal: AbortSignal; download?: boolean },
 ) {
-	const signal = stageLifetime ? AbortSignal.any([request.signal, stageLifetime]) : request.signal;
-	if (signal.aborted) {
-		await handle.close();
-		return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
-	}
+	const shown = !download && shownAs(type);
 	const headers = new Headers({
-		"Content-Type": mime,
-		// Staging accepts still JPEG and PNG only.
-		...mediaHeaders("image"),
-		"Accept-Ranges": "bytes",
-		"Content-Length": String(size),
-		"Content-Disposition": disposition,
+		...mediaHeaders,
+		"content-type": shownAs(type) ? type : "application/octet-stream",
+		"content-disposition": disposition(shown ? "inline" : "attachment", name),
+		"accept-ranges": download ? "none" : "bytes",
 	});
-	if (request.method === "HEAD") {
+	const range = download ? null : byteRange(request.headers.get("range"), size);
+	const empty = async (status: number) => {
 		await handle.close();
-		return new Response(null, { headers });
-	}
-	const range = request.headers.has("if-range")
-		? null
-		: byteRange(request.headers.get("range"), size);
+		return new Response(null, { status, headers });
+	};
 	if (range === "unsatisfiable") {
-		await handle.close();
-		headers.set("Content-Range", `bytes */${size}`);
-		headers.set("Content-Length", "0");
-		return new Response(null, { status: 416, headers });
+		headers.set("content-range", `bytes */${size}`);
+		return empty(416);
 	}
-	const [start, end] = range ?? [0, size - 1];
-	if (range) {
-		headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
-		headers.set("Content-Length", String(end - start + 1));
-	}
-	let offset = start;
+	const start = range?.[0] ?? 0;
+	const end = range ? Math.min(range[1], start + maxRangeBytes - 1) : size - 1;
+	headers.set("content-length", String(end - start + 1));
+	if (range) headers.set("content-range", `bytes ${start}-${end}/${size}`);
+	if (request.method === "HEAD" || !size) return empty(range ? 206 : 200);
+
+	const stop = AbortSignal.any([request.signal, signal]);
+	let position = start;
 	let closed: Promise<void> | undefined;
-	let abort: () => void;
-	function close() {
-		signal.removeEventListener("abort", abort);
+	const close = () => {
+		stop.removeEventListener("abort", abort);
 		closed ??= handle.close();
 		return closed;
-	}
-	const stream = new ReadableStream<Uint8Array>({
+	};
+	let abort = () => {};
+	const body = new ReadableStream<Uint8Array>({
 		start(controller) {
 			abort = () => {
-				controller.error(new Error("Media stream closed."));
-				void close().catch(() => {});
+				controller.error(new Error("The file was closed."));
+				void close();
 			};
-			signal.addEventListener("abort", abort, { once: true });
+			if (stop.aborted) abort();
+			else stop.addEventListener("abort", abort, { once: true });
 		},
 		async pull(controller) {
-			try {
-				const bytes = new Uint8Array(Math.min(65536, end - offset + 1));
-				const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset);
-				if (closed) return;
-				if (!bytesRead) throw new Error("Media unavailable.");
-				controller.enqueue(bytes.subarray(0, bytesRead));
-				offset += bytesRead;
-				if (offset > end) {
-					controller.close();
-					await close();
-				}
-			} catch {
-				if (!closed) controller.error(new Error("Media unavailable."));
+			const chunk = new Uint8Array(Math.min(chunkBytes, end - position + 1));
+			const { bytesRead } = await handle.read(chunk, 0, chunk.length, position).catch(() => ({
+				bytesRead: 0,
+			}));
+			if (closed) return;
+			if (!bytesRead) return abort();
+			position += bytesRead;
+			controller.enqueue(chunk.subarray(0, bytesRead));
+			if (position > end) {
+				controller.close();
 				await close();
 			}
 		},
-		async cancel() {
-			await close();
-		},
+		cancel: () => close(),
 	});
-	return new Response(stream, { status: range ? 206 : 200, headers });
+	return new Response(body, { status: range ? 206 : 200, headers });
 }

@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { codeMs, createMedia } from "./media";
+import { maxRangeBytes } from "./reply";
+
+const bytes = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 251);
+let directory: string;
+let ended: AbortController;
+let live: boolean;
+let time: number;
+let opened: number;
+let closed: number;
+beforeEach(async () => {
+	directory = await mkdtemp(join(tmpdir(), "siluet-media-"));
+	await writeFile(join(directory, "file"), bytes);
+	ended = new AbortController();
+	live = true;
+	time = 1000;
+	opened = closed = 0;
+});
+afterEach(() => rm(directory, { recursive: true, force: true }));
+
+function create(type = "video/webm", name = "clip.webm") {
+	return createMedia(
+		{
+			list: async () => [],
+			async open(id) {
+				if (id !== "clip") return null;
+				const handle = await open(join(directory, "file"));
+				opened++;
+				const close = handle.close.bind(handle);
+				handle.close = () => {
+					closed++;
+					return close();
+				};
+				return { name, type, size: bytes.length, handle };
+			},
+		},
+		{ ended: () => ended.signal, isLive: async () => live },
+		{ shutdown: new AbortController().signal, now: () => time },
+	);
+}
+const get = (range?: string, method = "GET") =>
+	new Request("http://127.0.0.1/media/clip", { method, headers: range ? { range } : {} });
+const reply = async (range?: string, method?: string) => {
+	const response = await create().reply(get(range, method), "clip", "session");
+	if (!response) throw new Error("Expected a reply.");
+	return response;
+};
+
+test("a whole file has its length, and is private and inert", async () => {
+	const response = await reply();
+	expect(response.status).toBe(200);
+	expect(Object.fromEntries(response.headers)).toMatchObject({
+		"accept-ranges": "bytes",
+		"cache-control": "private, no-store",
+		"content-length": String(bytes.length),
+		"content-type": "video/webm",
+		"cross-origin-resource-policy": "same-origin",
+	});
+	expect(response.headers.get("content-security-policy")).toContain("sandbox");
+	expect(await response.bytes()).toEqual(bytes);
+	expect(closed).toBe(1);
+});
+
+test.each([
+	["bytes=10-19", 10, 19],
+	["bytes=-5", bytes.length - 5, bytes.length - 1],
+	["bytes=0-", 0, maxRangeBytes - 1],
+	["bytes=100-", 100, maxRangeBytes + 99],
+	["bytes=3000000-", 3_000_000, bytes.length - 1],
+])("%s answers exactly bytes %i to %i", async (range, start, end) => {
+	const response = await reply(range);
+	expect(response.status).toBe(206);
+	expect(response.headers.get("content-range")).toBe(`bytes ${start}-${end}/${bytes.length}`);
+	expect(response.headers.get("content-length")).toBe(String(end - start + 1));
+	expect(await response.bytes()).toEqual(bytes.slice(start, end + 1));
+	expect(closed).toBe(1);
+});
+
+test("an impossible range and a HEAD request send no body and close the file", async () => {
+	const beyond = await reply(`bytes=${bytes.length}-`);
+	expect(beyond.status).toBe(416);
+	expect(beyond.headers.get("content-range")).toBe(`bytes */${bytes.length}`);
+	const head = await reply(undefined, "HEAD");
+	expect(head.headers.get("content-length")).toBe(String(bytes.length));
+	expect(await head.text()).toBe("");
+	expect(closed).toBe(2);
+});
+
+test.each(["image/svg+xml", "text/html", "constructor"])(
+	"%s is only ever a download",
+	async (type) => {
+		const response = await create(type, 'naïve "file".svg').reply(get(), "clip", "session");
+		expect(response?.headers.get("content-type")).toBe("application/octet-stream");
+		expect(response?.headers.get("content-disposition")).toBe(
+			"attachment; filename=\"na_ve _file_.svg\"; filename*=UTF-8''na%C3%AFve%20%22file%22.svg",
+		);
+		await response?.body?.cancel();
+		expect(closed).toBe(1);
+	},
+);
+
+test("an open file closes when its session ends", async () => {
+	const response = await reply();
+	const reader = response.body?.getReader();
+	expect((await reader?.read())?.done).toBe(false);
+	ended.abort();
+	const drain = async () => {
+		while (!(await reader?.read())?.done);
+	};
+	await expect(drain()).rejects.toThrow("closed");
+	expect(closed).toBe(1);
+});
+
+test("an open file closes when its session runs out", async () => {
+	jest.useFakeTimers();
+	try {
+		const response = await reply();
+		const reader = response.body?.getReader();
+		await reader?.read();
+		jest.advanceTimersByTime(60_000);
+		await Promise.resolve();
+		expect(closed).toBe(0);
+		live = false;
+		jest.advanceTimersByTime(60_000);
+		for (let i = 0; i < 5; i++) await Promise.resolve();
+		expect(closed).toBe(1);
+	} finally {
+		jest.useRealTimers();
+	}
+});
+
+test("a download code works once, for a minute, for its own file and live session", async () => {
+	const media = create();
+	const download = (code: string) => media.download(get("bytes=0-9"), code);
+	const code = media.createCode("clip", "session");
+	const response = await download(code);
+	expect(response?.status).toBe(200);
+	expect(response?.headers.get("content-disposition")).toStartWith("attachment");
+	expect(await response?.bytes()).toEqual(bytes);
+	expect(await download(code)).toBeNull();
+	expect(await download("guess")).toBeNull();
+	expect(await download(media.createCode("missing", "session"))).toBeNull();
+	const late = media.createCode("clip", "session");
+	time += codeMs;
+	expect(await download(late)).toBeNull();
+	const signedOut = media.createCode("clip", "session");
+	live = false;
+	expect(await download(signedOut)).toBeNull();
+	expect(opened).toBe(1);
+});
