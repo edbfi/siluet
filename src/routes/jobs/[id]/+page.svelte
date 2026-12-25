@@ -1,5 +1,6 @@
 <script lang="ts">
 import Select from "#lib/composer/controls/Select.svelte";
+import { isSecureLink } from "#lib/core/link.ts";
 import JobActions from "#lib/jobs/JobActions.svelte";
 import JobState from "#lib/jobs/JobState.svelte";
 import { followJobs, jobsKey } from "#lib/jobs/live.svelte.ts";
@@ -24,9 +25,7 @@ const job = $derived(live(data.job));
 let chosen = $state<string>();
 const file = $derived(job.files.find(({ id }) => id === chosen) ?? job.files[0]);
 const prompt = $derived(typeof job.input?.prompt === "string" ? job.input.prompt : "");
-const links = $derived(
-	job.links.filter(({ url }) => URL.canParse(url) && new URL(url).protocol === "https:"),
-);
+const links = $derived(job.links.filter(({ url }) => isSecureLink(url)));
 let use = $state("0");
 // Links between related jobs keep this page open.
 afterNavigate(() => (use = "0"));
