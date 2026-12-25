@@ -1,35 +1,32 @@
-import { rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect } from "@playwright/test";
-import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startStudio } from "./built-studio";
-import { test } from "./studio-test";
+import { claimStudio, test } from "./studio-test";
 
-test("a fresh studio is healthy and resumes its owner after reload", async ({ page }) => {
-	const directory = await createOwnerDirectory();
-	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+test("the released build starts, is set up, and keeps its owner signed in", async ({ page }) => {
+	const directory = await mkdtemp(join(tmpdir(), "siluet-smoke-"));
 	try {
-		studio = await startStudio(directory);
-		const { origin, token } = studio;
-		const health = await page.request.get(new URL("/healthz", origin).href);
-		expect(health.status()).toBe(200);
-		expect(await health.json()).toEqual({ status: "ok" });
-
-		await page.goto(origin.href);
-		await expect(page).toHaveURL(new URL("/setup", origin).href);
-		await expect.poll(token).not.toBe("");
-		await page.getByLabel("Claim token").fill(token());
-		await page.getByLabel("Username", { exact: true }).fill("studio-owner");
-		await page.getByLabel("Password", { exact: true }).fill(crypto.randomUUID());
-		await page.getByRole("button", { name: "Claim studio" }).press("Enter");
-		await page.getByRole("link", { name: "Skip for now" }).click();
-		await page.getByRole("button", { name: "Continue to studio" }).click();
-		await expect(page).toHaveTitle("Studio home · Siluet");
-
-		await page.reload();
-		await expect(page.getByRole("heading", { name: "Studio home" })).toBeVisible();
-		await expect(page.getByText("studio-owner", { exact: true })).toBeVisible();
+		const studio = await startStudio(directory);
+		try {
+			const health = await page.request.get(`${studio.origin}/healthz`);
+			expect(await health.json()).toEqual({ status: "ok" });
+			await claimStudio(page, studio);
+			await page.getByRole("link", { name: "Skip for now" }).click();
+			await page.getByRole("link", { name: "Continue to studio" }).click();
+			await expect(page.getByText("ada", { exact: true })).toBeVisible();
+			await page.reload();
+			await expect(page.getByText("ada", { exact: true })).toBeVisible();
+		} finally {
+			await studio.stop();
+		}
+		// Whatever the shell's umask, only the owner can read what the studio wrote.
+		const files = await readdir(directory);
+		expect(files).toContain("studio.db");
+		for (const file of files)
+			expect([file, (await stat(join(directory, file))).mode & 0o077]).toEqual([file, 0]);
 	} finally {
-		await studio?.stop();
 		await rm(directory, { recursive: true, force: true });
 	}
 });
