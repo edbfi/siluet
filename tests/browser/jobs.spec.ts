@@ -32,6 +32,8 @@ test("a file and quick Sends reach the provider through the studio's routes", as
 	const studio = await start();
 	await claimStudio(page, studio);
 	await page.goto(`${studio.origin}/settings/providers`);
+	// The page adds its session to requests once it has started.
+	await expect(page.getByLabel("API key")).toBeVisible();
 	const id = `attachment:${crypto.randomUUID()}`;
 	const request = (sendId: string) => ({
 		sendId,
