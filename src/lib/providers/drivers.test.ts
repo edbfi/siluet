@@ -194,6 +194,16 @@ describe.each(drivers.map((driver) => [driver.id, driver] as const))("%s", (id, 
 		await check();
 	});
 
+	test("takes only secure links from a result, and says when a file has none", async () => {
+		const body = JSON.parse(JSON.stringify(fixtures.finished.body).replaceAll('"https:', '"http:'));
+		const { context } = connect(() => answer({ ...fixtures.finished, body }));
+		expect(await driver.status(context, operation, task)).toMatchObject({
+			state: "finished",
+			files: [],
+			message: expect.stringContaining("no secure link"),
+		});
+	});
+
 	test.each<[string, () => Response]>([
 		[
 			"no reply",

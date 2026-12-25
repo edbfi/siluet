@@ -4,7 +4,6 @@ import {
 	type DriverContext,
 	type Operation,
 	ProviderError,
-	type ResultFile,
 	type TaskState,
 } from "../../core/driver";
 import { isObject, type Json, type JsonObject } from "../../core/json";
@@ -18,6 +17,7 @@ import {
 	postFile,
 	postJson,
 	type Reply,
+	readResults,
 	request,
 	requireId,
 	uploadedUrl,
@@ -136,22 +136,23 @@ function readCharge(billing: Json | undefined): Charge | undefined {
 	if (billing.status === "pending") return { state: "pending" };
 	// Refunded means that the task cost nothing. Any other amount contradicts that.
 	if (billing.status === "refunded")
-		return credits || usd ? undefined : { state: "settled", amount: 0, currency: "credits" };
+		return credits || usd ? undefined : { state: "settled", amount: 0, currency: "USD" };
 	if (billing.status !== "settled") return undefined;
-	if (credits !== undefined) return { state: "settled", amount: credits, currency: "credits" };
+	// Prices are in dollars, so that amount can be compared with the estimate.
 	if (usd !== undefined) return { state: "settled", amount: usd, currency: "USD" };
+	if (credits !== undefined) return { state: "settled", amount: credits, currency: "credits" };
 	return undefined;
 }
 
-function readFiles({ result, expires_at }: JsonObject): ResultFile[] {
+function filesIn({ result, expires_at }: JsonObject) {
 	// Some tasks return only text and have no result.
 	if (result == null) return [];
 	if (!isObject(result) || !Array.isArray(result.data))
 		throw new ProviderError("unavailable", "The provider's list of files could not be read.");
 	const seconds = typeof expires_at === "number" && expires_at > 0 && expires_at < 1e11;
 	const expiresAt = seconds ? new Date(expires_at * 1000) : undefined;
-	const file = (url: unknown, fallback: unknown): ResultFile[] =>
-		typeof url === "string" ? [{ url, fallbackUrl: nonEmpty(fallback), expiresAt }] : [];
+	const file = (url: unknown, fallbackUrl: unknown) =>
+		typeof url === "string" ? [{ url, fallbackUrl, expiresAt }] : [];
 	return result.data
 		.filter(isObject)
 		.flatMap((item) => [
@@ -245,7 +246,7 @@ export const toapis: Driver = {
 				const failed = isObject(task.result) ? task.result.failed_images : undefined;
 				if (Array.isArray(failed) && failed.length)
 					about.message = `Images that failed: ${failed.length}.`;
-				return { ...about, state, files: readFiles(task) };
+				return { ...about, state, ...readResults(filesIn(task), about.message) };
 			}
 			case "failed":
 				// The provider is still finding out what happened and may yet deliver a result.

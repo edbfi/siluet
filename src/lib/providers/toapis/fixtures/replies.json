@@ -294,8 +294,8 @@
 		],
 		"charge": {
 			"state": "settled",
-			"amount": 32,
-			"currency": "credits"
+			"amount": 0.16,
+			"currency": "USD"
 		}
 	},
 	"missingNested": {

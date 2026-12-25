@@ -10,6 +10,7 @@ import {
 	postFile,
 	postJson,
 	type Reply,
+	readResults,
 	request,
 	requireId,
 	uploadedUrl,
@@ -130,19 +131,14 @@ export const poyo: Driver = {
 		if (data.files != null && !Array.isArray(data.files))
 			throw new ProviderError("unavailable", "The provider's list of files could not be read.");
 		const created = utc(data.created_time);
-		return {
-			...about,
-			state,
-			// Some entries describe data instead of a file and have no address.
-			files: (data.files ?? []).filter(isObject).flatMap(({ file_url }) =>
-				typeof file_url === "string"
-					? {
-							url: file_url,
-							expiresAt: new Date((created ?? Date.now()) + resultLifetimeMs),
-						}
-					: [],
-			),
-		};
+		const expiresAt = new Date((created ?? Date.now()) + resultLifetimeMs);
+		// Some entries describe data instead of a file and have no address.
+		const entries = (data.files ?? [])
+			.filter(isObject)
+			.flatMap(({ file_url }) =>
+				typeof file_url === "string" ? [{ url: file_url, expiresAt }] : [],
+			);
+		return { ...about, state, ...readResults(entries, about.message) };
 	},
 
 	async upload(context, file) {

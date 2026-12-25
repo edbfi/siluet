@@ -1,5 +1,12 @@
-import { type DriverContext, ProviderError, type UploadFile } from "../core/driver";
+import {
+	type DriverContext,
+	ProviderError,
+	type ResultFile,
+	settingsFields,
+	type UploadFile,
+} from "../core/driver";
 import { isObject, type JsonObject } from "../core/json";
+import { isSecureLink } from "../core/link";
 
 export type Reply = {
 	status: number;
@@ -107,7 +114,7 @@ export function withoutFields(input: JsonObject, reserved: string[]): JsonObject
 				.filter(([name]) => !reserved.includes(name))
 				.map(([name, item]) => [
 					name,
-					deep || name === "metadata" || name === "extra" ? strip(item, true) : item,
+					deep || settingsFields.includes(name) ? strip(item, true) : item,
 				]),
 		) as T;
 	};
@@ -120,6 +127,22 @@ export function nonEmpty(value: unknown) {
 
 export function percentage(value: unknown) {
 	return typeof value === "number" && value >= 0 && value <= 100 ? value : undefined;
+}
+
+/** The files of a result. One without a secure link is left out, and `message` says so. */
+export function readResults(
+	entries: { url: string; fallbackUrl?: unknown; expiresAt?: Date }[],
+	message?: string,
+): { files: ResultFile[]; message?: string } {
+	const files = entries.flatMap(({ url, fallbackUrl, expiresAt }) => {
+		const [first, second] = [url, fallbackUrl].filter(isSecureLink);
+		return first ? [{ url: first, fallbackUrl: second, expiresAt }] : [];
+	});
+	const left = entries.length - files.length;
+	if (!left) return { files, message };
+	const what = left === 1 ? "A file has" : `${left} files have`;
+	const refused = `${what} no secure link, so Siluet did not download ${left === 1 ? "it" : "them"}.`;
+	return { files, message: message ? `${message} ${refused}` : refused };
 }
 
 /** A form with one file, sent as it is read. The length is stated so a cut upload cannot pass. */
@@ -158,7 +181,7 @@ export function postFile({ name, type, size, stream }: UploadFile): RequestInit 
 
 /** The link in an upload receipt, once the receipt shows the whole file arrived. */
 export function uploadedUrl(url: unknown, size: unknown, file: UploadFile) {
-	if (typeof url !== "string" || !URL.canParse(url) || !url.startsWith("https://"))
+	if (!isSecureLink(url))
 		throw new ProviderError("unavailable", "The provider returned no link for the file.");
 	if (typeof size === "number" && size !== file.size)
 		throw new ProviderError("unavailable", "The provider received only part of the file.");

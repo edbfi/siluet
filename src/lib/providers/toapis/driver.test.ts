@@ -149,7 +149,7 @@ test("keeps the last frame and both addresses of each file", async () => {
 	expect(await status(replies.lastFrame)).toEqual({
 		state: "finished",
 		progress: 100,
-		charge: { state: "settled", amount: 87.3, currency: "credits" },
+		charge: { state: "settled", amount: 0.4365, currency: "USD" },
 		files: [
 			{ url: "https://cdn.example/result.mp4", fallbackUrl: `${files}/result.mp4`, expiresAt },
 			{
@@ -191,6 +191,11 @@ test.each<[string, Json, object | undefined]>([
 		"dollars only",
 		{ status: "settled", cost_usd: "0.12" },
 		{ state: "settled", amount: 0.12, currency: "USD" },
+	],
+	[
+		"credits only",
+		{ status: "settled", credits: "12.5" },
+		{ state: "settled", amount: 12.5, currency: "credits" },
 	],
 	["no amount", { status: "settled" }, undefined],
 	["a refund with a cost", { status: "refunded", credits: "5" }, undefined],
