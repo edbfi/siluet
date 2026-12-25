@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-export type LocalAccounts = { group: string; passwd: string };
+type LocalAccounts = { group: string; passwd: string };
 export type ReadLocalAccounts = () => Promise<LocalAccounts>;
 
 /** The local account files. Directory services (sss, LDAP) are not consulted. */

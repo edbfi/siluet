@@ -517,15 +517,9 @@ export function createSessionClient(
 			navigate.assign(url);
 		},
 		liveBearer,
-		/** Make sure the tab knows whether it has a key, then bind a cold tab. */
-		async prepare(): Promise<Row | null> {
-			if (mode === "cold") {
-				if (!noteKey(await storedKey())) {
-					mode = "keyless";
-					return null;
-				}
-			}
-			return null;
+		/** Make sure the tab knows whether it has a key. */
+		async prepare() {
+			if (mode === "cold" && !noteKey(await storedKey())) mode = "keyless";
 		},
 		renew,
 		classify,
@@ -586,7 +580,7 @@ export function createSessionClient(
 			if (response?.ok) {
 				const stored = await storedKey();
 				if (stored && stored.spki !== key.spki) {
-					// Another tab signed in with a new key: its result applies through the table.
+					// Another tab signed in with a new key, so its session decides.
 					const row = await classify(await renew());
 					if (row.kind === "other") {
 						offerSignOut(row.sessionId);
@@ -698,9 +692,6 @@ export function createSessionClient(
 		/** Register a lower-priority destination for a back/forward-cache return. */
 		registerDestination(url: string) {
 			if (!destination) destination = { url, priority: 1 };
-		},
-		get holding() {
-			return mode === "held" && state.codes !== null;
 		},
 		/** `pagehide` clears codes and the hold; a pending destination waits for `pageshow`. */
 		pagehide() {

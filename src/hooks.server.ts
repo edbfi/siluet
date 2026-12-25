@@ -1,9 +1,9 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { admit, fromOwnOrigin } from "#lib/server/http/admission.ts";
+import { studioOrigin } from "#lib/server/http/origin.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { closeRequestlessOnStop } from "#lib/server/http/stop-connections.ts";
-import { studioOrigin } from "#lib/server/owner/origin.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
 import type { Studio } from "#lib/server/studio.ts";
 import { building, dev } from "$app/env";

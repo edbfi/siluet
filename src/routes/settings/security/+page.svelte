@@ -107,7 +107,7 @@ const choices = [
 		{/if}
 		{#if result?.kind === "changed"}
 			<div class={banner} role="status">
-				<p>{data.copy.changed}</p>
+				<p>Security updated. Other sessions have been signed out.</p>
 				{#if data.offer}
 					<a href="/settings/privacy?offer">Continue to Privacy</a>
 				{/if}
@@ -118,7 +118,7 @@ const choices = [
 			<div bind:this={secretArea}>
 				{#if result.kind === "candidate"}
 					<h3 tabindex="-1" {@attach (node) => node.focus()}>Connect your authenticator</h3>
-					<p>{data.copy.scan}</p>
+					<p>Scan the QR code or enter this setup key manually.</p>
 					<img
 						class={css({ width: "14rem", maxWidth: "100%", imageRendering: "pixelated" })}
 						src={result.qr}
@@ -159,12 +159,10 @@ const choices = [
 					{data.remaining === 1 ? "code" : "codes"} remaining.
 				</p>
 				{#if data.remaining === 1}
-					<p>
-						{data.copy.lastCode}
-					</p>
+					<p>This is your last recovery code. Generate a new set after you use it.</p>
 				{/if}
 			{:else}
-				<p>{data.copy.add}</p>
+				<p>Add an authenticator to require a one-time code when you sign in.</p>
 			{/if}
 			<form class={fields} method="POST" use:enhance={submit}>
 				<label

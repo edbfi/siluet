@@ -19,4 +19,3 @@ export function createUploadProgress() {
 		clear: (id: string) => void transfers.delete(id),
 	};
 }
-export type UploadProgress = ReturnType<typeof createUploadProgress>;

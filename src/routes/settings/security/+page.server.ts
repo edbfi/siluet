@@ -3,14 +3,6 @@ import type { SecurityChange } from "#lib/server/owner/access.ts";
 import { AccessError } from "#lib/server/owner/errors.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-const copy = {
-	changed: "Security updated. Other sessions have been signed out.",
-	scan: "Scan the QR code or enter this setup key manually.",
-	lastCode:
-		"Using the final recovery code leaves your authenticator as the only factor until you generate a new set.",
-	add: "Add an authenticator to require a one-time code when you sign in.",
-};
-
 const changes: readonly unknown[] = ["enable", "replace", "regenerate", "disable"];
 const isChange = (value: unknown): value is SecurityChange => changes.includes(value);
 
@@ -20,7 +12,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	return {
 		...(await locals.studio.access.security.status(locals.session.digest, resume)),
 		offer: url.searchParams.has("offer"),
-		copy,
 	};
 };
 

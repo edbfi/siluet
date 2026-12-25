@@ -28,11 +28,11 @@ export async function openStudio({
 	let claimTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Until the studio has an owner, print where to set it up and a fresh token. */
-	async function announceSetup() {
+	async function announceSetup(): Promise<void> {
 		if (shutdown.signal.aborted || (await access.hasOwner())) return;
 		console.info("Setup URL:", new URL("/setup", origin).href);
 		console.info("Claim token:", access.createClaimToken());
-		claimTimer = setTimeout(() => void announceSetup(), claimMs).unref();
+		claimTimer = setTimeout(() => announceSetup().catch(() => {}), claimMs).unref();
 	}
 
 	return {

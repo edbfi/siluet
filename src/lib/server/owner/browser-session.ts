@@ -176,4 +176,3 @@ export function createBrowserSessions(studio: {
 			}),
 	};
 }
-export type BrowserSessions = ReturnType<typeof createBrowserSessions>;

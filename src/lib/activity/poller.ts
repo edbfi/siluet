@@ -1,8 +1,8 @@
 import { type Activity, isMoving } from "./activity";
 
 /** Poll intervals while the tab is visible. */
-export const activePollMs = 1000;
-export const idlePollMs = 15_000;
+const activePollMs = 1000;
+const idlePollMs = 15_000;
 
 type PollerDeps = {
 	fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -102,7 +102,7 @@ export function createActivityPoller(deps: PollerDeps) {
 		},
 	};
 }
-export type ActivityPoller = ReturnType<typeof createActivityPoller>;
+type ActivityPoller = ReturnType<typeof createActivityPoller>;
 
 let shared: ActivityPoller | null = null;
 /** The tab's one poller. It reads through the session `fetch`. */

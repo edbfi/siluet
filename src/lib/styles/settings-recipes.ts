@@ -74,7 +74,6 @@ export const settingsSlotRecipes = {
 		slots: [
 			"heading",
 			"panel",
-			"head",
 			"rows",
 			"row",
 			"text",
@@ -84,7 +83,6 @@ export const settingsSlotRecipes = {
 			"action",
 			"alert",
 			"band",
-			"toggle",
 		],
 		base: {
 			heading: { marginBlockEnd: "1.25rem", fontSize: "clamp(2.2rem, 5vw, 3.125rem)" },
@@ -92,12 +90,6 @@ export const settingsSlotRecipes = {
 				"--pad": "clamp(1rem, 3vw, 1.5rem)",
 				borderRadius: "12px",
 				paddingInline: "var(--pad)",
-			},
-			head: {
-				display: "grid",
-				gap: "0.25rem",
-				paddingBlock: "var(--pad) 1rem",
-				borderBlockEnd: "1px solid {colors.line}",
 			},
 			rows: { display: "grid", "& > * + *": { borderBlockStart: "1px solid {colors.line}" } },
 			row: {
@@ -140,15 +132,6 @@ export const settingsSlotRecipes = {
 			alert: { color: "warning", fontSize: "0.875rem" },
 			/** Status lines, spaced only while they hold text. */
 			band: { "&:not(:empty)": { paddingBlock: "1rem" } },
-			toggle: {
-				display: "inline-flex",
-				alignItems: "center",
-				gap: "0.625rem",
-				minBlockSize: "2.75rem",
-				fontSize: "0.875rem",
-				fontWeight: 650,
-				cursor: "pointer",
-			},
 		},
 	}),
 	/** Links styled as tabs; the current one carries aria-current. */

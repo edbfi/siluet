@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { type KeyPurpose, toBase64Url } from "../../session/key-message";
 
-export const challengeMs = 60000;
+const challengeMs = 60000;
 /** Outstanding and per-minute issue limits. Restored tabs resume at once, so `resume` gets more. */
 const limits = (purpose: KeyPurpose) =>
 	purpose === "resume" ? { outstanding: 64, perMinute: 120 } : { outstanding: 16, perMinute: 30 };

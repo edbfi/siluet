@@ -34,4 +34,3 @@ export function createDisk(directory: string, readFree = freeBytes) {
 		},
 	};
 }
-export type Disk = ReturnType<typeof createDisk>;

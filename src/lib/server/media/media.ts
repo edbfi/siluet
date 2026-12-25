@@ -75,4 +75,3 @@ export function createMedia(
 		},
 	};
 }
-export type Media = ReturnType<typeof createMedia>;

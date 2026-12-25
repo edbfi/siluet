@@ -8,7 +8,7 @@ const baseline = {
 };
 
 /** For replies that are not pages. SvelteKit's plain error page styles its body with an attribute. */
-export const replyPolicy =
+const replyPolicy =
 	"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** Private files: never cached, framed or read by another site, and inert if opened on their own. */

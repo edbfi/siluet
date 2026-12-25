@@ -498,4 +498,3 @@ export function createSignInAttempts(owner: {
 		},
 	};
 }
-export type SignInAttempts = ReturnType<typeof createSignInAttempts>;
