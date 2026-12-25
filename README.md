@@ -36,6 +36,8 @@ Open the setup URL from the terminal, paste the claim token and choose a passwor
 
 Everything is in `~/.local/share/siluet`, or `$XDG_DATA_HOME/siluet`. Set `SILUET_DATA_DIR` to use another directory. Siluet only opens an empty directory or one it made itself.
 
+Finished images and videos are in its `gallery` folder, under names with the date, model and job. They stay there until you remove them in Gallery. With **Save prompts** on, each job's prompt is a private file in `requests`.
+
 Back up the whole directory while Siluet is stopped. `studio.key` protects your API keys and authenticator, so keep backups private.
 
 ## Signing in

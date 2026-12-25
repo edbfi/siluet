@@ -21,7 +21,8 @@ Paths are under `src/lib/`.
 | Folder | Holds |
 | --- | --- |
 | `core/` | Shared types and pure rules. Everything may import it, and it does no input or output. |
-| `server/` | `studio.ts` opens everything from one data directory. `sources.ts` names the providers and saved files it uses. |
+| `server/` | `studio.ts` opens everything from one data directory. `sources.ts` names the providers it uses. |
+| `server/jobs/` | From Send to a saved file. `worker.ts` does every step, and `table.ts` holds the one way to change a job. |
 | `server/storage/` | The data directory, its marker, lock and key, and the one schema |
 | `server/owner/` | Claiming, sign-in, the authenticator, sessions and recovery |
 | `server/net/` | The only ways out to the network: pinned to public addresses, with limits |
@@ -34,6 +35,8 @@ Paths are under `src/lib/`.
 - Only a driver knows a provider's addresses, field names and errors. Drivers never import each other, and they reach the network only through the `fetch` they are given.
 - Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
 - Requests may take part in a limit, so take a start with `takeStart` in the transaction that records the request.
+- A submission leaves at most once. Its job is `submitting` in the database first, and a lost reply makes it `uncertain`, never sent again.
+- Request text never enters the database. It lives in `requests.ts`, and provider text passes `withoutRequest` before it is stored.
 - Seal secrets with `storage.secrets`. Pass provider text through `redact` before storing it.
 
 - Drafts, uploads and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID.
@@ -41,7 +44,7 @@ Paths are under `src/lib/`.
 ## Working here
 
 - Use Bun and Bunx, never Node, npm or npx, and no native helper programs.
-- Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior.
+- Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs a whole studio with a scripted provider and clock.
 - While working, run focused tests. Run the manual prek hooks, the build and the journeys once before you push.
 - Use signed-off Conventional Commits (`git commit -s`) and Conventional PR titles. Changes reach `main` through pull requests.
 - Take workflow changes from the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/templates).
