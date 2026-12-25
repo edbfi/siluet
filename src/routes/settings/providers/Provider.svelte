@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import {
 	badges,
@@ -6,6 +7,8 @@ import {
 	setting,
 	settingsPanel,
 } from "#lib/components/settings/settings-styles.ts";
+import { amountText } from "#lib/composer/price.ts";
+import type { ProviderKeys } from "#lib/server/provider-keys.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
 import type { ActionData, PageData } from "./$types";
@@ -25,6 +28,28 @@ const states = {
 };
 const progress = { connect: "Checking the key…", check: "Checking the key…", remove: "Removing…" };
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+type Balance = Awaited<ReturnType<ProviderKeys["balance"]>>;
+/** Undefined while it is read, and null when the provider did not say. */
+let balance = $state.raw<Balance>();
+let reading: AbortController | undefined;
+async function readBalance() {
+	reading?.abort();
+	reading = new AbortController();
+	const { signal } = reading;
+	balance = undefined;
+	const answer = await fetch(`/settings/providers/${provider.id}/balance`, { signal })
+		.then((response): Promise<Balance> | null => (response.ok ? response.json() : null))
+		.catch(() => null);
+	if (!signal.aborted) balance = answer;
+}
+const showsBalance = $derived(provider.hasBalance && provider.state === "connected");
+$effect(() => {
+	// Another key can belong to another account.
+	void provider.checkedAt;
+	if (showsBalance) untrack(readBalance);
+	return () => reading?.abort();
+});
 
 const run =
 	(action: "connect" | "check" | "remove"): SubmitFunction<Feedback, Feedback> =>
@@ -74,6 +99,31 @@ const run =
 				</form>
 			{/if}
 		</div>
+		{#if showsBalance}
+			<div class={setting.row}>
+				<div class={setting.text}>
+					<div class={setting.title}><h3>Balance</h3></div>
+					<p class={setting.para} aria-live="polite">
+						{#if balance}
+							{amountText(balance.amount, balance.currency)}
+						{:else if balance === null}
+							{provider.name}
+							did not give your balance. Try again later.
+						{:else}
+							Reading…
+						{/if}
+					</p>
+				</div>
+				<button
+					class={secondaryAction}
+					type="button"
+					aria-disabled={balance === undefined}
+					onclick={() => balance !== undefined && readBalance()}
+				>
+					Refresh balance
+				</button>
+			</div>
+		{/if}
 		<div class={setting.row} data-stack>
 			<div class={setting.text}>
 				<div class={setting.title}><h3 id={`${id}-key`}>API key</h3></div>

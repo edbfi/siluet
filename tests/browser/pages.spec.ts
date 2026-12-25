@@ -47,7 +47,11 @@ test("every page opens under the studio's own policy, and none can be framed", a
 	}
 });
 
-test("a provider key is checked, kept, checked again and removed", async ({ page, studio }) => {
+test("a provider key is checked, kept, checked again and removed", async ({
+	page,
+	studio,
+	outside,
+}) => {
 	await page.goto(`${studio.origin}/settings/providers`);
 	const provider = page.getByRole("region", { name: "Fixture Provider" });
 	const key = provider.getByLabel("API key");
@@ -59,10 +63,16 @@ test("a provider key is checked, kept, checked again and removed", async ({ page
 	await key.fill(fixtureKeys.valid);
 	await provider.getByRole("button", { name: "Connect" }).click();
 	await expect(provider.getByText("Connected", { exact: true })).toBeVisible();
+	await expect(provider.getByText("1,250 credits")).toBeVisible();
+	outside.account.credits = null;
+	await provider.getByRole("button", { name: "Refresh balance" }).click();
+	await expect(provider.getByText("did not give your balance")).toBeVisible();
+	outside.account.credits = 1200.5;
 	await provider.getByRole("button", { name: "Check key" }).click();
 	await expect(provider.getByRole("status")).toHaveText("The provider accepts the saved key.");
 	await page.reload();
 	await expect(provider.getByText("Key last accepted")).toBeVisible();
+	await expect(provider.getByText("1,200.5 credits")).toBeVisible();
 
 	await provider.getByRole("button", { name: "Remove key" }).click();
 	const dialog = page.getByRole("alertdialog");

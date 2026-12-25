@@ -10,6 +10,7 @@ export function openOutside() {
 	/** What the provider says of a task. Until a test says otherwise, it is running. */
 	const tasks = new Map<string, TaskState>();
 	const files = new Map<string, Uint8Array | string>();
+	const account = { credits: 1250 as number | null };
 
 	async function provider(request: Request, path: string) {
 		if (path === "/submit") {
@@ -25,6 +26,10 @@ export function openOutside() {
 		if (path === "/upload") {
 			uploads.push(await request.bytes());
 			return Response.json({ url: `https://files.example.com/upload-${uploads.length}` });
+		}
+		if (path === "/balance") {
+			const { credits } = account;
+			return Response.json(credits === null ? null : { amount: credits, currency: "credits" });
 		}
 		return Response.json(tasks.get(path.replace("/tasks/", "")) ?? { state: "running" });
 	}
@@ -44,6 +49,8 @@ export function openOutside() {
 		uploads,
 		answers,
 		tasks,
+		/** What the owner has left at the provider. With null, it does not say. */
+		account,
 		/** Finish a task with these files, for this charge. */
 		finish(task: string, results: (Uint8Array | string)[], amount = 3.5) {
 			const urls = results.map((content, at) => {

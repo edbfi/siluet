@@ -38,6 +38,10 @@ export const fixtureDriver = {
 		const reply = await fetch(`${address}/tasks/${task}`, {});
 		return (await reply.json()) as TaskState;
 	},
+	async balance({ fetch }) {
+		const reply = await fetch(`${address}/balance`, {});
+		return (await reply.json()) as { amount: number; currency: "credits" };
+	},
 	async upload({ fetch }, { stream }) {
 		const reply = await fetch(`${address}/upload`, { method: "POST", body: stream() });
 		return (await reply.json()) as { url: string };

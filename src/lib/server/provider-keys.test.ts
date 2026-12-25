@@ -69,6 +69,19 @@ test("a stored key that does not open is reported, not used", async () => {
 	expect(await keys.statuses()).toMatchObject([{ state: "unreadable" }]);
 });
 
+test("the balance needs a key, and a provider that does not answer only leaves it out", async () => {
+	const { keys } = create();
+	const balance = { amount: 12.5, currency: "credits" } as const;
+	using ask = spyOn(fixtureDriver, "balance").mockResolvedValueOnce(balance);
+	expect(await keys.balance(fixtureDriver)).toBeNull();
+	expect(ask).not.toHaveBeenCalled();
+	await keys.connect(fixtureDriver, fixtureKeys.valid);
+	expect(await keys.balance(fixtureDriver)).toEqual(balance);
+	ask.mockRejectedValueOnce(new Error("No answer."));
+	expect(await keys.balance(fixtureDriver)).toBeNull();
+	expect(ask.mock.lastCall?.[0]).toMatchObject({ key: fixtureKeys.valid });
+});
+
 test("checks run one at a time and a few each minute", async () => {
 	const { keys } = create();
 	const answer = Promise.withResolvers<"valid">();

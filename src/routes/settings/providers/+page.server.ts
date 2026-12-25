@@ -4,7 +4,10 @@ import type { KeyOutcome, ProviderKeys } from "#lib/server/provider-keys.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals }) => ({
-	providers: await locals.studio.providerKeys.statuses(),
+	providers: (await locals.studio.providerKeys.statuses()).map((status) => ({
+		...status,
+		hasBalance: locals.studio.drivers.some(({ id, balance }) => id === status.id && balance),
+	})),
 });
 
 const messages: Record<KeyOutcome, string> = {

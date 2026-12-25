@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm";
-import type { Driver } from "../core/driver";
+import type { Driver, DriverContext } from "../core/driver";
 import type { Diagnostics } from "./diagnostics";
 import { type Network, network } from "./net/network";
 import { createProviderFetch } from "./net/provider-fetch";
+import { takeStart } from "./rate-limits";
 import type { Storage } from "./storage/storage";
 
 const checkMs = 20_000;
 const checksPerMinute = 5;
+const balanceMs = 8000;
 
 type Row = { revision: number; sealed: string | null; checkedAt: number | null };
 type ProviderStatus = {
@@ -53,6 +55,20 @@ export function createProviderKeys(
 	const unseal = (id: string, { revision, sealed }: Row) =>
 		sealed && storage.secrets.open("provider-key", [id, revision], sealed);
 
+	function contextFor(driver: Driver, key: string, ms: number): DriverContext {
+		const deadline = AbortSignal.timeout(ms);
+		const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+		return {
+			key,
+			signal: stop,
+			fetch: createProviderFetch({
+				network: net,
+				signal: stop,
+				onExchange: (exchange) => diagnostics.recordExchange(driver, exchange),
+			}),
+		};
+	}
+
 	/** Ask the provider about a key. One check at a time, and only a few each minute. */
 	async function check(driver: Driver, key: string) {
 		if (checking.has(driver.id)) return "busy" as const;
@@ -61,18 +77,8 @@ export function createProviderKeys(
 		checks.set(driver.id, [...recent, now()]);
 		checking.add(driver.id);
 		try {
-			const deadline = AbortSignal.timeout(checkMs);
-			const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
 			const outcome = await driver
-				.checkKey({
-					key,
-					signal: stop,
-					fetch: createProviderFetch({
-						network: net,
-						signal: stop,
-						onExchange: (exchange) => diagnostics.recordExchange(driver, exchange),
-					}),
-				})
+				.checkKey(contextFor(driver, key, checkMs))
 				.catch(() => "unreachable" as const);
 			if (outcome === "valid") return outcome;
 			diagnostics.record({
@@ -136,6 +142,17 @@ export function createProviderKeys(
 						WHERE provider=${driver.id} AND revision=${row.revision}`),
 				);
 			return outcome;
+		},
+		/** What the account has left, or null when the provider does not say so now. */
+		async balance(driver: Driver) {
+			const key = unseal(driver.id, await read(driver.id));
+			if (!key || !driver.balance) return null;
+			const lane = { provider: driver.id, kind: "status" } as const;
+			const start = await storage.transaction((tx) =>
+				takeStart(tx, lane, driver.limits.status, now()),
+			);
+			if (!start.taken) return null;
+			return driver.balance(contextFor(driver, key, balanceMs)).catch(() => null);
 		},
 		async remove(driver: Driver): Promise<KeyOutcome> {
 			await storage.use((db) =>
