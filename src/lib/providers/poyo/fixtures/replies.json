@@ -1,0 +1,255 @@
+{
+	"operation": "generate",
+	"task": "task-unified-1757165031-uyujaw3d",
+	"accepted": {
+		"plain": {
+			"source": "recorded 2026-12-09",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "task-unified-1757165031-uyujaw3d",
+					"status": "not_started",
+					"created_time": "2026-12-09T23:15:01"
+				}
+			}
+		}
+	},
+	"refused": {
+		"error with HTTP 200": {
+			"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+			"status": 200,
+			"body": {
+				"code": 400,
+				"error": {
+					"message": "task_id is required",
+					"type": "validation_error"
+				}
+			}
+		},
+		"error status": {
+			"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+			"status": 402,
+			"body": {
+				"code": 402,
+				"error": {
+					"message": "Insufficient credits to complete this request",
+					"type": "insufficient_credits_error"
+				}
+			}
+		},
+		"bad key": {
+			"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+			"status": 401,
+			"body": {
+				"code": 401,
+				"error": {
+					"message": "Invalid API key",
+					"type": "authentication_error"
+				}
+			}
+		},
+		"detail only": {
+			"source": "https://docs.poyo.ai/api-manual/file-series/upload-stream.json",
+			"status": 401,
+			"body": {
+				"detail": "Not authenticated"
+			}
+		}
+	},
+	"uncertain": {
+		"timeout with HTTP 200": {
+			"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+			"status": 200,
+			"body": {
+				"code": 408,
+				"error": {
+					"message": "Request timed out",
+					"type": "timeout_error"
+				}
+			}
+		},
+		"server error": {
+			"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+			"status": 500,
+			"body": {
+				"code": 500,
+				"error": {
+					"message": "An internal error occurred. Please try again later.",
+					"type": "internal_error"
+				}
+			}
+		},
+		"upstream error with HTTP 200": {
+			"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+			"status": 200,
+			"body": {
+				"code": 502,
+				"error": {
+					"message": "Upstream service unavailable",
+					"type": "upstream_error"
+				}
+			}
+		},
+		"busy": {
+			"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+			"status": 503,
+			"body": {
+				"code": 503,
+				"error": {
+					"message": "The server is busy. Please try again later.",
+					"type": "service_error"
+				}
+			}
+		}
+	},
+	"throttled": {
+		"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+		"status": 429,
+		"headers": {
+			"Retry-After": "7"
+		},
+		"body": {
+			"code": 429,
+			"error": {
+				"message": "Rate limit exceeded. Please try again later.",
+				"type": "rate_limit_error"
+			}
+		}
+	},
+	"unauthorized": {
+		"source": "https://docs.poyo.ai/api-manual/error-codes.md",
+		"status": 401,
+		"body": {
+			"code": 401,
+			"error": {
+				"message": "Invalid API key",
+				"type": "authentication_error"
+			}
+		}
+	},
+	"queued": {
+		"source": "https://docs.poyo.ai/api-manual/task-management/status.md",
+		"status": 200,
+		"body": {
+			"code": 200,
+			"data": {
+				"task_id": "task-unified-1757165031-uyujaw3d",
+				"status": "not_started",
+				"credits_amount": 2,
+				"files": [],
+				"created_time": "2025-11-12T10:30:00",
+				"progress": 0,
+				"error_message": null
+			}
+		}
+	},
+	"running": {
+		"source": "recorded 2026-12-09",
+		"status": 200,
+		"body": {
+			"code": 200,
+			"data": {
+				"task_id": "task-unified-1757165031-uyujaw3d",
+				"status": "running",
+				"files": [],
+				"created_time": "2026-12-09T23:15:01",
+				"progress": 50,
+				"credits_amount": 14.4
+			}
+		}
+	},
+	"finished": {
+		"source": "recorded 2026-12-09",
+		"status": 200,
+		"body": {
+			"code": 200,
+			"data": {
+				"task_id": "task-unified-1757165031-uyujaw3d",
+				"status": "finished",
+				"files": [
+					{
+						"file_url": "https://files.example/result.mp4",
+						"file_type": "video"
+					}
+				],
+				"created_time": "2026-12-09T23:15:01",
+				"progress": 100,
+				"credits_amount": 14.4
+			}
+		}
+	},
+	"failed": {
+		"source": "https://docs.poyo.ai/api-manual/task-management/status.md",
+		"status": 200,
+		"body": {
+			"code": 200,
+			"data": {
+				"task_id": "task-unified-1757165031-uyujaw3d",
+				"status": "failed",
+				"credits_amount": 0,
+				"files": [],
+				"created_time": "2025-11-12T10:30:00",
+				"progress": 0,
+				"error_message": "The prompt violates our content policy"
+			}
+		}
+	},
+	"missing": {
+		"source": "https://docs.poyo.ai/api-manual/task-management/status.md",
+		"status": 404,
+		"body": {
+			"detail": "Task not found"
+		}
+	},
+	"uploaded": {
+		"source": "https://docs.poyo.ai/api-manual/file-series/upload-stream.json",
+		"status": 200,
+		"body": {
+			"success": true,
+			"code": 200,
+			"msg": "File uploaded successfully",
+			"data": {
+				"file_id": "872defd8180ee9c6d32265ef4e8d255b",
+				"file_name": "test-stream.png",
+				"file_size": 3242,
+				"mime_type": "image/png",
+				"file_url": "https://storage.poyo.ai/temp/test-stream.png",
+				"download_url": "https://storage.poyo.ai/temp/test-stream.png",
+				"upload_time": "2025-12-29T13:09:04.731057",
+				"expires_at": "2026-01-01T13:09:04.731057"
+			}
+		}
+	},
+	"uploadRefused": {
+		"source": "https://docs.poyo.ai/api-manual/file-series/upload-stream.json",
+		"status": 413,
+		"body": {
+			"detail": "Video file too large. Maximum size is 100MB"
+		}
+	},
+	"expected": {
+		"files": [
+			{
+				"url": "https://files.example/result.mp4",
+				"expiresAt": "2026-12-10T23:15:01.000Z"
+			}
+		],
+		"charge": {
+			"state": "settled",
+			"amount": 14.4,
+			"currency": "credits"
+		}
+	},
+	"keyAccepted": {
+		"source": "https://docs.poyo.ai/api-manual/account-management/user-balance.md",
+		"status": 200,
+		"body": {
+			"code": 200,
+			"data": {
+				"email": "owner@example.com",
+				"credits_amount": 17276
+			}
+		}
+	}
+}
