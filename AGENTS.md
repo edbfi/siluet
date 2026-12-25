@@ -27,12 +27,16 @@ Paths are under `src/lib/`.
 | `server/net/` | The only ways out to the network: pinned to public addresses, with limits |
 | `server/media/`, `media/` | Private files: serving them, and showing them in a page |
 | `session/` | The browser's half of the session |
+| `composer/` | The form that a model's schema describes, one file for each kind of control |
+| `jobs/` | The contract between pages and server, what a tab keeps between pages, and how jobs are shown |
 | `activity/`, `components/`, `styles/` | What pages are built from |
 
 - Only a driver knows a provider's addresses, field names and errors. Drivers never import each other, and they reach the network only through the `fetch` they are given.
 - Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
 - Requests may take part in a limit, so take a start with `takeStart` in the transaction that records the request.
 - Seal secrets with `storage.secrets`. Pass provider text through `redact` before storing it.
+
+- Drafts, uploads and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID.
 
 ## Working here
 

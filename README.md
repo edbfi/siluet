@@ -18,7 +18,7 @@
 
 Siluet is a private studio for image and video models. It runs on your own computer, with your own API keys.
 
-It has not been released yet. Today it starts, signs you in and keeps your settings. The studios, Jobs and Gallery are still empty.
+It has not been released yet.
 
 ## Quick start
 
