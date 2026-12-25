@@ -1,395 +1,149 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
-import {
-	type ProviderConnectionStatus,
-	type ProviderId,
-	providerIds,
-} from "../../shared/providers/connections";
-import {
-	legacyToapisOrigin,
-	type ToapisOrigin,
-	toapisOrigin,
-} from "../../shared/providers/toapis-origin";
-import type { CredentialAccess } from "./image-credential-access";
-import {
-	type JobCredentialScope,
-	jobCredentialAccess,
-	jobsNeedCredential,
-	legacyToapisJobCount,
-} from "./image-job-store";
-import type { Installation, InstallationTransaction } from "./installation";
-import { issueGeneration, recordSnapshot } from "./inventory-store";
-import { clearRefusals } from "./model-refusal";
-import {
-	type KeyRead,
-	ProviderKeyPolicyError,
-	prepareProviderKey,
-	readProviderKey,
-	TemporaryProviderKeyError,
-} from "./provider-key";
-import { extensionEnabled } from "./runtime-installation";
-import { legacyToapisSlot, toapisCredentialPrefix } from "./toapis-credential";
+import type { Driver } from "../core/driver";
+import type { Diagnostics } from "./diagnostics";
+import { type Network, network } from "./net/network";
+import { createProviderFetch } from "./net/provider-fetch";
+import type { Storage } from "./storage/storage";
 
-const algorithm = "aes-256-gcm";
-const nonceSize = 12;
-const tagSize = 16;
+const checkMs = 20_000;
+const checksPerMinute = 5;
 
-function associatedData(
-	id: ProviderId,
-	revision: number,
-	verifiedAt: number,
-	seedream: boolean,
-	origin?: ToapisOrigin,
-) {
-	if (origin === toapisOrigin) {
-		return Buffer.from(
-			JSON.stringify(["siluet-provider-credential-v2", id, revision, verifiedAt, seedream, origin]),
-		);
-	}
-	return Buffer.from(
-		JSON.stringify(["siluet-provider-credential-v1", id, revision, verifiedAt, seedream]),
-	);
-}
+type Row = { revision: number; sealed: string | null; checkedAt: number | null };
+export type ProviderStatus = {
+	id: string;
+	name: string;
+	/** `unreadable`: a key is stored but does not open, so it must be entered again. */
+	state: "disconnected" | "connected" | "unreadable";
+	/** When the provider last accepted the key. */
+	checkedAt: number | null;
+};
+export type KeyOutcome =
+	| "connected"
+	| "valid"
+	| "removed"
+	| "malformed"
+	| "invalid"
+	| "unreachable"
+	| "busy"
+	| "throttled"
+	| "changed"
+	| "missing";
 
-// Only unprefixed v1 ciphertext can authenticate for historical reads. Never retry
-// decryption under a different origin when the version marker or tag is damaged.
-function binding(id: ProviderId, ciphertext: string): { origin?: ToapisOrigin; encoded: string } {
-	if (id !== "toapis") return { encoded: ciphertext };
-	if (ciphertext.startsWith(toapisCredentialPrefix))
-		return { origin: toapisOrigin, encoded: ciphertext.slice(toapisCredentialPrefix.length) };
-	if (ciphertext.includes(":")) throw new Error("Unknown credential binding.");
-	return { origin: legacyToapisOrigin, encoded: ciphertext };
-}
-
-function encrypt(key: Buffer, credential: string, data: Buffer) {
-	const nonce = randomBytes(nonceSize);
-	const cipher = createCipheriv(algorithm, key, nonce, { authTagLength: tagSize });
-	cipher.setAAD(data);
-	const ciphertext = Buffer.concat([cipher.update(credential, "utf8"), cipher.final()]);
-	return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString("base64");
-}
-
-function decrypt(key: Buffer, { origin, encoded }: ReturnType<typeof binding>, data: Buffer) {
-	const payload = Buffer.from(encoded, "base64");
-	if (payload.length <= nonceSize + tagSize || (origin && payload.toString("base64") !== encoded))
-		throw new Error("Invalid stored credential.");
-	const decipher = createDecipheriv(algorithm, key, payload.subarray(0, nonceSize), {
-		authTagLength: tagSize,
-	});
-	decipher.setAAD(data);
-	decipher.setAuthTag(payload.subarray(nonceSize, nonceSize + tagSize));
-	const clear = decipher.update(payload.subarray(nonceSize + tagSize));
-	try {
-		decipher.final();
-		return clear;
-	} catch (error) {
-		clear.fill(0);
-		throw error;
-	}
-}
-
-function allowsCredential(access: CredentialAccess, provider: ProviderId, seedream: boolean) {
-	if (access === "poyo-balance") return provider === "poyo";
-	// Any readable ToAPIs key: the inventory snapshot, not the key, says what it may queue.
-	if (access === "toapis-video" || access === "toapis-image") return provider === "toapis";
-	return seedream;
-}
-
-// Read the warning and revision together. Only the original unprefixed slot
-// requires confirmation, even when none of its jobs still needs the key.
-async function toapisConnection(
-	extensionTrial: boolean,
-	db: Pick<InstallationTransaction, "get">,
-): Promise<{ revision: number; legacyJobs?: number }> {
-	const row = await db.get<{ revision: number; legacyJobs: number | null }>(sql`SELECT revision,
-		CASE WHEN ${legacyToapisSlot}
-			THEN ${legacyToapisJobCount(Date.now(), extensionTrial)} END AS legacyJobs
-		FROM provider_credential WHERE provider='toapis'`);
-	if (!row) throw new Error("Missing provider credential slot.");
-	return row.legacyJobs === null
-		? { revision: row.revision }
-		: { revision: row.revision, legacyJobs: row.legacyJobs };
-}
-
-type CredentialConnection = Pick<InstallationTransaction, "get">;
-
-// Read the credential once. A database error must escape before deciding whether
-// a verified replacement can displace an existing file.
-async function withCredential<T>(
-	{ directory, use }: Installation,
+/** The owner's provider keys: checked before they are saved, and stored encrypted. */
+export function createProviderKeys(
+	storage: Storage,
+	drivers: readonly Driver[],
+	diagnostics: Diagnostics,
 	{
-		connection,
-		id,
-		expectedRevision,
-		access,
-		purpose,
-		read,
-	}: {
-		connection: CredentialConnection | undefined;
-		id: ProviderId;
-		expectedRevision: number | undefined;
-		access: CredentialAccess;
-		purpose: "job" | undefined;
-		read?: KeyRead;
-	},
-	accept: (clear: Buffer, revision: number, origin?: ToapisOrigin) => T,
-): Promise<T | null> {
-	if (purpose === "job" && expectedRevision === undefined) return null;
-	const load = (db: CredentialConnection) =>
-		db.get<{ revision: number; verified_at: number; ciphertext: string; seedream: number }>(
-			sql`SELECT revision, verified_at, ciphertext, seedream FROM provider_credential
-				    WHERE provider=${id} AND ciphertext IS NOT NULL`,
+		signal,
+		network: net = network,
+		now = Date.now,
+	}: { signal?: AbortSignal; network?: Network; now?: () => number } = {},
+) {
+	const checking = new Set<string>();
+	const checks = new Map<string, number[]>();
+
+	const read = (id: string) =>
+		storage.use(
+			async (db) =>
+				(await db.get<Row>(
+					sql`SELECT revision, sealed, checked_at AS checkedAt FROM provider_key WHERE provider=${id}`,
+				)) ?? { revision: 0, sealed: null, checkedAt: null },
 		);
-	const row = await (connection ? load(connection) : use(load));
-	if (
-		!row ||
-		!allowsCredential(access, id, row.seedream === 1) ||
-		(expectedRevision !== undefined && expectedRevision !== row.revision)
-	)
-		return null;
-	try {
-		const bound = binding(id, row.ciphertext);
-		const { origin } = bound;
-		if (origin === legacyToapisOrigin && purpose !== "job") return null;
-		if (read === "pair-replacement" && origin !== toapisOrigin) return null;
-		const key = await readProviderKey(directory, read);
-		if (!key) return null;
+	const unseal = (id: string, { revision, sealed }: Row) =>
+		sealed && storage.secrets.open("provider-key", [id, revision], sealed);
+
+	/** Ask the provider about a key. One check at a time, and only a few each minute. */
+	async function check(driver: Driver, key: string) {
+		if (checking.has(driver.id)) return "busy" as const;
+		const recent = (checks.get(driver.id) ?? []).filter((at) => at > now() - 60_000);
+		if (recent.length >= checksPerMinute) return "throttled" as const;
+		checks.set(driver.id, [...recent, now()]);
+		checking.add(driver.id);
 		try {
-			const clear = decrypt(
-				key,
-				bound,
-				associatedData(id, row.revision, row.verified_at, row.seedream === 1, origin),
-			);
-			try {
-				return accept(clear, row.revision, origin);
-			} finally {
-				clear.fill(0);
-			}
+			const deadline = AbortSignal.timeout(checkMs);
+			const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+			const outcome = await driver
+				.checkKey({
+					key,
+					signal: stop,
+					fetch: createProviderFetch({
+						network: net,
+						signal: stop,
+						onExchange: (exchange) => diagnostics.recordExchange(driver, exchange),
+					}),
+				})
+				.catch(() => "unreachable" as const);
+			if (outcome === "valid") return outcome;
+			diagnostics.record({
+				level: "warning",
+				type: "provider.key-check",
+				message:
+					outcome === "invalid"
+						? `${driver.name} did not accept the API key.`
+						: `Siluet could not check the ${driver.name} API key.`,
+				provider: driver.id,
+			});
+			return outcome;
 		} finally {
-			key.fill(0);
+			checking.delete(driver.id);
 		}
-	} catch (error) {
-		if (read && error instanceof TemporaryProviderKeyError) throw error;
-		return null;
-	}
-}
-
-export function pairReplacementReader(installation: Installation) {
-	return async (job: JobCredentialScope, tx: InstallationTransaction) => {
-		if (job.provider !== "toapis" || jobCredentialAccess(job) !== "toapis-video") return false;
-		return (
-			(await withCredential(
-				installation,
-				{
-					connection: tx,
-					id: "toapis",
-					expectedRevision: job.revision,
-					access: "toapis-video",
-					purpose: "job",
-					read: "pair-replacement",
-				},
-				(clear) => clear.length > 0,
-			)) === true
-		);
-	};
-}
-
-export function providerStore(installation: Installation) {
-	const { directory, use } = installation;
-	const revisionQuery = (id: ProviderId) =>
-		sql`SELECT revision FROM provider_credential WHERE provider=${id}`;
-	const verified = new Map<ProviderId, string>();
-	async function inspectConnections() {
-		const revisions = {
-			seedream: new Map<ProviderId, number>(),
-			"poyo-balance": new Map<ProviderId, number>(),
-			"toapis-video": new Map<ProviderId, number>(),
-			"toapis-image": new Map<ProviderId, number>(),
-		};
-		const rows = await use((db) =>
-			db.all<{
-				provider: ProviderId;
-				revision: number;
-				ciphertext: string;
-				verified_at: number;
-				seedream: number;
-			}>(sql`SELECT provider, revision, ciphertext, verified_at, seedream
-				FROM provider_credential WHERE ciphertext IS NOT NULL`),
-		);
-
-		let key: Buffer | null;
-		try {
-			key = await readProviderKey(directory);
-		} catch (error) {
-			if (!(error instanceof ProviderKeyPolicyError)) throw error;
-			const statuses = providerIds.map<ProviderConnectionStatus>((id) => ({
-				id,
-				state: "repair",
-				hasCredential: rows.some((row) => row.provider === id),
-			}));
-			return { statuses, revisions };
-		}
-
-		const statuses = providerIds.map<ProviderConnectionStatus>((id) => {
-			const row = rows.find((row) => row.provider === id);
-			if (!row) return { id, state: "disconnected" };
-			const verifiedAt = row.verified_at;
-			const seedream = row.seedream === 1;
-			try {
-				if (key) {
-					const bound = binding(id, row.ciphertext);
-					const { origin } = bound;
-					const data = associatedData(id, row.revision, verifiedAt, seedream, origin);
-					// Only reuse a successful authentication for the exact key, metadata and ciphertext.
-					const fingerprint = createHmac("sha256", key)
-						.update(data)
-						.update(row.ciphertext)
-						.digest("hex");
-					if (verified.get(id) !== fingerprint) {
-						decrypt(key, bound, data).fill(0);
-						verified.set(id, fingerprint);
-					}
-					if (seedream) revisions.seedream.set(id, row.revision);
-					if (id === "poyo") revisions["poyo-balance"].set(id, row.revision);
-					if (id === "toapis") {
-						revisions["toapis-video"].set(id, row.revision);
-						revisions["toapis-image"].set(id, row.revision);
-						if (origin === legacyToapisOrigin) return { id, state: "reconnect" };
-					}
-					return { id, state: "connected", verifiedAt, seedream };
-				}
-			} catch {
-				// The credential is unreadable. Retain its row until reconnect or removal.
-			}
-			return { id, state: "reconnect" };
-		});
-		return { statuses, revisions };
 	}
 
 	return {
-		toapisConnection: () => use((db) => toapisConnection(extensionEnabled(installation), db)),
-		revision(id: ProviderId) {
-			return use(async (db) => {
-				const row = await db.get<{ revision: number }>(revisionQuery(id));
-				if (!row) throw new Error("Missing provider credential slot.");
-				return row.revision;
-			});
-		},
-		async credential(
-			id: ProviderId,
-			expectedRevision?: number,
-			access: CredentialAccess = "seedream",
-			purpose?: "job",
-			// A caller already holding the installation connection must not wait on itself.
-			connection?: Pick<InstallationTransaction, "get">,
-		): Promise<{ revision: number; key: string; origin?: ToapisOrigin } | null> {
-			return withCredential(
-				installation,
-				{ connection, id, expectedRevision, access, purpose },
-				(clear, revision, origin) => ({
-					revision,
-					key: clear.toString("utf8"),
-					...(purpose === "job" && origin ? { origin } : {}),
+		statuses: (): Promise<ProviderStatus[]> =>
+			Promise.all(
+				drivers.map(async ({ id, name }) => {
+					const row = await read(id);
+					const state = !row.sealed
+						? "disconnected"
+						: unseal(id, row) === null
+							? "unreadable"
+							: "connected";
+					return { id, name, state, checkedAt: row.checkedAt } as const;
 				}),
+			),
+		/** The stored key and its revision, for requests to the provider. */
+		async credential(id: string) {
+			const row = await read(id);
+			const key = unseal(id, row);
+			return key ? { key, revision: row.revision } : null;
+		},
+		async connect(driver: Driver, value: string): Promise<KeyOutcome> {
+			const key = value.trim();
+			if (key.length > 1024 || !/^[!-~]+$/.test(key)) return "malformed";
+			const { revision } = await read(driver.id);
+			const outcome = await check(driver, key);
+			if (outcome !== "valid") return outcome;
+			const next = revision + 1;
+			const sealed = storage.secrets.seal("provider-key", [driver.id, next], key);
+			// Saved only if no other tab changed the key during the check.
+			const saved = await storage.use((db) =>
+				db.get(sql`INSERT INTO provider_key VALUES (${driver.id}, ${next}, ${sealed}, ${now()})
+					ON CONFLICT (provider) DO UPDATE SET revision=excluded.revision, sealed=excluded.sealed,
+						checked_at=excluded.checked_at WHERE revision=${revision} RETURNING revision`),
 			);
+			return saved ? "connected" : "changed";
 		},
-		async checkKeyStorage() {
-			await readProviderKey(directory);
+		async check(driver: Driver): Promise<KeyOutcome> {
+			const row = await read(driver.id);
+			const key = unseal(driver.id, row);
+			if (!key) return "missing";
+			const outcome = await check(driver, key);
+			if (outcome === "valid")
+				await storage.use((db) =>
+					db.run(sql`UPDATE provider_key SET checked_at=${now()}
+						WHERE provider=${driver.id} AND revision=${row.revision}`),
+				);
+			return outcome;
 		},
-		async statuses() {
-			return (await inspectConnections()).statuses;
-		},
-		async jobReadability() {
-			const { revisions } = await inspectConnections();
-			return (job: JobCredentialScope) =>
-				revisions[jobCredentialAccess(job)].get(job.provider) === job.revision;
-		},
-		async save(
-			id: ProviderId,
-			credential: string,
-			verifiedAt: number,
-			seedream: boolean,
-			expectedRevision: number,
-			guardActiveJobs = false,
-			/** The image listing a ToAPIs Connect read, recorded as the new revision's snapshot. */
-			models?: readonly string[],
-			confirmedLegacyJobs?: number,
-		) {
-			for (let attempt = 0; attempt < 2; attempt++) {
-				const prepared = await prepareProviderKey(directory);
-				try {
-					const saved = await use((db) =>
-						db.transaction(
-							async (tx) => {
-								// Removal and replacement advance the revision, including across handles.
-								const row =
-									id === "toapis"
-										? await toapisConnection(extensionEnabled(installation), tx)
-										: await tx.get<{ revision: number; legacyJobs?: undefined }>(revisionQuery(id));
-								if (row?.revision !== expectedRevision) return false;
-								if (row.legacyJobs !== confirmedLegacyJobs) return "job-warning" as const;
-								if (row.legacyJobs !== undefined && !models) return false;
-								if (
-									guardActiveJobs &&
-									(await tx.get(
-										sql`SELECT 1 WHERE ${jobsNeedCredential(id, verifiedAt, extensionEnabled(installation))}`,
-									))
-								)
-									return "job-warning" as const;
-								if (!(await prepared.publishIfCurrent())) return null;
-								const revision = expectedRevision + 1;
-								const origin = id === "toapis" ? toapisOrigin : undefined;
-								const ciphertext =
-									(origin ? toapisCredentialPrefix : "") +
-									encrypt(
-										prepared.key,
-										credential,
-										associatedData(id, revision, verifiedAt, seedream, origin),
-									);
-								await tx.run(sql`UPDATE provider_credential SET revision=${revision}, ciphertext=${ciphertext},
-									verified_at=${verifiedAt}, seedream=${Number(seedream)} WHERE provider=${id}`);
-								// A new key revision clears the refusals recorded against the old one.
-								await clearRefusals(tx, id, revision);
-								if (id === "toapis" && models) {
-									const recorded = await recordSnapshot(tx, {
-										origin: toapisOrigin,
-										scope: "image",
-										revision,
-										generation: await issueGeneration(tx, toapisOrigin, "image"),
-										checkedAt: verifiedAt,
-										result: { outcome: "succeeded", models },
-									});
-									if (!recorded) throw new Error("Unable to save the verified image inventory.");
-								}
-								return true;
-							},
-							{ behavior: "immediate" },
-						),
-					);
-					if (saved !== null) return saved;
-				} finally {
-					await prepared.discard();
-				}
-			}
-			throw new Error("The provider key changed during both save attempts.");
-		},
-		remove(id: ProviderId, guardActiveJobs = false, now = Date.now()) {
-			const guard = guardActiveJobs
-				? sql`AND NOT ${jobsNeedCredential(id, now, extensionEnabled(installation))}`
-				: sql``;
-			return use((db) =>
-				db.transaction(
-					async (tx) => {
-						const changed =
-							await tx.get(sql`UPDATE provider_credential SET revision=revision+1, ciphertext=NULL,
-							verified_at=NULL, seedream=NULL WHERE provider=${id} ${guard} RETURNING revision`);
-						if (!changed) return "job-warning" as const;
-						// No refusal outlives the key it was recorded against.
-						await tx.run(sql`DELETE FROM model_refusal WHERE provider=${id}`);
-					},
-					{ behavior: "immediate" },
-				),
+		async remove(driver: Driver): Promise<KeyOutcome> {
+			await storage.use((db) =>
+				db.run(sql`UPDATE provider_key SET revision=revision+1, sealed=NULL, checked_at=NULL
+					WHERE provider=${driver.id} AND sealed IS NOT NULL`),
 			);
+			return "removed";
 		},
 	};
 }
+export type ProviderKeys = ReturnType<typeof createProviderKeys>;
