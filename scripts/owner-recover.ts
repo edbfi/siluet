@@ -1,8 +1,7 @@
-import {
-	requireSupportedPlatform,
-	UnsupportedPlatformError,
-	unsupportedPlatformMessage,
-} from "../src/lib/server/platform";
+import { requireSupportedPlatform, UnsupportedPlatformError } from "../src/lib/server/platform";
+
+/** Its message is safe to print. Other errors can contain local paths and query values. */
+class RecoveryError extends Error {}
 
 async function main() {
 	// Refuse before loading storage and its native bindings.
@@ -11,15 +10,16 @@ async function main() {
 	process.umask(0o077);
 	const input = process.stdin,
 		output = process.stderr;
-	if (!input.isTTY || !output.isTTY) throw new Error("Run recovery from an interactive terminal.");
-	const [{ recoverOwner }, { openRuntimeInstallation }, { hashPassword }, { ownerDirectory }] =
+	if (!input.isTTY || !output.isTTY)
+		throw new RecoveryError("Run recovery from an interactive terminal.");
+	const [{ recoverOwner }, { openStorage }, { hashPassword }, { dataDirectory }] =
 		await Promise.all([
-			import("../src/lib/server/db/recover-owner"),
-			import("../src/lib/server/db/runtime-installation"),
-			import("../src/lib/server/services/owner/credentials"),
-			import("../src/lib/server/services/owner/data-directory"),
+			import("../src/lib/server/owner/recover"),
+			import("../src/lib/server/storage/storage"),
+			import("../src/lib/server/owner/credentials"),
+			import("../src/lib/server/storage/data-directory"),
 		]);
-	const installation = await openRuntimeInstallation(ownerDirectory(), process.env, "recovery");
+	const storage = await openStorage(dataDirectory(), "recovery");
 	const raw = !!input.isRaw;
 	const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 	let cancelled = false;
@@ -28,7 +28,7 @@ async function main() {
 		input.emit("siluet:cancel");
 	};
 	const ensureActive = () => {
-		if (cancelled) throw new Error("Recovery cancelled.");
+		if (cancelled) throw new RecoveryError("Recovery cancelled.");
 	};
 	const pending: string[] = [];
 	let line = "",
@@ -69,7 +69,7 @@ async function main() {
 				};
 				const stop = () => {
 					cleanup();
-					reject(new Error("Recovery cancelled."));
+					reject(new RecoveryError("Recovery cancelled."));
 				};
 				listener = () => {
 					if (pending.length) {
@@ -82,7 +82,7 @@ async function main() {
 		ensureActive();
 		output.write("\n");
 		const value = pending.shift();
-		if (value === undefined) throw new Error("Recovery cancelled.");
+		if (value === undefined) throw new RecoveryError("Recovery cancelled.");
 		return value;
 	}
 	try {
@@ -94,11 +94,13 @@ async function main() {
 		input.once("end", abort);
 		const password = await prompt("New password: ");
 		if (password !== (await prompt("Confirm password: ")))
-			throw new Error("Passwords did not match.");
+			throw new RecoveryError("Passwords did not match.");
 		const hash = await hashPassword(password);
 		ensureActive();
-		await recoverOwner(installation, hash, ensureActive);
-		output.write("Access restored. Restart Siluet and sign in with your new password.\n");
+		await recoverOwner(storage, hash);
+		output.write("Access restored. Start Siluet and sign in with your new password.\n");
+		if (!storage.secrets)
+			output.write("The key file was missing, so connect your providers again in Settings.\n");
 	} finally {
 		input.off("end", abort);
 		input.off("data", receive);
@@ -107,34 +109,21 @@ async function main() {
 			input.setRawMode(raw);
 		} finally {
 			for (const signal of signals) process.off(signal, abort);
-			await installation.close();
+			await storage.close();
 		}
 	}
 }
 if (import.meta.main)
-	main().catch((e) => {
-		// Database and terminal errors can contain local paths and query arguments.
-		const message = e instanceof Error ? e.message : "";
-		const allowed = [
-			"Studio recovery lock unavailable.",
-			"Studio storage could not be verified.",
-			"This installation uses the old development schema.",
-			"Run recovery from an interactive terminal.",
-			"Recovery cancelled.",
-			"Passwords did not match.",
-			"Use at least 15 characters",
-			"An absolute data directory",
-			"The data directory must be private.",
-			// These name a folder on the owner's own data path, for the owner's terminal.
-			"Another user could replace the data directory",
-			"The data directory cannot pass through",
-		];
+	main().catch((error: unknown) => {
+		const known =
+			error instanceof Error &&
+			(error instanceof RecoveryError ||
+				error instanceof UnsupportedPlatformError ||
+				["AccessError", "DirectoryError"].includes(error.name));
 		console.error(
-			e instanceof UnsupportedPlatformError
-				? unsupportedPlatformMessage
-				: allowed.some((prefix) => message.startsWith(prefix))
-					? message
-					: "Owner recovery could not finish. Verify the stopped installation and its backup.",
+			known
+				? error.message
+				: "Recovery could not finish. Check that Siluet is stopped and its data directory is complete.",
 		);
 		process.exitCode = 1;
 	});

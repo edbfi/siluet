@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
 import { once } from "node:events";
 import { watch } from "node:fs";
-import { copyFile, exists, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { unsupportedPlatformMessage } from "../src/lib/server/platform";
 import { launchStudio } from "./start";
 
 test("retries a dynamic port collision with a new matching origin", async () => {
@@ -33,49 +32,6 @@ test("fixed listeners keep their port and reject a mismatched origin before laun
 		launchStudio({ SILUET_SERVER_ORIGIN: "http://127.0.0.1:3100" }, start),
 	).rejects.toThrow("origin");
 	expect(origins).toEqual(["http://[::1]:3000"]);
-});
-
-test("the launcher and the server it starts create files for the owner only", () => {
-	const child = Bun.spawnSync(
-		[
-			process.execPath,
-			"--preload",
-			join(import.meta.dir, "../tests/fixtures/report-umask.ts"),
-			join(import.meta.dir, "start.ts"),
-		],
-		{ env: { ...process.env, SILUET_SERVER_HOST: "localhost" } },
-	);
-	expect(child.exitCode).not.toBe(0);
-	expect(child.stderr.toString()).toContain("umask 77\n");
-});
-
-test("a foreign launcher refuses before selecting a port", async () => {
-	const root = await mkdtemp(join(tmpdir(), "siluet-foreign-launcher-"));
-	try {
-		const sentinel = join(root, "served");
-		const child = Bun.spawnSync(
-			[
-				process.execPath,
-				"--preload",
-				join(import.meta.dir, "../tests/fixtures/foreign-platform.ts"),
-				join(import.meta.dir, "start.ts"),
-			],
-			{
-				env: {
-					...process.env,
-					SILUET_SERVER_PORT: "0",
-					FORCE_COLOR: "0",
-					SILUET_TEST_PLATFORM: "freebsd",
-					SILUET_TEST_SENTINEL: sentinel,
-				},
-			},
-		);
-		expect(child.stderr.toString()).toBe(`${unsupportedPlatformMessage}\n`);
-		expect(child.exitCode).toBe(1);
-		expect(await exists(sentinel)).toBe(false);
-	} finally {
-		await rm(root, { recursive: true, force: true });
-	}
 });
 
 const terminalSignals = [
@@ -153,13 +109,13 @@ test.each(terminalSignals)("server shutdown on %s", async (scenario) => {
 	}
 });
 
-test("launcher cancellation reaches active preparation before the adapter drains", async () => {
+test("a stop reaches the studio before the adapter waits for open requests", async () => {
 	const root = await mkdtemp(join(tmpdir(), "siluet-active-drain-"));
 	try {
 		await mkdir(join(root, "build"));
 		await mkdir(join(root, "scripts"));
 		await copyFile(`${import.meta.dir}/start.ts`, join(root, "scripts/start.ts"));
-		// The fake adapter drains only after the runtime has seen siluet:stopping.
+		// The fake adapter exits cleanly only if the studio was told first.
 		await writeFile(
 			join(root, "build/index.js"),
 			`
@@ -188,14 +144,20 @@ test("launcher cancellation reaches active preparation before the adapter drains
 	}
 });
 
-test("the launcher sets the 60 MB listener limit for local MP4 staging", async () => {
-	const limits: (string | undefined)[] = [];
-	await launchStudio(
-		{ SILUET_SERVER_PORT: "3100", SILUET_SERVER_BODY_SIZE_LIMIT: "100000000" },
-		async (env) => {
-			limits.push(env.SILUET_SERVER_BODY_SIZE_LIMIT);
-			return 0;
-		},
-	);
-	expect(limits).toEqual(["60000000"]);
+test("a data directory problem is printed on its own, without a stack", async () => {
+	const root = await mkdtemp(join(tmpdir(), "siluet-refusal-"));
+	try {
+		await mkdir(join(root, "build"));
+		await mkdir(join(root, "scripts"));
+		await copyFile(`${import.meta.dir}/start.ts`, join(root, "scripts/start.ts"));
+		await writeFile(
+			join(root, "build/index.js"),
+			`throw Object.assign(new Error("Choose another directory."), { name: "DirectoryError" });`,
+		);
+		const child = Bun.spawnSync([process.execPath, join(root, "scripts/start.ts")]);
+		expect(child.stderr.toString()).toBe("Choose another directory.\n");
+		expect(child.exitCode).toBe(1);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });

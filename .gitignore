@@ -4,6 +4,7 @@
 /styled-system/
 /test-results/
 /playwright-report/
+/tests/browser/build/
 .env
 .env.*
 !.env.example

@@ -66,9 +66,6 @@ export async function launchStudio(
 		}
 		const code = await start({
 			...settings,
-			// MP4 sources need 60 MB. Image and WAV staging enforce 32 MB per route.
-			// The server hook keeps ordinary requests at 512 KiB.
-			SILUET_SERVER_BODY_SIZE_LIMIT: "60000000",
 			SILUET_SERVER_HOST: host,
 			SILUET_SERVER_PORT: String(port),
 			SILUET_SERVER_ORIGIN: origin,
@@ -79,13 +76,7 @@ export async function launchStudio(
 }
 
 if (import.meta.main) {
-	// Keep this check inline: tests copy start.ts alone into a temporary checkout.
-	// The message matches unsupportedPlatformMessage in src/lib/server/platform.ts.
-	if (process.platform !== "linux" && process.platform !== "darwin") {
-		console.error("Siluet runs on Linux and macOS only.");
-		process.exit(1);
-	}
-	// Studio files are the owner's alone. The server inherits this before storage opens.
+	// Everything the studio writes is the owner's alone. The server process inherits this.
 	process.umask(0o077);
 	if (process.argv[2] === "--serve") {
 		try {
@@ -98,7 +89,7 @@ if (import.meta.main) {
 				close = drain;
 			});
 			// The adapter emits sveltekit:shutdown only after awaiting active requests.
-			// Register first so a pending preparation is cancelled before that drain.
+			// Register first, so work in progress stops before that wait.
 			let serving = false;
 			const stopping = () => {
 				// Only an explicit second stop may interrupt request or storage cleanup.
@@ -128,6 +119,10 @@ if (import.meta.main) {
 			serving = true;
 			announce?.();
 		} catch (error) {
+			if (error instanceof Error && error.name === "DirectoryError") {
+				console.error(error.message);
+				process.exit(1);
+			}
 			if (!(error instanceof Error) || !("code" in error) || error.code !== "EADDRINUSE")
 				throw error;
 			console.error("The selected studio port is already in use.");
