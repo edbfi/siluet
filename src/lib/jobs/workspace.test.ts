@@ -61,11 +61,11 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 		() => new Response(null, { status: 502 }),
 	]);
 	workspace.send("image", press("a"));
-	expect(workspace.busy).toBe(true);
+	expect(workspace.holdsWork).toBe(true);
 	await flush();
 	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "a", "a"]);
 	expect(pauses).toEqual([500, 1000]);
-	expect([accepts(), workspace.busy, workspace.failedSends("image")]).toEqual([
+	expect([accepts(), workspace.holdsWork, workspace.failedSends("image")]).toEqual([
 		1,
 		false,
 		undefined,
@@ -119,7 +119,11 @@ test("a file that was never sent stops uploading when it is removed", async () =
 	const { workspace, released, uploads } = setUp();
 	workspace.attach(file);
 	workspace.detach(file.id);
-	expect([released, uploads[0]?.signal.aborted, workspace.busy]).toEqual([[file.id], true, false]);
+	expect([released, uploads[0]?.signal.aborted, workspace.holdsWork]).toEqual([
+		[file.id],
+		true,
+		false,
+	]);
 });
 
 test("an image that cannot be cleaned is sent unchanged only after the user says so", async () => {
@@ -218,7 +222,36 @@ test("Run again twice keeps the user's own draft, until they edit the filled one
 	expect(workspace.draft("image").values).toEqual({ prompt: "edited" });
 });
 
-test("a change of session empties everything and stops what is under way", async () => {
+test("closing the tab loses written drafts, files and sends without an answer", async () => {
+	const { workspace } = setUp([() => refused("No key.")]);
+	const draft = { values: { size: "16:9" }, attachments: [] };
+	workspace.setDraft("image", draft);
+	expect(workspace.holdsWork).toBe(false);
+	workspace.setDraft("image", { ...draft, attachments: [file] });
+	expect(workspace.holdsWork).toBe(true);
+	workspace.setDraft("image", { ...draft, written: true });
+	expect(workspace.holdsWork).toBe(true);
+	workspace.setDraft("image", draft);
+	workspace.send("image", press("a"));
+	expect(workspace.holdsWork).toBe(true);
+	await flush();
+	expect(workspace.holdsWork).toBe(true);
+	workspace.failedSends("image")?.dismiss();
+	expect(workspace.holdsWork).toBe(false);
+});
+
+test("an upload cut off by a change of session under the same login is repeated", async () => {
+	const { workspace, uploads, settle } = setUp();
+	workspace.attach(file);
+	settle[0]?.(new DOMException("The studio changed session.", "AbortError"));
+	await flush();
+	expect(uploads.map(({ url }) => url)).toEqual(Array(2).fill("/attachments/attachment%3A1"));
+	settle[1]?.(Response.json({ treatment: "cleaned" }));
+	await flush();
+	expect(workspace.uploads[file.id]).toEqual({ state: "done", treatment: "cleaned" });
+});
+
+test("a change of login empties everything and stops what is under way", async () => {
 	const { workspace, sent, uploads } = setUp([lost]);
 	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });
 	workspace.attach(file);
@@ -228,7 +261,7 @@ test("a change of session empties everything and stops what is under way", async
 	expect(sent).toHaveLength(1);
 	expect(uploads[0]?.signal.aborted).toBe(true);
 	expect(workspace.draft("video").values).toEqual({});
-	expect(workspace.busy).toBe(false);
+	expect(workspace.holdsWork).toBe(false);
 });
 
 test("a file over the limit is never uploaded and says why", () => {

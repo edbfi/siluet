@@ -132,7 +132,11 @@ test("a lone Security change adopts, keeps the codes until Done, then continues 
 	);
 	expect(h.client.bound()).toEqual({ sessionId: "s2", loginId: "login-1" });
 	expect(h.client.remountKey).toBe(1);
-	expect(h.states.at(-1)).toMatchObject({ codes: { codes: ["a", "b"], notice: null } });
+	// The same owner goes on, so the tab keeps its drafts and sends.
+	expect(h.states.at(-1)).toMatchObject({
+		loginKey: 0,
+		codes: { codes: ["a", "b"], notice: null },
+	});
 	expect(h.client.done()).toBe("/settings/privacy?offer");
 	expect(h.navigations).toEqual([]);
 	// Without the offer, or after the URL moved, Done stays.
@@ -158,19 +162,21 @@ test("a check meeting another session while Security is pending waits, then the 
 	expect(h.client.settleSecurity({ sessionId: "s2", codes: ["a"] }, true, page.href)).toBe(false);
 	await check;
 	expect(h.states.at(-1)).toMatchObject({ codes: { notice: "changed" } });
+	expect(h.states.at(-1)).not.toMatchObject({ loginKey: 0 });
 	expect(h.client.mode).toBe("held");
 	h.client.done();
 	expect(h.navigations).toEqual([`replace ${origin}/settings/security`]);
 });
 
 test("rows while codes are shown: a later change marks them replaced, sign-out adds the caveat", async () => {
-	for (const [answer, notice, destination] of [
+	for (const [answer, notice, destination, loginKey] of [
 		[
 			{ status: 200, body: { bearer: "b", sessionId: "s9", loginId: "login-1" } },
 			"replaced",
 			"/settings/security",
+			0,
 		],
-		[{ status: 401, body: { message: "Gone", location: "/sign-in" } }, "signed-out", "/sign-in"],
+		[{ status: 401, body: { message: "Gone", location: "/sign-in" } }, "signed-out", "/sign-in", 1],
 	] as const) {
 		const h = harness();
 		await bound(h);
@@ -179,7 +185,7 @@ test("rows while codes are shown: a later change marks them replaced, sign-out a
 		h.client.settleSecurity({ sessionId: "s2", codes: ["a"] }, true, page.href);
 		h.resumes.push(answer);
 		await h.client.check();
-		expect(h.states.at(-1)).toMatchObject({ codes: { notice } });
+		expect(h.states.at(-1)).toMatchObject({ loginKey, codes: { notice } });
 		expect(h.navigations).toEqual([]);
 		h.client.done();
 		expect(h.navigations).toEqual([`replace ${origin}${destination}`]);

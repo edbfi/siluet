@@ -41,6 +41,8 @@ export type CodesView = { codes: string[]; notice: CodesNotice };
 type ClientState = {
 	/** Rises to remount the studio, which drops everything tied to the session. */
 	remountKey: number;
+	/** Rises when the login ended or another took its place, which drops the tab's drafts too. */
+	loginKey: number;
 	codes: CodesView | null;
 };
 
@@ -116,7 +118,7 @@ export function createSessionClient(
 	/** A document load waiting for Done or a back/forward-cache return. Higher priority wins. */
 	let destination: { url: string; priority: number } | null = null;
 	let codesFrom: { url: string; offer: boolean } | null = null;
-	const state: ClientState = { remountKey: 0, codes: null };
+	const state: ClientState = { remountKey: 0, loginKey: 0, codes: null };
 	const listeners = new Set<(state: ClientState) => void>();
 	const changed = () => {
 		for (const listener of listeners) listener({ ...state });
@@ -255,6 +257,7 @@ export function createSessionClient(
 		mode = "held";
 		bearer = null;
 		state.remountKey++;
+		if (row.kind === "gone" || row.loginId !== bound?.loginId) state.loginKey++;
 		const url = row.kind === "other" ? "/settings/security" : row.location;
 		if (!destination || destination.priority < 2) destination = { url, priority: 2 };
 		if (state.codes)
@@ -334,6 +337,7 @@ export function createSessionClient(
 		bearer = null;
 		if (held) {
 			state.remountKey++;
+			state.loginKey++;
 			changed();
 		}
 		if (navigateSelf && !isPublicPath(location.pathname)) navigate.assign(row.location);

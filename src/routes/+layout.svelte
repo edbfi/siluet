@@ -6,6 +6,7 @@ import icon from "#lib/assets/siluet-icon.svg";
 import RecoveryCodes from "#lib/components/owner/RecoveryCodes.svelte";
 import StudioShell from "#lib/components/shell/StudioShell.svelte";
 import { setWorkspace, Workspace } from "#lib/jobs/workspace.svelte.ts";
+import { isDownloadUnload } from "#lib/media/download.ts";
 import { type CodesView, sessionClient } from "#lib/session/session-client.ts";
 import { authenticatedUpload } from "#lib/session/upload.ts";
 import { applyAppearance } from "#lib/styles/appearance.ts";
@@ -36,9 +37,11 @@ onMount(() => {
 	} catch {}
 	const client = sessionClient();
 	let latest = 0;
+	let loginKey = 0;
 	const unsubscribe = client.subscribe(async (state) => {
 		const notification = ++latest;
-		if (state.remountKey !== remountKey) workspace.reset();
+		if (state.loginKey !== loginKey) workspace.reset();
+		loginKey = state.loginKey;
 		remountKey = state.remountKey;
 		if (state.codes && !shown) {
 			menuOpen = false;
@@ -55,7 +58,9 @@ onMount(() => {
 	const focus = () => void client.check(true);
 	const pageshow = (event: PageTransitionEvent) => client.pageshow(event.persisted);
 	const beforeunload = (event: BeforeUnloadEvent) => {
-		if (workspace.busy) event.preventDefault();
+		// Nothing is lost by a download, and a load that the session needs cannot be called off.
+		if (isDownloadUnload() || client.leaving) return;
+		if (workspace.holdsWork) event.preventDefault();
 	};
 	const pagehide = () => client.pagehide();
 	addEventListener("focus", focus);

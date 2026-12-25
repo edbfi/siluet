@@ -1,10 +1,11 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { TOTP } from "otpauth";
 import type { SendRequest } from "../../src/lib/jobs/types";
 import { fixtureKeys } from "../fixtures/driver";
 import type { BuiltStudio } from "./built-studio";
-import { openFile, test } from "./studio-test";
+import { openFile, password, test } from "./studio-test";
 
 async function connect(page: Page, studio: BuiltStudio) {
 	await page.goto(`${studio.origin}/settings/providers`);
@@ -151,23 +152,85 @@ test("a failed upload can be repeated, and an uncleaned image needs a decision",
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A harbor");
-	const damaged = join(folder, "damaged.webp");
+	const damaged = join(folder, "beschädigt.webp");
 	await writeFile(damaged, (await readFile(picture(folder))).subarray(0, 2000));
 	await page.route("**/attachments/*", (route) => route.abort("connectionreset"), { times: 1 });
 	await page.getByLabel("Add image for Images").setInputFiles(damaged);
 	await expect(page.getByText("Upload failed. Siluet did not answer.")).toBeVisible();
 	await expect(page.getByText("Jobs that use it wait until you retry.")).toBeVisible();
 
-	await page.getByRole("button", { name: "Retry: damaged.webp" }).click();
+	await page.getByRole("button", { name: "Retry: beschädigt.webp" }).click();
 	await expect(
-		page.getByText("Siluet could not remove the metadata from damaged.webp."),
+		page.getByText("Siluet could not remove the metadata from beschädigt.webp."),
 	).toBeVisible();
 	expect(await stored()).toEqual([]);
-	await page.getByRole("button", { name: "Send unchanged: damaged.webp" }).click();
-	await expect(page.getByRole("button", { name: "Send unchanged: damaged.webp" })).toHaveCount(0);
+	await page.getByRole("button", { name: "Send unchanged: beschädigt.webp" }).click();
+	await expect(page.getByRole("button", { name: "Send unchanged: beschädigt.webp" })).toHaveCount(
+		0,
+	);
 	await expect.poll(stored).toHaveLength(1);
 	await page.getByRole("button", { name: "Remove Images 1" }).click();
 	await expect.poll(() => seen.uploads).toEqual(["POST", "POST", "POST", "DELETE"]);
+});
+
+test("a draft and its upload outlive a new authenticator, and only closing the tab warns", async ({
+	page,
+	studio: _,
+	folder,
+}) => {
+	const seen = await watch(page);
+	const dialogs: string[] = [];
+	page.on("dialog", (dialog) => {
+		dialogs.push(dialog.type());
+		return dialog.accept();
+	});
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	// The answer to this upload comes only after the session has changed.
+	const changed = Promise.withResolvers<void>();
+	await page.route(
+		"**/attachments/*",
+		async (route) => {
+			await changed.promise;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	await page.getByLabel("Add image for Images").setInputFiles(picture(folder));
+
+	await visit(page, "Settings");
+	await page.getByRole("link", { name: "Security" }).click();
+	await page.getByLabel("Current password").fill(password);
+	await page.getByRole("button", { name: "Set up authenticator" }).click();
+	const secret = await page.locator("code").innerText();
+	await page.getByLabel("New authenticator code").fill(new TOTP({ secret }).generate());
+	await page.getByRole("button", { name: "Confirm authenticator" }).click();
+	await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+	changed.resolve();
+
+	await visit(page, "Image Studio");
+	await expect(prompt(page)).toHaveValue("A harbor");
+	await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
+	await expect.poll(() => readdir(join(folder, "data", "attachments"))).toHaveLength(1);
+	await expect(page.getByText("Upload failed.")).toHaveCount(0);
+	expect(new Set(seen.uploads)).toEqual(new Set(["POST"]));
+
+	// A download leaves the page open, so it asks nothing.
+	await visit(page, "Gallery");
+	await page.getByRole("button", { name: "Open Tide loop.webm" }).click();
+	const [download] = await Promise.all([
+		page.waitForEvent("download"),
+		page.getByRole("button", { name: "Download Tide loop.webm" }).click(),
+	]);
+	expect(await download.failure()).toBeNull();
+	expect(dialogs).toEqual([]);
+	await page.reload();
+	await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
+	expect(dialogs).toEqual(["beforeunload"]);
+	await page.reload();
+	await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
+	expect(dialogs).toHaveLength(1);
 });
 
 test("without a key the studio links to Settings and sends nothing", async ({

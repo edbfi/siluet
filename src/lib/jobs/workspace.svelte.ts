@@ -54,7 +54,7 @@ const attachmentUrl = (id: string) => `/attachments/${encodeURIComponent(id)}`;
 
 /**
  * What a tab holds while the user moves between pages: both drafts, uploads to the studio, and sends
- * that are not answered yet. It lives in memory only, and is emptied when the session changes.
+ * that are not answered yet. It lives in memory only, and is emptied when the login ends.
  */
 export class Workspace {
 	readonly #use: Dependencies;
@@ -71,20 +71,28 @@ export class Workspace {
 	readonly #sent = new Set<string>();
 	/** Files that no draft uses any more. */
 	readonly #detached = new Set<string>();
-	/** Rises when everything held so far belongs to an earlier session. */
-	#session = 0;
+	/** Rises when everything held so far belongs to an earlier login. */
+	#login = 0;
 
 	constructor(use: Dependencies) {
 		this.#use = use;
 	}
 
-	/** Closing the tab now would lose something. */
-	get busy() {
-		return this.#transfers.size > 0 || this.#sends.some(({ state }) => state !== "failed");
+	/** Closing the tab now would lose something: a draft, a file on its way, or a send. */
+	get holdsWork() {
+		const drafts = [
+			...Object.values(this.#drafts),
+			...Object.values(this.#filled).flatMap((filled) => filled?.previous ?? []),
+		];
+		return (
+			this.#transfers.size > 0 ||
+			this.#sends.length > 0 ||
+			drafts.some(({ written, attachments }) => written || attachments.length > 0)
+		);
 	}
 
 	reset() {
-		this.#session++;
+		this.#login++;
 		for (const transfer of this.#transfers.values()) transfer.abort();
 		for (const held of [this.#files, this.#transfers, this.#sent, this.#detached]) held.clear();
 		this.#drafts = {};
@@ -171,7 +179,7 @@ export class Workspace {
 	}
 
 	/** Uploads a file to the studio, or does it again. */
-	async upload(id: string, unchanged = false) {
+	async upload(id: string, unchanged = false): Promise<void> {
 		const file = this.#files.get(id)?.file;
 		if (!file || this.#transfers.has(id)) return;
 		if (file.size > maxAttachmentBytes) {
@@ -204,7 +212,13 @@ export class Workspace {
 				const { message, uncleaned } = await readRefusal(response);
 				show({ state: "failed", message, uncleaned });
 			}
-		} catch {
+		} catch (error) {
+			if (this.#transfers.get(id) !== transfer) return;
+			// The session changed under the same login. The studio takes a file only once under its ID.
+			if (error instanceof DOMException && error.name === "AbortError") {
+				this.#transfers.delete(id);
+				return this.upload(id, unchanged);
+			}
 			show({ state: "failed", message: noAnswer });
 		}
 		if (this.#transfers.get(id) !== transfer) return;
@@ -289,15 +303,15 @@ export class Workspace {
 	}
 
 	async #deliver(request: SendRequest) {
-		const session = this.#session;
+		const login = this.#login;
 		for (const pause of [0, ...sendRetriesMs]) {
 			if (pause) {
 				this.#change(request.sendId, { state: "retrying" });
 				await this.#use.wait(pause);
 			}
-			if (session !== this.#session) return;
+			if (login !== this.#login) return;
 			const answer = await this.#post(request);
-			if (session !== this.#session) return;
+			if (login !== this.#login) return;
 			if (answer === "accepted") {
 				this.#finish(request);
 				this.accepted++;

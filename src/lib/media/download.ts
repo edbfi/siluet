@@ -1,5 +1,13 @@
 import { mediaUrl } from "./types";
 
+let starting = false;
+/** Whether a download caused this `beforeunload`. It fires once for the form, though the page stays. */
+export function isDownloadUnload() {
+	const caused = starting;
+	starting = false;
+	return caused;
+}
+
 /**
  * Save a file through the browser. The one-use code goes in a form's body, so no address, history
  * entry or log ever holds it.
@@ -17,6 +25,7 @@ export async function downloadFile(id: string) {
 	code.value = body.code;
 	form.append(code);
 	document.body.append(form);
+	starting = true;
 	form.submit();
 	form.remove();
 }
