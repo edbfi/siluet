@@ -143,6 +143,13 @@ function readRows(
 		Array.isArray(affects) && affects.includes("pricing") ? [name] : [],
 	);
 	const names = new Set([...priced, ...rows.flatMap(({ settings }) => Object.keys(settings))]);
+	// Every quote has to state some value, also for a setting that the provider says costs nothing.
+	for (const name of names) {
+		const affects = guide.settings[name]?.affects;
+		const isStated = Array.isArray(affects) && affects.length && !affects.includes("pricing");
+		const quoted = new Set(rows.map(({ settings }) => JSON.stringify(settings[name])));
+		if (isStated && quoted.size === 1) names.delete(name);
+	}
 	// These multiply or add to a rate, so they do not choose one.
 	if (isPerSecond && lengths.size <= 1) names.delete("duration");
 	if (charge === "per_image") names.delete("n");

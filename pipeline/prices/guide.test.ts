@@ -100,13 +100,17 @@ test("adds images beyond the free ones, and multiplies by the number of results"
 	expect(total({ n: 3, image_urls: [clip, clip, clip] })).toBe(0.17);
 });
 
-test("a row for one image says nothing about none or several", () => {
-	const settings = { input_image_count: { affects: ["routing"] }, resolution };
+test("a row for one image covers other numbers only if the provider says the number costs nothing", () => {
 	const rows = [row("per_request", 0.02, { input_image_count: 1, resolution: "720p" })];
-	const { total } = read(rows, settings, only("image_urls", "resolution"));
-	expect(total({ image_urls: [clip] })).toBe(0.02);
-	expect(total({})).toBeUndefined();
-	expect(total({ image_urls: [clip, clip] })).toBeUndefined();
+	const totals = (count: JsonObject) => {
+		const settings = { input_image_count: count, resolution };
+		const { total } = read(rows, settings, only("resolution", "image_urls"));
+		const requests: JsonObject[] = [{}, { image_urls: [clip] }, { image_urls: [clip, clip] }];
+		return requests.map(total);
+	};
+	expect(totals({ affects: ["routing"] })).toEqual([0.02, 0.02, 0.02]);
+	expect(totals({ affects })).toEqual([undefined, 0.02, undefined]);
+	expect(totals({})).toEqual([undefined, 0.02, undefined]);
 });
 
 test("a setting that no row states keeps its usual value", () => {
