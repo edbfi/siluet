@@ -19,7 +19,7 @@ const allocatedRanges = [
 
 const ietfAnycast = new Set(["[2001:1::1]", "[2001:1::2]", "[2001:1::3]"]);
 
-export function isPublicIpv6(hostname: string): boolean {
+function isPublicIpv6(hostname: string): boolean {
 	// URL.hostname has validated and canonicalized this IPv6 literal.
 	const hextets = hostname.slice(1, -1).split(":", 3);
 	const [first, second, third] = hextets.map((hextet) => Number.parseInt(hextet, 16) || 0);
@@ -37,4 +37,49 @@ export function isPublicIpv6(hostname: string): boolean {
 	}
 	if (prefix === 0x2001_0db8) return false;
 	return allocatedRanges.some(([start, end]) => prefix >= start && prefix <= end);
+}
+
+// These are reserved for local, non-DNS or infrastructure use.
+// https://www.iana.org/assignments/special-use-domain-names
+const reservedDomains = new Set([
+	"alt",
+	"arpa",
+	"example",
+	"internal",
+	"invalid",
+	"local",
+	"localhost",
+	"onion",
+	"test",
+]);
+
+function isPublicIpv4(address: string) {
+	const [first, second, third] = address.split(".").map(Number);
+	return !(
+		first === 0 ||
+		first === 10 ||
+		first === 127 ||
+		first >= 224 ||
+		(first === 100 && second >= 64 && second <= 127) ||
+		(first === 169 && second === 254) ||
+		(first === 172 && second >= 16 && second <= 31) ||
+		(first === 192 && second === 168) ||
+		(first === 192 && second === 88 && third === 99) ||
+		(first === 192 && second === 0 && (third === 0 || third === 2)) ||
+		(first === 198 && (second === 18 || second === 19 || (second === 51 && third === 100))) ||
+		(first === 203 && second === 0 && third === 113)
+	);
+}
+
+/** Whether a URL's host is a public address, or a name that could lead to one. */
+export function isPublicHost(hostname: string) {
+	const host = hostname.replace(/\.$/, "");
+	if (host.startsWith("[")) return isPublicIpv6(host);
+	if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return isPublicIpv4(host);
+	const labels = host.split(".");
+	return (
+		labels.length > 1 &&
+		labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) &&
+		!reservedDomains.has(labels[labels.length - 1])
+	);
 }
