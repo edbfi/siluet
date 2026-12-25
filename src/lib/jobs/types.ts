@@ -54,7 +54,7 @@ export type JobSummary = ActivityItem & {
 	model: ModelKey;
 	output: OutputKind;
 	createdAt: number;
-	/** Jobs of one press of Send share it. */
+	/** Jobs of one press of Send share it. `position` starts at 1. */
 	batch: { id: string; position: number; jobs: number };
 	/** The provider's ID for the work, once it has accepted the job. */
 	task?: string;

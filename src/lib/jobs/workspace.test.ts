@@ -1,0 +1,190 @@
+import { expect, test } from "bun:test";
+import type { Attachment } from "#lib/composer/attachments.ts";
+import type { Sending } from "#lib/composer/composer.svelte.ts";
+import "#lib/composer/runes.fixture.ts";
+import type { SendRequest } from "./types.ts";
+
+const { Workspace } = await import("./workspace.svelte.ts");
+const flush = async () => {
+	for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+	await Bun.sleep(0);
+};
+const accepted = () => Response.json({ jobs: ["1"] });
+const refused = (message: string) => Response.json({ message }, { status: 400 });
+
+function setUp(answers: (() => Response | Promise<Response>)[] = []) {
+	const sent: SendRequest[] = [];
+	const released: string[] = [];
+	const pauses: number[] = [];
+	const uploads: { url: string; headers: Record<string, string>; signal: AbortSignal }[] = [];
+	const settle: ((response: Response | Error) => void)[] = [];
+	let accepts = 0;
+	const workspace = new Workspace({
+		async fetch(url, init) {
+			if (init.method === "DELETE") {
+				released.push(decodeURIComponent(url.slice("/attachments/".length)));
+				return new Response(null, { status: 204 });
+			}
+			sent.push(JSON.parse(String(init.body)));
+			return (answers.shift() ?? accepted)();
+		},
+		upload: (url, { headers, signal }) => {
+			uploads.push({ url, headers, signal });
+			return new Promise((resolve, reject) =>
+				settle.push((answer) => (answer instanceof Error ? reject(answer) : resolve(answer))),
+			);
+		},
+		wait: async (ms) => pauses.push(ms),
+		onaccepted: () => accepts++,
+	});
+	return { workspace, sent, released, pauses, uploads, settle, accepts: () => accepts };
+}
+const file: Attachment = {
+	id: "attachment:1",
+	name: "a.png",
+	kind: "image",
+	file: new File(["x"], "ä.png", { type: "image/png" }),
+};
+const press = (sendId: string, attachments: Attachment[] = []): Sending => ({
+	sendId,
+	model: { provider: "north", operation: "generate", id: "sketch-1" },
+	input: { prompt: sendId },
+	attachments,
+	jobs: 1,
+	estimate: { known: false, text: "" },
+});
+const lost = () => Promise.reject(new TypeError("lost"));
+
+test("a lost answer is asked for again with the same Send ID", async () => {
+	const { workspace, sent, pauses, accepts } = setUp([
+		lost,
+		() => new Response(null, { status: 502 }),
+	]);
+	workspace.send("image", press("a"));
+	expect(workspace.busy).toBe(true);
+	await flush();
+	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "a", "a"]);
+	expect(pauses).toEqual([500, 1000]);
+	expect([accepts(), workspace.busy, workspace.failedSends("image")]).toEqual([
+		1,
+		false,
+		undefined,
+	]);
+});
+
+test("a refused send stays until it is repeated with its own ID or dismissed", async () => {
+	const { workspace, sent, pauses } = setUp([() => refused("No key."), () => refused("No key.")]);
+	workspace.send("image", press("a"));
+	workspace.send("image", press("b"));
+	workspace.send("video", press("c"));
+	await flush();
+	expect(workspace.failedSends("image")).toMatchObject({ count: 2, message: "No key." });
+	expect(workspace.failedSends("video")).toBeUndefined();
+	expect(pauses).toEqual([]);
+	workspace.failedSends("image")?.retry();
+	await flush();
+	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "b", "c", "a", "b"]);
+	expect(workspace.failedSends("image")).toBeUndefined();
+});
+
+test("a studio that stays away ends in a failed send, not in silence", async () => {
+	const { workspace, sent } = setUp(Array(20).fill(lost));
+	workspace.send("image", press("a"));
+	await flush();
+	expect(new Set(sent.map(({ sendId }) => sendId))).toEqual(new Set(["a"]));
+	expect(workspace.failedSends("image")?.message).toContain("never sends a job twice");
+	workspace.failedSends("image")?.dismiss();
+	expect(workspace.failedSends("image")).toBeUndefined();
+});
+
+test("a file taken out of the draft is kept until its sends are answered and it has arrived", async () => {
+	const answer = Promise.withResolvers<Response>();
+	const { workspace, released, settle, uploads } = setUp([() => answer.promise]);
+	workspace.attach(file);
+	workspace.send("image", press("a", [file]));
+	workspace.detach(file.id);
+	await flush();
+	expect([released, uploads[0]?.signal.aborted]).toEqual([[], false]);
+	expect(uploads[0]?.headers["x-file-name"]).toBe("%C3%A4.png");
+	settle[0]?.(Response.json({ treatment: "cleaned" }));
+	await flush();
+	expect(released).toEqual([]);
+	answer.resolve(accepted());
+	await flush();
+	expect(released).toEqual([file.id]);
+	expect(workspace.uploads).toEqual({});
+});
+
+test("a file that was never sent stops uploading when it is removed", async () => {
+	const { workspace, released, uploads } = setUp();
+	workspace.attach(file);
+	workspace.detach(file.id);
+	expect([released, uploads[0]?.signal.aborted, workspace.busy]).toEqual([[file.id], true, false]);
+});
+
+test("an image that cannot be cleaned is sent unchanged only after the user says so", async () => {
+	const { workspace, settle, uploads } = setUp();
+	workspace.attach(file);
+	settle[0]?.(Response.json({ message: "Not cleaned.", uncleaned: true }, { status: 422 }));
+	await flush();
+	expect(workspace.uploads[file.id]).toEqual({
+		state: "failed",
+		message: "Not cleaned.",
+		uncleaned: true,
+	});
+	expect(uploads[0]?.headers).not.toHaveProperty("x-send-unchanged");
+	void workspace.upload(file.id, true);
+	settle[1]?.(Response.json({ treatment: "as-is" }));
+	await flush();
+	expect(uploads[1]?.headers).toMatchObject({ "x-send-unchanged": "true" });
+	expect(workspace.uploads[file.id]).toEqual({ state: "done", treatment: "as-is" });
+});
+
+test("a sent file that failed after it left the draft can still be uploaded again", async () => {
+	const { workspace, settle } = setUp();
+	workspace.attach(file);
+	workspace.send("image", press("a", [file]));
+	workspace.detach(file.id);
+	settle[0]?.(new Error("lost"));
+	await flush();
+	expect(workspace.stranded).toEqual([{ id: file.id, name: "a.png" }]);
+});
+
+test("an earlier job fills a studio, attaches files again and can be undone", async () => {
+	const { workspace, uploads, released, sent } = setUp();
+	workspace.setDraft("image", { values: { prompt: "mine" }, attachments: [] });
+	workspace.attach(file);
+	workspace.send("image", press("a", [file]));
+	await flush();
+	workspace.fill({
+		name: "Sketch 1",
+		output: "image",
+		model: press("a").model,
+		input: { prompt: "earlier", image_urls: [file.id, "attachment:unknown"] },
+	});
+	const { values, attachments } = workspace.draft("image");
+	const id = attachments[0]?.id as string;
+	expect(id).not.toBe(file.id);
+	expect(values).toEqual({ prompt: "earlier", image_urls: [id] });
+	expect(workspace.filled("image")).toMatchObject({ missingFiles: 1, continues: false });
+	expect(uploads).toHaveLength(2);
+	expect(sent).toHaveLength(1);
+
+	workspace.restore("image");
+	expect(workspace.draft("image").values).toEqual({ prompt: "mine" });
+	expect(released).toEqual([id]);
+	expect(workspace.filled("image")).toBeUndefined();
+});
+
+test("a change of session empties everything and stops what is under way", async () => {
+	const { workspace, sent, uploads } = setUp([lost]);
+	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });
+	workspace.attach(file);
+	workspace.send("video", press("a"));
+	workspace.reset();
+	await flush();
+	expect(sent).toHaveLength(1);
+	expect(uploads[0]?.signal.aborted).toBe(true);
+	expect(workspace.draft("video").values).toEqual({});
+	expect(workspace.busy).toBe(false);
+});
