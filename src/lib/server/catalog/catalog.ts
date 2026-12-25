@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { Driver } from "../../core/driver";
 import type { ModelSpec } from "../../core/model";
-import { drivers } from "../../providers";
 import { readBounded } from "../http/read-bounded";
 import { NewerFormatError, type ReadFile, readFiles, readIndex } from "./check";
 
@@ -17,6 +17,8 @@ export type Refreshed =
 	{ result: "updated" | "unchanged" | "needs-update" } | { result: "failed"; reason: string };
 
 type Options = {
+	/** Only models that one of these can send are used. */
+	drivers: readonly Pick<Driver, "id" | "operations">[];
 	/** Siluet's own folder for saved catalogs. Each one is in a folder named after its commit. */
 	folder: string;
 	/** The copy that came with Siluet. */
@@ -30,11 +32,17 @@ type Options = {
  * The newest catalog on this computer. It never waits for the network: call `refresh` afterwards.
  * Every text in a catalog comes from a provider, so never show it as HTML.
  */
-export async function openCatalog({ folder, bundled, fetch, timeoutMs = 120_000 }: Options) {
+export async function openCatalog({
+	drivers,
+	folder,
+	bundled,
+	fetch,
+	timeoutMs = 120_000,
+}: Options) {
 	const saved = (await readdir(folder).catch(() => [])).filter(isCommit);
 	const found = await Promise.all([
-		...saved.map((commit) => load(join(folder, commit), commit)),
-		load(bundled),
+		...saved.map((commit) => load(join(folder, commit), drivers, commit)),
+		load(bundled, drivers),
 	]);
 	const [newest] = found
 		.filter((catalog) => catalog !== undefined)
@@ -57,7 +65,7 @@ export async function openCatalog({ folder, bundled, fetch, timeoutMs = 120_000 
 			const { bytes, index } = await readIndex(read);
 			if (index.builtAt > current.builtAt) {
 				const { files, models } = await readFiles(index, read);
-				const supported = onlySupported(models);
+				const supported = onlySupported(models, drivers);
 				await save(folder, commit, files.set("index.json", bytes));
 				current = { models: supported, builtAt: index.builtAt, commit };
 				needsUpdate = false;
@@ -105,18 +113,22 @@ export const readFrom =
 		return readFile(join(folder, path));
 	};
 
-async function load(folder: string, commit?: string): Promise<Loaded | undefined> {
+async function load(
+	folder: string,
+	drivers: Options["drivers"],
+	commit?: string,
+): Promise<Loaded | undefined> {
 	try {
 		const { index } = await readIndex(readFrom(folder));
 		const { models } = await readFiles(index, readFrom(folder));
-		return { models: onlySupported(models), builtAt: index.builtAt, commit };
+		return { models: onlySupported(models, drivers), builtAt: index.builtAt, commit };
 	} catch {
 		return undefined;
 	}
 }
 
 /** The published catalog may describe requests that this Siluet cannot send yet. */
-function onlySupported(models: ModelSpec[]) {
+function onlySupported(models: ModelSpec[], drivers: Options["drivers"]) {
 	const supported = models.filter(({ provider, operation }) => {
 		const operations = drivers.find(({ id }) => id === provider)?.operations ?? {};
 		return Object.keys(operations).some((name) => {

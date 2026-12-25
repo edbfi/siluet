@@ -12,7 +12,7 @@ import {
 export class NewerFormatError extends Error {}
 
 const indexLimit = 100_000;
-const fileLimit = 10_000_000;
+export const fileLimit = 10_000_000;
 const depthLimit = 40;
 
 /** Gets a file of one catalog by its path, or fails if the file is larger than `limit` bytes. */

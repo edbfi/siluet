@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { drivers } from "../../providers";
 import { openCatalog } from "./catalog";
 import { sampleCatalog, sampleModel, withIndex, writeFiles } from "./catalog.fixture";
 
@@ -53,7 +54,7 @@ const online = (url: string, init: RequestInit) =>
 const offline = () => Promise.reject(new Error("No network"));
 const saved = () => join(root, "saved");
 const open = (fetch: typeof online = online, timeoutMs?: number) =>
-	openCatalog({ folder: saved(), bundled: join(root, "bundled"), fetch, timeoutMs });
+	openCatalog({ drivers, folder: saved(), bundled: join(root, "bundled"), fetch, timeoutMs });
 const ids = ({ models }: Awaited<ReturnType<typeof open>>) => models.map(({ id }) => id);
 
 test("a first start works offline", async () => {

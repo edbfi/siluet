@@ -1,4 +1,4 @@
-import { lookup } from "node:dns/promises";
+import dns from "node:dns/promises";
 import { isIP } from "node:net";
 import { isPublicHost } from "./public-address";
 
@@ -9,7 +9,7 @@ export type Network = {
 };
 
 export const network: Network = {
-	resolve: async (hostname) => (await lookup(hostname)).address,
+	resolve: async (hostname) => (await dns.lookup(hostname)).address,
 	request: (url, init) => fetch(url, init),
 };
 

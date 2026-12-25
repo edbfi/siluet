@@ -68,12 +68,15 @@ function requestId(headers: Headers) {
  */
 export function createProviderFetch({
 	bounds = requestBounds,
+	maxBytes = maxReplyBytes,
 	network: net = network,
 	signal,
 	onSent,
 	onExchange,
 }: {
 	bounds?: Bounds;
+	/** The largest reply that is read. */
+	maxBytes?: number;
 	network?: Network;
 	signal?: AbortSignal;
 	/** Bytes of a streamed body handed over so far. It runs a little ahead of the wire. */
@@ -160,7 +163,7 @@ export function createProviderFetch({
 			}
 			stop.signal.throwIfAborted();
 			const bytes = response.body
-				? await readBounded(response.body, maxReplyBytes, undefined, stop.signal)
+				? await readBounded(response.body, maxBytes, undefined, stop.signal)
 				: null;
 			return new Response(bytes, { status: response.status, headers: response.headers });
 		}

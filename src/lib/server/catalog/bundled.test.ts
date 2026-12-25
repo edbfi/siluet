@@ -16,7 +16,7 @@ beforeAll(async () => {
 
 test("the bundled catalog has models of every provider, and the app can send them all", async () => {
 	const fetch = () => Promise.reject(new Error("No network"));
-	const catalog = await openCatalog({ folder: join(root, "none"), bundled, fetch });
+	const catalog = await openCatalog({ drivers, folder: join(root, "none"), bundled, fetch });
 	expect(catalog.models).toEqual(models);
 	expect(new Set(models.map(({ provider }) => provider))).toEqual(
 		new Set(drivers.map(({ id }) => id)),
@@ -30,7 +30,7 @@ test("every example in the bundled catalog fits its model", () => {
 	expect(misfits).toEqual([]);
 });
 
-const codeFolders = ["pipeline", "src/lib/core", "src/lib/providers", "src/lib/server/catalog"];
+const codeFolders = ["pipeline", "src"];
 
 test.each(codeFolders)("the code in %s names no model", async (folder) => {
 	const names = [...new Set(models.map(({ id }) => id))];
