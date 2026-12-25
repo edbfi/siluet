@@ -1,4 +1,5 @@
 import { type ModelKey, type ModelSpec, modelKey } from "../src/lib/core/model";
+import type { JsonSchema } from "../src/lib/core/schema";
 import type { Draft, Reading } from "./read";
 import { options } from "./schema";
 import type { Note } from "./source";
@@ -77,6 +78,11 @@ function lostMostOptions(last: ModelSpec, next: ModelSpec) {
 	return then.length >= 4 && then.filter((name) => now.has(name)).length < then.length / 2;
 }
 
+/** An option without the options inside it, which are compared on their own. */
+function withoutOptions({ properties: _, items, ...own }: JsonSchema): JsonSchema {
+	return items ? { ...own, items: withoutOptions(items) } : own;
+}
+
 function differences(last: ModelSpec, next: ModelSpec): string[] {
 	const [then, now] = [names(last), names(next)];
 	const what = [
@@ -86,10 +92,9 @@ function differences(last: ModelSpec, next: ModelSpec): string[] {
 	const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 	const later = new Map(options(next.input).map(([path, option]) => [path.join("."), option]));
 	for (const [path, option] of options(last.input)) {
-		const other = later.get(path.join("."));
-		const { properties: _, items: __, ...own } = option;
-		const { properties: ___, items: ____, ...theirs } = other ?? option;
-		if (!same(own, theirs)) what.push(`Changed ${path.join(".")}`);
+		const other = later.get(path.join(".")) ?? option;
+		if (!same(withoutOptions(option), withoutOptions(other)))
+			what.push(`Changed ${path.join(".")}`);
 	}
 	const price = ({ price }: ModelSpec) => price && { ...price, readAt: "" };
 	if (!same(price(last), price(next))) what.push("Changed the price");

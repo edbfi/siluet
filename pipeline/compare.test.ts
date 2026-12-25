@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ModelSpec } from "../src/lib/core/model";
+import type { JsonSchema } from "../src/lib/core/schema";
 import { compare } from "./compare";
 
 const spec = (id: string): ModelSpec => ({
@@ -38,4 +39,23 @@ test("draws no conclusion from a build that missed a page", () => {
 	const { models, changes } = compare([spec("a")], none, { listings: [], complete: false });
 	expect(models).toEqual([spec("a")]);
 	expect(changes.withdrawn).toEqual([]);
+});
+
+test("names a change to what a list holds", () => {
+	const holding = (items?: JsonSchema): ModelSpec => ({
+		...spec("a"),
+		input: {
+			type: "object",
+			properties: { image_urls: { type: "array", ...(items && { items }) } },
+		},
+	});
+	const { provider, operation, id } = spec("a");
+	const next = holding({ type: "string" });
+	const passed = [{ key: { provider, operation, id }, spec: next, evidence: [] }];
+	const { changes } = compare(
+		[holding()],
+		{ ...none, passed },
+		{ listings: [new Set(["a"])], complete: true },
+	);
+	expect(changes.changed.map(({ what }) => what)).toEqual([["Changed image_urls"]]);
 });

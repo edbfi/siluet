@@ -113,6 +113,19 @@ function modelIds(page: Page, outputs: Map<string, OutputKind>) {
 	];
 }
 
+/** The kind of a sample value and of what it holds. One sample cannot show limits or what is required. */
+function shapeOf(value: Json): JsonSchema {
+	const type = typeOf(value);
+	if (!type) return {};
+	if (isObject(value)) {
+		const inner = Object.entries(value).map(([name, item]) => [name, shapeOf(item)]);
+		return { type, ...(inner.length ? { properties: Object.fromEntries(inner) } : {}) };
+	}
+	if (!Array.isArray(value) || value[0] === undefined) return { type };
+	const kinds = new Set(value.map(typeOf));
+	return { type, ...(kinds.size === 1 ? { items: shapeOf(value[0]) } : {}) };
+}
+
 /** The operations a page describes, by the routes printed on it. */
 function pageOperations(
 	page: Page,
@@ -189,11 +202,7 @@ function readModel(
 				if (isObject(sample))
 					for (const [name, value] of Object.entries(sample))
 						if (!Object.hasOwn(properties, name)) {
-							const type = typeOf(value);
-							properties[name] = {
-								description: onlyInExample,
-								...(type ? { type } : {}),
-							};
+							properties[name] = { description: onlyInExample, ...shapeOf(value) };
 							note("option", key.id, `${[...path, name].join(".")} appears only in an example.`);
 						}
 			const required = list.filter((field) => field.required).map(({ name }) => name);

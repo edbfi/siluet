@@ -234,6 +234,30 @@ test("makes one entry for each route that a page describes", async () => {
 	});
 });
 
+test("takes the shape of an option that only an example shows", async () => {
+	const body = {
+		model: "demo-1",
+		image_urls: ["https://example.com/a"],
+		frames: [{ url: "https://example.com/b", at: 2 }],
+		mixed: [1, "two"],
+	};
+	const { spec } = await read([
+		page({
+			route: "/v1/images",
+			fields: [model("<code>demo-1</code>")],
+			examples: [["/v1/images", body]],
+		}),
+	]);
+	const input = spec("image.generate", "demo-1")?.input;
+	expect(input?.properties).toMatchObject({
+		image_urls: { type: "array", items: { type: "string" } },
+		frames: { items: { properties: { url: { type: "string" }, at: { type: "number" } } } },
+		mixed: { type: "array" },
+	});
+	expect(input?.properties?.mixed?.items).toBeUndefined();
+	expect(input?.required).toBeUndefined();
+});
+
 test("merges pages of one model and requires only what both require", async () => {
 	const first: Field[] = [
 		model("<code>demo-1</code>"),
