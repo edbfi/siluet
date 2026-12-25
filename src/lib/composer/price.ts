@@ -28,9 +28,10 @@ export function amountText(amount: number, currency: Price["currency"]) {
 export function priceText(estimate: Estimate | undefined, jobs: number) {
 	if (!estimate?.known) return "Price unknown";
 	const { amount, currency, basis } = estimate;
+	if (amount === 0) return "No extra charge";
 	const about = { exact: "", maximum: "up to ", list: "about " }[basis];
 	const one = about + amountText(amount, currency);
 	const text =
 		jobs > 1 ? `${one} each, ${about}${amountText(amount * jobs, currency)} in total` : one;
-	return text.charAt(0).toUpperCase() + text.slice(1);
+	return text.charAt(0).toUpperCase() + text.slice(1) + (basis === "list" ? " at list price" : "");
 }
