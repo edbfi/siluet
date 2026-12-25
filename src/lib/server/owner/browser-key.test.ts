@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-	fromBase64Url,
-	type KeyMessage,
-	keyMessage,
-	toBase64Url,
-} from "../../../shared/owner/key-message";
+import { fromBase64Url, type KeyMessage, keyMessage, toBase64Url } from "../../session/key-message";
 import { importBrowserKey, verifyKeySignature } from "./browser-key";
 
 // Authored for this test with WebCrypto: a P-256 public key and its signature over `message`.

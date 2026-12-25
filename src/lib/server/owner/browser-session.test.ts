@@ -2,19 +2,15 @@ import { afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
-import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { type KeyPurpose, keyMessage, toBase64Url } from "../../../shared/owner/key-message";
-import { startupHeader } from "../../../shared/owner/startup";
-import { type Installation, openInstallation } from "../../db/installation";
+import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { type KeyPurpose, keyMessage, toBase64Url } from "../../session/key-message";
+import { openStorage, type Storage } from "../storage/storage";
 import { createOwnerAccess } from "./access";
-import { AccessError, recoverMessage } from "./access-error";
-import { createBearers } from "./bearers";
 import { createBrowserSessions } from "./browser-session";
 import { createChallenges } from "./challenges";
-import { sessionDigest } from "./credentials";
+import { digestOf } from "./credentials";
 
 const origin = new URL("http://127.0.0.1:4321");
-const startupId = crypto.randomUUID();
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
 	for (const step of cleanup.splice(0).reverse()) await step();
@@ -33,32 +29,14 @@ type Key = Awaited<ReturnType<typeof browserKey>>;
 async function studio() {
 	const directory = await createOwnerDirectory();
 	cleanup.push(() => rm(directory, { recursive: true, force: true }));
-	const opened: Installation = await openInstallation(directory);
-	cleanup.push(() => opened.close());
-	const bearers = createBearers();
-	// Retired sessions drop their bearers and staged work, as the runtime wires them.
-	const retired: string[] = [];
-	const install: Installation = {
-		...opened,
-		retireSessions(digests) {
-			retired.push(...digests);
-			bearers.retireSessions(digests);
-		},
-	};
-	const access = createOwnerAccess(install, Date.now, origin.origin, bearers);
-	let accessFailure: AccessError | null = null;
-	let accessChecks = 0;
+	const storage = (await openStorage(directory)) as Storage;
+	cleanup.push(() => storage.close());
+	const access = createOwnerAccess(storage);
 	const sessions = createBrowserSessions({
 		access,
 		challenges: createChallenges(),
 		origin,
-		installation: install.id,
-		startupId,
-		hasOwner: install.hasOwner,
-		async checkAccess() {
-			accessChecks++;
-			if (accessFailure) throw accessFailure;
-		},
+		installation: storage.id,
 	});
 	const post = (body: unknown) =>
 		new Request(origin, {
@@ -72,7 +50,7 @@ async function studio() {
 				await crypto.subtle.sign(
 					{ name: "ECDSA", hash: "SHA-256" },
 					key.privateKey,
-					keyMessage({ purpose, origin: origin.origin, installation: install.id, binding, nonce }),
+					keyMessage({ purpose, origin: origin.origin, installation: storage.id, binding, nonce }),
 				),
 			),
 		);
@@ -106,7 +84,7 @@ async function studio() {
 			signature: await signAs(base, purpose, `replaces:${candidate.spki}`, nonce),
 		});
 	return {
-		install,
+		storage,
 		access,
 		sessions,
 		call,
@@ -114,17 +92,12 @@ async function studio() {
 		replacing,
 		post,
 		password,
-		retired,
-		accessChecks: () => accessChecks,
-		failAccess: (error: AccessError | null) => {
-			accessFailure = error;
-		},
 		claim: (key: Key) =>
-			call("claim", key, { token: access.rotate(), username: "owner", password }),
+			call("claim", key, { token: access.createClaimToken(), username: "owner", password }),
 	};
 }
 
-test("a bad signature is refused with 403 before the access check or any storage", async () => {
+test("a bad signature is refused with 403 before any storage", async () => {
 	const s = await studio();
 	const key = await browserKey();
 	const other = await browserKey();
@@ -134,36 +107,23 @@ test("a bad signature is refused with 403 before the access check or any storage
 			key: key.spki,
 			nonce,
 			signature: toBase64Url(new Uint8Array(64)),
-			token: s.access.rotate(),
+			token: s.access.createClaimToken(),
 			username: "owner",
 			password: s.password,
 		}),
 	);
 	expect(forged.status).toBe(403);
-	expect(forged.headers.get(startupHeader)).toBeNull();
-	expect(s.accessChecks()).toBe(0);
-	expect(await s.install.hasOwner()).toBe(false);
+	expect(await s.access.hasOwner()).toBe(false);
 	// The nonce was spent by the failed attempt.
 	const replay = await s.sessions.claim(s.post({ key: key.spki, nonce, signature: "x" }));
 	expect(replay.status).toBe(403);
 	// A signature by another key, or with another binding, fails the same way.
-	const token = s.access.rotate();
+	const token = s.access.createClaimToken();
 	const signedByOther = await s.call("claim", other, { token, password: s.password }, "", key.spki);
 	expect(signedByOther.status).toBe(403);
 	const wrongBinding = await s.call("resume", key, {}, "not the key");
 	expect(wrongBinding.status).toBe(403);
-	expect(await s.install.hasOwner()).toBe(false);
-	// Signed rows run the access check after verifying.
-	s.failAccess(new AccessError(recoverMessage, 503));
-	const locked = await s.claim(key);
-	expect(locked.status).toBe(503);
-	expect(locked.headers.get(startupHeader)).toBeNull();
-	expect(await locked.json()).toEqual({
-		message: recoverMessage,
-		retry: false,
-		recoveryRequired: true,
-	});
-	expect(await s.install.hasOwner()).toBe(false);
+	expect(await s.access.hasOwner()).toBe(false);
 });
 
 test("a nonce answers once and only for its purpose; issue rates answer 429", async () => {
@@ -173,7 +133,6 @@ test("a nonce answers once and only for its purpose; issue rates answer 429", as
 	for (let i = 0; i < 30; i++) {
 		const response = await challenge("sign-out");
 		expect(response.status).toBe(200);
-		expect(response.headers.get(startupHeader)).toBeNull();
 	}
 	const limited = await challenge("sign-out");
 	expect(limited.status).toBe(429);
@@ -187,20 +146,17 @@ test("claim, resume, sign-out and the session-gone answer, before and after clai
 	const key = await browserKey();
 	const gone = await s.call("resume", key, {}, key.spki);
 	expect(gone.status).toBe(401);
-	expect(gone.headers.get(startupHeader)).toBeNull();
 	expect(await gone.json()).toEqual({
 		message: "Your session ended. Sign in again.",
 		location: "/setup",
 	});
 	const claimed = await s.claim(key);
 	expect(claimed.status).toBe(200);
-	expect(claimed.headers.get(startupHeader)).toBe(startupId);
 	const issued = await claimed.json();
 	expect(Object.keys(issued).sort()).toEqual(["bearer", "loginId", "sessionId"]);
 	expect((await s.access.session(issued.bearer))?.sessionId).toBe(issued.sessionId);
 	// Resume issues a new bearer for the same session and retires the previous one.
 	const renewed = await s.call("resume", key, { previous: issued.bearer }, key.spki);
-	expect(renewed.headers.get(startupHeader)).toBe(startupId);
 	const resumed = await renewed.json();
 	expect(resumed.sessionId).toBe(issued.sessionId);
 	expect(await s.access.session(issued.bearer)).toBeNull();
@@ -210,7 +166,6 @@ test("claim, resume, sign-out and the session-gone answer, before and after clai
 	expect(other.status).toBe(409);
 	const out = await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId);
 	expect(out.status).toBe(200);
-	expect(out.headers.get(startupHeader)).toBeNull();
 	expect(await s.access.session(resumed.bearer)).toBeNull();
 	// Signing out an ended login again succeeds.
 	expect((await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId)).status).toBe(
@@ -223,27 +178,10 @@ test("claim, resume, sign-out and the session-gone answer, before and after clai
 	});
 }, 30000);
 
-test("resume and the session read leave last activity unchanged", async () => {
-	const s = await studio();
-	const key = await browserKey();
-	const issued = await (await s.claim(key)).json();
-	const activity = () =>
-		s.install.use((db) =>
-			db.get<{ last_activity: number }>(sql`SELECT last_activity FROM session`),
-		);
-	const before = await activity();
-	await Bun.sleep(5);
-	await s.call("resume", key, {}, key.spki);
-	expect((await s.access.peek(issued.bearer))?.sessionId).toBe(issued.sessionId);
-	expect(await activity()).toEqual(before);
-	await s.access.session(issued.bearer);
-	expect((await activity())?.last_activity).toBeGreaterThan(before?.last_activity ?? 0);
-}, 30000);
-
 test("raced claims: one claim wins; a key with a live session cannot sign in again", async () => {
 	const s = await studio();
 	const [a, b] = [await browserKey(), await browserKey()];
-	const token = s.access.rotate();
+	const token = s.access.createClaimToken();
 	const results = await Promise.all(
 		[a, b].map((key) => s.call("claim", key, { token, username: "owner", password: s.password })),
 	);
@@ -253,7 +191,7 @@ test("raced claims: one claim wins; a key with a live session cannot sign in aga
 	);
 	// The claim's winner already has a session; the loser gets its own.
 	expect(signIns.map((r) => r.status).sort()).toEqual([200, 409]);
-	expect(await s.install.use((db) => db.get(sql`SELECT count(*) AS n FROM session`))).toEqual({
+	expect(await s.storage.use((db) => db.get(sql`SELECT count(*) AS n FROM session`))).toEqual({
 		n: 2,
 	});
 }, 30000);
@@ -263,14 +201,13 @@ async function enableFactor(s: Awaited<ReturnType<typeof studio>>, key: Key) {
 	const resumed = await (await s.call("resume", key, {}, key.spki)).json();
 	const session = await s.access.session(resumed.bearer);
 	if (!session) throw new Error("Missing session.");
-	const grant = await s.access.security.authorize("enable", session.digest, s.password, "");
+	const grant = await s.access.security.change("enable", session.digest, s.password, "");
 	if (grant.kind !== "candidate") throw new Error("Missing candidate.");
 	const totp = new TOTP({ secret: grant.manual });
-	return (await s.access.security.activate("enable", session.digest, grant.digest, totp.generate()))
-		.codes;
+	return (await s.access.security.activate(session.digest, grant.digest, totp.generate())).codes;
 }
 const sessionCount = (s: Awaited<ReturnType<typeof studio>>) =>
-	s.install.use(
+	s.storage.use(
 		async (db) => (await db.get<{ n: number }>(sql`SELECT count(*) AS n FROM session`))?.n,
 	);
 
@@ -278,10 +215,9 @@ test("claim, sign-in and factor refusals name their reason; other refusals carry
 	const s = await studio();
 	const [a, b] = [await browserKey(), await browserKey()];
 	const refusal = async (response: Response) => {
-		expect(response.headers.get(startupHeader)).toBeNull();
 		return { status: response.status, reason: (await response.json()).reason };
 	};
-	const token = s.access.rotate();
+	const token = s.access.createClaimToken();
 	const fields = { token, username: "owner", password: s.password };
 	expect(await refusal(await s.call("claim", a, fields, "", b.spki))).toEqual({
 		status: 403,
@@ -310,15 +246,13 @@ test("claim, sign-in and factor refusals name their reason; other refusals carry
 	const pending = await (
 		await s.call("sign-in", b, { username: "owner", password: s.password })
 	).json();
-	const binding = sessionDigest(pending.proof);
+	const binding = digestOf(pending.proof);
 	expect(
 		await refusal(await s.call("factor", b, { proof: pending.proof, code: "000000" }, binding)),
 	).toEqual({ status: 403, reason: "invalid-code" });
 	const unknown = crypto.randomUUID();
 	expect(
-		await refusal(
-			await s.call("factor", b, { proof: unknown, code: codes[0] }, sessionDigest(unknown)),
-		),
+		await refusal(await s.call("factor", b, { proof: unknown, code: codes[0] }, digestOf(unknown))),
 	).toEqual({ status: 403, reason: "stale-proof" });
 }, 30000);
 
@@ -327,7 +261,6 @@ test("replaces is optional, and a malformed or misbound one is refused before pa
 	const [a, other, candidate] = [await browserKey(), await browserKey(), await browserKey()];
 	expect((await s.claim(a)).status).toBe(200);
 	const fields = { username: "owner", password: s.password };
-	const checks = s.accessChecks();
 	const refused = [
 		async () => "replaces",
 		async () => null,
@@ -356,7 +289,6 @@ test("replaces is optional, and a malformed or misbound one is refused before pa
 		expect(response.status).toBe(403);
 		expect((await response.json()).reason).toBe("invalid-signature");
 	}
-	expect(s.accessChecks()).toBe(checks);
 	// The nonce is spent by a refused `replaces`.
 	const { nonce } = await (await s.sessions.challenge(s.post({ purpose: "sign-in" }))).json();
 	const signature = await s.signAs(candidate, "sign-in", "", nonce);
@@ -374,38 +306,30 @@ test("issuing a session retires the base's session, bearers and pending proofs; 
 	const [a, c, d, e, f] = await Promise.all(Array.from({ length: 5 }, browserKey));
 	const fields = { username: "owner", password: s.password };
 	const claimed = await (await s.claim(a)).json();
-	const base = await s.access.peek(claimed.bearer);
 	const rotated = await s.call("sign-in", c, fields, "", c.spki, s.replacing(a, c));
 	expect(rotated.status).toBe(200);
-	expect(rotated.headers.get(startupHeader)).toBe(startupId);
-	expect(await s.access.peek(claimed.bearer)).toBeNull();
-	expect(s.retired).toContain(base?.digest ?? "");
+	expect(await s.access.session(claimed.bearer, { peek: true })).toBeNull();
 	expect((await s.call("resume", a, {}, a.spki)).status).toBe(401);
 	expect((await s.call("resume", c, {}, c.spki)).status).toBe(200);
 	const codes = await enableFactor(s, c);
 	const live = await (await s.call("resume", c, {}, c.spki)).json();
-	const liveDigest = (await s.access.peek(live.bearer))?.digest ?? "";
 	// A pending proof for the candidate retires nothing.
 	const proof = await s.call("sign-in", d, fields, "", d.spki, s.replacing(c, d));
 	expect(proof.status).toBe(200);
-	expect(proof.headers.get(startupHeader)).toBeNull();
 	const pending = await proof.json();
 	expect(Object.keys(pending)).toEqual(["proof"]);
-	expect(await s.access.peek(live.bearer)).not.toBeNull();
-	expect(s.retired).not.toContain(liveDigest);
+	expect(await s.access.session(live.bearer, { peek: true })).not.toBeNull();
 	// Factor completion with `replaces` retires the base's session and bearers.
 	const done = await s.call(
 		"factor",
 		d,
 		{ proof: pending.proof, code: codes[0] },
-		sessionDigest(pending.proof),
+		digestOf(pending.proof),
 		d.spki,
 		s.replacing(c, d, "factor"),
 	);
 	expect(done.status).toBe(200);
-	expect(done.headers.get(startupHeader)).toBe(startupId);
-	expect(await s.access.peek(live.bearer)).toBeNull();
-	expect(s.retired).toContain(liveDigest);
+	expect(await s.access.session(live.bearer, { peek: true })).toBeNull();
 	expect((await s.call("resume", c, {}, c.spki)).status).toBe(401);
 	// A base with only a pending sign-in loses that proof when the candidate's session is issued.
 	const proofE = (await (await s.call("sign-in", e, fields)).json()).proof;
@@ -415,12 +339,12 @@ test("issuing a session retires the base's session, bearers and pending proofs; 
 		"factor",
 		f,
 		{ proof: proofF, code: codes[1] },
-		sessionDigest(proofF),
+		digestOf(proofF),
 		f.spki,
 		s.replacing(e, f, "factor"),
 	);
 	expect(finished.status).toBe(200);
-	const late = await s.call("factor", e, { proof: proofE, code: codes[2] }, sessionDigest(proofE));
+	const late = await s.call("factor", e, { proof: proofE, code: codes[2] }, digestOf(proofE));
 	expect((await late.json()).reason).toBe("stale-proof");
 	// Cancel retires nothing.
 	expect(await sessionCount(s)).toBe(2);
@@ -441,14 +365,14 @@ test("first commit wins: a live key cannot sign in again; the last pending proof
 	expect((await again.json()).reason).toBe("session-live");
 	const first = (await (await s.call("sign-in", c, fields)).json()).proof;
 	const second = (await (await s.call("sign-in", c, fields)).json()).proof;
-	const stale = await s.call("factor", c, { proof: first, code: codes[0] }, sessionDigest(first));
+	const stale = await s.call("factor", c, { proof: first, code: codes[0] }, digestOf(first));
 	expect((await stale.json()).reason).toBe("stale-proof");
-	const won = await s.call("factor", c, { proof: second, code: codes[0] }, sessionDigest(second));
+	const won = await s.call("factor", c, { proof: second, code: codes[0] }, digestOf(second));
 	expect(won.status).toBe(200);
 	expect((await s.call("sign-in", c, fields)).status).toBe(409);
 	// Cancel sends no `replaces` and retires nothing.
 	const before = await sessionCount(s);
-	await s.call("factor", c, { proof: second, cancel: true }, sessionDigest(second));
+	await s.call("factor", c, { proof: second, cancel: true }, digestOf(second));
 	expect(await sessionCount(s)).toBe(before);
 }, 30000);
 
@@ -458,20 +382,15 @@ test("factor binds the pending proof's digest and acts only on the key's own pro
 	const claimed = await (await s.claim(a)).json();
 	const session = await s.access.session(claimed.bearer);
 	if (!session) throw new Error("Missing session.");
-	const grant = await s.access.security.authorize("enable", session.digest, s.password, "");
+	const grant = await s.access.security.change("enable", session.digest, s.password, "");
 	if (grant.kind !== "candidate") throw new Error();
 	const totp = new TOTP({ secret: grant.manual });
-	const enabled = await s.access.security.activate(
-		"enable",
-		session.digest,
-		grant.digest,
-		totp.generate(),
-	);
+	const enabled = await s.access.security.activate(session.digest, grant.digest, totp.generate());
 	const pending = await (
 		await s.call("sign-in", b, { username: "owner", password: s.password })
 	).json();
 	expect(Object.keys(pending)).toEqual(["proof"]);
-	const binding = sessionDigest(pending.proof);
+	const binding = digestOf(pending.proof);
 	// The factor signature binds the proof's digest.
 	expect((await s.call("factor", b, { proof: pending.proof, code: "0" }, "")).status).toBe(403);
 	// Another key cannot finish it.
@@ -495,10 +414,9 @@ test("factor binds the pending proof's digest and acts only on the key's own pro
 		"factor",
 		c,
 		{ proof: again.proof, cancel: true },
-		sessionDigest(again.proof),
+		digestOf(again.proof),
 	);
 	expect(cancelled.status).toBe(200);
-	expect(cancelled.headers.get(startupHeader)).toBeNull();
 	expect(await cancelled.json()).toEqual({ cancelled: true });
 }, 30000);
 

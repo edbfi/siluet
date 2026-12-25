@@ -1,17 +1,13 @@
 import { json } from "@sveltejs/kit";
-import { isKeyPurpose, type KeyPurpose } from "../../../shared/owner/key-message";
-import { startupHeader } from "../../../shared/owner/startup";
-import type { Issued } from "../../db/access-store";
-import type { OwnerAccess } from "./access";
-import { AccessError, type RefusalReason, staleProof } from "./access-error";
-import { accessBody } from "./access-response";
+import { isKeyPurpose, type KeyPurpose } from "../../session/key-message";
+import type { Issued, OwnerAccess } from "./access";
 import { verifyKeySignature } from "./browser-key";
 import type { Challenges } from "./challenges";
-import { sessionDigest } from "./credentials";
+import { digestOf } from "./credentials";
+import { AccessError, type RefusalReason, staleProof } from "./errors";
 
 const noStore = { "cache-control": "no-store" };
-const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-	json(body, { status, headers: { ...noStore, ...headers } });
+const reply = (body: unknown, status = 200) => json(body, { status, headers: noStore });
 const message = (text: string, status: number, reason?: RefusalReason) =>
 	reply(reason ? { message: text, reason } : { message: text }, status);
 const forbidden = () => message("Sign in again from this page.", 403, "invalid-signature");
@@ -25,8 +21,7 @@ class Refused extends Error {
 }
 
 /**
- * The signed owner endpoints ([browser key sessions](../../../../../docs/SPEC-browser-key.md)).
- * Each spends its nonce and verifies the browser key's signature before the access check,
+ * The endpoints a browser key signs. Each spends its nonce and verifies the signature before any
  * storage or password work.
  */
 export function createBrowserSessions(studio: {
@@ -34,14 +29,9 @@ export function createBrowserSessions(studio: {
 	challenges: Challenges;
 	origin: URL;
 	installation: string;
-	startupId: string;
-	hasOwner: () => Promise<boolean>;
-	checkAccess: () => Promise<void>;
 }) {
 	const { access, challenges } = studio;
-	// Issuing a bearer proves owner access before the browser's first authenticated read.
-	const issued = ({ bearer, sessionId, loginId }: Issued) =>
-		reply({ bearer, sessionId, loginId }, 200, { [startupHeader]: studio.startupId });
+	const issued = ({ bearer, sessionId, loginId }: Issued) => reply({ bearer, sessionId, loginId });
 	async function body(request: Request) {
 		if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
 			throw new Refused(new Response(null, { status: 415, headers: noStore }));
@@ -80,10 +70,7 @@ export function createBrowserSessions(studio: {
 			? spki
 			: false;
 	}
-	/**
-	 * Spend the nonce, then verify the key's signature and any `replaces`; only then check
-	 * access. Returns the key and the base it replaces, if any.
-	 */
+	/** Spend the nonce, then verify the key and the base it replaces, if any. */
 	async function verified(
 		purpose: KeyPurpose,
 		fields: Record<string, unknown>,
@@ -100,12 +87,6 @@ export function createBrowserSessions(studio: {
 				? await base(purpose, fields, key)
 				: false;
 		if (key === null || replaced === false) throw new Refused(forbidden());
-		try {
-			await studio.checkAccess();
-		} catch (error) {
-			if (error instanceof AccessError) throw new Refused(reply(accessBody(error), error.status));
-			throw error;
-		}
 		return { key, base: replaced };
 	}
 	async function run(
@@ -153,7 +134,7 @@ export function createBrowserSessions(studio: {
 					key,
 					base,
 				);
-				return result.kind === "pending" ? reply({ proof: result.token }) : issued(result);
+				return result.kind === "pending" ? reply({ proof: result.proof }) : issued(result);
 			}),
 		factor: (request: Request) =>
 			run(request, async (fields) => {
@@ -163,15 +144,13 @@ export function createBrowserSessions(studio: {
 					challenges.consume("factor", fields.nonce);
 					throw staleProof();
 				}
-				const { key, base } = await verified("factor", fields, () => sessionDigest(proof));
+				const { key, base } = await verified("factor", fields, () => digestOf(proof));
 				// Cancel sends no `replaces` and retires nothing.
 				if (fields.cancel === true) {
-					await access.security.cancel(proof, key);
+					await access.cancelSignIn(proof, key);
 					return reply({ cancelled: true });
 				}
-				return issued(
-					await access.security.complete(proof, key, string(fields.code, 64) ?? "", base),
-				);
+				return issued(await access.completeSignIn(proof, key, string(fields.code, 64) ?? "", base));
 			}),
 		resume: (request: Request) =>
 			run(request, async (fields) => {
@@ -181,7 +160,7 @@ export function createBrowserSessions(studio: {
 				return reply(
 					{
 						message: "Your session ended. Sign in again.",
-						location: (await studio.hasOwner()) ? "/sign-in" : "/setup",
+						location: (await access.hasOwner()) ? "/sign-in" : "/setup",
 					},
 					401,
 				);

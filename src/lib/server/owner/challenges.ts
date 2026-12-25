@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { KeyPurpose } from "../../../shared/owner/key-message";
-import { toBase64Url } from "../../../shared/owner/key-message";
+import { type KeyPurpose, toBase64Url } from "../../session/key-message";
 
 export const challengeMs = 60000;
 /** Outstanding and per-minute issue limits. Restored tabs resume at once, so `resume` gets more. */
