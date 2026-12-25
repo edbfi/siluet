@@ -72,7 +72,7 @@ Playwright runs WebKit on macOS. Set `SILUET_WEBKIT=1` to try it elsewhere.
 
 Pull requests need `ci-ok` and `pr-policy`. Before a release, run **Actions → Release** on the commit to tag. It adds ARM, macOS, Firefox, WebKit and a dependency audit.
 
-[AGENTS.md](AGENTS.md) describes how the code is organized.
+[docs/architecture.md](docs/architecture.md) shows how Siluet works, [docs/decisions.md](docs/decisions.md) says why, and [AGENTS.md](AGENTS.md) has the rules for the code.
 
 ### Development skills
 

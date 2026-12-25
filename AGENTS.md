@@ -1,6 +1,6 @@
 # Siluet
 
-A local studio for image and video models. [README.md](README.md) covers running and checking it.
+A local studio for image and video models. [README.md](README.md) covers running and checking it, [docs/architecture.md](docs/architecture.md) how a job and a model travel through it, and [docs/decisions.md](docs/decisions.md) why it is built this way.
 
 ## Unreleased
 
