@@ -1,0 +1,88 @@
+import type { ActivityItem } from "../activity/activity";
+import type { Charge } from "../core/driver";
+import type { Json, JsonObject } from "../core/json";
+import type { ModelKey, OutputKind } from "../core/model";
+import type { Estimate } from "../core/price";
+import type { MediaItem } from "../media/types";
+
+/** `POST /attachments/<id>` takes the file as its body, with its name in this header, URI-encoded. */
+export const fileNameHeader = "x-file-name";
+export type AttachmentReply = {
+	/** `cleaned`: metadata was removed. `as-is`: the file goes to the provider unchanged. */
+	treatment: "cleaned" | "as-is";
+};
+
+/** `POST /send`: one press of Send. Repeating a `sendId` returns the first answer again. */
+export type SendRequest = {
+	sendId: string;
+	model: ModelKey;
+	/** Local files stand in it by their attachment ID. */
+	input: JsonObject;
+	/** Every attachment ID that `input` uses. */
+	attachments: string[];
+	jobs: number;
+	/** The estimate for one job, as the user saw it. */
+	estimate: Estimate;
+	/** The job that waits for this one, such as for its mask. */
+	continues?: string;
+};
+export type SendReply = { jobs: string[] };
+
+/** Any refusal of a request on these routes, as `{ message }` with a 4xx status. */
+export type Refusal = { message: string };
+
+/** What the user can do about a job now. `POST /jobs/<id>/<action>` */
+export type JobAction =
+	/** Nothing has been sent yet. */
+	| "cancel"
+	/** Send an upload that failed again, or go on after a key change. */
+	| "resume"
+	/** Ask the provider about the task now. */
+	| "check"
+	/** Save the missing files now. */
+	| "save"
+	/** Forget the job. Its saved files stay in Gallery. */
+	| "remove";
+
+export type JobSummary = ActivityItem & {
+	model: ModelKey;
+	output: OutputKind;
+	createdAt: number;
+	/** Jobs of one press of Send share it. */
+	batch: { id: string; position: number; jobs: number };
+	/** Saved files. */
+	files: MediaItem[];
+	/** Until when the provider keeps files that are not saved yet. */
+	saveBy?: number;
+	estimate: Estimate;
+	charge?: Charge;
+	/** Why the job is in this state: the provider's own words, or what Siluet waits for. */
+	message?: string;
+	actions: JobAction[];
+};
+
+export type JobDetail = JobSummary & {
+	task?: string;
+	/** Absent when prompts were not saved. `Run again` then has only the safe options. */
+	input?: JsonObject;
+	/** Options that are safe to keep in any case, with the label each had. */
+	options: { label: string; value: Json }[];
+	/** Result links at the provider that still work. Anyone with a link can open the file. */
+	links: { url: string; expiresAt?: number }[];
+	/** The request that continues the task. */
+	next?: { operation: string; input: JsonObject };
+	/** Other jobs that did, or continue, the same task. */
+	related: string[];
+};
+
+/** Lists come newest first. `next` is the cursor of the following page. */
+export type Page<Item> = { items: Item[]; next?: string };
+export type GalleryItem = MediaItem & {
+	kind: OutputKind | "other";
+	job?: string;
+	title: string;
+	savedAt: number;
+	size: number;
+	/** A small image to show in the grid, once there is one. */
+	preview?: string;
+};
