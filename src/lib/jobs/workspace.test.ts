@@ -188,3 +188,15 @@ test("a change of session empties everything and stops what is under way", async
 	expect(workspace.draft("video").values).toEqual({});
 	expect(workspace.busy).toBe(false);
 });
+
+test("a file over the limit is never uploaded and says why", () => {
+	const { workspace, uploads } = setUp();
+	const file = new File([], "film.mp4");
+	Object.defineProperty(file, "size", { value: 100 * 1024 * 1024 + 1 });
+	workspace.attach({ id: "attachment:1", name: file.name, kind: "video", file });
+	expect(workspace.uploads["attachment:1"]).toEqual({
+		state: "failed",
+		message: "It is larger than 100 MB.",
+	});
+	expect(uploads).toEqual([]);
+});

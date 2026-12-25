@@ -39,12 +39,12 @@ export function costText({ estimate, charge, state }: JobSummary) {
 }
 
 /** What the state means for the user, beyond its name and the provider's message. */
-export function stateHelp({ state, provider, files, message }: JobSummary) {
+export function stateHelp({ state, provider, files, message, paused }: JobSummary) {
 	switch (state) {
 		case "uncertain":
 			return `The answer from ${provider} was lost, so this job may have run and may have been charged. Siluet will not send it again. Check your ${provider} account. If the job is not there, open this one and choose Run again.`;
 		case "not-saved":
-			return "Some files are not saved yet. Siluet keeps trying.";
+			return paused ? "" : "Some files are not saved yet. Siluet keeps trying.";
 		case "not-sent":
 			return message ? "" : "It stopped before anything reached the provider.";
 		case "continued":

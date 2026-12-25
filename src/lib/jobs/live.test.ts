@@ -17,6 +17,7 @@ test("jobs are read again when one changes state, and not for progress", () => {
 	expect(isBehind(shown, activity(), undefined)).toBe(true);
 	expect(isBehind(shown, activity({ items: [{ ...item, progress: 40 }] }), seen)).toBe(false);
 	expect(isBehind(shown, activity({ items: [{ ...item, state: "saving" }] }), seen)).toBe(true);
+	expect(isBehind(shown, activity({ items: [{ ...item, paused: true }] }), seen)).toBe(true);
 });
 
 test("a job that ended between two polls is noticed", () => {

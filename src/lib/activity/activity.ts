@@ -1,4 +1,4 @@
-import type { JobState } from "../core/job";
+import { isUnsent, type JobState } from "../core/job";
 
 /** Bytes of a file handed over so far. */
 export type Transfer = { sent: number; total: number };
@@ -13,6 +13,8 @@ export type ActivityItem = {
 	/** Percent, as the provider reports it. */
 	progress?: number;
 	upload?: Transfer;
+	/** Nothing more happens until the owner acts. */
+	paused?: true;
 };
 
 /** What `GET /activity` answers. It never holds a prompt, file name, link or provider text. */
@@ -37,9 +39,10 @@ const states: Record<JobState, { label: string; moving?: true; tone?: "danger" |
 	"not-sent": { label: "Not sent", tone: "danger" },
 	continued: { label: "Continued" },
 };
-export const stateTone = ({ state }: ActivityItem) => states[state].tone;
+export const stateTone = ({ state, paused }: ActivityItem) =>
+	states[state].tone ?? (paused ? "warning" : undefined);
 /** The job changes by itself, so its tab should keep looking. */
-export const isMoving = ({ state }: ActivityItem) => !!states[state].moving;
+export const isMoving = ({ state, paused }: ActivityItem) => !!states[state].moving && !paused;
 
 /** Whole percent done, or null when nobody has said. */
 export function percent({ state, progress, upload }: ActivityItem) {
@@ -49,6 +52,7 @@ export function percent({ state, progress, upload }: ActivityItem) {
 }
 
 export function statusText(item: ActivityItem) {
+	if (item.paused && isUnsent(item.state)) return "Paused";
 	const done = percent(item);
 	return isMoving(item) && done !== null
 		? `${states[item.state].label} ${done}%`

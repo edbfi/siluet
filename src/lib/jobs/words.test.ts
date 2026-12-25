@@ -29,6 +29,8 @@ test("says that an uncertain job is never sent again", () => {
 	expect(stateHelp({ ...job, state: "uncertain" })).toContain("Siluet will not send it again");
 	expect(stateHelp(job)).toBe("North returned no file.");
 	expect(stateHelp({ ...job, message: "Blocked." })).toBe("");
+	expect(stateHelp({ ...job, state: "not-saved" })).toContain("keeps trying");
+	expect(stateHelp({ ...job, state: "not-saved", paused: true })).toBe("");
 });
 
 test("words sizes and ages", () => {

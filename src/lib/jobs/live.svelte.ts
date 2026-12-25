@@ -13,7 +13,7 @@ export function isBehind(shown: JobSummary[], activity: Activity, seen: string |
 	return left || seen !== stamp(activity);
 }
 export const stamp = ({ items, more }: Activity) =>
-	[more, ...items.map(({ job, state }) => `${job} ${state}`)].join();
+	[more, ...items.map(({ job, state, paused }) => `${job} ${state} ${!!paused}`)].join();
 
 /**
  * Keeps the jobs of a component current while it is open. Progress comes from every activity poll.

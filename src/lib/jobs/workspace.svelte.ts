@@ -8,6 +8,7 @@ import type { Filling } from "./reuse.ts";
 import {
 	type AttachmentReply,
 	fileNameHeader,
+	maxAttachmentBytes,
 	type Refusal,
 	type SendReply,
 	type SendRequest,
@@ -154,6 +155,11 @@ export class Workspace {
 	async upload(id: string, unchanged = false) {
 		const file = this.#files.get(id)?.file;
 		if (!file || this.#transfers.has(id)) return;
+		if (file.size > maxAttachmentBytes) {
+			const message = "It is larger than 100 MB.";
+			this.uploads = { ...this.uploads, [id]: { state: "failed", message } };
+			return;
+		}
 		const transfer = new AbortController();
 		this.#transfers.set(id, transfer);
 		const show = (upload: Upload) => {
