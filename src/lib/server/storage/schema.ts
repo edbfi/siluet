@@ -69,6 +69,107 @@ export const schema = [
 	detail TEXT NOT NULL
 )`,
 	`CREATE INDEX event_at ON event (at)`,
+	`CREATE TABLE send (
+	id TEXT PRIMARY KEY,
+	-- The jobs it made. Kept after they are removed, so a repeated request never makes others.
+	jobs TEXT NOT NULL
+)`,
+	// Holds no text from a request: only numbers, switches, sizes and choices from a published list.
+	`CREATE TABLE job (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	id TEXT NOT NULL UNIQUE,
+	send TEXT NOT NULL,
+	position INTEGER NOT NULL,
+	batch_jobs INTEGER NOT NULL,
+	provider TEXT NOT NULL,
+	operation TEXT NOT NULL,
+	model TEXT NOT NULL,
+	title TEXT NOT NULL,
+	output TEXT NOT NULL,
+	options TEXT NOT NULL,
+	estimate TEXT NOT NULL,
+	-- The request's field for the job's ID, where the provider can look a task up by it.
+	reference_field TEXT,
+	-- The job whose task this one continues, and the job that continues this one.
+	continues TEXT,
+	claimed_by TEXT,
+	-- The provider key it was sent with.
+	key_revision INTEGER NOT NULL,
+	-- Whether its request file is wanted. Any other request file is deleted.
+	request_kept INTEGER NOT NULL,
+	state TEXT NOT NULL,
+	-- Nothing happens until the owner acts.
+	paused INTEGER NOT NULL DEFAULT 0,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	message TEXT,
+	progress REAL,
+	task TEXT,
+	-- The request that continues the task.
+	next TEXT,
+	charge TEXT,
+	created_at INTEGER NOT NULL,
+	sent_at INTEGER,
+	-- The last time the provider described the task.
+	answered_at INTEGER,
+	ended_at INTEGER,
+	-- When the job, or its charge, is looked at next.
+	act_at INTEGER,
+	charge_at INTEGER
+)`,
+	`CREATE INDEX job_act ON job (act_at)`,
+	`CREATE INDEX job_charge ON job (charge_at)`,
+	`CREATE INDEX job_state ON job (state)`,
+	`CREATE TABLE result (
+	job TEXT NOT NULL,
+	position INTEGER NOT NULL,
+	-- The file's sealed addresses at the provider.
+	sealed TEXT NOT NULL,
+	expires_at INTEGER,
+	state TEXT NOT NULL CHECK (state IN ('pending','saved','gone')),
+	PRIMARY KEY (job, position)
+)`,
+	`CREATE TABLE asset (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	id TEXT NOT NULL UNIQUE,
+	job TEXT,
+	position INTEGER NOT NULL,
+	title TEXT NOT NULL,
+	-- Its name in the gallery folder.
+	file TEXT NOT NULL UNIQUE,
+	type TEXT NOT NULL,
+	size INTEGER NOT NULL,
+	-- Null until one was tried, then whether there is one.
+	preview INTEGER,
+	missing INTEGER NOT NULL DEFAULT 0,
+	saved_at INTEGER NOT NULL
+)`,
+	`CREATE INDEX asset_job ON asset (job)`,
+	`CREATE TABLE attachment (
+	id TEXT PRIMARY KEY,
+	-- \`awaited\`: a job uses it and the page is still sending it.
+	state TEXT NOT NULL CHECK (state IN ('awaited','stored','removed')),
+	type TEXT,
+	size INTEGER,
+	sha256 TEXT,
+	treatment TEXT,
+	-- When its draft stopped using it.
+	released_at INTEGER,
+	used_at INTEGER NOT NULL
+)`,
+	`CREATE TABLE job_attachment (
+	job TEXT NOT NULL,
+	attachment TEXT NOT NULL,
+	PRIMARY KEY (job, attachment)
+)`,
+	// A file's link at a provider, for every job that sends the same bytes with the same key.
+	`CREATE TABLE upload (
+	provider TEXT NOT NULL,
+	sha256 TEXT NOT NULL,
+	key_revision INTEGER NOT NULL,
+	sealed TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	PRIMARY KEY (provider, sha256)
+)`,
 ];
 
 /** Names this exact schema, so a directory is only opened by an app that can read it. */

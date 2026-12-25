@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Connection, Storage } from "./storage/storage";
+import type { Connection, Storage, Transaction } from "./storage/storage";
 
 /** The owner's choices, with the value each has until it is changed. */
 const defaults = {
@@ -23,6 +23,12 @@ export async function readPreference(db: Pick<Connection, "get">, name: Preferen
 		: { value: defaults[name], revision: 0 };
 }
 
+export async function writePreference(tx: Transaction, name: PreferenceName, value: boolean) {
+	if ((await readPreference(tx, name)).value === value) return;
+	await tx.run(sql`INSERT INTO setting VALUES (${name}, ${String(value)}, 1)
+		ON CONFLICT (name) DO UPDATE SET value=excluded.value, revision=revision+1`);
+}
+
 export function createPreferences(storage: Storage) {
 	return {
 		read: (): Promise<Preferences> =>
@@ -30,12 +36,8 @@ export function createPreferences(storage: Storage) {
 				savePrompts: (await readPreference(db, "savePrompts")).value,
 				cleanImages: (await readPreference(db, "cleanImages")).value,
 			})),
+		/** "Save prompts" has files to look after, so `studio.preferences` sends it through them. */
 		set: (name: PreferenceName, value: boolean) =>
-			storage.transaction(async (tx) => {
-				const current = await readPreference(tx, name);
-				if (current.value === value) return;
-				await tx.run(sql`INSERT INTO setting VALUES (${name}, ${String(value)}, 1)
-					ON CONFLICT (name) DO UPDATE SET value=excluded.value, revision=revision+1`);
-			}),
+			storage.transaction((tx) => writePreference(tx, name, value)),
 	};
 }

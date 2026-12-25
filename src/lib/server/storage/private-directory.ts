@@ -11,6 +11,9 @@ export class DirectoryError extends Error {
 	override name = "DirectoryError";
 }
 
+/** Where Siluet's own files are, whether it runs from its source or its build. */
+export const checkout = dirname(createRequire(import.meta.url).resolve("#studio-manifest"));
+
 function requireOutsideCheckout(checkout: string, directory: string) {
 	const fromStudio = relative(checkout, directory);
 	if (!isAbsolute(fromStudio) && fromStudio !== ".." && !fromStudio.startsWith(`..${sep}`))
@@ -148,7 +151,6 @@ export async function preparePrivateDirectory(
 ) {
 	requireSupportedPlatform();
 	if (!isAbsolute(directory)) throw new DirectoryError("An absolute data directory is required.");
-	const checkout = dirname(createRequire(import.meta.url).resolve("#studio-manifest"));
 	requireOutsideCheckout(checkout, directory);
 	const canonical = await resolveStablePath(directory, readAccounts);
 	requireOutsideCheckout(await realpath(checkout), canonical);
