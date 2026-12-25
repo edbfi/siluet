@@ -151,3 +151,24 @@ test("a poster frame is taken from a private video", async ({ page, studio }) =>
 	expect(poster).toMatchObject({ width: 640, left: 1 });
 	expect(poster?.type).toMatch(/^image\/(webp|jpeg)$/);
 });
+
+test("a poster made in the browser becomes the video's preview", async ({ page, studio: _ }) => {
+	// Gallery would make the poster by itself, so this runs on another page.
+	await expect(page.getByLabel("Current password")).toBeVisible();
+	const image = [...(await readFile("tests/fixtures/tide-study.webp"))];
+	// The page's own requests carry the tab's session.
+	const put = (id: string, bytes: number[]) =>
+		page.evaluate(
+			async ([id, bytes]) =>
+				(await fetch(`/media/${id}/poster`, { method: "PUT", body: new Uint8Array(bytes) })).status,
+			[id, bytes] as const,
+		);
+	expect(await put("tide.webm", [1, 2])).toBe(415);
+	expect(await put("tide.webp", image)).toBe(404);
+	expect(await put("tide.webm", image)).toBe(204);
+	const preview = await page.evaluate(async () => {
+		const response = await fetch("/media/tide.webm.preview");
+		return [response.status, response.headers.get("content-type")];
+	});
+	expect(preview).toEqual([200, "image/webp"]);
+});
