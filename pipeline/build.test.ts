@@ -20,6 +20,7 @@ const source: Source = {
 const corrections: Corrections = {
 	exclude: { describe: "It returns text." },
 	output: { dub: "video" },
+	titles: { b: { tag: "Search tag", seed: "Not used" } },
 };
 const now = "2030-01-02T03:04:05.000Z";
 
@@ -57,6 +58,19 @@ beforeAll(async () => {
 	folder = await mkdtemp(join(tmpdir(), "catalog-"));
 });
 afterAll(() => rm(folder, { recursive: true }));
+
+test("names an option that has only a code, and keeps the provider's own title", async () => {
+	const properties = { prompt: { type: "string" }, seed: { type: "integer", title: "Start" } };
+	const input_schema = { type: "object", properties: { ...properties, tag: { type: "string" } } };
+	const { models } = await build([row("b", { input_schema }), row("a", { input_schema })]);
+	const titles = models.map(({ input }) =>
+		Object.values(input.properties ?? {}).map(({ title }) => title),
+	);
+	expect(titles).toEqual([
+		[undefined, "Start", undefined],
+		[undefined, "Start", "Search tag"],
+	]);
+});
 
 test("publishes good models and reports the rest", async () => {
 	const result = await build([

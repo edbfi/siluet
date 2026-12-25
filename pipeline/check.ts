@@ -1,4 +1,5 @@
 import { type ModelSpec, modelKey } from "../src/lib/core/model";
+import type { JsonSchema } from "../src/lib/core/schema";
 import { validate } from "../src/lib/core/validate";
 import type { Reading } from "./read";
 import type { Corrections, Note } from "./source";
@@ -44,9 +45,22 @@ export function check(reading: Reading, corrections: Corrections) {
 		examples.fit += fitting.length;
 		const output =
 			corrections.output?.[key.id] ?? corrections.output?.[key.operation] ?? spec.output;
-		passed.push({ ...draft, spec: { ...spec, output, examples: fitting } });
+		const input = withTitles(spec.input, {
+			...corrections.titles?.[key.operation],
+			...corrections.titles?.[key.id],
+		});
+		passed.push({ ...draft, spec: { ...spec, output, input, examples: fitting } });
 	}
 	return { passed, failed, excluded, notes, examples };
+}
+
+/** Names options that have only a short code. The provider's own title always wins. */
+function withTitles(input: JsonSchema, titles: Record<string, string>): JsonSchema {
+	const properties = Object.entries(input.properties ?? {}).map(([name, property]) => [
+		name,
+		Object.hasOwn(titles, name) ? { title: titles[name], ...property } : property,
+	]);
+	return { ...input, properties: Object.fromEntries(properties) };
 }
 
 function findProblem(spec: ModelSpec, seen: Set<string>) {

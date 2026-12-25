@@ -5,6 +5,29 @@
 	"output": {
 		"poyo-ai/video-translator": "video"
 	},
+	"titles": {
+		"midjourney": {
+			"dref": "Depth references",
+			"dw": "Depth reference weight",
+			"exp": "Experimental aesthetics",
+			"hd": "High definition",
+			"iw": "Image prompt weight",
+			"raw": "Raw mode",
+			"sref": "Style references",
+			"stop": "Stop rendering at (percent)",
+			"sw": "Style reference weight",
+			"tile": "Seamless tile"
+		},
+		"midjourney-edit": {
+			"raw": "Raw mode"
+		},
+		"kling-1.6/pro": {
+			"cfg_scale": "Prompt guidance"
+		},
+		"kling-1.6/standard": {
+			"cfg_scale": "Prompt guidance"
+		}
+	},
 	"priceTerms": {
 		"number_of_images": "n"
 	},
