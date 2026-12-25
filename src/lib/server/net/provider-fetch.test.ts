@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import type { Network } from "./network";
-import { createProviderFetch, type Exchange, TransferError } from "./provider-fetch";
+import { createProviderFetch, type Exchange, TransferError, uploadBounds } from "./provider-fetch";
 
 let answer: (request: Request) => Response | Promise<Response> = () => new Response("ok");
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => answer(request) });
@@ -157,4 +157,11 @@ test("a stalled file, a late reply and a stop each end the request", async () =>
 		reason: "stopped",
 		unsent: true,
 	});
+});
+
+test("a larger file gets more time for its reply, up to what buffers can hold", () => {
+	const reply = (size: number) => uploadBounds(size).replyMs;
+	expect(reply(0)).toBe(60_000);
+	expect(reply(3_300_000)).toBe(160_000);
+	expect(reply(8 * 1024 * 1024)).toBe(reply(500_000_000));
 });
