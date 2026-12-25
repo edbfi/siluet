@@ -287,6 +287,7 @@ test("merges pages of one model and requires only what both require", async () =
 		about: "model",
 		subject: "image.generate demo-1",
 		text: "seed is integer on one page and string on another",
+		urgent: true,
 	});
 });
 

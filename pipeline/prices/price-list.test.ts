@@ -146,7 +146,9 @@ test("works without either list, and asks for the full one only with a token", a
 	const addresses = { account: "https://example.com/full", public: "https://example.com/open" };
 	const { notes } = await readPriceList(addresses, get, "");
 	expect(asked).toEqual([["https://example.com/open", undefined]]);
-	expect(notes).toEqual([{ about: "price", subject: "https://example.com/open", text: "offline" }]);
+	expect(notes).toEqual([
+		{ about: "price", subject: "https://example.com/open", text: "offline", urgent: true },
+	]);
 	await readPriceList(addresses, get, "", "secret");
 	expect(asked).toContainEqual(["https://example.com/full", "secret"]);
 	expect(asked.filter(([url, token]) => url.endsWith("open") && token)).toEqual([]);

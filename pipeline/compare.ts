@@ -36,6 +36,7 @@ export function compare(
 				about: "model",
 				subject: `${key.operation} ${key.id}`,
 				text: "Most of its options disappeared, so the last version stays.",
+				urgent: true,
 			});
 			models.push(last);
 			changes.kept.push(key);

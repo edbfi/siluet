@@ -6,7 +6,7 @@ const findings = (text: string) => [
 	{
 		provider: "demo",
 		kept: [{ provider: "demo", operation: "generate", id: "one" }],
-		notes: [{ about: "price" as const, subject: "one", text }],
+		notes: [{ about: "price" as const, subject: "one", text, urgent: true as const }],
 	},
 ];
 
@@ -23,6 +23,13 @@ test("shows provider text only inside a code block that it cannot leave", () => 
 	]);
 	expect(body?.match(/```/g)).toHaveLength(4);
 	expect(body).toContain("generate one");
+});
+
+test("leaves known gaps out", () => {
+	const notes = [{ about: "price" as const, subject: "one", text: "Billed by tokens" }];
+	expect(
+		composeIssue({ url, failed: false, findings: [{ provider: "demo", kept: [], notes }] }),
+	).toBeUndefined();
 });
 
 test("stays short enough for GitHub and has nothing to say when all is well", () => {

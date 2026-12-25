@@ -32,7 +32,8 @@ export async function readJsonCatalog(
 		}
 		if (listed.has(id)) throw new Error(`${source.url} lists ${id} twice`);
 		listed.add(id);
-		const note = (about: Note["about"], text: string) => notes.push({ about, subject: id, text });
+		const note = (about: Note["about"], text: string, urgent?: true) =>
+			notes.push({ about, subject: id, text, ...(urgent && { urgent }) });
 		const evidence: Draft["evidence"] = [];
 		const from = { url: source.url, readAt, hash: sha256(JSON.stringify(row)) };
 		const key = { provider: source.provider, operation: source.operation, id };
@@ -53,14 +54,14 @@ export async function readJsonCatalog(
 				source: from,
 			};
 			if (isObject(row.billing)) {
-				const { price, problem } = readBilling(
+				const { price, problem, needsReview } = readBilling(
 					row.billing,
 					{ id, description, input, rawInput: row.input_schema ?? null },
 					corrections,
 					readAt,
 				);
 				spec.price = price;
-				if (problem) note("price", problem);
+				if (problem) note("price", problem, needsReview);
 			} else note("price", "The catalog gives no price.");
 			evidence.push({ model: key, path: [], ...from, quote: spec.title });
 			for (const [path, option] of options(input))
@@ -72,7 +73,7 @@ export async function readJsonCatalog(
 				});
 			draft.spec = spec;
 		} catch (error) {
-			note("model", (error as Error).message);
+			note("model", (error as Error).message, true);
 		}
 	}
 	if (leftOut.size)

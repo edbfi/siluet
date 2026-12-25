@@ -11,6 +11,7 @@ import { links, tableCodes } from "./markdown";
 import { codes, describedKeys, markedDefault, offeredValues, onlyMark, textFor } from "./prose";
 
 type Context = { source: Source & DocPagesSource; corrections: Corrections; readAt: string };
+type AddNote = (about: Note["about"], subject: string, text: string, urgent?: true) => void;
 
 /** Reads every reference page in the provider's index and builds one model per operation and ID. */
 export async function readDocPages(
@@ -34,14 +35,14 @@ export async function readDocPages(
 		.filter((url) => source.pages.some((part) => url.includes(part)));
 	if (!addresses.length) throw new Error(`${source.index} lists no pages`);
 	for (const url of new Set(addresses)) {
-		const note = (about: Note["about"], subject: string, text: string) =>
-			notes.push({ about, subject, text });
+		const note: AddNote = (about, subject, text, urgent) =>
+			notes.push({ about, subject, text, ...(urgent && { urgent }) });
 		const html = await get(url);
 		let page: Page | undefined;
 		try {
 			page = readPage(url, html);
 		} catch (error) {
-			note("page", url, (error as Error).message);
+			note("page", url, (error as Error).message, true);
 			complete = false;
 		}
 		if (!page) continue;
@@ -127,11 +128,7 @@ function shapeOf(value: Json): JsonSchema {
 }
 
 /** The operations a page describes, by the routes printed on it. */
-function pageOperations(
-	page: Page,
-	{ source, corrections }: Context,
-	note: (about: "route", subject: string, text: string) => void,
-) {
+function pageOperations(page: Page, { source, corrections }: Context, note: AddNote) {
 	const found = new Map<string, string>();
 	const ownRoute = page.routes[0] ?? "";
 	for (const route of page.routes) {
@@ -168,7 +165,7 @@ function readModel(
 	ids: string[],
 	outputs: Map<string, OutputKind>,
 	{ source, readAt }: Context,
-	note: (about: Note["about"], subject: string, text: string) => void,
+	note: AddNote,
 ): Draft {
 	const from = { url: page.url, readAt, hash: page.hash };
 	const evidence: Draft["evidence"] = [{ model: key, path: [], ...from, quote: page.title }];
@@ -224,7 +221,7 @@ function readModel(
 		if (!outputs.has(key.id)) spec.possiblyWithdrawn = true;
 		draft.spec = spec;
 	} catch (error) {
-		note("model", `${key.operation} ${key.id}`, (error as Error).message);
+		note("model", `${key.operation} ${key.id}`, (error as Error).message, true);
 	}
 	return draft;
 }
@@ -326,11 +323,7 @@ function fieldSchema(
 	return schema;
 }
 
-function merge(
-	a: Draft,
-	b: Draft,
-	note: (about: "model", subject: string, text: string) => void,
-): Draft {
+function merge(a: Draft, b: Draft, note: AddNote): Draft {
 	const evidence = [...a.evidence, ...b.evidence];
 	if (!a.spec || !b.spec) return { ...a, evidence, spec: undefined };
 	try {
@@ -338,7 +331,7 @@ function merge(
 		const examples = [...a.spec.examples, ...b.spec.examples];
 		return { ...a, evidence, spec: { ...a.spec, input, examples } };
 	} catch (error) {
-		note("model", `${a.key.operation} ${a.key.id}`, (error as Error).message);
+		note("model", `${a.key.operation} ${a.key.id}`, (error as Error).message, true);
 		return { ...a, evidence, spec: undefined };
 	}
 }

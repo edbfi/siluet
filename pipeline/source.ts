@@ -74,6 +74,8 @@ export type Note = {
 	about: "page" | "route" | "model" | "option" | "example" | "price";
 	subject: string;
 	text: string;
+	/** Something broke or changed that a person must fix. The rest is known and only listed. */
+	urgent?: true;
 };
 
 export type Get = (url: string, options?: { token?: string }) => Promise<string>;

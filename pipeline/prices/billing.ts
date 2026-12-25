@@ -22,7 +22,7 @@ export function readBilling(
 	model: Model,
 	corrections: Corrections,
 	readAt: string,
-): { price: Price; problem?: string } {
+): { price: Price; problem?: string; needsReview?: true } {
 	const price: Price = { currency: "credits", basis: "exact", text: describe(billing), readAt };
 	const clauses = priceClauses(billing, model);
 	const reviewed = corrections.prices?.find(({ models }) => Object.hasOwn(models, model.id));
@@ -30,8 +30,9 @@ export function readBilling(
 	// A reading also expires when the rates or the options that usually matter change.
 	const names = [...drivers.map(({ path }) => path.join(".")), ...Object.keys(billing)].sort();
 	const print = fingerprint([...clauses.map(({ text }) => text), ...names].join("\n"));
+	const needsReview = reviewed && reviewed.models[model.id] !== print;
 	try {
-		if (reviewed && reviewed.models[model.id] !== print)
+		if (needsReview)
 			throw new Error(`The price text changed since it was reviewed. It is now ${print}.`);
 		const defaults = reviewed ? {} : understand(clauses, billing, model.input);
 		const parameters = asEntries(billing.parameters);
@@ -54,7 +55,8 @@ export function readBilling(
 	} catch (error) {
 		delete price.rule;
 		price.basis = "exact";
-		return { price, problem: `${(error as Error).message} [${print}]` };
+		const problem = `${(error as Error).message} [${print}]`;
+		return { price, problem, ...(needsReview && { needsReview }) };
 	}
 }
 

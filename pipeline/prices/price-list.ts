@@ -27,7 +27,7 @@ export async function readPriceList(
 	const notes: Note[] = [];
 	const attempt = async <T>(url: string, work: () => Promise<T>) =>
 		work().catch((error: Error) => {
-			notes.push({ about: "price", subject: url, text: error.message });
+			notes.push({ about: "price", subject: url, text: error.message, urgent: true });
 			return undefined;
 		});
 	const full = token ? await attempt(account, () => readAccount(account, get, token)) : undefined;

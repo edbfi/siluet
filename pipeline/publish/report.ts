@@ -24,8 +24,10 @@ export function composeIssue({ url, failed, findings }: Run) {
 			kept.map(({ operation, id }) => `${operation} ${id}`),
 		),
 		...section(
-			`${provider}: notes`,
-			notes.map(({ about, subject, text }) => `${about}: ${subject}: ${text}`),
+			`${provider}: what broke or changed`,
+			notes
+				.filter(({ urgent }) => urgent)
+				.map(({ about, subject, text }) => `${about}: ${subject}: ${text}`),
 		),
 	]);
 	if (!failed && !parts.length) return undefined;

@@ -25,7 +25,7 @@ export function check(reading: Reading, corrections: Corrections) {
 		}
 		const problem = spec ? findProblem(spec, seen) : undefined;
 		if (!spec || problem) {
-			if (problem) notes.push({ about: "model", subject, text: problem });
+			if (problem) notes.push({ about: "model", subject, text: problem, urgent: true });
 			failed.push(draft);
 			continue;
 		}
