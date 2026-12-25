@@ -30,7 +30,11 @@ export type SendRequest = {
 	/** The job that waits for this one, such as for its mask. */
 	continues?: string;
 };
-export type SendReply = { jobs: string[] };
+export type SendReply = {
+	jobs: string[];
+	/** Files that these jobs wait for. The page uploads again what the studio has deleted meanwhile. */
+	awaited?: string[];
+};
 
 /** Any refusal of a request on these routes, as `{ message }` with a 4xx status. */
 export type Refusal = {

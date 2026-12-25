@@ -193,6 +193,12 @@ export class Workspace {
 		this.#letGo(id);
 	}
 
+	/** The studio deletes the files of a draft that stays open for days, while this tab still has them. */
+	#uploadAgain(id: string) {
+		const upload = this.uploads[id];
+		if (upload?.state === "done") void this.upload(id, upload.treatment === "as-is");
+	}
+
 	/** Lets the studio delete a file, once nothing here can still ask for it. */
 	#letGo(id: string) {
 		if (!this.#detached.has(id)) return;
@@ -297,7 +303,8 @@ export class Workspace {
 			});
 			if (response.status >= 500) return;
 			if (!response.ok) return await readRefusal(response);
-			const { jobs }: SendReply = await response.json();
+			const { jobs, awaited = [] }: SendReply = await response.json();
+			for (const id of awaited) this.#uploadAgain(id);
 			return jobs.length ? "accepted" : undefined;
 		} catch {
 			return;

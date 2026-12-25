@@ -140,6 +140,23 @@ test("an image that cannot be cleaned is sent unchanged only after the user says
 	expect(workspace.uploads[file.id]).toEqual({ state: "done", treatment: "as-is" });
 });
 
+test("a file that the studio has deleted meanwhile is uploaded again as it was", async () => {
+	const waits = () => Response.json({ jobs: ["1"], awaited: [file.id] });
+	const { workspace, settle, uploads } = setUp([waits, waits]);
+	workspace.attach(file);
+	workspace.send("image", press("a", [file]));
+	await flush();
+	// Its first upload is still under way.
+	expect(uploads).toHaveLength(1);
+	settle[0]?.(Response.json({ treatment: "as-is" }));
+	await flush();
+	workspace.send("image", press("b", [file]));
+	await flush();
+	expect(uploads).toHaveLength(2);
+	expect(uploads[1]?.headers).toMatchObject({ "x-send-unchanged": "true" });
+	expect(workspace.failedSends("image")).toBeUndefined();
+});
+
 test("a sent file that failed after it left the draft can still be uploaded again", async () => {
 	const { workspace, settle } = setUp();
 	workspace.attach(file);
