@@ -16,12 +16,10 @@ import {
 } from "./sign-in-attempt";
 
 /**
- * One tab's view of the owner session ([browser key sessions](../../../../docs/SPEC-browser-key.md)).
- * The tab binds to a session ID on its first `resume` and holds short-lived bearers for it in
- * memory. Every result the server gives is classified into one row of the spec's table.
+ * One tab's view of the owner session. The tab binds to a session ID on its first `resume` and holds
+ * short-lived bearers for it in memory. Every answer is classified into one `Row`.
  */
 export type Ids = { sessionId: string; loginId: string };
-export type AccessBody = { message: string; retry: boolean; recoveryRequired: boolean };
 /** What a renewal or check found, relative to the session the tab is bound to. */
 export type Row =
 	| { kind: "bound" }
@@ -29,21 +27,19 @@ export type Row =
 	| { kind: "gone"; location: string }
 	| { kind: "failure" }
 	/** Answered for a session the tab has since left; nothing applies. */
-	| { kind: "stale" }
-	| { kind: "access"; status: number; body: AccessBody };
+	| { kind: "stale" };
 /** The bound session and remount generation when a check or renewal started. */
 type Start = { sessionId: string | undefined; generation: number };
 type Renewal = (
 	| ({ kind: "session"; bearer: string } & Ids)
 	| { kind: "gone"; location: string }
 	| { kind: "failure" }
-	| { kind: "access"; status: number; body: AccessBody }
 ) & { start?: Start };
 
 export type CodesNotice = "replaced" | "changed" | "signed-out" | null;
 export type CodesView = { codes: string[]; notice: CodesNotice };
 export type ClientState = {
-	/** Bumped to drop drafts and other per-session state by remounting the studio. */
+	/** Rises to remount the studio, which drops everything tied to the session. */
 	remountKey: number;
 	codes: CodesView | null;
 };
@@ -51,8 +47,6 @@ export type ClientState = {
 /** A bearer lives ten minutes on the server; renew a little earlier. */
 const bearerMs = 9 * 60000;
 const isPublicPath = (path: string) => path === "/sign-in" || path === "/setup";
-const isAccessBody = (value: unknown): value is AccessBody =>
-	typeof value === "object" && value !== null && "recoveryRequired" in value;
 /** Set before a document load that should offer to sign out the session it joins. */
 const signOutOfferKey = "siluet-sign-out-offer";
 function takeSignOutOffer() {
@@ -123,23 +117,13 @@ export function createSessionClient(
 	let destination: { url: string; priority: number } | null = null;
 	let codesFrom: { url: string; offer: boolean } | null = null;
 	const state: ClientState = { remountKey: 0, codes: null };
-	/** Set once a recovery-required answer dropped the drafts; a later answer drops nothing more. */
-	let recovering = false;
-	function dropForRecovery() {
-		if (recovering) return;
-		recovering = true;
-		state.remountKey++;
-		changed();
-	}
 	const listeners = new Set<(state: ClientState) => void>();
 	const changed = () => {
 		for (const listener of listeners) listener({ ...state });
 	};
-	let sessionNotice = 0;
 	const notices = installation
 		? createNotices(installation, (notice) => {
 				if (notice.sessionId !== null && notice.sessionId === bound?.sessionId) return;
-				sessionNotice++;
 				// `/sign-in`, `/setup` and the codes hold never reload: they look for a new stored key.
 				if (isPublicPath(location.pathname) || mode === "held") {
 					if (document.visibilityState !== "hidden") void reconcile();
@@ -245,7 +229,6 @@ export function createSessionClient(
 				if (retired !== null && retired === previous) previous = null;
 				return { kind: "session", ...(body as Ids & { bearer: string }) };
 			}
-			if (isAccessBody(body)) return { kind: "access", status: response.status, body };
 			if (response.status === 401 && signedFields.fields)
 				return {
 					kind: "gone",
@@ -265,9 +248,6 @@ export function createSessionClient(
 		if (!start || (start.sessionId === bound?.sessionId && start.generation === state.remountKey))
 			return false;
 		if (result.kind === "session") return result.sessionId !== bound?.sessionId;
-		// An access error for a session the tab has since left says nothing about where it is now.
-		// A remount alone does not count: a shared renewal's first caller may have caused it.
-		if (result.kind === "access") return start.sessionId !== bound?.sessionId;
 		return result.kind === "gone" && bound !== null;
 	}
 
@@ -296,10 +276,6 @@ export function createSessionClient(
 	 */
 	async function classify(result: Renewal, wait = true): Promise<Row> {
 		if (isStale(result)) return { kind: "stale" };
-		if (result.kind === "access") {
-			if (result.body.recoveryRequired) dropForRecovery();
-			return result;
-		}
 		if (result.kind === "failure") return result;
 		let row: Row =
 			result.kind === "gone"
@@ -308,7 +284,6 @@ export function createSessionClient(
 					? { kind: "bound" }
 					: { kind: "other", sessionId: result.sessionId, loginId: result.loginId };
 		if (result.kind === "session" && row.kind === "bound" && mode !== "held") {
-			recovering = false;
 			// A load that joins a session ends any sign-in that was waiting for its code.
 			if (mode !== "bound") markPendingSignIn(false);
 			mode = "bound";
@@ -402,8 +377,6 @@ export function createSessionClient(
 							body.sessionId === bound?.sessionId
 								? { kind: "bound" }
 								: await classify({ kind: "session", bearer: live, ...body, start });
-					else if (response && isAccessBody(body))
-						row = await classify({ kind: "access", status: response.status, body, start });
 				}
 				// An earlier pass may have started a document load or a hold.
 				if (!row && settled()) return;
@@ -494,10 +467,6 @@ export function createSessionClient(
 					issued: { bearer: result.bearer, sessionId: result.sessionId, loginId: result.loginId },
 				};
 			if (result.kind === "gone") return { kind: "gone" };
-			if (result.kind === "access")
-				return result.body.recoveryRequired || !result.body.retry
-					? { kind: "recovery", message: result.body.message }
-					: { kind: "retry", message: result.body.message };
 			return { kind: "lost" };
 		},
 		bind(issued: Issued, kind: NoticeKind, key: BrowserKey) {
@@ -543,13 +512,6 @@ export function createSessionClient(
 			return state.remountKey;
 		},
 		bound: () => bound,
-		/** Fence a pending history read even while session revalidation is waiting. */
-		watchSession() {
-			const received = sessionNotice;
-			const stored = notices?.stored();
-			return () =>
-				stored !== undefined && received === sessionNotice && stored === notices?.stored();
-		},
 		/** A document load of `url`, as the wrapper follows a hook's `location`. */
 		open(url: string) {
 			navigate.assign(url);
@@ -569,20 +531,6 @@ export function createSessionClient(
 		classify,
 		leave,
 		check,
-		/** Drop work tied to the current session: remount the studio. */
-		dropDrafts() {
-			state.remountKey++;
-			changed();
-		},
-		/**
-		 * A recovery-required answer drops the drafts once per transition into recovery, so a
-		 * page that refetches on mount cannot remount the studio again and again.
-		 */
-		recoveryRequired: dropForRecovery,
-		/** A private answer that is not an access error: the host is out of recovery. */
-		recovered() {
-			recovering = false;
-		},
 		/**
 		 * The hook refused `value`. Drop it if it is still the tab's bearer, keeping it as `previous`
 		 * for the next resume; a bearer renewed meanwhile stays.
@@ -591,6 +539,19 @@ export function createSessionClient(
 			if (bearer?.value !== value) return;
 			previous = value;
 			bearer = null;
+		},
+		/**
+		 * A bearer for the service worker's media requests. `rejected` names one the server refused.
+		 * Waiting requests share one renewal.
+		 */
+		async mediaBearer(rejected: string | null): Promise<string | null> {
+			if (rejected) this.refused(rejected);
+			if (leaving || mode !== "bound") return null;
+			const live = liveBearer();
+			if (live) return live;
+			const row = await classify(await renew());
+			if (row.kind === "other" || row.kind === "gone") leave(row, null);
+			return row.kind === "bound" ? liveBearer() : null;
 		},
 
 		/** Claim and sign-in with a new candidate key, on `/setup` and `/sign-in`. */

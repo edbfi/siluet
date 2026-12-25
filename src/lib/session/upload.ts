@@ -13,8 +13,8 @@ type UploadInit = {
 	onRefused?: () => void;
 };
 
-/** Send a same-origin file body with upload events and the page's pinned browser-key session. */
-export function authenticatedXhr(client: SessionClient, create = () => new XMLHttpRequest()) {
+/** Send a file to the studio with this tab's session, reporting progress, which `fetch` cannot. */
+export function authenticatedUpload(client: SessionClient, create = () => new XMLHttpRequest()) {
 	return async (input: string, init: UploadInit) => {
 		const url = new URL(input, location.href);
 		if (url.origin !== location.origin) throw new TypeError("Upload requires the studio's origin.");

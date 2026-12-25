@@ -11,10 +11,9 @@ import {
 import type { NoticeKind } from "./notices";
 
 /**
- * One tab's claim or sign-in with a new candidate key ([key rotation](../../../../docs/SPEC-browser-key.md)).
- * The candidate, the base it replaces and the submitted fields live only in this tab's memory;
- * the candidate replaces the stored key only once its session is issued and the
- * compare-and-swap commit succeeds.
+ * One tab's claim or sign-in with a new candidate key. The candidate, the base it replaces and the
+ * submitted fields live only in this tab's memory. The candidate replaces the stored key only once
+ * its session is issued and no other tab has stored a key meanwhile.
  */
 export type Issued = { bearer: string; sessionId: string; loginId: string };
 export type AttemptView = {
@@ -44,7 +43,6 @@ type Answer =
 	| { kind: "cancelled" }
 	| { kind: "refused"; reason: string | null; message: string }
 	| { kind: "retry"; message: string }
-	| { kind: "recovery"; message: string }
 	| { kind: "invalid"; message: string }
 	| { kind: "lost" };
 export type Resumed = { kind: "session"; issued: Issued } | { kind: "gone" } | Answer;
@@ -80,10 +78,6 @@ async function answerOf(response: Response | null): Promise<Answer> {
 	if (!response) return { kind: "lost" };
 	const body = await response.json().catch(() => undefined);
 	const message = typeof body?.message === "string" ? body.message : failed;
-	if (body && typeof body === "object" && "recoveryRequired" in body)
-		return body.recoveryRequired === true || body.retry === false
-			? { kind: "recovery", message }
-			: { kind: "retry", message };
 	if (response.ok) {
 		if (
 			typeof body?.bearer === "string" &&
@@ -104,7 +98,7 @@ async function answerOf(response: Response | null): Promise<Answer> {
 			reason: typeof body?.reason === "string" ? body.reason : null,
 			message,
 		};
-	if (response.status === 429) return { kind: "retry", message };
+	if (response.status === 429 || response.status === 503) return { kind: "retry", message };
 	if (response.status === 400) return { kind: "invalid", message };
 	return { kind: "lost" };
 }
@@ -308,15 +302,10 @@ export function createSignInAttempts(owner: {
 				if (!alive()) return null;
 				if (resumed?.kind === "session") return commit(current, resumed.issued, alive);
 				if (resumed?.kind === "gone") return refuse(current, answer);
-				if (resumed?.kind === "recovery") return settle(current, resumed, false, alive);
 				return offerRetry(resumed?.kind === "retry" ? resumed.message : failed);
 			}
 			case "retry":
 				return offerRetry(answer.message);
-			case "recovery":
-				drop();
-				changed({ factor: false, retry: false, message: answer.message });
-				return null;
 			case "invalid":
 				drop();
 				changed({ factor: false, retry: false, message: answer.message });
@@ -340,7 +329,6 @@ export function createSignInAttempts(owner: {
 		const resumed = await owner.resume(current.candidate).catch(() => null);
 		if (!alive()) return null;
 		if (resumed?.kind === "session") return commit(current, resumed.issued, alive);
-		if (resumed?.kind === "recovery") return settle(current, resumed, false, alive);
 		if (resumed?.kind !== "gone")
 			return offerRetry(resumed?.kind === "retry" ? resumed.message : failed);
 		const step = current.proof ? "factor" : "primary";

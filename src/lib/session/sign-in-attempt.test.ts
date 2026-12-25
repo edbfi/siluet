@@ -3,8 +3,7 @@ import { toBase64Url } from "./key-message";
 import type { BrowserKey } from "./key-store";
 import { createSessionClient } from "./session-client";
 
-// Key rotation at claim and sign-in ([browser key sessions](../../../../docs/SPEC-browser-key.md)),
-// against a scripted studio. Each answer is queued per endpoint; "network" loses it.
+// Key rotation at claim and sign-in, against a scripted studio. Each answer is queued per endpoint; "network" loses it.
 const origin = "http://127.0.0.1:4000";
 const installation = "7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f";
 const page = { href: `${origin}/sign-in`, pathname: "/sign-in" };
@@ -268,24 +267,6 @@ test("a refused resend resumes once more: a session commits, a 401 applies its o
 	expect(f.client.attempts.held).toBeNull();
 });
 
-test("a refused resend whose resume answers an access error shows it: host recovery, or Retry", async () => {
-	for (const [retry, message] of [
-		[false, "Stop Siluet and recover."],
-		[true, "Storage is busy."],
-	] as const) {
-		const h = await harness();
-		h.queue("/owner/sign-in", "network", refused("invalid-login"));
-		h.queue("/owner/resume", gone, {
-			status: 503,
-			body: { message, retry, recoveryRequired: !retry },
-		});
-		await h.client.attempts.submit("sign-in", signIn);
-		expect(h.view()).toMatchObject({ retry, message });
-		if (retry) expect(h.client.attempts.held?.fields).toEqual(Object.keys(signIn));
-		else expect(h.client.attempts.held).toBeNull();
-	}
-});
-
 test("a second lost answer offers Retry, which resumes first and resends only on a 401", async () => {
 	const h = await harness();
 	h.queue("/owner/sign-in", "network", "network");
@@ -314,22 +295,12 @@ test("a resend answered 429, then a resume 401, still offers Retry; a failing re
 	expect(h.candidates).toHaveLength(1);
 });
 
-test("a non-retryable access error shows its host-recovery message without Retry", async () => {
+test("a studio that cannot answer yet says why and offers Retry", async () => {
 	const h = await harness();
-	h.queue("/owner/sign-in", {
-		status: 503,
-		body: { message: "Stop Siluet and recover.", retry: false, recoveryRequired: true },
-	});
+	h.queue("/owner/sign-in", { status: 503, body: { message: "Stop Siluet and recover." } });
 	await h.client.attempts.submit("sign-in", signIn);
-	expect(h.view()).toMatchObject({ retry: false, message: "Stop Siluet and recover." });
-	const r = await harness();
-	r.queue("/owner/sign-in", {
-		status: 503,
-		body: { message: "Storage is busy.", retry: true, recoveryRequired: false },
-	});
-	await r.client.attempts.submit("sign-in", signIn);
-	expect(r.view()).toMatchObject({ retry: true, message: "Storage is busy." });
-	expect(r.client.attempts.held?.fields).toEqual(Object.keys(signIn));
+	expect(h.view()).toMatchObject({ retry: true, message: "Stop Siluet and recover." });
+	expect(h.client.attempts.held?.fields).toEqual(Object.keys(signIn));
 });
 
 test("refusals: stale-proof, a missing reason and others drop both and clear the proof", async () => {
@@ -686,7 +657,7 @@ test("a new stored key whose resume fails stays pending: the next check resumes 
 		"network",
 		{ status: 500 },
 		{ status: 429 },
-		{ status: 503, body: { message: "Storage is busy.", retry: true, recoveryRequired: false } },
+		{ status: 503, body: { message: "Storage is busy." } },
 	];
 	for (const failure of failures) {
 		const h = await harness();

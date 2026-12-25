@@ -296,40 +296,6 @@ test("a check queued behind one that starts a document load sends nothing more",
 	expect(h.requests.filter((path) => path === "/owner/challenge")).toHaveLength(1);
 });
 
-test("an access error answered after a Security adoption drops nothing and asks again", async () => {
-	const h = harness();
-	await bound(h);
-	const answer = Promise.withResolvers<Answer>();
-	h.checks.push(answer.promise);
-	const check = h.client.check();
-	await until(() => h.requests.includes("/owner/session"));
-	h.client.beginSecurity();
-	h.client.stashSecurityBearer("successor");
-	h.client.settleSecurity({ sessionId: "s2", codes: [] }, true, page.href);
-	expect(h.client.remountKey).toBe(1);
-	answer.resolve({
-		status: 503,
-		body: { message: "Recover the host first.", retry: false, recoveryRequired: true },
-	});
-	h.checks.push(Promise.resolve({ status: 200, body: { sessionId: "s2", loginId: "login-1" } }));
-	await check;
-	expect(h.client.remountKey).toBe(1);
-	expect(h.requests.filter((path) => path === "/owner/session")).toHaveLength(2);
-});
-
-test("every caller sharing a renewal that needs recovery gets the access answer", async () => {
-	const h = harness();
-	await bound(h);
-	h.resumes.push({
-		status: 503,
-		body: { message: "Recover the host first.", retry: false, recoveryRequired: true },
-	});
-	const renewal = h.client.renew();
-	const first = await h.client.classify(await renewal);
-	const second = await h.client.classify(await renewal);
-	expect([first.kind, second.kind]).toEqual(["access", "access"]);
-});
-
 test("returning to the tab checks once, though focus and visibility both fire", async () => {
 	const h = harness();
 	await bound(h);

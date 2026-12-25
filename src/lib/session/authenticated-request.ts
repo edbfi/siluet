@@ -8,17 +8,6 @@ const jsonResponse = (body: unknown, status = 200) =>
 const hookRefusal = (response: Response) =>
 	response.status === 401 && (response.headers.get("www-authenticate") ?? "").startsWith("Bearer");
 
-/** An access error that requires recovery, as data JSON or an action's error envelope. */
-async function recoveryRequired(response: Response) {
-	if (response.ok || !response.headers.get("content-type")?.includes("application/json"))
-		return false;
-	const body = await response
-		.clone()
-		.json()
-		.catch(() => null);
-	return (body?.type === "error" ? body.error : body)?.recoveryRequired === true;
-}
-
 const changedSession = () => new DOMException("The studio changed session.", "AbortError");
 
 export function checkAbort(signal: AbortSignal | null | undefined) {
@@ -96,10 +85,9 @@ export async function authenticatedRequest(
 			checkAbort(signal);
 			throw error;
 		});
-		// A response from before a remount applies nothing. A recovery answer covers the whole
-		// host, so it still reaches its caller. A Security response reaches its own settlement.
-		if (client.remountKey !== sent && !securityPost && !(await recoveryRequired(response)))
-			throw changedSession();
+		// A response from before a remount applies nothing. A Security response reaches its own
+		// settlement.
+		if (client.remountKey !== sent && !securityPost) throw changedSession();
 		const successor = response.headers.get("x-siluet-bearer");
 		if (successor === null) return response;
 		client.stashSecurityBearer(successor);
@@ -135,10 +123,6 @@ export async function authenticatedRequest(
 				}
 				client.leave(row, null);
 				return pending();
-			case "access":
-				return Promise.resolve(
-					jsonResponse(action ? { type: "error", error: row.body } : row.body, row.status),
-				);
 			default:
 				return publicData ? send(null) : fail("The studio is unavailable. Retry.");
 		}
@@ -147,8 +131,7 @@ export async function authenticatedRequest(
 	async function renewed(): Promise<{ bearer: string } | { row: Row }> {
 		checkAbort(signal);
 		const renewal = await client.renew();
-		// An accepted recovery answer applies to the whole tab even if its caller cancelled.
-		if (renewal.kind !== "access" || !renewal.body.recoveryRequired) checkAbort(signal);
+		checkAbort(signal);
 		const row = await client.classify(renewal, !securityPost);
 		checkAbort(signal);
 		if (row.kind !== "bound") {
@@ -174,18 +157,7 @@ export async function authenticatedRequest(
 			}
 			const response = await send(bearer);
 			checkAbort(signal);
-			if (!hookRefusal(response) || publicData) {
-				const recovery = await recoveryRequired(response);
-				checkAbort(signal);
-				const remounted = client.remountKey !== generation;
-				// A remount while the body was read makes the answer stale, as in `send`. A
-				// recovery answer still reaches its caller, but one from before a remount drops
-				// no drafts.
-				if (remounted && !securityPost && !recovery) throw changedSession();
-				if (recovery && !remounted) client.recoveryRequired();
-				else if (response.ok) client.recovered();
-				return response;
-			}
+			if (!hookRefusal(response) || publicData) return response;
 			// A route's own 401 is final; only the hook's invalid_token is resent, once.
 			if (!(response.headers.get("www-authenticate") ?? "").includes("invalid_token"))
 				return response;

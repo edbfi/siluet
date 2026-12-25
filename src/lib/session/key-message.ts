@@ -1,6 +1,6 @@
 /**
- * The message a browser key signs for one owner request ([browser key sessions](../../../../docs/SPEC-browser-key.md)).
- * Browser and server build it the same way, so a signature only proves the request it was made for.
+ * The message a browser key signs for one owner request. Browser and server build it the same way, so
+ * a signature only proves the request it was made for.
  */
 export const keyPurposes = ["claim", "sign-in", "factor", "resume", "sign-out"] as const;
 export type KeyPurpose = (typeof keyPurposes)[number];

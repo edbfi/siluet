@@ -1,16 +1,13 @@
-import { jobsDataHeader, jobsDataVersion } from "../jobs/history";
-import { promptReadHeader } from "../prompts/jobs-read";
-import { capturePromptRead } from "../prompts/notices";
 import { authenticatedRequest } from "./authenticated-request";
 import type { SessionClient } from "./session-client";
 
-/** The same-origin browser-key fetch wrapper omits cookies, including on signed endpoints. */
 export type SessionInit = RequestInit & {
 	/** The session this request belongs to, captured when its draft or retry was created. */
 	siluetSession?: string;
 	__sveltekit_fetch__?: boolean;
 };
 
+/** `fetch` that signs same-origin requests with this tab's session and never sends cookies. */
 export function authenticatedFetch(client: SessionClient, native: typeof fetch) {
 	return function fetchWithSession(
 		input: RequestInfo | URL,
@@ -43,11 +40,6 @@ export function authenticatedFetch(client: SessionClient, native: typeof fetch) 
 					!signed && (request || body != null) ? new Request(request ?? url, forwarded) : null;
 				// The base includes any Content-Type its body implies, such as a form boundary.
 				const headers = new Headers(base?.headers ?? forwarded.headers ?? request?.headers);
-				// Capture and start receiving notices before authentication can wait or resend.
-				if (url.pathname.startsWith("/jobs/") && url.pathname.endsWith("/__data.json")) {
-					headers.set(jobsDataHeader, jobsDataVersion);
-					headers.set(promptReadHeader, String(capturePromptRead(client.installation)));
-				}
 				return {
 					headers,
 					transport(headers) {
