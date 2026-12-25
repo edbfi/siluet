@@ -1,0 +1,120 @@
+/**
+ * Publishes a built catalog as one commit on the catalog branch.
+ *
+ *     CATALOG_BASE=<commit or empty> bun pipeline/publish/push.ts <folder>
+ *
+ * The job that runs this can write to the repository. It takes the folder from a job that read
+ * provider pages, so it treats every file in it as hostile.
+ */
+import { rm } from "node:fs/promises";
+import type { CatalogIndex, Evidence, ProviderCatalog } from "../../src/lib/core/model";
+import { parseJson } from "../../src/lib/server/catalog/check";
+import { loadProviders } from "../build";
+import { branchRef, type Files, findTip, openGit, readBranch, remote } from "./branch";
+import { type Provider, receive } from "./receive";
+
+type Options = {
+	folder: string;
+	providers: Provider[];
+	/** The commit that the build compared its result with. Empty for a first build. */
+	base: string;
+	to?: string;
+	token?: string;
+};
+
+export async function publish({ folder, providers, base, to = remote, token }: Options) {
+	const { files, builtAt } = await receive(folder, providers);
+	const { git, folder: work } = await openGit();
+	try {
+		const last = await readBranch(git, to);
+		if ((last?.commit ?? "") !== base) return "overtaken";
+		if (last && !hasChanged(last.files, files)) return "unchanged";
+
+		const entries: string[] = [];
+		for (const [path, content] of files) {
+			const hash = await git(["hash-object", "-w", "--stdin"], { input: content });
+			entries.push(`100644 ${String(hash).trim()}\t${path}\n`);
+		}
+		await git(["update-index", "--index-info"], { input: entries.join("") });
+		const tree = String(await git(["write-tree"])).trim();
+		const name = "github-actions[bot]";
+		const email = "41898282+github-actions[bot]@users.noreply.github.com";
+		const commit = await git(
+			[
+				...["commit-tree", tree, ...(last ? ["-p", last.commit] : [])],
+				...["-m", `chore(catalog): publish the build of ${builtAt.slice(0, 10)}`],
+				...["-m", `Signed-off-by: ${name} <${email}>`],
+			],
+			{
+				env: {
+					GIT_AUTHOR_NAME: name,
+					GIT_AUTHOR_EMAIL: email,
+					GIT_COMMITTER_NAME: name,
+					GIT_COMMITTER_EMAIL: email,
+				},
+			},
+		);
+		// An ordinary push is refused if another run was faster, also when both create the branch.
+		const isPushed = await git(["push", "--quiet", to, `${String(commit).trim()}:${branchRef}`], {
+			env: token ? credentials(token) : {},
+		}).then(
+			() => true,
+			async (error) => {
+				if ((await findTip(git, to)) === last?.commit) throw error;
+				return false;
+			},
+		);
+		return isPushed ? "published" : "overtaken";
+	} finally {
+		await rm(work, { recursive: true, force: true });
+	}
+}
+
+/** Goes through the environment, since other programs can see a command line. */
+const credentials = (token: string) => ({
+	GIT_CONFIG_COUNT: "1",
+	GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+	GIT_CONFIG_VALUE_0: `Authorization: Basic ${btoa(`x-access-token:${token}`)}`,
+});
+
+/** Whether anything besides dates differs. The list of changes only follows from the rest. */
+function hasChanged(last: Files, next: Files) {
+	const contents = (files: Files) =>
+		[...files]
+			.filter(([path]) => !path.startsWith("changes/"))
+			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.map(([path, content]) => [path, withoutDates(path, content)]);
+	try {
+		return JSON.stringify(contents(last)) !== JSON.stringify(contents(next));
+	} catch {
+		// Whatever is on the branch cannot be read, so it needs replacing.
+		return true;
+	}
+}
+
+function withoutDates(path: string, content: Uint8Array): unknown {
+	if (path === "index.json") return (parseJson(content) as CatalogIndex).format;
+	if (path.endsWith("/models.json"))
+		return (parseJson(content) as ProviderCatalog).models.map(({ source, price, ...model }) => ({
+			...model,
+			source: { ...source, readAt: "" },
+			price: price && { ...price, readAt: "" },
+		}));
+	if (path.endsWith("/evidence.json"))
+		return (parseJson(content) as Evidence[]).map((row) => ({ ...row, readAt: "" }));
+	return new TextDecoder().decode(content);
+}
+
+const outcomes = {
+	published: "Published the catalog.",
+	unchanged: "Only dates changed, so there is nothing to publish.",
+	overtaken: "Another run published first. The next run compares with its result.",
+};
+
+if (import.meta.main) {
+	const [folder] = process.argv.slice(2);
+	if (!folder) throw new Error("Name the folder with the built catalog.");
+	const providers = (await loadProviders()).map(({ source }) => source);
+	const { CATALOG_BASE: base = "", GITHUB_TOKEN: token } = process.env;
+	console.log(outcomes[await publish({ folder, providers, base, token })]);
+}

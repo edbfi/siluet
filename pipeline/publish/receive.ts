@@ -1,0 +1,79 @@
+import { lstat, readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { isObject } from "../../src/lib/core/json";
+import type { ModelKey } from "../../src/lib/core/model";
+import { parseJson, readFiles, readIndex } from "../../src/lib/server/catalog/check";
+import type { Note, SourceFile } from "../source";
+import type { Files } from "./branch";
+
+const sizeLimit = 10_000_000;
+const clockSlackMs = 5 * 60_000;
+
+export type Provider = Pick<SourceFile, "provider" | "license">;
+/** What a build says about one provider: the parts that a person may want to look at. */
+export type Findings = { provider: string; kept: ModelKey[]; notes: Note[] };
+
+/**
+ * Checks a folder from the job that read provider pages. Everything in it is hostile until then. It
+ * is read once, so what was checked is what the caller gets.
+ */
+export async function receive(folder: string, providers: Provider[]) {
+	const files: Files = new Map();
+	for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+		if (entry.isDirectory()) continue;
+		const file = join(entry.parentPath, entry.name);
+		const path = relative(folder, file);
+		const { size } = await lstat(file);
+		if (!entry.isFile() || size > sizeLimit || files.size > 100)
+			throw new Error(`${JSON.stringify(path)} does not belong in a catalog.`);
+		files.set(path, await readFile(file));
+	}
+	const read = async (path: string, limit: number) => {
+		const content = files.get(path);
+		if (!content || content.byteLength > limit) throw new Error(`${path} is missing or too large.`);
+		return content;
+	};
+	const { index } = await readIndex(read);
+	const { builtAt } = index;
+	if (Date.parse(builtAt) > Date.now() + clockSlackMs)
+		throw new Error("The catalog was built in the future.");
+
+	const changes = `changes/${builtAt.slice(0, 10)}.json`;
+	const expected = providers.flatMap(({ provider, license }) => [
+		`${provider}/models.json`,
+		`${provider}/evidence.json`,
+		...(license ? [`${provider}/LICENSE`] : []),
+	]);
+	expected.push(changes);
+	requireSame(Object.keys(index.files), expected);
+	requireSame([...files.keys()], [...expected, "index.json"]);
+	await readFiles(index, read, () => true);
+
+	const rows = (path: string, fits: (row: unknown) => boolean) => {
+		const list = parseJson(files.get(path) ?? new Uint8Array());
+		if (!Array.isArray(list) || !list.every(fits))
+			throw new Error(`${path} has an unexpected shape.`);
+		return list;
+	};
+	for (const { provider } of providers) rows(`${provider}/evidence.json`, isEvidence);
+	return { files, builtAt, findings: rows(changes, isFindings) as Findings[] };
+}
+
+function requireSame(names: string[], expected: string[]) {
+	const wrong = new Set(names).symmetricDifference(new Set(expected));
+	if (wrong.size)
+		throw new Error(`Unexpected or missing files: ${JSON.stringify([...wrong]).slice(0, 500)}`);
+}
+
+const hasTexts = (value: unknown, ...names: string[]) =>
+	isObject(value) && names.every((name) => typeof value[name] === "string");
+const isKey = (value: unknown) => hasTexts(value, "provider", "operation", "id");
+const isEvidence = (row: unknown) =>
+	isObject(row) && isKey(row.model) && hasTexts(row, "url", "readAt", "hash", "quote");
+const isFindings = (row: unknown) =>
+	isObject(row) &&
+	hasTexts(row, "provider") &&
+	Array.isArray(row.kept) &&
+	row.kept.every(isKey) &&
+	Array.isArray(row.notes) &&
+	row.notes.every((note) => hasTexts(note, "about", "subject", "text"));
