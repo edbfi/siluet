@@ -20,6 +20,8 @@ export type JsonSchema = {
 	minItems?: number;
 	maxItems?: number;
 	contains?: JsonSchema;
+	minContains?: number;
+	maxContains?: number;
 
 	minimum?: number;
 	maximum?: number;
