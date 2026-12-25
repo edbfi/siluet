@@ -1,0 +1,28 @@
+{
+	"exclude": {
+		"midjourney.describe": "It returns text.",
+		"POST /v1/midjourney/generations": "Another address for imagine.",
+		"POST /v1/images/edits": "Another address for the same request as /v1/images/generations.",
+		"POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis": "The same models in another provider's format.",
+		"video.extend-url grok-video-1.0": "Its page only names this route to point to another model."
+	},
+	"output": { "midjourney.video": "video" },
+	"copyFields": {
+		"midjourney.edits": {
+			"from": "midjourney.imagine",
+			"fields": [
+				"size",
+				"quality",
+				"style",
+				"seed",
+				"stylize",
+				"chaos",
+				"weird",
+				"negative_prompt",
+				"nsfw_check",
+				"metadata",
+				"extra"
+			]
+		}
+	}
+}
