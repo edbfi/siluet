@@ -4,6 +4,7 @@ import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import type { JobAction, JobSummary } from "./types.ts";
+import { removalWarning } from "./words.ts";
 import { readRefusal } from "./workspace.svelte.ts";
 
 let {
@@ -24,13 +25,7 @@ const labels: Record<JobAction, string> = {
 };
 const order = Object.keys(labels) as JobAction[];
 const offered = $derived(order.filter((action) => job.actions.includes(action)));
-/** Removing these gives up something that the user may still want. */
-const warnings: Partial<Record<JobSummary["state"], string>> = {
-	"not-saved": "Some of its files are not saved yet. Siluet stops trying to save them.",
-	uncertain: "Siluet forgets that this job may have run and may have been charged.",
-	"needs-input": "You can then not continue the task from here.",
-};
-const warning = $derived(warnings[job.state]);
+const warning = $derived(removalWarning(job));
 
 let pending = $state<JobAction>();
 let problem = $state("");

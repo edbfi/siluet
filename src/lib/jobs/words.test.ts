@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { JobSummary } from "./types.ts";
-import { ageText, costText, sizeText, stateHelp } from "./words.ts";
+import { ageText, costText, removalWarning, sizeText, stateHelp } from "./words.ts";
 
 const job: JobSummary = {
 	job: "1",
@@ -31,6 +31,13 @@ test("says that an uncertain job is never sent again", () => {
 	expect(stateHelp({ ...job, message: "Blocked." })).toBe("");
 	expect(stateHelp({ ...job, state: "not-saved" })).toContain("keeps trying");
 	expect(stateHelp({ ...job, state: "not-saved", paused: true })).toBe("");
+});
+
+test("removing a job that may still be charged asks first and says so", () => {
+	expect(removalWarning({ ...job, state: "running" })).toContain("may still finish");
+	expect(removalWarning({ ...job, state: "running" })).toContain("charged");
+	expect(removalWarning({ ...job, state: "uncertain" })).toContain("charged");
+	expect(removalWarning(job)).toBeUndefined();
 });
 
 test("words sizes and ages", () => {

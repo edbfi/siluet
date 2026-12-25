@@ -38,6 +38,20 @@ export function costText({ estimate, charge, state }: JobSummary) {
 	return [expected || "Estimate: unknown", actual].filter(Boolean).join(". ");
 }
 
+/** What removing the job gives up that the user may still want. Then Siluet asks first. */
+export function removalWarning({ state, provider }: JobSummary) {
+	switch (state) {
+		case "running":
+			return `It may still finish at ${provider} and be charged. Siluet stops following it and does not save its files.`;
+		case "not-saved":
+			return "Some of its files are not saved yet. Siluet stops trying to save them.";
+		case "uncertain":
+			return "Siluet forgets that this job may have run and may have been charged.";
+		case "needs-input":
+			return "You can then not continue the task from here.";
+	}
+}
+
 /** What the state means for the user, beyond its name and the provider's message. */
 export function stateHelp({ state, provider, files, message, paused }: JobSummary) {
 	switch (state) {
