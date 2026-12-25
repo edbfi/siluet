@@ -1,0 +1,28 @@
+import type { Evidence, ModelKey, ModelSpec } from "../src/lib/core/model";
+import { readDocPages } from "./formats/doc-pages";
+import { readJsonCatalog } from "./formats/json-catalog";
+import type { Corrections, Get, Note, Source } from "./source";
+
+/** One model as read, before any check. `spec` is missing when its description cannot be read. */
+export type Draft = { key: ModelKey; spec: ModelSpec | undefined; evidence: Evidence[] };
+
+export type Reading = {
+	drafts: Draft[];
+	notes: Note[];
+	/** Model IDs in each place where the provider lists them, such as a model list and its pages. */
+	listings: Set<string>[];
+	/** False when a page could not be understood, so a missing model proves nothing. */
+	complete: boolean;
+};
+
+export function read(
+	source: Source,
+	corrections: Corrections,
+	get: Get,
+	readAt: string,
+	token?: string,
+): Promise<Reading> {
+	return source.format === "json-catalog"
+		? readJsonCatalog(source, corrections, get, readAt)
+		: readDocPages(source, corrections, get, readAt, token);
+}
