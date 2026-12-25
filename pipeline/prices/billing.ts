@@ -1,0 +1,275 @@
+import { estimate } from "../../src/lib/core/estimate";
+import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
+import type { Price, PriceRule } from "../../src/lib/core/price";
+import type { JsonSchema } from "../../src/lib/core/schema";
+import { fingerprint } from "../fingerprint";
+import { mediaPaths, options } from "../schema";
+import type { Corrections } from "../source";
+import { findOption, readFormula, unlessSet } from "./formula";
+
+type Model = { id: string; description?: string; input: JsonSchema; rawInput: Json };
+
+/** Keys of the price data that hold no rate. */
+const words = ["type", "unit", "formula", "parameters", "settlement", "display"];
+const aboutMoney = /\b(?:credits?|charg\w+|bill\w*|pric\w+|costs?|refund\w*|surcharge)\b/i;
+
+/**
+ * Reads a price written as rates with a formula. The rule is left out unless every sentence about
+ * the price is understood or was reviewed in the corrections.
+ */
+export function readBilling(
+	billing: JsonObject,
+	model: Model,
+	corrections: Corrections,
+	readAt: string,
+): { price: Price; problem?: string } {
+	const price: Price = { currency: "credits", basis: "exact", text: describe(billing), readAt };
+	const clauses = priceClauses(billing, model);
+	const reviewed = corrections.prices?.find(({ models }) => Object.hasOwn(models, model.id));
+	const drivers = priceDrivers(model.input);
+	// A reading also expires when the rates or the options that usually matter change.
+	const names = [...drivers.map(({ path }) => path.join(".")), ...Object.keys(billing)].sort();
+	const print = fingerprint([...clauses.map(({ text }) => text), ...names].join("\n"));
+	try {
+		if (reviewed && reviewed.models[model.id] !== print)
+			throw new Error(`The price text changed since it was reviewed. It is now ${print}.`);
+		const defaults = reviewed ? {} : understand(clauses, billing, model.input);
+		const parameters = asEntries(billing.parameters);
+		const { rule, used } = readFormula(reviewed?.formula ?? mainFormula(billing), {
+			schema: model.input,
+			rates: { ...parameters, ...billing },
+			terms: { ...corrections.priceTerms, ...reviewed?.terms },
+			choices: reviewed?.choices ?? {},
+			defaults: { ...statedDefaults(parameters), ...defaults },
+		});
+		checkRates(billing, parameters, used, reviewed?.ignore ?? []);
+		price.rule = reviewed ? rule : guard(rule, drivers, used, clauses);
+		if (reviewed?.basis) price.basis = reviewed.basis;
+		if (typeof billing.default_credits === "number") {
+			const usual = estimate(price, { input: {}, schema: withDefaults(model.input, parameters) });
+			if (!usual.known || usual.amount !== billing.default_credits)
+				throw new Error("The formula does not give the documented default price.");
+		}
+		return { price };
+	} catch (error) {
+		delete price.rule;
+		price.basis = "exact";
+		return { price, problem: `${(error as Error).message} [${print}]` };
+	}
+}
+
+const mainFormula = (billing: JsonObject) =>
+	typeof billing.credits === "number"
+		? "credits"
+		: String(billing.formula ?? "").split(";")[0] || "a formula that is not given";
+
+type Clause = { name?: string; text: string };
+
+/** Everything the provider says about a price, including what it says beside an option. */
+function priceClauses(billing: JsonObject, model: Model): Clause[] {
+	const clauses: Clause[] = [];
+	for (const key of ["formula", "settlement", "display"])
+		if (typeof billing[key] === "string") clauses.push({ name: key, text: billing[key] });
+	for (const [name, text] of Object.entries(asEntries(billing.parameters)))
+		if (typeof text === "string") clauses.push({ name, text });
+	const seen = new Set<string>();
+	const search = (value: Json | undefined) => {
+		if (typeof value === "string")
+			for (const sentence of value.split(/(?<=[.;])\s+/)) {
+				const text = sentence.replace(/\b(?:low(?:er)?-cost|cost-e\w+)\b/gi, "");
+				if (aboutMoney.test(text)) seen.add(sentence.trim());
+			}
+		else if (Array.isArray(value)) value.forEach(search);
+		else if (isObject(value)) Object.values(value).forEach(search);
+	};
+	search(model.description);
+	search(model.rawInput);
+	return [...clauses, ...[...seen].map((text) => ({ text }))];
+}
+
+const value = "`?[\\w.:-]+`?";
+const range = "\\d+(?:\\s?[-–]\\s?|\\sto\\s)\\d+";
+const plainClauses = [
+	`supported(?: values)?: ${value}(?:, (?:and |or )?${value})*`,
+	`(?:requested |generated |integer |output |video |image |whole )*(?:seconds|duration|count|integer)(?: in(?: whole)? seconds)?(?:,? (?:from )?${range})?`,
+	"output resolution tier",
+	"no extra charge",
+	"(?:optional )?reference images?(?: \\w+)? are not charged",
+	"audio does not change the rate",
+	"(?:synchronized )?audio is included in the rate",
+	"does not change the (?:credit )?price",
+	"(?:the prompt|version) does not change the (?:credit )?price",
+	"(?:text-to-image|generation) and (?:image )?editing share the same price",
+	"credits per request",
+	"each request returns exactly one (?:image|svg|transparent png)",
+	"credits are calculated by duration and selected resolution",
+].map((pattern) => new RegExp(`^${pattern}$`, "i"));
+const defaultClause = new RegExp(
+	`^(?:.*[;,] )?defaults? (?:to|is) (${value})(?: \\((\\d[\\d.]*) credits\\))?$`,
+	"i",
+);
+const tierClause = new RegExp(`^output resolution tier: ${value} \\(default\\) or ${value}$`, "i");
+const amountClause = /^(\d[\d.]*) credits per (?:image|[\w -]*task(?: \(returns [\w ]+\))?)$/i;
+
+/** Checks that every clause has a known meaning, and returns the defaults that they state. */
+function understand(clauses: Clause[], billing: JsonObject, schema: JsonSchema) {
+	const defaults: Record<string, Json> = {};
+	for (const { name, text } of clauses) {
+		const isFormula = name === "formula";
+		const parts = text
+			.split(/[;.]\s+|[.;]$/)
+			.map((part) => part.trim())
+			.filter(Boolean);
+		if (isFormula && typeof billing.credits !== "number") parts.shift();
+		for (const part of parts) {
+			if (plainClauses.some((pattern) => pattern.test(part))) continue;
+			const amount = amountClause.exec(part)?.[1];
+			if (amount && Number(amount) === billing.credits) continue;
+			if (tierClause.test(part)) continue;
+			const found = defaultClause.exec(part);
+			const option = name && findOption(schema, [name]);
+			if (found?.[1] && option) {
+				const text = found[1].replaceAll("`", "");
+				const stated = /integer|number/.test(String(option.type)) ? Number(text) : text;
+				if (option.default !== undefined && option.default !== stated)
+					throw new Error(`The price text and the option disagree on the default of ${name}.`);
+				defaults[name] = stated;
+				continue;
+			}
+			// The trailing note of a formula repeats a default together with its price.
+			if (found && isFormula && repeatsDefault(found, billing, schema)) continue;
+			throw new Error(`Not understood: "${part}".`);
+		}
+	}
+	return defaults;
+}
+
+function repeatsDefault(found: RegExpExecArray, billing: JsonObject, schema: JsonSchema) {
+	const [, name = "", amount] = found;
+	return Object.entries(billing).some(([key, rates]) => {
+		const field = /^(\w+)_credits$/.exec(key)?.[1];
+		return (
+			field !== undefined &&
+			isObject(rates) &&
+			findOption(schema, [field])?.default === name &&
+			rates[name] === Number(amount)
+		);
+	});
+}
+
+/** Refuses a price that leaves one of the provider's own rates unused. */
+function checkRates(
+	billing: JsonObject,
+	parameters: JsonObject,
+	used: Set<string>,
+	ignored: string[],
+) {
+	const formula = String(billing.formula ?? "");
+	const literals = (formula.match(/(?<![\w.])\d+(?:\.\d+)?/g) ?? []).map(Number);
+	for (const [name, rate] of Object.entries({ ...parameters, ...billing })) {
+		if (
+			name.startsWith("default_") ||
+			words.includes(name) ||
+			used.has(name) ||
+			ignored.includes(name)
+		)
+			continue;
+		if (name === "output_images" && rate === 1) continue;
+		if (numbers(rate).every((number) => number === 0 || literals.includes(number))) continue;
+		throw new Error(`The formula does not use ${name}.`);
+	}
+}
+
+type Driver = {
+	path: string[];
+	kind: "clip" | "length" | "count";
+	option: JsonSchema;
+	isRequired: boolean;
+};
+
+/** Options that usually change a price: attached clips, how long and how many. */
+function priceDrivers(schema: JsonSchema): Driver[] {
+	const kinds = ["video", "audio", "unclear"] as const;
+	const clips = new Set(kinds.flatMap((kind) => mediaPaths(schema, kind)).map(String));
+	return options(schema).flatMap(([path, option]): Driver[] => {
+		const name = path.join(".");
+		const isRequired = schema.required?.includes(name) ?? false;
+		if (clips.has(String(path))) return [{ path, kind: "clip", option, isRequired }];
+		if (option.maximum === 1 || option.enum?.length === 1) return [];
+		if (/^(?:duration|seconds)$/.test(name)) return [{ path, kind: "length", option, isRequired }];
+		const counts = /^(?:n|count|batch_size|num_\w+|max_images)$/.test(name);
+		return counts ? [{ path, kind: "count", option, isRequired }] : [];
+	});
+}
+
+/**
+ * Limits a price that is silent about one of its usual drivers. It holds without clips and for one
+ * result. An unmentioned length, or a clip that every request needs, leaves no price.
+ */
+function guard(rule: PriceRule, drivers: Driver[], used: Set<string>, clauses: Clause[]) {
+	const silent = drivers.filter(({ path }) => {
+		const name = path.join(".");
+		return !used.has(name) && !clauses.some((clause) => clause.name === name);
+	});
+	const clips = silent.filter(({ kind }) => kind === "clip");
+	const needed = clips.find(({ isRequired }) => isRequired);
+	if (needed) throw new Error(`The price does not say whether ${needed.path} changes it.`);
+	let guarded = unlessSet(
+		clips.map(({ path }) => path),
+		rule,
+	);
+	for (const { path, kind, option } of silent) {
+		if (kind === "length") throw new Error(`The price does not say whether ${path} changes it.`);
+		if (kind !== "count") continue;
+		const isOne = { on: { kind: "field", path } as PriceRule, equals: 1 };
+		const forOne: PriceRule = { kind: "table", rows: [{ when: [isOne], price: guarded }] };
+		const on: PriceRule = { kind: "quantity", name: "present", paths: [path] };
+		const omitted = { when: [{ on, equals: false }], price: guarded };
+		const given = { when: [{ on, equals: true }], price: forOne };
+		guarded = option.default === undefined ? { kind: "table", rows: [omitted, given] } : forOne;
+	}
+	return guarded;
+}
+
+const asEntries = (value: Json | undefined): JsonObject => (isObject(value) ? value : {});
+
+function statedDefaults(parameters: JsonObject) {
+	return Object.fromEntries(
+		Object.entries(parameters).flatMap(([name, value]): [string, Json][] => {
+			const field = /^default_(\w+)$/.exec(name)?.[1];
+			return field ? [[field, value]] : [];
+		}),
+	);
+}
+
+function withDefaults(schema: JsonSchema, parameters: JsonObject): JsonSchema {
+	const properties = { ...schema.properties };
+	for (const [name, value] of Object.entries(statedDefaults(parameters)))
+		if (properties[name]) properties[name] = { ...properties[name], default: value };
+	return { ...schema, properties };
+}
+
+function numbers(value: Json | undefined): number[] {
+	if (typeof value === "number") return [value];
+	return typeof value === "object" && value ? Object.values(value).flatMap(numbers) : [];
+}
+
+/** The provider's rates in its own words, for when there is no total. */
+function describe(billing: JsonObject) {
+	const lines: string[] = [];
+	const add = (name: string, text: string) => lines.push(`${name.replaceAll("_", " ")}: ${text}`);
+	const table = (rates: Json): string =>
+		isObject(rates)
+			? Object.entries(rates)
+					.map(([name, rate]) => (isObject(rate) ? `${name} (${table(rate)})` : `${name} ${rate}`))
+					.join(", ")
+			: String(rates);
+	if (typeof billing.formula === "string") lines.push(billing.formula);
+	if (typeof billing.credits === "number") add("credits", `${billing.credits} per ${billing.unit}`);
+	for (const [name, rate] of Object.entries(billing))
+		if (!words.includes(name) && name !== "credits" && numbers(rate).some(Boolean))
+			add(name, table(rate));
+	for (const [name, text] of Object.entries(asEntries(billing.parameters))) add(name, String(text));
+	if (typeof billing.settlement === "string") lines.push(billing.settlement);
+	return lines.join("\n").slice(0, 3_000);
+}
