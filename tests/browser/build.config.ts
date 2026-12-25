@@ -17,4 +17,8 @@ const fixtures: Plugin = {
 	},
 };
 
-export default studioConfig({ out: resolve(folder, "build"), plugins: [fixtures] });
+export default studioConfig({
+	out: resolve(folder, "build"),
+	work: resolve(folder, "work"),
+	plugins: [fixtures],
+});
