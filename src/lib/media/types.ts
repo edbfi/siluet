@@ -13,5 +13,11 @@ const shown: Record<string, OutputKind> = {
 export const shownAs = (type: string) => (Object.hasOwn(shown, type) ? shown[type] : null);
 
 /** A saved file as pages know it. */
-export type MediaItem = { id: string; name: string; type: string };
+export type MediaItem = {
+	id: string;
+	name: string;
+	type: string;
+	/** Address under `/media/` of a small image that stands for the file, once there is one. */
+	preview?: string;
+};
 export const mediaUrl = (id: string) => `/media/${encodeURIComponent(id)}`;

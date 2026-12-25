@@ -7,6 +7,8 @@ import type { MediaItem } from "../media/types";
 
 /** `POST /attachments/<id>` takes the file as its body, with its name in this header, URI-encoded. */
 export const fileNameHeader = "x-file-name";
+/** Set to `true` once the user agreed to send an image whose metadata could not be removed. */
+export const unchangedHeader = "x-send-unchanged";
 export type AttachmentReply = {
 	/** `cleaned`: metadata was removed. `as-is`: the file goes to the provider unchanged. */
 	treatment: "cleaned" | "as-is";
@@ -29,7 +31,11 @@ export type SendRequest = {
 export type SendReply = { jobs: string[] };
 
 /** Any refusal of a request on these routes, as `{ message }` with a 4xx status. */
-export type Refusal = { message: string };
+export type Refusal = {
+	message: string;
+	/** An attachment could not be cleaned. It is accepted when repeated with `unchangedHeader`. */
+	uncleaned?: true;
+};
 
 /** What the user can do about a job now. `POST /jobs/<id>/<action>` */
 export type JobAction =
@@ -50,6 +56,8 @@ export type JobSummary = ActivityItem & {
 	createdAt: number;
 	/** Jobs of one press of Send share it. */
 	batch: { id: string; position: number; jobs: number };
+	/** The provider's ID for the work, once it has accepted the job. */
+	task?: string;
 	/** Saved files. */
 	files: MediaItem[];
 	/** Until when the provider keeps files that are not saved yet. */
@@ -62,7 +70,6 @@ export type JobSummary = ActivityItem & {
 };
 
 export type JobDetail = JobSummary & {
-	task?: string;
 	/** Absent when prompts were not saved. `Run again` then has only the safe options. */
 	input?: JsonObject;
 	/** Options that are safe to keep in any case, with the label each had. */
@@ -83,6 +90,4 @@ export type GalleryItem = MediaItem & {
 	title: string;
 	savedAt: number;
 	size: number;
-	/** A small image to show in the grid, once there is one. */
-	preview?: string;
 };
