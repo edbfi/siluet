@@ -23,7 +23,8 @@ export type PriceRule =
 	| { kind: "number"; value: number }
 	/** A request value, by path. `fallback` is the documented default for an omitted field. */
 	| { kind: "field"; path: string[]; fallback?: Json }
-	| { kind: "quantity"; name: Quantity; paths: string[][] }
+	/** `round` applies to the length of each clip before they are added up. */
+	| { kind: "quantity"; name: Quantity; paths: string[][]; round?: "up" | "down" }
 	/** The one row whose conditions all match. No match, or several, means the total is unknown. */
 	| { kind: "table"; rows: { when: { on: PriceRule; equals: Json }[]; price: PriceRule }[] }
 	| { kind: "sum" | "product" | "max" | "min"; of: PriceRule[] }
