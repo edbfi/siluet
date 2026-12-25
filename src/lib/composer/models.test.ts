@@ -1,0 +1,44 @@
+import { expect, test } from "bun:test";
+import type { ModelSpec } from "#lib/core/model.ts";
+import { reel, sketch } from "./models.fixture.ts";
+import { groupModels } from "./models.ts";
+import { priceText } from "./price.ts";
+
+const providers = [
+	{ id: "south", name: "South", reservedFields: [] },
+	{ id: "north", name: "North", reservedFields: [] },
+];
+const ten: ModelSpec = { ...sketch, id: "sketch-10", title: "Sketch 10" };
+const extend: ModelSpec = { ...reel, operation: "video.extend-clip" };
+const models = [ten, reel, sketch, extend];
+const found = (query: string) =>
+	groupModels(models, providers, query).flatMap(({ groups }) =>
+		groups.map(({ title, specs }) => `${title}: ${specs.map((spec) => spec.operation)}`),
+	);
+
+test("groups operations under their model and sorts numbers as numbers", () => {
+	expect(found("")).toEqual([
+		"Reel 2: generate,video.extend-clip",
+		"Sketch 1: generate",
+		"Sketch 10: generate",
+	]);
+	expect(groupModels(models, providers).map(({ provider }) => provider.id)).toEqual(["north"]);
+});
+
+test("finds a model by its words in any order, its ID, its operation or its provider", () => {
+	expect(found("10 SKETCH")).toEqual(["Sketch 10: generate"]);
+	expect(found("reel-2 extend")).toEqual(["Reel 2: video.extend-clip"]);
+	expect(found("north")).toHaveLength(3);
+	expect(found("south")).toEqual([]);
+});
+
+test("words a price for one and for several jobs", () => {
+	const credits = { known: true, amount: 0.1, currency: "credits", basis: "maximum" } as const;
+	expect(priceText(credits, 3)).toBe("Up to 0.1 credits each, up to 0.3 credits in total");
+	expect(priceText({ ...credits, amount: 1, basis: "exact" }, 1)).toBe("1 credit");
+	expect(priceText({ known: true, amount: 0.0125, currency: "USD", basis: "list" }, 1)).toBe(
+		"About $0.0125",
+	);
+	expect(priceText({ known: false, text: "2 per second" }, 1)).toBe("Price unknown");
+	expect(priceText(undefined, 1)).toBe("Price unknown");
+});
