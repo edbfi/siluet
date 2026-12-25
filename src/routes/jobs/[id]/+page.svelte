@@ -12,7 +12,7 @@ import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { label, note, panel, panelHeading, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
-import { goto, invalidate } from "$app/navigation";
+import { afterNavigate, goto, invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -25,6 +25,8 @@ let chosen = $state<string>();
 const file = $derived(job.files.find(({ id }) => id === chosen) ?? job.files[0]);
 const prompt = $derived(typeof job.input?.prompt === "string" ? job.input.prompt : "");
 let use = $state("0");
+// Links between related jobs keep this page open.
+afterNavigate(() => (use = "0"));
 
 /** Opens the studio with the request filled in. Only Send there sends it. */
 function open(filling: Filling | undefined) {

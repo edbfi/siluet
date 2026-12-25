@@ -47,7 +47,7 @@ export type Sending = {
 };
 
 /** Sends that did not get through, and what to do about them. */
-export type FailedSends = {
+type FailedSends = {
 	count: number;
 	/** Why the last one failed. */
 	message: string;

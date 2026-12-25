@@ -15,7 +15,7 @@ export type Filling = {
 	/** The job whose task it continues. */
 	continues?: string;
 };
-export type Reuse = {
+type Reuse = {
 	again: Filling;
 	next?: Filling;
 	/** Other operations of the provider that take this job's task. */
