@@ -170,18 +170,21 @@ export function carry(
 	return next;
 }
 
-/** Takes files out. A list that held nothing else is not set after that. */
-export function withoutFiles(value: Value, ids: Set<string>): Value {
-	if (typeof value === "string") return ids.has(value) ? undefined : value;
+/**
+ * Gives each attached file another ID, or takes it out when `replace` answers nothing. A list that held
+ * nothing else is not set after that.
+ */
+export function replaceFiles(value: Value, replace: (id: string) => string | undefined): Value {
+	if (isAttachmentId(value)) return replace(value);
 	if (Array.isArray(value)) {
 		const kept = value
-			.map((entry) => withoutFiles(entry, ids))
+			.map((entry) => replaceFiles(entry, replace))
 			.filter((entry) => entry !== undefined);
 		return kept.length || !value.length ? kept : undefined;
 	}
 	if (!isObject(value)) return value;
 	return Object.fromEntries(
-		Object.entries(value).map(([name, entry]) => [name, withoutFiles(entry, ids)]),
+		Object.entries(value).map(([name, entry]) => [name, replaceFiles(entry, replace)]),
 	);
 }
 

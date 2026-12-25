@@ -1,6 +1,6 @@
 <script lang="ts">
+import { note, quietAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { note, quietAction } from "./styles.ts";
 
 let { id, text }: { id?: string; text: string } = $props();
 let open = $state(false);

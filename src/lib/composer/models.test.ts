@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import type { ModelSpec } from "#lib/core/model.ts";
 import { reel, sketch } from "./models.fixture.ts";
-import { groupModels } from "./models.ts";
+import { groupModels, namesOf } from "./models.ts";
 import { priceText } from "./price.ts";
 
 const providers = [
-	{ id: "south", name: "South", reservedFields: [] },
-	{ id: "north", name: "North", reservedFields: [] },
+	{ id: "south", name: "South", reservedFields: [], connected: true },
+	{ id: "north", name: "North", reservedFields: [], connected: true },
 ];
 const ten: ModelSpec = { ...sketch, id: "sketch-10", title: "Sketch 10" };
 const extend: ModelSpec = { ...reel, operation: "video.extend-clip" };
@@ -30,6 +30,13 @@ test("finds a model by its words in any order, its ID, its operation or its prov
 	expect(found("reel-2 extend")).toEqual(["Reel 2: video.extend-clip"]);
 	expect(found("north")).toHaveLength(3);
 	expect(found("south")).toEqual([]);
+});
+
+test("names an entry by the words its operations share, and by its operation", () => {
+	const zoom = { ...reel, operation: "video.zoom-out", title: "Reel Zoom" };
+	const pan = { ...reel, operation: "video.pan", title: "Reel Pan" };
+	const full = [...namesOf([zoom, pan, sketch, ten]).values()].map(({ full }) => full);
+	expect(full).toEqual(["Reel (Zoom out)", "Reel (Pan)", "Sketch 1", "Sketch 10"]);
 });
 
 test("words a price for one and for several jobs", () => {

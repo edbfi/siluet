@@ -1,6 +1,6 @@
 <script lang="ts">
+import { caution, controlBase } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { caution, controlBase } from "../styles.ts";
 import type { ControlProps } from "./props.ts";
 
 let { id, value, onchange, describedBy, invalid }: ControlProps = $props();

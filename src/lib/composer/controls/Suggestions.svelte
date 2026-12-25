@@ -1,7 +1,7 @@
 <script lang="ts" generics="Item extends string | number">
 import type { Snippet } from "svelte";
+import Icon from "#lib/components/Icon.svelte";
 import { css } from "#styled-system/css";
-import Icon from "../Icon.svelte";
 
 let {
 	label,

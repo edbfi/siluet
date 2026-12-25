@@ -1,7 +1,15 @@
 <script lang="ts">
+import {
+	caution,
+	controlBase,
+	label,
+	note,
+	panel,
+	panelHeading,
+	textAction,
+} from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
-import { caution, controlBase, label, note, panel, panelHeading, textAction } from "./styles.ts";
 import { attachmentIds } from "./values.ts";
 
 let { id }: { id: string } = $props();

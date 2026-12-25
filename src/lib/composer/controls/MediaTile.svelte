@@ -1,10 +1,10 @@
 <script lang="ts">
+import Icon from "#lib/components/Icon.svelte";
+import { caution, iconAction, note, panelHeading, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { isAttachmentId } from "../attachments.ts";
 import { getComposer } from "../composer.svelte.ts";
-import Icon from "../Icon.svelte";
 import type { MediaKind } from "../media.ts";
-import { caution, iconAction, note, panelHeading } from "../styles.ts";
 
 let {
 	address,
@@ -142,7 +142,21 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 		{share === undefined ? name : `${share}% · ${name}`}
 	</p>
 	{#if upload?.state === "failed"}
-		<p class={caution}>Upload failed. {upload.message}</p>
+		<p class={caution} role="alert">
+			{upload.uncleaned ? upload.message : `Upload failed. ${upload.message}`}
+		</p>
+		<button
+			type="button"
+			class={[textAction, css({ marginBlock: "-0.4rem" })]}
+			aria-label={`${upload.uncleaned ? "Send unchanged" : "Retry"}: ${name}`}
+			onclick={() => composer.retryUpload(address, upload.uncleaned)}
+		>
+			{upload.uncleaned ? "Send unchanged" : "Retry"}
+		</button>
+	{:else if kind !== "image" && attachment}
+		<p class={note}>Sent as it is</p>
+	{:else if upload?.state === "done" && upload.treatment === "as-is"}
+		<p class={note}>Sent unchanged</p>
 	{/if}
 	<div class={css({ display: "flex", marginBlockStart: "-0.25rem" })}>
 		{#if onback || onforward}

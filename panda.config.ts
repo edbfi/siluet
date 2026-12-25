@@ -26,6 +26,7 @@ export default defineConfig({
 		extend: {
 			keyframes: {
 				"activity-waiting": { to: { transform: "translateX(185%)" } },
+				appear: { to: { opacity: 1 } },
 			},
 			semanticTokens: {
 				colors: {

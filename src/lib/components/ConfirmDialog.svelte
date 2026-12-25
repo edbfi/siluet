@@ -1,7 +1,13 @@
 <script lang="ts">
 import { useDialog } from "@ark-ui/svelte/dialog";
 import type { Snippet } from "svelte";
-import { dangerAction, dangerButton, dialog, secondaryButton } from "./settings-styles.ts";
+import type { ClassValue } from "svelte/elements";
+import {
+	dangerAction,
+	dangerButton,
+	dialog,
+	secondaryButton,
+} from "#lib/components/settings/settings-styles.ts";
 
 /**
  * A button that asks before one destructive action. Render it inside the action's form: confirming
@@ -13,6 +19,7 @@ let {
 	action,
 	pending = false,
 	error = null,
+	trigger = dangerAction,
 	children,
 }: {
 	open?: boolean;
@@ -22,6 +29,8 @@ let {
 	pending?: boolean;
 	/** Why the last attempt failed. */
 	error?: string | null;
+	/** Style of the button that opens the dialog. */
+	trigger?: ClassValue;
 	/** What will happen. */
 	children: Snippet;
 } = $props();
@@ -46,7 +55,7 @@ const triggerProps = $derived(control().getTriggerProps());
 	{...triggerProps}
 	aria-controls={control().open ? triggerProps["aria-controls"] : undefined}
 	type="button"
-	class={dangerAction}
+	class={trigger}
 >
 	{action}
 </button>

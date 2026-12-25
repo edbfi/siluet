@@ -1,9 +1,9 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import type { HTMLSelectAttributes } from "svelte/elements";
+import Icon from "#lib/components/Icon.svelte";
+import { controlBase } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import Icon from "../Icon.svelte";
-import { controlBase } from "../styles.ts";
 
 let {
 	unset = false,

@@ -1,9 +1,9 @@
 <script lang="ts">
+import Icon from "#lib/components/Icon.svelte";
+import { addAction, iconAction, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "../composer.svelte.ts";
 import FieldRow from "../FieldRow.svelte";
-import Icon from "../Icon.svelte";
-import { addAction, iconAction, note } from "../styles.ts";
 import { mediaEntry, startValue, type Value, withPath } from "../values.ts";
 import DropZone from "./DropZone.svelte";
 import FileInput from "./FileInput.svelte";

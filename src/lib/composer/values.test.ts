@@ -8,13 +8,13 @@ import {
 	findReserved,
 	type Path,
 	place,
+	replaceFiles,
 	startValues,
 	touched,
 	type Value,
 	type Values,
 	withEntry,
 	withLinks,
-	withoutFiles,
 	withPath,
 } from "./values.ts";
 
@@ -69,7 +69,7 @@ describe("files", () => {
 	test("are checked as links and can be taken out everywhere", () => {
 		const values = { a: "attachment:1", list: ["attachment:1", "x"] };
 		expect(JSON.stringify(withLinks(values))).not.toContain("attachment:");
-		expect(withoutFiles(values, new Set(["attachment:1"]))).toEqual({ a: undefined, list: ["x"] });
+		expect(replaceFiles(values, () => undefined)).toEqual({ a: undefined, list: ["x"] });
 	});
 });
 

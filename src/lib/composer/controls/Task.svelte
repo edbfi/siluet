@@ -1,6 +1,6 @@
 <script lang="ts">
+import { control as controlStyle } from "#lib/styles/controls.ts";
 import { getComposer } from "../composer.svelte.ts";
-import { control as controlStyle } from "../styles.ts";
 import type { ControlProps } from "./props.ts";
 import Select from "./Select.svelte";
 

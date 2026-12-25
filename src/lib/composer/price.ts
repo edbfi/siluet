@@ -12,7 +12,7 @@ export type Estimator = (
 	},
 ) => Estimate;
 
-function amountText(amount: number, currency: Price["currency"]) {
+export function amountText(amount: number, currency: Price["currency"]) {
 	// Joined parts of a cent must not show as 0.30000000000000004.
 	const value = Number(amount.toFixed(6));
 	if (currency === "credits")

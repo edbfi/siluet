@@ -2,8 +2,9 @@
 import { onMount } from "svelte";
 import * as shell from "#lib/components/shell/studio-shell-styles.ts";
 import { cx } from "#styled-system/css";
-import { type Activity, isMoving, percent, stateTone, statusText } from "./activity.ts";
+import { type Activity, isMoving, stateTone, statusText } from "./activity.ts";
 import * as strip from "./activity-strip-styles.ts";
+import ProgressBar from "./ProgressBar.svelte";
 import { activityPoller } from "./poller.ts";
 
 const bodyId = $props.id();
@@ -53,27 +54,13 @@ onMount(() =>
 			<!-- biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics with list-style: none. -->
 			<ul class={strip.items} role="list" aria-label="Jobs">
 				{#each items as item (item.job)}
-					{@const done = percent(item)}
 					<li>
-						<a class={strip.item} href="/jobs">
+						<a class={strip.item} href={`/jobs/${encodeURIComponent(item.job)}`}>
 							<span class={strip.name}
 								>{item.title} <span class={strip.provider}>· {item.provider}</span></span
 							>
 							{#if isMoving(item)}
-								<div
-									role="progressbar"
-									class={strip.track}
-									aria-label={item.title}
-									aria-valuemin="0"
-									aria-valuemax="100"
-									aria-valuenow={done ?? undefined}
-								>
-									<div
-										class={strip.range}
-										data-state={done === null ? "indeterminate" : undefined}
-										style:width={done === null ? undefined : `${done}%`}
-									></div>
-								</div>
+								<ProgressBar {item} />
 							{/if}
 							<span class={strip.status} data-tone={stateTone(item)}>{statusText(item)}</span>
 						</a>

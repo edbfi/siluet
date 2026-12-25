@@ -13,8 +13,10 @@ export type Attachment = {
 
 export type Upload =
 	| { state: "sending"; loaded: number; total?: number }
-	| { state: "done" }
-	| { state: "failed"; message: string };
+	/** `as-is`: the provider gets the file unchanged, with any metadata it has. */
+	| { state: "done"; treatment: "cleaned" | "as-is" }
+	/** `uncleaned`: metadata could not be removed, so the user decides whether to send the file. */
+	| { state: "failed"; message: string; uncleaned?: boolean };
 
 const prefix = "attachment:";
 export const newAttachmentId = () => prefix + crypto.randomUUID();

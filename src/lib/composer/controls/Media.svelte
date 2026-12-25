@@ -1,9 +1,9 @@
 <script lang="ts">
 import { tick } from "svelte";
+import { control as controlStyle, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "../composer.svelte.ts";
 import type { MediaKind } from "../media.ts";
-import { control as controlStyle, textAction } from "../styles.ts";
 import type { Value } from "../values.ts";
 import DropZone from "./DropZone.svelte";
 import FileInput from "./FileInput.svelte";
@@ -101,6 +101,11 @@ function move(at: number, by: -1 | 1) {
 			</button>
 		{/if}
 	</div>
+	{#if accepts.some((kind) => kind !== "image")}
+		<p class={note}>
+			Video and audio files are sent as they are, with any location or device details inside them.
+		</p>
+	{/if}
 	{#if linkOpen && room > 0}
 		<div class={css({ display: "flex", width: "100%", gap: "0.5rem" })}>
 			<input

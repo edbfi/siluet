@@ -1,8 +1,8 @@
 <script lang="ts">
+import { note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import FieldRow from "./FieldRow.svelte";
 import type { Field } from "./fields.ts";
-import { note } from "./styles.ts";
 import { type Path, type Values, withEntry } from "./values.ts";
 
 let {

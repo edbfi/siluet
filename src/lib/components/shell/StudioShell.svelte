@@ -52,6 +52,7 @@ import icon from "#lib/assets/siluet-icon.svg";
 import { categoryOf } from "#lib/components/settings/categories.ts";
 import { skipLink } from "#lib/styles/navigation.ts";
 import { cx } from "#styled-system/css";
+import { navigating } from "$app/state";
 import * as shell from "./studio-shell-styles.ts";
 
 let {
@@ -182,6 +183,11 @@ function current(href: string) {
 			</div>
 		</header>
 		<ActivityStrip />
+		{#if navigating.to}
+			<div class={shell.loading} role="status">
+				<span class={shell.screenReaderText}>Loading…</span>
+			</div>
+		{/if}
 		<main id="workspace-main" tabindex="-1" class={cx(shell.frame, shell.content)}>
 			{@render children()}
 		</main>

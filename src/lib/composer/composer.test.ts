@@ -19,12 +19,13 @@ function setUp() {
 	const composer = new Composer(
 		boundProps({
 			models: [sketch, reel],
-			providers: [{ id: "north", name: "North", reservedFields: reserved }],
+			providers: [{ id: "north", name: "North", reservedFields: reserved, connected: true }],
 			validate: requires,
 			estimate: () => ({ known: false, text: "" }),
 			onsend: (sending) => sent.push(sending),
 			onattach: (attachment) => attached.push(attachment),
 			ondetach: (id) => detached.push(id),
+			onretry: () => {},
 		}),
 	);
 	return { composer, sent, attached, detached };
@@ -41,7 +42,7 @@ test("each send hands over its own copy and leaves the draft as it is", () => {
 	composer.addFiles([picture("a.png")]);
 	composer.send();
 	composer.send();
-	composer.jobsText = "3";
+	composer.setJobs("3");
 	composer.change({ ...composer.draft.values, prompt: "two" });
 	composer.send();
 
@@ -61,7 +62,7 @@ test("a wrong number of jobs sends one", () => {
 	const { composer, sent } = setUp();
 	composer.chooseModel(sketch);
 	for (const text of ["", "0", "1.5", "21"]) {
-		composer.jobsText = text;
+		composer.setJobs(text);
 		composer.send();
 	}
 	expect(sent.map(({ jobs }) => jobs)).toEqual([1, 1, 1, 1]);

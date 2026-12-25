@@ -1,5 +1,5 @@
 <script lang="ts">
-import { control as controlStyle } from "../styles.ts";
+import { control as controlStyle } from "#lib/styles/controls.ts";
 import type { ControlProps } from "./props.ts";
 import Suggestions from "./Suggestions.svelte";
 

@@ -1,6 +1,6 @@
 <script lang="ts">
+import { controlBase } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { controlBase } from "../styles.ts";
 import type { ControlProps } from "./props.ts";
 
 let { id, field, value, onchange, describedBy, invalid }: ControlProps<"text"> = $props();

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { caution, label, note, panel } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { Composer, type ComposerProps, emptyDraft, setComposer } from "./composer.svelte.ts";
 import Fields from "./Fields.svelte";
@@ -7,7 +8,6 @@ import Help from "./Help.svelte";
 import ModelPicker from "./ModelPicker.svelte";
 import RequestDetails from "./RequestDetails.svelte";
 import SendBar from "./SendBar.svelte";
-import { caution, label, note, panel } from "./styles.ts";
 import { unlistedIn } from "./values.ts";
 
 let {
@@ -15,12 +15,15 @@ let {
 	providers,
 	draft = $bindable(emptyDraft),
 	uploads,
+	reconnecting,
+	failedSends,
 	earlierJobs,
 	validate,
 	estimate,
 	onsend,
 	onattach,
 	ondetach,
+	onretry,
 }: ComposerProps = $props();
 
 const id = $props.id();
@@ -41,6 +44,12 @@ const composer = setComposer(
 		get uploads() {
 			return uploads;
 		},
+		get reconnecting() {
+			return reconnecting;
+		},
+		get failedSends() {
+			return failedSends;
+		},
 		get earlierJobs() {
 			return earlierJobs;
 		},
@@ -49,6 +58,7 @@ const composer = setComposer(
 		onsend: (sending) => onsend(sending),
 		onattach: (attachment) => onattach(attachment),
 		ondetach: (id) => ondetach(id),
+		onretry: (id, unchanged) => onretry(id, unchanged),
 	}),
 );
 

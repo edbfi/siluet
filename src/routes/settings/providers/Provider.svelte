@@ -1,5 +1,5 @@
 <script lang="ts">
-import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
+import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import {
 	badges,
 	secondaryAction,

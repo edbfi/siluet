@@ -15,13 +15,13 @@ export const controlBase = css.raw({
 	color: "ink",
 	caretColor: "accent",
 	_placeholder: { color: "muted", opacity: 1 },
-	"&[aria-invalid=true]": { borderColor: "caution" },
+	"&[aria-invalid=true]": { borderColor: "stale" },
 });
 export const control = css(controlBase);
 
 export const label = css({ margin: 0, fontSize: "0.85rem", fontWeight: 650 });
 export const note = css({ color: "muted", fontSize: "0.8rem", overflowWrap: "anywhere" });
-export const caution = css({ color: "caution", fontSize: "0.8rem", overflowWrap: "anywhere" });
+export const caution = css({ color: "stale", fontSize: "0.8rem", overflowWrap: "anywhere" });
 
 /** A quiet action in the text colour of links, with a full touch target. */
 export const textAction = css({

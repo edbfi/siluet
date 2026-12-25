@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Component } from "svelte";
+import { caution, headingAction, label } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
 import Choice from "./controls/Choice.svelte";
@@ -16,7 +17,6 @@ import Task from "./controls/Task.svelte";
 import Text from "./controls/Text.svelte";
 import { type Control, type Field, shows } from "./fields.ts";
 import Help from "./Help.svelte";
-import { caution, headingAction, label } from "./styles.ts";
 import type { Path, Value } from "./values.ts";
 
 let {

@@ -1,11 +1,11 @@
 <script lang="ts">
 import { createListCollection, useCombobox } from "@ark-ui/svelte/combobox";
 import { tick } from "svelte";
+import Icon from "#lib/components/Icon.svelte";
 import { type ModelSpec, modelKey } from "#lib/core/model.ts";
+import { controlBase, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import Icon from "./Icon.svelte";
-import { groupModels, operationName, type Provider } from "./models.ts";
-import { controlBase, label, note } from "./styles.ts";
+import { groupModels, namesOf, operationName, type Provider } from "./models.ts";
 
 let {
 	models,
@@ -23,16 +23,8 @@ const id = $props.id();
 /** Only typed text searches. Opening the list shows every model. */
 let query = $state("");
 const groups = $derived(groupModels(models, providers, query));
-/** How many operations each model has, whatever the search leaves. */
-const operationCount = $derived.by(() => {
-	const counts = new Map<string, number>();
-	for (const spec of models) counts.set(familyKey(spec), (counts.get(familyKey(spec)) ?? 0) + 1);
-	return counts;
-});
-const familyKey = (spec: ModelSpec) => modelKey({ ...spec, operation: "" });
-const hasOperations = (spec: ModelSpec) => (operationCount.get(familyKey(spec)) ?? 0) > 1;
-const nameOf = (spec: ModelSpec) =>
-	hasOperations(spec) ? `${spec.title} · ${operationName(spec.operation)}` : spec.title;
+const names = $derived(namesOf(models));
+const nameOf = (spec: ModelSpec) => names.get(modelKey(spec))?.full ?? spec.title;
 
 const collection = $derived(
 	createListCollection({
@@ -132,7 +124,7 @@ const option = css({
 							{provider.name}
 						</p>
 						{#each families as family (family.key)}
-							{@const several = hasOperations(family.specs[0] as ModelSpec)}
+							{@const several = names.get(modelKey(family.specs[0] as ModelSpec))?.several}
 							{#if several}
 								<p
 									class={css({

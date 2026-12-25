@@ -137,3 +137,24 @@ export const drawer = {
 	title: css({ margin: 0 }),
 	closeTrigger: css({ ...iconButton, _hover: railHover, _focusVisible: railFocus }),
 };
+
+/** A line under the header while the next page is read. A quick answer comes before it shows. */
+export const loading = css({
+	position: "fixed",
+	insetBlockStart: 0,
+	insetInline: 0,
+	zIndex: 9,
+	height: "3px",
+	overflow: "hidden",
+	opacity: 0,
+	animation: "appear 1ms 250ms forwards",
+	_before: {
+		content: '""',
+		display: "block",
+		width: "35%",
+		height: "100%",
+		background: "accent",
+		animation: "activity-waiting 1.4s ease-in-out infinite alternate",
+		"@media (prefers-reduced-motion: reduce)": { width: "100%", animation: "none" },
+	},
+});
