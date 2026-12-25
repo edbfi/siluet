@@ -162,9 +162,7 @@ export function createProviderFetch({
 				fail("redirect");
 			}
 			stop.signal.throwIfAborted();
-			const bytes = response.body
-				? await readBounded(response.body, maxBytes, undefined, stop.signal)
-				: null;
+			const bytes = response.body ? await readBounded(response.body, maxBytes, stop.signal) : null;
 			return new Response(bytes, { status: response.status, headers: response.headers });
 		}
 

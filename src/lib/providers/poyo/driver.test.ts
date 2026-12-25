@@ -57,10 +57,7 @@ test("lists every file and leaves out entries that are not files", async () => {
 		],
 	});
 	expect(await poyo.status(context, "generate", task)).toMatchObject({
-		files: [
-			{ url: "https://files.example/1.png", name: "one.png" },
-			{ url: "https://files.example/2.glb", name: "model_glb" },
-		],
+		files: [{ url: "https://files.example/1.png" }, { url: "https://files.example/2.glb" }],
 	});
 });
 

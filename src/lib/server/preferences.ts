@@ -13,28 +13,22 @@ export type PreferenceName = keyof Preferences;
 export const isPreference = (name: unknown): name is PreferenceName =>
 	typeof name === "string" && Object.hasOwn(defaults, name);
 
-/** One choice, with a revision that rises on every change so work begun before can notice it. */
 export async function readPreference(db: Pick<Connection, "get">, name: PreferenceName) {
-	const row = await db.get<{ value: string; revision: number }>(
-		sql`SELECT value, revision FROM setting WHERE name=${name}`,
-	);
-	return row
-		? { value: row.value === "true", revision: row.revision }
-		: { value: defaults[name], revision: 0 };
+	const row = await db.get<{ value: string }>(sql`SELECT value FROM setting WHERE name=${name}`);
+	return row ? row.value === "true" : defaults[name];
 }
 
 export async function writePreference(tx: Transaction, name: PreferenceName, value: boolean) {
-	if ((await readPreference(tx, name)).value === value) return;
-	await tx.run(sql`INSERT INTO setting VALUES (${name}, ${String(value)}, 1)
-		ON CONFLICT (name) DO UPDATE SET value=excluded.value, revision=revision+1`);
+	await tx.run(sql`INSERT INTO setting VALUES (${name}, ${String(value)})
+		ON CONFLICT (name) DO UPDATE SET value=excluded.value`);
 }
 
 export function createPreferences(storage: Storage) {
 	return {
 		read: (): Promise<Preferences> =>
 			storage.use(async (db) => ({
-				savePrompts: (await readPreference(db, "savePrompts")).value,
-				cleanImages: (await readPreference(db, "cleanImages")).value,
+				savePrompts: await readPreference(db, "savePrompts"),
+				cleanImages: await readPreference(db, "cleanImages"),
 			})),
 		/** "Save prompts" has files to look after, so `studio.preferences` sends it through them. */
 		set: (name: PreferenceName, value: boolean) =>

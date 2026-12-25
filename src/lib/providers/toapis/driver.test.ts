@@ -155,7 +155,6 @@ test("keeps the last frame and both addresses of each file", async () => {
 			{
 				url: "https://cdn.example/last-frame.jpg",
 				fallbackUrl: `${files}/last-frame.jpg`,
-				name: "Last frame",
 				expiresAt,
 			},
 		],

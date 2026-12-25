@@ -134,11 +134,10 @@ export const poyo: Driver = {
 			...about,
 			state,
 			// Some entries describe data instead of a file and have no address.
-			files: (data.files ?? []).filter(isObject).flatMap(({ file_url, file_name, label }) =>
+			files: (data.files ?? []).filter(isObject).flatMap(({ file_url }) =>
 				typeof file_url === "string"
 					? {
 							url: file_url,
-							name: nonEmpty(file_name) ?? nonEmpty(label),
 							expiresAt: new Date((created ?? Date.now()) + resultLifetimeMs),
 						}
 					: [],

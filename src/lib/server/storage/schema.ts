@@ -43,8 +43,7 @@ export const schema = [
 )`,
 	`CREATE TABLE setting (
 	name TEXT PRIMARY KEY,
-	value TEXT NOT NULL,
-	revision INTEGER NOT NULL
+	value TEXT NOT NULL
 )`,
 	`CREATE TABLE rate_start (
 	provider TEXT NOT NULL,

@@ -38,16 +38,14 @@ export type NewEvent = Pick<StudioEvent, "level" | "type" | "message"> & {
 	provider?: string;
 	job?: string;
 	detail?: EventDetail;
-	/** Values to remove from the provider's text, such as the key and the prompt. */
-	known?: readonly string[];
 };
 
-function safeDetail({ text, ...facts }: EventDetail, known?: readonly string[]) {
+function safeDetail({ text, ...facts }: EventDetail) {
 	const detail: Record<string, string | number> = {};
 	for (const [name, value] of Object.entries(facts))
 		if (typeof value === "number" || (value && /^[\w.:/{}-]{1,200}$/.test(value)))
 			detail[name] = value;
-	if (text) detail.text = redact(text, known);
+	if (text) detail.text = redact(text);
 	return detail;
 }
 
@@ -75,8 +73,8 @@ export function createDiagnostics(storage: Storage, now = Date.now) {
 
 	function record(event: NewEvent) {
 		if (repeated(event)) return;
-		const { level, type, message, provider = null, job = null, detail = {}, known } = event;
-		const body = JSON.stringify(safeDetail(detail, known));
+		const { level, type, message, provider = null, job = null, detail = {} } = event;
+		const body = JSON.stringify(safeDetail(detail));
 		storage
 			.use((db) =>
 				db.run(sql`INSERT INTO event (at, level, type, message, provider, job, detail)

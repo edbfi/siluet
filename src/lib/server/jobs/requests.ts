@@ -58,7 +58,7 @@ export async function createRequests(storage: Storage) {
 		/** Keep requests while `record` commits their jobs. If that fails, they are forgotten again. */
 		publish: <T>(inputs: Map<string, JsonObject>, record: (kept: boolean) => Promise<T>) =>
 			inTurn(async () => {
-				const kept = (await storage.use((db) => readPreference(db, "savePrompts"))).value;
+				const kept = await storage.use((db) => readPreference(db, "savePrompts"));
 				try {
 					for (const [job, input] of inputs)
 						if (kept) await writeRequest(job, input);

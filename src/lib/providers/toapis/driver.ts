@@ -150,13 +150,13 @@ function readFiles({ result, expires_at }: JsonObject): ResultFile[] {
 		throw new ProviderError("unavailable", "The provider's list of files could not be read.");
 	const seconds = typeof expires_at === "number" && expires_at > 0 && expires_at < 1e11;
 	const expiresAt = seconds ? new Date(expires_at * 1000) : undefined;
-	const file = (url: unknown, fallback: unknown, name?: string): ResultFile[] =>
-		typeof url === "string" ? [{ url, fallbackUrl: nonEmpty(fallback), name, expiresAt }] : [];
+	const file = (url: unknown, fallback: unknown): ResultFile[] =>
+		typeof url === "string" ? [{ url, fallbackUrl: nonEmpty(fallback), expiresAt }] : [];
 	return result.data
 		.filter(isObject)
 		.flatMap((item) => [
 			...file(item.url, item.fallback_url),
-			...file(item.last_frame_url, item.fallback_last_frame_url, "Last frame"),
+			...file(item.last_frame_url, item.fallback_last_frame_url),
 		]);
 }
 

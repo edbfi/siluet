@@ -153,7 +153,7 @@ const download =
 			signal,
 		});
 		if (!response.ok) throw new Error(`GitHub answered with HTTP ${response.status}.`);
-		return response.body ? readBounded(response.body, limit, undefined, signal) : new Uint8Array();
+		return response.body ? readBounded(response.body, limit, signal) : new Uint8Array();
 	};
 
 /** A catalog appears under its commit only when it is complete. The hashes reveal a damaged file. */

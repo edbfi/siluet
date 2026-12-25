@@ -79,9 +79,8 @@ test("a report holds the facts a provider needs and nothing private", async () =
 				status: 422,
 				requestId: "req-7",
 				code: "not allowed here!",
-				text: "a red fox is not allowed, see https://example.com/x?token=1",
+				text: "This is not allowed, see https://example.com/x?token=1",
 			},
-			known: ["a red fox"],
 		}),
 	);
 	const [{ id }] = (await diagnostics.list({ provider: "p" })).events;
@@ -95,7 +94,7 @@ test("a report holds the facts a provider needs and nothing private", async () =
 		"Request: POST api.example.com/v1/tasks",
 		"HTTP status: 422",
 		"Request ID: req-7",
-		"Provider's message: [withheld] is not allowed, see [link]",
+		"Provider's message: This is not allowed, see [link]",
 		"",
 		"Earlier events (UTC)",
 		"2026-01-02 03:04:05  Provider did not complete a request (connect). Nothing was sent.",

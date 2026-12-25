@@ -88,7 +88,7 @@ export async function createAttachments({
 			const clean =
 				kind === "image" &&
 				!unchanged &&
-				(await storage.use((db) => readPreference(db, "cleanImages"))).value;
+				(await storage.use((db) => readPreference(db, "cleanImages")));
 			if (clean) {
 				using _space = disk.reserve(written.size);
 				const work = cleaning.then(() => cleanImage(partial, type, cleaned));

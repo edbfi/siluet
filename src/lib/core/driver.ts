@@ -40,7 +40,6 @@ export type ResultFile = {
 	url: string;
 	/** A copy of the same file, for when `url` cannot be reached. */
 	fallbackUrl?: string;
-	name?: string;
 	expiresAt?: Date;
 };
 
@@ -98,5 +97,4 @@ export type Driver = {
 	find?(context: DriverContext, operation: string, reference: string): Promise<string | null>;
 	upload?(context: DriverContext, file: UploadFile): Promise<{ url: string; expiresAt?: Date }>;
 	balance?(context: DriverContext): Promise<{ amount: number; currency: "credits" | "USD" }>;
-	cancel?(context: DriverContext, operation: string, task: string): Promise<void>;
 };
