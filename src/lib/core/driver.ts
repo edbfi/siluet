@@ -13,7 +13,8 @@ export type DriverContext = {
 
 /**
  * A request the provider documents. CI matches a page's route to it. `{name}` in a route stands for
- * one path segment, which becomes part of the operation's name.
+ * one path segment. It is part of the operation's name if the name has the same `{name}`. Otherwise it
+ * is a required input field, which the driver sends in the address.
  */
 export type Operation = { route: `POST /${string}`; output?: OutputKind };
 
@@ -27,20 +28,31 @@ export type Submission = {
 
 export type Submitted =
 	| { outcome: "accepted"; task: string }
-	/** The provider said no, so nothing was started or charged. */
+	/**
+	 * The provider said no, so nothing was started or charged. `retryAfterMs` is set only when a rate
+	 * limit was the reason, so the same request may be sent again after that time.
+	 */
 	| { outcome: "refused"; message: string; code?: string; retryAfterMs?: number }
 	/** The reply was lost or unreadable. The request is never sent again. */
 	| { outcome: "unknown"; message: string };
 
-export type ResultFile = { url: string; name?: string; expiresAt?: Date };
+export type ResultFile = {
+	url: string;
+	/** A copy of the same file, for when `url` cannot be reached. */
+	fallbackUrl?: string;
+	name?: string;
+	expiresAt?: Date;
+};
 
 export type Charge =
 	| { state: "settled"; amount: number; currency: "credits" | "USD" }
 	| { state: "pending" | "unavailable" };
 
 export type TaskState = {
+	/** From 0 to 100. */
 	progress?: number;
 	message?: string;
+	/** Absent while the provider has not said anything about it. */
 	charge?: Charge;
 } & (
 	| { state: "queued" | "running" | "failed" }
@@ -53,13 +65,30 @@ export type TaskState = {
 
 export type UploadFile = { name: string; type: string; size: number; stream: () => ReadableStream };
 
+/**
+ * What every driver function except `submit` and `checkKey` throws when it has no answer.
+ * `refused`: the same request would fail again. `throttled` and `unavailable`: try again later.
+ */
+export class ProviderError extends Error {
+	constructor(
+		readonly reason: "throttled" | "unauthorized" | "refused" | "unavailable",
+		message: string,
+		readonly retryAfterMs?: number,
+	) {
+		super(message);
+	}
+}
+
 /** The only application code that knows a provider's addresses, field names and error format. */
 export type Driver = {
 	id: string;
 	name: string;
 	limits: { submit: Rate; status: Rate; upload: Rate };
 	operations: Record<string, Operation>;
-	/** Input fields the driver sets itself. The composer hides them and the server refuses them. */
+	/**
+	 * Input fields the driver sets itself, also anywhere inside `metadata`. The composer hides them and
+	 * the server refuses them.
+	 */
 	reservedFields: string[];
 	checkKey(context: DriverContext): Promise<"valid" | "invalid" | "unreachable">;
 	submit(context: DriverContext, submission: Submission): Promise<Submitted>;
