@@ -22,6 +22,7 @@ export type Job = {
 	output: OutputKind;
 	options: { label: string; value: Json }[];
 	estimate: Estimate;
+	catalogBuiltAt: string;
 	referenceField: string | null;
 	continues: string | null;
 	claimedBy: string | null;
@@ -59,6 +60,7 @@ const columns = {
 	output: "output",
 	options: "options",
 	estimate: "estimate",
+	catalogBuiltAt: "catalog_built_at",
 	referenceField: "reference_field",
 	continues: "continues",
 	claimedBy: "claimed_by",

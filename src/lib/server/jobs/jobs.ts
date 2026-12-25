@@ -5,6 +5,7 @@ import { attachmentIds, findReserved } from "../../composer/values";
 import type { Driver } from "../../core/driver";
 import { isUnsent, type JobState, jobStates } from "../../core/job";
 import { isObject, type JsonObject } from "../../core/json";
+import { isSecureLink } from "../../core/link";
 import type { ModelKey, ModelSpec } from "../../core/model";
 import type { Estimate } from "../../core/price";
 import type {
@@ -17,8 +18,9 @@ import type {
 } from "../../jobs/types";
 import { filesOf } from "../gallery";
 import type { ProviderKeys } from "../provider-keys";
-import type { Storage, Transaction } from "../storage/storage";
+import type { Connection, Storage, Transaction } from "../storage/storage";
 import { attachmentsOf, isAttachmentId } from "./attachments";
+import { unreliablePrices } from "./price-check";
 import { safeOptions } from "./private-text";
 import { Refused } from "./refused";
 import type { Requests } from "./requests";
@@ -26,7 +28,10 @@ import { changeJob, insertJob, type Job, list as listOf, readJob, readJobs } fro
 import type { Uploads } from "./uploads";
 import { releaseClaim, type Worker } from "./worker";
 
-export type Catalog = (key: ModelKey) => ModelSpec | undefined;
+export type Catalog = {
+	find: (key: ModelKey) => ModelSpec | undefined;
+	builtAt: () => string;
+};
 
 const maxJobs = 20;
 const pageSize = 40;
@@ -126,14 +131,19 @@ export function createJobs({
 	now: () => number;
 }) {
 	const nameOf = (provider: string) => drivers.find(({ id }) => id === provider)?.name ?? provider;
-	const earlier = async (sendId: string): Promise<SendReply | null> => {
-		const row = await storage.use((db) =>
-			db.get<{ jobs: string }>(sql`SELECT jobs FROM send WHERE id=${sendId}`),
-		);
-		return row ? { jobs: JSON.parse(row.jobs) } : null;
+	const replyTo = async (db: Pick<Connection, "all">, jobs: string[]): Promise<SendReply> => {
+		const awaited = await db.all<{ id: string }>(sql`SELECT id FROM attachment
+			WHERE state='awaited' AND id IN
+				(SELECT attachment FROM job_attachment WHERE job IN (${listOf(jobs)}))`);
+		return { jobs, ...(awaited.length ? { awaited: awaited.map(({ id }) => id) } : {}) };
 	};
+	const earlier = (sendId: string) =>
+		storage.use(async (db) => {
+			const row = await db.get<{ jobs: string }>(sql`SELECT jobs FROM send WHERE id=${sendId}`);
+			return row ? replyTo(db, JSON.parse(row.jobs)) : null;
+		});
 
-	/** A file is here, on its way here, or still at the provider. */
+	/** A file is here, still at the provider, or expected from the page. */
 	async function useAttachment(tx: Transaction, id: string, provider: string, revision: number) {
 		const known = await tx.get<{ state: string; sha256: string | null }>(
 			sql`SELECT state, sha256 FROM attachment WHERE id=${id}`,
@@ -143,7 +153,8 @@ export function createJobs({
 				sql`INSERT INTO attachment (id, state, used_at) VALUES (${id}, 'awaited', ${now()})`,
 			);
 		if (known.state === "removed" && !(await uploads.link(tx, provider, revision, known.sha256)))
-			throw new Refused(409, "A file of this request is no longer here. Add it again.");
+			return tx.run(sql`UPDATE attachment SET state='awaited', released_at=NULL, used_at=${now()}
+				WHERE id=${id}`);
 		return tx.run(sql`UPDATE attachment SET used_at=${now()} WHERE id=${id}`);
 	}
 
@@ -169,7 +180,8 @@ export function createJobs({
 		const first = await earlier(sendId);
 		if (first) return first;
 
-		const spec = catalog(model);
+		const spec = catalog.find(model);
+		const catalogBuiltAt = catalog.builtAt();
 		const driver = drivers.find(({ id }) => id === model.provider);
 		if (!spec || !driver)
 			throw new Refused(404, "This model is no longer available. Choose another.");
@@ -210,6 +222,7 @@ export function createJobs({
 						output: spec.output,
 						options: safeOptions(readForm(spec.input, reserved), input),
 						estimate: keptEstimate(request.estimate, spec),
+						catalogBuiltAt,
 						referenceField: spec.referenceField ?? null,
 						continues: continues ?? null,
 						claimedBy: null,
@@ -234,7 +247,7 @@ export function createJobs({
 						await tx.run(sql`INSERT INTO job_attachment VALUES (${id}, ${file})`);
 				}
 				if (continues) await claim(tx, request, ids[0] ?? "");
-				return { jobs: ids };
+				return replyTo(tx, ids);
 			}),
 		);
 		if (!reply) {
@@ -382,7 +395,7 @@ export function createJobs({
 				const opened = storage.secrets.open("result-link", [id, position], sealed);
 				if (!opened) return [];
 				const { url } = JSON.parse(opened) as { url: string };
-				return [{ url, ...(expiresAt ? { expiresAt } : {}) }];
+				return isSecureLink(url) ? [{ url, ...(expiresAt ? { expiresAt } : {}) }] : [];
 			});
 			return {
 				...(summary as JobSummary),
@@ -393,6 +406,9 @@ export function createJobs({
 				related: related.map(({ id }) => id),
 			};
 		},
+		/** The models, by key, whose estimates cannot be trusted until the next catalog. */
+		unreliablePrices: (catalogBuiltAt: string) =>
+			storage.use((db) => unreliablePrices(db, catalogBuiltAt)),
 		async act(id: string, name: string): Promise<void> {
 			const action = Object.hasOwn(actions, name) ? (name as JobAction) : null;
 			const job = await storage.use((db) => readJob(db, id));

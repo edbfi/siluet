@@ -4,7 +4,8 @@ import type { createDisk } from "../disk";
 
 export type Disk = ReturnType<typeof createDisk>;
 
-const headBytes = 1024;
+/** Enough to tell what type a file has. */
+export const headBytes = 1024;
 /** Set aside at a time for a file whose size nobody has said. */
 const stepBytes = 32 * 1024 * 1024;
 const stallMs = 60_000;

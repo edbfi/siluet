@@ -18,6 +18,7 @@ import type { ProviderKeys } from "../provider-keys";
 import { holdStarts, returnStart, takeStart } from "../rate-limits";
 import type { Storage, Transaction } from "../storage/storage";
 import { type Attachments, attachmentsOf } from "./attachments";
+import { checkPrice } from "./price-check";
 import { withoutRequest } from "./private-text";
 import type { Requests } from "./requests";
 import { type Changes, changeJob, type Job, readJob, readJobs } from "./table";
@@ -365,7 +366,8 @@ export function createWorker({
 		}
 		const text = await quote(job, outcome.message, key);
 		if (outcome.outcome === "refused") {
-			const { code, retryAfterMs } = outcome;
+			const { retryAfterMs } = outcome;
+			const code = await quote(job, outcome.code, key);
 			note(job, "job.submit", `${name} refused the request.`, "warning", { ms, code, text });
 			if (retryAfterMs !== undefined) {
 				const until = now() + retryAfterMs;
@@ -465,13 +467,18 @@ export function createWorker({
 		}
 		const text = await quote(job, task.message, credential.key);
 		const message = text ?? null;
-		const seen = { answeredAt: now(), progress: task.progress ?? null, message };
+		const seen = {
+			answeredAt: now(),
+			progress: task.progress ?? null,
+			message,
+			...(task.charge?.state === "settled" ? { charge: task.charge } : {}),
+		};
 		if (task.state === "finished") return finished(job, driver, task, message);
 		if (task.state === "failed") {
 			const reason = task.message ? `${driver.name} reported a failure. ${withheld}` : undefined;
 			await change(job, {
 				...seen,
-				...following(task.charge),
+				...following(job, task.charge),
 				state: "failed",
 				message: text ?? reason ?? `${driver.name} reported a failure without a reason.`,
 				actAt: null,
@@ -504,11 +511,15 @@ export function createWorker({
 		return !parent || parent.task === job.task;
 	}
 
+	/** A settled charge stays known when a later reply leaves it out. */
+	function latest(job: Job, charge: Charge = { state: "pending" }) {
+		return charge.state !== "settled" && job.charge?.state === "settled" ? job.charge : charge;
+	}
 	/** A charge that is not final yet is asked for again later, apart from the job itself. */
-	const following = (charge: Charge | undefined) =>
-		charge?.state === "settled" || charge?.state === "unavailable"
-			? { charge, chargeAt: null }
-			: { charge: { state: "pending" } as const, chargeAt: now() + chargeGap(0) };
+	const following = (job: Job, charge: Charge | undefined) => ({
+		charge: latest(job, charge),
+		chargeAt: charge && charge.state !== "pending" ? null : now() + chargeGap(0),
+	});
 
 	/** Every link is stored in the transaction that records the end, before any file is fetched. */
 	async function finished(
@@ -518,9 +529,10 @@ export function createWorker({
 		message: string | null,
 	) {
 		const empty = files.length ? null : `${driver.name} returned no file.`;
+		const cost = following(job, charge);
 		await storage.transaction(async (tx) => {
 			const moved = await changeJob(tx, job.id, [job.state], {
-				...following(charge),
+				...cost,
 				state: files.length ? "saving" : "done",
 				message: [empty, message].filter(Boolean).join(" ") || null,
 				progress: null,
@@ -531,11 +543,12 @@ export function createWorker({
 				actAt: files.length ? now() : null,
 			});
 			if (!moved) return;
+			if (cost.chargeAt === null) await checkPrice(tx, job, cost.charge);
 			for (const [position, { url, fallbackUrl, expiresAt }] of files.entries()) {
 				const links = JSON.stringify({ url, fallbackUrl });
 				const sealed = storage.secrets.seal("result-link", [job.id, position], links);
 				await tx.run(sql`INSERT INTO result VALUES
-					(${job.id}, ${position}, ${sealed}, ${expiresAt?.getTime() ?? null}, 'pending')`);
+					(${job.id}, ${position}, ${sealed}, ${expiresAt?.getTime() ?? null}, 'pending', NULL)`);
 			}
 		});
 		requests.forget(job.id);
@@ -565,21 +578,27 @@ export function createWorker({
 	}
 
 	async function followCharge(job: Job, driver: Driver) {
-		const record = (charge: Charge | null, chargeAt: number | null) =>
+		const age = now() - (job.endedAt ?? 0);
+		const again = () =>
 			storage.use((db) =>
-				db.run(sql`UPDATE job SET charge=${JSON.stringify(charge)}, charge_at=${chargeAt}
+				db.run(sql`UPDATE job SET charge_at=${now() + chargeGap(age)}
 					WHERE id=${job.id} AND charge_at IS NOT NULL`),
 			);
-		const age = now() - (job.endedAt ?? 0);
-		const again = () => record(job.charge, now() + chargeGap(age));
-		if (age >= chargeMs || !job.task) return void (await record({ state: "unavailable" }, null));
+		const end = (last: Charge) =>
+			storage.transaction(async (tx) => {
+				const charge = latest(job, last);
+				const row = await tx.get(sql`UPDATE job SET charge=${JSON.stringify(charge)}, charge_at=NULL
+					WHERE id=${job.id} AND charge_at IS NOT NULL RETURNING id`);
+				if (row) await checkPrice(tx, job, charge);
+			});
+		if (age >= chargeMs || !job.task) return end({ state: "unavailable" });
 		const credential = await keys.credential(driver.id);
 		if (!credential) return void (await again());
 		if (!(await mayCheck(driver, job, "chargeAt"))) return;
 		try {
 			const context = contextFor(driver, credential.key, job, signal);
 			const { charge } = await driver.status(context, job.operation, job.task);
-			if (charge && charge.state !== "pending") await record(charge, null);
+			if (charge && charge.state !== "pending") await end(charge);
 			else await again();
 		} catch (error) {
 			if (signal.aborted) return;
@@ -592,11 +611,11 @@ export function createWorker({
 
 	type Pending = { position: number; sealed: string; expiresAt: number | null };
 
+	const saysGone = (error: unknown) =>
+		error instanceof DownloadError && [401, 403, 404, 410].includes(error.status ?? 0);
 	/** Whether the provider has really deleted the file. An early "not found" can still pass. */
 	const isGone = (error: unknown, job: Job, { expiresAt }: Pending) =>
-		error instanceof DownloadError &&
-		[401, 403, 404, 410].includes(error.status ?? 0) &&
-		now() >= (expiresAt ?? (job.endedAt ?? 0) + unstatedLinkMs);
+		saysGone(error) && now() >= (expiresAt ?? (job.endedAt ?? 0) + unstatedLinkMs);
 
 	async function saveFile(job: Job, { position, sealed }: Pending, stop: AbortSignal) {
 		const opened = storage.secrets.open("result-link", [job.id, position], sealed);
@@ -606,7 +625,10 @@ export function createWorker({
 			return await gallery.save({ job, position, url }, stop);
 		} catch (error) {
 			if (!fallbackUrl || stop.aborted || error instanceof DiskFull) throw error;
-			return await gallery.save({ job, position, url: fallbackUrl }, stop);
+			return await gallery.save({ job, position, url: fallbackUrl }, stop).catch((second) => {
+				// The file is gone only when both addresses say so.
+				throw saysGone(second) ? error : second;
+			});
 		}
 	}
 

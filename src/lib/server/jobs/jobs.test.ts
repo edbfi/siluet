@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { cpSync, readdirSync } from "node:fs";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
+import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import {
 	attachmentId,
 	scriptedProvider,
@@ -11,6 +13,7 @@ import {
 } from "../../../../tests/fixtures/studio";
 import { ProviderError, type TaskState } from "../../core/driver";
 import { DiskFull } from "../disk";
+import { loadStudioPage } from "../pages";
 
 const hour = 3_600_000;
 const image = await sharp({ create: { width: 40, height: 30, channels: 3, background: "teal" } })
@@ -132,8 +135,27 @@ test("five quick Sends share one upload and wait for the rate limit", async () =
 	await test.studio.settled();
 	expect(provider.uploads).toHaveLength(1);
 	expect(provider.submissions).toHaveLength(6);
-	await test.after(24 * hour);
-	await expect(test.send({ prompt: "Too late", image_urls: [id] })).rejects.toThrow("Add it again");
+});
+
+test("a file deleted while its draft stayed open is asked for again, and the Send goes on", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const id = attachmentId();
+	await test.attach(id, image);
+	await test.after(8 * 24 * hour);
+	expect(await readdir(join(test.directory, "attachments"))).toEqual([]);
+	const sendId = crypto.randomUUID();
+	const press = () => test.send({ prompt: "Later", image_urls: [id] }, { sendId });
+	const reply = await press();
+	expect(reply.awaited).toEqual([id]);
+	// Also when the first answer was lost.
+	expect(await press()).toEqual(reply);
+	await test.studio.settled();
+	expect(provider.submissions).toEqual([]);
+	await test.attach(id, image);
+	expect((await press()).awaited).toBeUndefined();
+	await test.studio.settled();
+	expect(provider.submissions).toHaveLength(1);
 });
 
 test("a refusal ends the job with the provider's reason, and only a rate limit sends it again", async () => {
@@ -609,6 +631,63 @@ test("the provider's second address is used when the first fails", async () => {
 	expect(await test.job(id)).toMatchObject({ state: "done", files: [{ type: "image/png" }] });
 });
 
+test("a file is given up only when both of its addresses say that it is gone", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	let answer = () => new Response("", { status: 503 });
+	const id = await task(test, provider, {
+		state: "finished",
+		files: [
+			{
+				url: test.host("down", () => answer()),
+				fallbackUrl: test.host("copy", () => new Response("", { status: 404 })),
+				expiresAt: new Date(testStart + hour),
+			},
+		],
+	});
+	await test.after(2 * hour);
+	expect((await test.job(id)).paused).toBeUndefined();
+	answer = serve(image);
+	await test.after(hour);
+	expect(await test.job(id)).toMatchObject({ state: "done", files: [{ type: "image/png" }] });
+});
+
+test("a crash just after a file is in place loses nothing, although its link has ended", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const id = await first(test.send({ prompt: "Result" }));
+	await test.studio.settled();
+	let served = false;
+	const url = test.host("a", () => {
+		if (served) return new Response("", { status: 404 });
+		served = true;
+		return new Response(image as BodyInit);
+	});
+	provider.tasks.set("task-1", finished([url]));
+	const copy = await createOwnerDirectory("siluet-crash-");
+	test.clock.now += 2000;
+	const settled = test.studio.settled();
+	const folder = join(test.directory, "gallery");
+	while (!readdirSync(folder).some((name) => name.endsWith(".png")))
+		await new Promise(setImmediate);
+	cpSync(test.directory, copy, { recursive: true });
+	await settled;
+	await using restarted = await testStudio(provider, { directory: copy, at: test.clock.now });
+	await restarted.after(48 * hour);
+	expect(await restarted.job(id)).toMatchObject({ state: "done", files: [{ type: "image/png" }] });
+	expect((await restarted.studio.gallery.list()).items).toHaveLength(1);
+});
+
+test("results with the same link are each saved, and only secure links reach a page", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const url = test.host("same", serve(image));
+	const id = await task(test, provider, finished([url, url]));
+	expect(await test.job(id)).toMatchObject({ state: "done", files: [{}, {}], links: [{}, {}] });
+	const unsafe = await task(test, provider, finished([url, "javascript:alert(1)"]));
+	expect((await test.job(unsafe)).links).toMatchObject([{ url }]);
+});
+
 test("a result without files is done and says so", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
@@ -657,6 +736,56 @@ test("a charge that comes late is followed for a day, apart from the job", async
 	expect(await test.job(never)).toMatchObject({ state: "failed", message: "It broke." });
 	await test.after(25 * hour);
 	expect((await test.job(never)).charge).toEqual({ state: "unavailable" });
+});
+
+test("a charge that was settled while the task ran is kept when the last reply has none", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const settled = { state: "settled", amount: 4, currency: "credits" } as const;
+	const id = await task(test, provider, { state: "running", charge: settled });
+	provider.tasks.set("task-1", finished([], { charge: undefined }));
+	await test.after(2000);
+	expect(await test.job(id)).toMatchObject({ state: "done", charge: settled });
+
+	// A last reply that calls it pending is followed, and the known charge stays until there is another.
+	const other = await task(test, provider, { state: "running", charge: settled });
+	provider.tasks.set("task-2", finished([], { charge: { state: "pending" } }));
+	await test.after(25 * hour);
+	await test.after(hour);
+	expect((await test.job(other)).charge).toEqual(settled);
+});
+
+test("a price that twice did not match the charge is not shown until the next catalog", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const charged = (amount: number) =>
+		finished([], { charge: { state: "settled", amount, currency: "credits" } });
+	const price = async () =>
+		(await loadStudioPage(test.studio, "image")).models.find((m) => m.operation === "generate")
+			?.price;
+	const shown = await price();
+	expect(shown?.rule).toBeDefined();
+
+	await task(test, provider, charged(4));
+	await task(test, provider, {
+		state: "failed",
+		charge: { state: "settled", amount: 0, currency: "credits" },
+	});
+	const removed = await task(test, provider, charged(6));
+	await test.studio.jobs.act(removed, "remove");
+	expect(await price()).toEqual(shown);
+
+	// The second one settles only after the job has ended.
+	const late = await task(test, provider, finished([], { charge: { state: "pending" } }));
+	expect(await price()).toEqual(shown);
+	provider.tasks.set((await test.job(late)).task ?? "", charged(6));
+	await test.after(30_000);
+	const doubted = await price();
+	expect(doubted?.rule).toBeUndefined();
+	expect(doubted?.text).toContain("did not match");
+	expect(doubted?.text).toEndWith("4 credits");
+	const next = await test.studio.jobs.unreliablePrices("2026-01-03T00:00:00.000Z");
+	expect(next.size).toBe(0);
 });
 
 const needsMask = (id: string): TaskState => ({
@@ -832,6 +961,25 @@ test("prompts stay out of the database, whether they are saved or not", async ()
 	expect(stored.includes("acme.example.com/up")).toBe(false);
 });
 
+test("an error code that repeats the prompt is not stored", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	await test.studio.preferences.set("savePrompts", false);
+	provider.answers.push(
+		() => ({ outcome: "refused", message: "Not allowed: red fox", code: "red_fox" }),
+		() => ({ outcome: "refused", message: "Not allowed: blue owl", code: "policy" }),
+	);
+	const ids = [
+		await first(test.send({ prompt: "Red fox" })),
+		await first(test.send({ prompt: "Blue owl" })),
+	];
+	await test.studio.settled();
+	const messages = await Promise.all(ids.map(async (id) => (await test.job(id)).message));
+	expect(messages[0]).not.toMatch(/fox/i);
+	expect(messages[1]).toContain("(policy)");
+	expect(JSON.stringify(await test.studio.diagnostics.list({}))).not.toMatch(/fox|owl/i);
+});
+
 test("a prompt file that could not be deleted is deleted at the next start", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
@@ -906,6 +1054,7 @@ test("the server refuses reserved fields and unknown models, but not an unexpect
 		"Siluet sets callback_url",
 	);
 	await refused({ metadata: { deep: [{ model: "other" }] } }).toThrow("Siluet sets model");
+	await refused({ extra: { model: "other" } }).toThrow("Siluet sets model");
 	await refused({ client_id: "mine" }, { operation: "referenced" }).toThrow(
 		"Siluet sets client_id",
 	);

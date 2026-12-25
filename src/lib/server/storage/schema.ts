@@ -87,6 +87,8 @@ export const schema = [
 	output TEXT NOT NULL,
 	options TEXT NOT NULL,
 	estimate TEXT NOT NULL,
+	-- When the catalog that the estimate comes from was built.
+	catalog_built_at TEXT NOT NULL,
 	-- The request's field for the job's ID, where the provider can look a task up by it.
 	reference_field TEXT,
 	-- The job whose task this one continues, and the job that continues this one.
@@ -125,7 +127,15 @@ export const schema = [
 	sealed TEXT NOT NULL,
 	expires_at INTEGER,
 	state TEXT NOT NULL CHECK (state IN ('pending','saved','gone')),
+	-- Its name in the gallery folder, known just before the finished file is put there.
+	file TEXT,
 	PRIMARY KEY (job, position)
+)`,
+	// Jobs whose charge did not match their estimate. Kept after a job is removed.
+	`CREATE TABLE price_miss (
+	job TEXT PRIMARY KEY,
+	model TEXT NOT NULL,
+	catalog_built_at TEXT NOT NULL
 )`,
 	`CREATE TABLE asset (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,

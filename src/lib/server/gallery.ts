@@ -8,7 +8,7 @@ import type { Diagnostics } from "./diagnostics";
 import { detectType, extensionOf } from "./jobs/file-type";
 import { Refused } from "./jobs/refused";
 import { type Job, list as listOf } from "./jobs/table";
-import { type Disk, writeFile } from "./jobs/write-file";
+import { type Disk, headBytes, writeFile } from "./jobs/write-file";
 import type { MediaSource } from "./media/media";
 import { createThumbnail } from "./media/thumbnail";
 import { openDownload } from "./net/download";
@@ -92,6 +92,40 @@ export async function createGallery({
 	const previewOf = (id: string) => join(previews, `${id}.webp`);
 	const isPartial = (name: string) => name.startsWith(".") && name.endsWith(".partial");
 
+	/** Add a file that is in place, and mark the result it came from as saved. */
+	async function add(
+		job: Pick<Job, "id" | "title">,
+		position: number,
+		{ file, type, size }: Pick<Asset, "file" | "type" | "size">,
+	) {
+		const id = crypto.randomUUID();
+		await storage.transaction(async (tx) => {
+			// The owner may have removed the job meanwhile. The file is still theirs.
+			const known = await tx.get(sql`SELECT 1 FROM job WHERE id=${job.id}`);
+			await tx.run(sql`INSERT INTO asset (id, job, position, title, file, type, size, saved_at)
+				VALUES (${id}, ${known ? job.id : null}, ${position}, ${job.title}, ${file}, ${type}, ${size}, ${now()})`);
+			await tx.run(
+				sql`UPDATE result SET state='saved' WHERE job=${job.id} AND position=${position}`,
+			);
+		});
+		return id;
+	}
+
+	/** Add the files that were put in place just before Siluet stopped. */
+	async function completeSaves(present: Set<string>) {
+		const rows = await storage.use((db) =>
+			db.all<{ id: string; title: string; position: number; file: string }>(
+				sql`SELECT job.id, job.title, result.position, result.file FROM result
+					JOIN job ON job.id=result.job WHERE result.state<>'saved' AND result.file IS NOT NULL`,
+			),
+		);
+		for (const { position, file, ...job } of rows.filter(({ file }) => present.has(file))) {
+			const content = Bun.file(join(folder, file));
+			const type = detectType(Buffer.from(await content.slice(0, headBytes).arrayBuffer()));
+			await add(job, position, { file, type, size: content.size });
+		}
+	}
+
 	/** Delete what was never finished, and note which files are gone. No finished file is deleted. */
 	async function reconcile() {
 		const names = await readdir(folder);
@@ -99,6 +133,7 @@ export async function createGallery({
 		for (const name of await readdir(previews))
 			if (name.endsWith(".partial")) await rm(join(previews, name), { force: true });
 		const present = new Set(names);
+		await completeSaves(present);
 		const rows = await storage.use((db) =>
 			db.all<{ id: string; file: string; missing: number }>(
 				sql`SELECT id, file, missing FROM asset`,
@@ -211,18 +246,13 @@ export async function createGallery({
 				const name = basename(
 					`${dateOf(job.endedAt ?? 0)} ${safeName(job.model)} ${job.id.replaceAll("-", "").slice(0, 12)} ${position + 1}.${extensionOf(type)}`,
 				);
+				// The name comes first, so the next start can finish a save that stops here.
+				await storage.use((db) =>
+					db.run(sql`UPDATE result SET file=${name} WHERE job=${job.id} AND position=${position}`),
+				);
 				await rename(partial, join(folder, name));
 				await syncDirectory(folder);
-				const id = crypto.randomUUID();
-				await storage.transaction(async (tx) => {
-					// The owner may have removed the job meanwhile. The file is still theirs.
-					const known = await tx.get(sql`SELECT 1 FROM job WHERE id=${job.id}`);
-					await tx.run(sql`INSERT INTO asset (id, job, position, title, file, type, size, saved_at)
-						VALUES (${id}, ${known ? job.id : null}, ${position}, ${job.title}, ${name}, ${type}, ${size}, ${now()})`);
-					await tx.run(
-						sql`UPDATE result SET state='saved' WHERE job=${job.id} AND position=${position}`,
-					);
-				});
+				const id = await add(job, position, { file: name, type, size });
 				if (shownAs(type) === "image") await storePreview(id, join(folder, name)).catch(() => {});
 				return { size };
 			} finally {

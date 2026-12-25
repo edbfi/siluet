@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { Driver } from "../core/driver";
-import { type ModelKey, modelKey } from "../core/model";
+import { modelKey } from "../core/model";
 import { openCatalog, type Refreshed } from "./catalog/catalog";
 import { fileLimit } from "./catalog/check";
 import { createDiagnostics } from "./diagnostics";
@@ -79,8 +79,6 @@ export async function openStudio({
 			bundled,
 			fetch: createProviderFetch({ network, signal, maxBytes: fileLimit }),
 		});
-		const findModel = (key: ModelKey) =>
-			catalog.models.find((spec) => modelKey(spec) === modelKey(key));
 
 		const gallery = await createGallery({ storage, disk: space, diagnostics, network, now });
 		const requests = await createRequests(storage);
@@ -94,7 +92,14 @@ export async function openStudio({
 		const uploads = createUploads({ storage, attachments, diagnostics, network, now, signal });
 		const parts = { storage, drivers, keys: providerKeys, requests, uploads, now };
 		const worker = createWorker({ ...parts, attachments, gallery, diagnostics, network, signal });
-		const jobs = createJobs({ ...parts, catalog: findModel, worker });
+		const jobs = createJobs({
+			...parts,
+			catalog: {
+				find: (key) => catalog.models.find((spec) => modelKey(spec) === modelKey(key)),
+				builtAt: () => catalog.builtAt,
+			},
+			worker,
+		});
 
 		let claimTimer: ReturnType<typeof setTimeout> | undefined;
 		/** Until the studio has an owner, print where to set it up and a fresh token. */

@@ -74,6 +74,7 @@ export const createFirstStudio = (directory: string, media: string) =>
 				output: "image",
 				options: [{ label: "Count", value: 2 }],
 				estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+				catalogBuiltAt: builtAt,
 				referenceField: null,
 				continues: null,
 				claimedBy: null,

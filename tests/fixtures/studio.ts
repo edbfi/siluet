@@ -64,6 +64,7 @@ const spec = (operation: string, more: Partial<ModelSpec> = {}): ModelSpec => ({
 	examples: [],
 	price: {
 		currency: "credits",
+		rule: { kind: "number", value: 4 },
 		basis: "exact",
 		text: "4 credits",
 		readAt: "2026-01-01T00:00:00.000Z",
