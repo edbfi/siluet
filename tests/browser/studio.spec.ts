@@ -233,6 +233,35 @@ test("a draft and its upload outlive a new authenticator, and only closing the t
 	expect(dialogs).toHaveLength(1);
 });
 
+test("an open studio drops a price that was wrong twice, and keeps the draft with unfinished JSON", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await expect(page.getByText("4 credits", { exact: true })).toBeVisible();
+	for (const task of ["task-1", "task-2"]) outside.finish(task, ["a file"], 9);
+	await send(page).click();
+	await send(page).click();
+	await page.getByRole("button", { name: "Request details" }).click();
+	const json = page.getByLabel("Request as JSON");
+	await json.fill('{"prompt": "A harbor at');
+	await expect(page.getByText("Price unknown", { exact: true })).toBeVisible();
+	await expect(page.getByText("The last charges did not match this price")).toBeVisible();
+	await expect(json).toBeFocused();
+	await expect(json).toHaveValue('{"prompt": "A harbor at');
+
+	await visit(page, "Jobs");
+	await visit(page, "Image Studio");
+	await expect(page.getByText("The edited JSON has an error.")).toBeVisible();
+	await expect(prompt(page)).toHaveValue("A harbor");
+	await page.getByRole("button", { name: "Request details" }).click();
+	await expect(json).toHaveValue('{"prompt": "A harbor at');
+});
+
 test("without a key the studio links to Settings and sends nothing", async ({
 	page,
 	studio,

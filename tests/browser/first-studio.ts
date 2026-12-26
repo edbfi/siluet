@@ -14,6 +14,16 @@ const own = (spec: ModelSpec): ModelSpec => ({
 	provider: "fixture",
 	source: { ...spec.source, readAt },
 });
+const priced = own({
+	...sketch,
+	price: {
+		currency: "credits",
+		rule: { kind: "number", value: 4 },
+		basis: "exact",
+		text: "4 credits",
+		readAt,
+	},
+});
 const extend = own({
 	...reel,
 	operation: "extend",
@@ -53,7 +63,7 @@ export const createFirstStudio = (directory: string, media: string) =>
 	withStorage(directory, async (storage) => {
 		const models = JSON.stringify({
 			provider: "fixture",
-			models: [own(sketch), own(reel), extend],
+			models: [priced, own(reel), extend],
 		});
 		const builtAt = new Date(Date.now() - 2 * day).toISOString();
 		await writeFiles(
