@@ -42,7 +42,7 @@
 			"formula": "mode == 'std' ? (present(image_with_roles) ? unknown : audio ? unknown : table) : table"
 		},
 		{
-			"models": { "seedance-2.5-ext": "4274286f98f8c45b" },
+			"models": { "seedance-2.5-ext": "85586022187c8376" },
 			"note": "The option seconds sets the length with and without reference videos.",
 			"terms": { "has_video_input": "present(video_with_roles.url)" }
 		},
