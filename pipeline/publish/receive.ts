@@ -5,7 +5,6 @@ import type { ModelKey } from "../../src/lib/core/model";
 import { parseJson, readFiles, readIndex } from "../../src/lib/server/catalog/check";
 import type { loadProviders } from "../build";
 import type { Note } from "../source";
-import type { Files } from "./branch";
 
 const sizeLimit = 10_000_000;
 const clockSlackMs = 5 * 60_000;
@@ -23,7 +22,7 @@ export type Findings = { provider: string; kept: ModelKey[]; notes: Note[] };
  * is read once, so what was checked is what the caller gets.
  */
 export async function receive(folder: string, providers: Provider[]) {
-	const files: Files = new Map();
+	const files = new Map<string, Buffer>();
 	for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
 		if (entry.isDirectory()) continue;
 		const file = join(entry.parentPath, entry.name);
@@ -53,8 +52,9 @@ export async function receive(folder: string, providers: Provider[]) {
 	requireSame(Object.keys(index.files), expected);
 	requireSame([...files.keys()], [...expected, "index.json"]);
 	const { models } = await readFiles(index, read, () => true);
+	// As bytes, since decoding would drop a byte order mark.
 	for (const { provider, license } of providers)
-		if (license && new TextDecoder().decode(files.get(`${provider}/LICENSE`)) !== license)
+		if (license && !files.get(`${provider}/LICENSE`)?.equals(Buffer.from(license)))
 			throw new Error(`${provider}/LICENSE is not the license in this checkout.`);
 
 	const rows = (path: string, fits: (row: unknown) => boolean) => {

@@ -3,12 +3,20 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelSpec } from "../../src/lib/core/model";
-import { readFrom } from "../../src/lib/server/catalog/catalog";
-import { sampleModel, withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
+import { drivers } from "../../src/lib/providers";
+import { openCatalog, readFrom } from "../../src/lib/server/catalog/catalog";
+import {
+	sampleCatalog,
+	sampleModel,
+	withIndex,
+	writeFiles,
+} from "../../src/lib/server/catalog/catalog.fixture";
+import { loadProviders } from "../build";
 import { type Built, readPrevious, writeCatalog } from "../write";
 import { type Git, openGit, readBranch } from "./branch";
 import { copy } from "./copy";
 import { publish } from "./push";
+import { trusted } from "./receive";
 
 const providers = [{ provider: "poyo", license: "Terms" }];
 const [day1, day2] = ["2025-01-01T00:00:00.000Z", "2025-01-02T00:00:00.000Z"] as const;
@@ -88,6 +96,59 @@ test("publishes a first catalog, then only real changes", async () => {
 		Object.fromEntries([...(next?.files ?? [])].map(([path, content]) => [path, String(content)])),
 	);
 	expect((await readPrevious(folder, "poyo")).models.map(({ id }) => id)).toEqual(["one", "two"]);
+});
+
+test("publishes the bundled catalog with the real licenses, and the app reads it", async () => {
+	const loaded = await loadProviders();
+	const real = trusted(loaded);
+	expect(real.some(({ license }) => license)).toBe(true);
+	const write = async (name: string, date: string, change?: (models: ModelSpec[]) => void) => {
+		const all = await Promise.all(
+			loaded.map(async ({ source: { provider }, license }): Promise<Built> => {
+				const file = join(import.meta.dir, "../../catalog", provider, "models.json");
+				const { models } = JSON.parse(await readFile(file, "utf8"));
+				change?.(models);
+				return { ...built(models, date), provider, license };
+			}),
+		);
+		await writeCatalog(join(root, name), all, date);
+		return { folder: join(root, name), models: all.flatMap(({ models }) => models) };
+	};
+	const send = (folder: string, base = "") => publish({ folder, providers: real, base, to });
+
+	expect(await send((await write("first", day1)).folder)).toBe("published");
+	const base = (await readBranch(git, to))?.commit;
+	expect(await send((await write("again", day2)).folder, base)).toBe("unchanged");
+	const next = await write("price", day2, ([model]) => {
+		if (model?.price) model.price.text = "Another price";
+	});
+	expect(await send(next.folder, base)).toBe("published");
+
+	const published = await readBranch(git, to);
+	const server = Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		fetch({ url }) {
+			const { pathname } = new URL(url);
+			if (pathname.endsWith("/commits/catalog")) return new Response(published?.commit);
+			const content = published?.files.get(pathname.split(`/${published.commit}/`)[1] ?? "");
+			return new Response(content && Buffer.from(content), { status: content ? 200 : 404 });
+		},
+	});
+	try {
+		const bundled = join(root, "bundled");
+		await writeFiles(bundled, sampleCatalog([sampleModel("one")], day1));
+		const catalog = await openCatalog({
+			drivers,
+			folder: join(root, "saved"),
+			bundled,
+			fetch: (url, init) => fetch(new URL(new URL(url).pathname, server.url), init),
+		});
+		expect(await catalog.refresh()).toEqual({ result: "updated" });
+		expect(catalog.models).toEqual(next.models);
+	} finally {
+		await server.stop(true);
+	}
 });
 
 test("of two runs at once, one publishes and the other gives way", async () => {
