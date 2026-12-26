@@ -4,87 +4,63 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { expect } from "@playwright/test";
 
+/** Start the built app as `bun run start` does, and stop it cleanly afterwards. */
 export async function startStudio(
 	directory: string,
-	port = "0",
-	collide = false,
-	env: Record<string, string> = {},
-	buildRoot = process.cwd(),
-	cwd = process.cwd(),
+	{
+		build = process.cwd(),
+		port = "0",
+		env = {},
+	}: { build?: string; port?: string; env?: Record<string, string> } = {},
 ) {
-	const processHandle = fork(
-		collide ? resolve("tests/browser/occupied-port.ts") : resolve(buildRoot, "scripts/start.ts"),
-		[],
-		{
-			execPath: process.execPath,
-			execArgv: ["--preload", resolve("tests/browser/launcher-control.ts")],
-			cwd,
-			env: { ...process.env, ...env, SILUET_DATA_DIR: directory, SILUET_SERVER_PORT: port },
-			stdio: ["ignore", "pipe", "pipe", "ipc"],
+	const launcher = fork(resolve(build, "scripts/start.ts"), [], {
+		execPath: process.execPath,
+		execArgv: ["--preload", resolve("tests/browser/launcher-control.ts")],
+		env: {
+			...process.env,
+			...env,
+			// The launcher starts the server as a process of its own, which only this reaches.
+			BUN_OPTIONS: `--preload=${resolve("tests/browser/outside-preload.ts")}`,
+			SILUET_DATA_DIR: directory,
+			SILUET_SERVER_PORT: port,
 		},
-	);
-	if (!processHandle.stdout || !processHandle.stderr) throw new Error("Missing studio output.");
-	let diagnostics = "";
-	processHandle.stderr.on("data", (chunk) => {
-		diagnostics += chunk.toString();
+		stdio: ["ignore", "pipe", "pipe", "ipc"],
 	});
-	const closed = once(processHandle, "close");
-	const lines = createInterface({ input: processHandle.stdout });
-	const listening = Promise.withResolvers<URL>();
+	const { stdout, stderr } = launcher;
+	if (!stdout || !stderr) throw new Error("The launcher has no output.");
+	let output = "";
 	let token = "";
-	let announcements = 0;
-	let setupUrl = "";
-	lines.on("line", (line) => {
-		diagnostics += `${line}\n`;
-		const address = /^Listening on http:\/\/(127\.0\.0\.1|\[?::1\]?):(\d+)\/?$/.exec(line);
-		if (address)
-			listening.resolve(
-				new URL(`http://${address[1] === "127.0.0.1" ? address[1] : "[::1]"}:${address[2]}`),
-			);
-		if (line.startsWith("Claim token: ")) {
-			announcements++;
-			token = line.slice("Claim token: ".length);
-		}
-		if (line.startsWith("Setup URL: ")) setupUrl = line.slice("Setup URL: ".length);
+	const listening = Promise.withResolvers<URL>();
+	stderr.on("data", (chunk) => {
+		output += chunk;
 	});
-	const timer = setTimeout(
-		() => listening.reject(new Error("Missing listener announcement")),
-		10000,
-	);
-	const waitForExit = async () => {
-		const [code] = await closed;
-		lines.close();
-		return code;
-	};
-	const stop = async (expectClean = true) => {
-		if (processHandle.connected) {
-			processHandle.send("stop", () => {});
-		}
-		const code = await waitForExit();
-		if (expectClean) expect(code).toBe(0);
-	};
+	const lines = createInterface({ input: stdout });
+	lines.on("line", (line) => {
+		output += `${line}\n`;
+		const address = /^Listening on (http:\/\/\S+?)\/?$/.exec(line)?.[1];
+		if (address) listening.resolve(new URL(address));
+		if (line.startsWith("Claim token: ")) token = line.slice("Claim token: ".length);
+	});
+	const closed = once(launcher, "close").then(([code]) => code as number);
+	void closed.then(() => listening.reject(new Error(`The studio did not start:\n${output}`)));
+	const timer = setTimeout(() => listening.reject(new Error("The studio did not start.")), 15_000);
 	try {
-		const origin = await Promise.race([
-			listening.promise,
-			closed.then(() => {
-				if (announcements) throw new Error("Setup was announced before failed startup.");
-				throw new Error("Studio stopped before it was ready");
-			}),
-		]);
+		const { origin } = await listening.promise;
 		return {
-			launcherPid: processHandle.pid,
 			origin,
-			diagnostics: () => diagnostics,
-			announcements: () => announcements,
-			token: () => token,
-			setupUrl: () => setupUrl,
-			stop,
-			waitForExit,
+			async claimToken() {
+				await expect.poll(() => token).not.toBe("");
+				return token;
+			},
+			async stop() {
+				if (launcher.connected) launcher.send("stop", () => {});
+				expect(await closed).toBe(0);
+				// Nothing private or unexpected ends up in the terminal.
+				expect(output).not.toContain("failed with");
+			},
 		};
-	} catch (error) {
-		await stop(false);
-		throw error;
 	} finally {
 		clearTimeout(timer);
 	}
 }
+export type BuiltStudio = Awaited<ReturnType<typeof startStudio>>;

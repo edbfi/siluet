@@ -1,41 +1,51 @@
 # Siluet
 
-Read the [capability map](docs/SPEC.md), relevant module spec and [decisions](docs/decisions.md). Write original code, fixtures and designs. Never consult the old Poyo Studio checkout or history. Preserve license notices.
+A local studio for image and video models. [README.md](README.md) covers running and checking it, [docs/architecture.md](docs/architecture.md) how a job and a model travel through it, and [docs/decisions.md](docs/decisions.md) why it is built this way.
 
-Use Bun/Bunx. [D1](docs/decisions.md#no-native-tools) bars native helpers and redundant packages.
+## Unreleased
 
-Use the relevant skills from `addyosmani/agent-skills` pinned in [skills-lock.json](skills-lock.json). In new clones and worktrees, [restore them](README.md#project-skills) with `just skills-install`.
+Siluet has never been released and nobody uses it. Until the first release, write no migration, compatibility code, fallback for earlier data, redirect or version chain. There is one database schema, edited in place. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
 
-## Workflow
+## Rules
 
-- Keep routine plans in scratch. `tasks/` tracks releases and operations.
-- Start from the spec. Review every spec change and consequential decision with `council`. Verify findings. Council confirmation approves a spec for implementation. Resolve disagreements with its recommendation. Record durable decisions and reasons in `docs/decisions.md`. Bring audience, access, spending or scope changes to the owner with a recommendation.
-- Deliver one outcome at a time, starting with a reproduction or failing test. Test each new operation, option or input class at its [test tier](docs/decisions.md#testing-by-contract-family). Keep tests beside the code and browser journeys in `tests/browser/`.
-- For mockups, use [Impeccable](README.md#project-skills) and `frontend-design` with the same brief and fixtures. The owner chooses the direction unless delegated. Use Panda tokens, recipes and utilities. Verify styles and Ark UI states on built pages.
+- **The provider is the authority on its models.** Show what it publishes, send what the user chose and show its answer. Models are data, so no model name or ID appears in application code.
+- **Be strict about money and secrets, and lenient about everything else.** Never repeat a request that may cost money when its outcome is unknown.
+- **Calls that cost credits need the owner's approval.** Tests never contact a provider or the internet.
+- Prefer few, plain, readable files. Add no abstraction without two real users, and no speculative options.
+- Text the user sees is plain, short and specific. Comments explain what the code cannot show.
 
-## Architecture
+## Layout
 
-Group by domain. Split files when responsibilities change independently. Keep private helpers with their caller. Paths below are relative to `src/lib/`.
+Paths are under `src/lib/`.
 
-- Keep routes and runners thin. Coordinate work in `server/services/<domain>/`.
-- Isolate adapters in `server/providers/<provider>/`. Validate responses there. Adapters never import other providers. Keep secrets, environment access and provider calls server-only.
-- Separate pure rules from I/O. Enforce atomic checks in `server/db/` transactions. Storage never calls providers.
-- Put browser-safe logic in `shared/<domain>/` and components with their feature.
+| Folder | Holds |
+| --- | --- |
+| `core/` | Shared types and pure rules. Everything may import it, and it does no input or output. |
+| `server/` | `studio.ts` opens everything from one data directory. `sources.ts` names the providers it uses. |
+| `server/jobs/` | From Send to a saved file. `worker.ts` does every step, and `table.ts` holds the one way to change a job. |
+| `server/storage/` | The data directory, its marker, lock and key, and the one schema |
+| `server/owner/` | Claiming, sign-in, the authenticator, sessions and recovery |
+| `server/net/` | The only ways out to the network: pinned to public addresses, with limits |
+| `server/media/`, `media/` | Private files: serving them, and showing them in a page |
+| `session/` | The browser's half of the session |
+| `composer/` | The form that a model's schema describes, one file for each kind of control |
+| `jobs/` | The contract between pages and server, what a tab keeps between pages, and how jobs are shown |
+| `activity/`, `components/`, `styles/` | What pages are built from |
 
-## Providers
+- Only a driver knows a provider's addresses, field names and errors. Drivers never import each other, and they reach the network only through the `fetch` they are given.
+- Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
+- Requests may take part in a limit, so take a start with `takeStart` in the transaction that records the request.
+- A submission leaves at most once. Its job is `submitting` in the database first, and a lost reply makes it `uncertain`, never sent again.
+- Request text never enters the database. It lives in `requests.ts`, and provider text passes `withoutRequest` before it is stored.
+- Seal secrets with `storage.secrets`. Pass provider text through `redact` before storing it.
+- Drafts, uploads and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID.
 
-Follow [Adding a provider](README.md#adding-a-provider). Share only behavior demonstrated by multiple providers. Use exhaustive typed maps or switches for shared provider dispatch. Make unsupported cases explicit.
+## Working here
 
-For catalog changes, check the relevant model section and shared rules. Use `bun run catalog:coverage --write` for the [inventory](docs/catalog-engine-inventory.md). Review the generated diff and explain changes in the PR. Keep [current status](docs/decisions.md#recording-catalog-status) out of Save limits and test histories. Reuse shared fixtures for identical setup. Write expected wire fields and ordering independently of the production request builder.
-
-Record official sources, model evidence and unknowns beside adapters or tests. Define credential handling, media access, retention and diagnostic redaction in the module spec before implementation. Use fixtures in CI.
-
-Route local files through [upload activity](docs/SPEC-upload-activity.md). Show progress on both legs and record each attempt as a redacted [`upload.*` event](docs/SPEC-diagnostics.md). After an uncertain send, only uploads may retry automatically.
-
-Billable calls require owner approval. [D2](docs/decisions.md#docs-first) covers eligible v0.1.0 checks up to 2,000 credits total per provider. Share a grouped plan and estimate first. Before each call, verify remaining budget including provisional charges and notify the owner. Record dates and credits beside adapter tests.
-
-## Delivery
-
-Review the diff for regressions and remove obsolete code. Update callers, tests and docs. Keep docs brief. Link unchanged rules and date pre-implementation descriptions. Cite local paths and symbols instead of line numbers for live code. Leave generated files to their tools.
-
-The manual prek run includes lint, unit tests and type checking. Commits run only fast hooks. Run the [local checks](README.md#development) once on the finished change set before pushing, and use focused tests while iterating. Use signed-off Conventional Commits (`git commit -s`). Use Conventional PR titles. Follow the global PR workflow.
+- Use Bun and Bunx, never Node, npm or npx, and no native helper programs.
+- Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs a whole studio with a scripted provider and clock.
+- While working, run focused tests. Run the manual prek hooks, the build and the journeys once before you push.
+- Use signed-off Conventional Commits (`git commit -s`) and Conventional PR titles. Changes reach `main` through pull requests.
+- Take workflow changes from the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/templates).
+- For interface work, use the pinned skills `impeccable` and `frontend-design`, and the Panda tokens and recipes in `panda.config.ts`.
+- Keep plans and notes out of the repository. Leave generated files to their tools, and preserve license notices.

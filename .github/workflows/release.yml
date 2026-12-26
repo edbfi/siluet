@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Run on the commit to tag. It adds the platforms and browsers that pull requests do not cover.
 name: Release
 on:
   workflow_dispatch:
@@ -6,11 +7,16 @@ permissions: { contents: read }
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] -- Same-commit workflow call. Pinned actionlint rejects $/ here.
-  linux:
-    uses: ./.github/workflows/qualification.yml # zizmor: ignore[self-repository] -- Same-commit workflow call. Pinned actionlint rejects $/ here.
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 120
+  platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, browsers: "chromium firefox" }
+          - { runner: ubuntu-24.04-arm, browsers: chromium }
+          - { runner: macos-15, browsers: "chromium firefox webkit" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -19,13 +25,34 @@ jobs:
       - name: Enforce Bun-only commands
         run: bash scripts/ci/bun-only.sh
       - run: bun ci
-      - run: bunx --bun --no-install playwright install webkit
-      - run: bun run --bun qualify
-        env: { EXPECT_RUNNER: darwin/arm64 }
+      - run: bun run --bun test
+      - run: bun run --bun build
+      - name: Install browsers
+        env: { BROWSERS: "${{ matrix.browsers }}" }
+        run: |
+          for browser in $BROWSERS; do
+            if [ "$RUNNER_OS" = Linux ]; then bash scripts/ci/install-linux-browser.sh "$browser"
+            else bunx --bun --no-install playwright install "$browser"; fi
+          done
+      - name: Run the browser journeys
+        env: { BROWSERS: "${{ matrix.browsers }}" }
+        run: |
+          projects=()
+          for browser in $BROWSERS; do projects+=("--project=$browser"); done
+          bun run --bun test:browser "${projects[@]}" --forbid-only
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qualification-macos-${{ github.run_attempt }}
+          name: browser-${{ matrix.runner }}-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version-file: package.json }
+      - run: bun audit --audit-level=high

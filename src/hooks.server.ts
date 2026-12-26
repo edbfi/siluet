@@ -1,100 +1,80 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
-import { admit as admitOwner } from "#lib/server/http/admission.ts";
-import { cacheControl } from "#lib/server/http/cache-control.ts";
-import { foreignRead } from "#lib/server/http/foreign-read.ts";
-import { movedSettings } from "#lib/server/http/legacy-settings.ts";
+import { admit, fromOwnOrigin, isTooLarge } from "#lib/server/http/admission.ts";
+import { studioOrigin } from "#lib/server/http/origin.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
+import { closeRequestlessOnStop } from "#lib/server/http/stop-connections.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
-import { requestFailed } from "#lib/server/services/diagnostics/app-events.ts";
-import { localMp4Qualified } from "#lib/server/services/file-edit/mp4-qualification.ts";
-import { ordinaryRequest } from "#lib/server/services/owner/request-limit.ts";
-import type { StudioRuntime } from "#lib/server/services/owner/runtime.ts";
-import { startupHeader } from "#lib/shared/owner/startup.ts";
+import type { Studio } from "#lib/server/studio.ts";
 import { building, dev } from "$app/env";
 
-let studio: StudioRuntime;
+let studio: Studio;
+const lifecycle: NodeJS.EventEmitter = process;
+let watchServer: ReturnType<typeof closeRequestlessOnStop> = () => {};
+
+// `vite dev` runs `init` again in the same process after a change. The directory has one user at a
+// time, so the studio opened before must close first.
+const slot = Symbol.for("siluet.dev-studio");
+const host = globalThis as typeof globalThis & { [slot]?: Promise<Studio | null> };
+
 export const init: ServerInit = async () => {
 	if (building) return;
-	// Refuse before the runtime loads its native bindings.
+	// Checked before the native database and image libraries load.
 	requireSupportedPlatform();
-	// Storage, Gallery and scratch files are the owner's alone, also under `vite dev`.
 	process.umask(0o077);
-	const { initializeOwner } = await import("#lib/server/services/owner/runtime.ts");
-	studio = await initializeOwner(dev);
+	const origin = studioOrigin(process.env, dev);
+	if (!dev && !lifecycle.listenerCount("siluet:ready"))
+		throw new Error("Start Siluet with bun run start.");
+	const [{ openStudio }, { drivers }, { dataDirectory }] = await Promise.all([
+		import("#lib/server/studio.ts"),
+		import("#lib/server/sources.ts"),
+		import("#lib/server/storage/data-directory.ts"),
+	]);
+	const open = () => openStudio({ directory: dataDirectory(dev), origin, drivers });
+	if (dev) {
+		const previous = host[slot];
+		const opening = Promise.resolve(previous)
+			.then((earlier) => earlier?.close())
+			.then(open);
+		host[slot] = opening.catch(() => null);
+		studio = await opening;
+		await studio.announceSetup();
+		return;
+	}
+	studio = await open();
+	watchServer = closeRequestlessOnStop(lifecycle);
+	lifecycle.once("siluet:stopping", studio.stop);
+	// The launcher announces setup once the server listens, and closes the studio after its last reply.
+	lifecycle.emit("siluet:ready", studio.announceSetup, studio.close);
 };
+
 const failure = "The studio could not complete the request.";
-/** The console line, and an `app.request.failed` event that never holds the error's message. */
-function reportFailure(hook: "handleError" | "handle", event: RequestEvent, error: unknown) {
-	const route = event.route.id;
-	console.error("Studio request failed on route", route ?? "(unmatched)");
-	// SvelteKit can call handleError before handle runs, as when a route module fails to load.
-	event.locals.requestId ??= crypto.randomUUID();
-	studio?.diagnostics.record(
-		requestFailed({
-			hook,
-			route,
-			method: event.request.method,
-			request: event.locals.requestId,
-			error,
-		}),
-	);
+/** Note which route failed and how, but never the error's own text, which may hold private values. */
+function reportFailure({ request, route }: RequestEvent, error: unknown) {
+	const name = error instanceof Error ? error.constructor.name : typeof error;
+	const message = `${request.method} ${route.id ?? "(no route)"} failed with ${name}.`;
+	console.error(message);
+	studio?.diagnostics.record({ level: "error", type: "app.request", message });
 }
 export const handleError: HandleServerError = ({ event, kind, error }) => {
 	if (kind !== "unknown") return;
-	reportFailure("handleError", event, error);
+	reportFailure(event, error);
 	return { message: failure };
 };
-// Every response from this hook, including a failure SvelteKit would otherwise render
-// without hooks, carries the framing, sniffing and referrer headers.
-export const handle: Handle = async (input) => {
-	input.event.locals.requestId = crypto.randomUUID();
+
+export const handle: Handle = async ({ event, resolve }) => {
+	watchServer(event.platform?.server);
+	let response: Response;
 	try {
-		const response = await admit(input);
-		// Private requests carry the listener that admitted the bearer.
-		if (input.event.locals.session) response.headers.set(startupHeader, studio.startupId);
-		return withSecurityHeaders(response);
+		if (!fromOwnOrigin(event, studio.origin))
+			response = new Response(`Open the studio at ${studio.origin.origin}/.`, { status: 403 });
+		else if (isTooLarge(event))
+			response = Response.json({ message: "This is too large." }, { status: 413 });
+		else response = await admit(event, resolve, studio);
 	} catch (error) {
-		reportFailure("handle", input.event, error);
-		return withSecurityHeaders(
-			new Response(failure, { status: 500, headers: { "cache-control": "no-store" } }),
-		);
+		reportFailure(event, error);
+		response = new Response(failure, { status: 500 });
 	}
-};
-const admit: Handle = async ({ event, resolve }) => {
-	const { request, route } = event;
-	studio.watchServer(event.platform?.server);
-	const headers: Record<string, string> = {
-		"cache-control": cacheControl(route.id, event.url.searchParams.has("from")),
-	};
-	const deny = (status: number) =>
-		new Response(`Open the studio at ${studio.origin.origin}/.`, { status, headers });
-	const read = request.method === "GET" || request.method === "HEAD";
-	if (
-		request.headers.get("host") !== studio.origin.host ||
-		(!read && request.headers.get("origin") !== studio.origin.origin)
-	)
-		return deny(403);
-	// Old Settings addresses move before admission; the redirects hold no private data.
-	const moved = movedSettings({
-		method: request.method,
-		url: event.url,
-		isDataRequest: event.isDataRequest,
-	});
-	if (moved) return moved;
-	const guarded = { route: route.id, isDataRequest: event.isDataRequest, headers: request.headers };
-	if (foreignRead(guarded, studio.origin.origin)) return deny(403);
-	// Upload handlers bound staging writes themselves. Pair poster uploads apply
-	// the ordinary 512 KiB limit after checking access and the target role.
-	const boundedByHandler =
-		request.method === "POST" &&
-		(route.id === "/gallery/[jobId]/poster/[position]/[revision]" ||
-			route.id === "/image/files/[draft]" ||
-			(localMp4Qualified && route.id === "/video/files/[draft]/video") ||
-			route.id === "/video/files/[draft]/audio");
-	const bounded = boundedByHandler ? request : await ordinaryRequest(request);
-	if (!bounded) return new Response(null, { status: 413, headers });
-	const boundedEvent = bounded === request ? event : { ...event, request: bounded };
-	event.setHeaders(headers);
-	return admitOwner(boundedEvent, resolve, studio, headers);
+	if (!response.headers.has("cache-control")) response.headers.set("cache-control", "no-store");
+	return withSecurityHeaders(response);
 };

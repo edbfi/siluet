@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { sessionClient } from "#lib/shared/owner/session-client.ts";
+import { sessionClient } from "#lib/session/session-client.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton, studioPanel } from "#styled-system/recipes";
 

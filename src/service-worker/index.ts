@@ -1,84 +1,57 @@
 const worker = self as unknown as ServiceWorkerGlobalScope;
-type WindowReply = { blob: Blob; start: number; last: number; size: number };
+const answerMs = 15_000;
 
-worker.addEventListener("activate", (event) => {
-	event.waitUntil(worker.clients.claim());
-});
-
-// Firefox may leave a newly opened page without a controller even when the worker
-// is active. The page can ask to be claimed without reloading or passing any identity.
+// Not awaited: a page can wait for the worker to be active while the claim waits for that page.
+worker.addEventListener("activate", () => void worker.clients.claim());
 worker.addEventListener("message", (event) => {
 	if (event.data === "claim") event.waitUntil(worker.clients.claim());
 });
 
+/**
+ * Images and players cannot send the tab's bearer themselves, so this adds it. The bearer comes from
+ * the page that asked and is kept nowhere.
+ */
 worker.addEventListener("fetch", (event) => {
 	const { request, clientId } = event;
-	if (request.destination !== "video" || request.method !== "GET") return;
 	const url = new URL(request.url);
 	if (
-		url.origin !== worker.location.origin ||
-		url.search ||
-		!/^\/gallery\/[\w-]+\/playback(?:\/1\/[a-f0-9]{32})?$/.test(url.pathname)
+		request.method === "GET" &&
+		clientId &&
+		url.origin === worker.location.origin &&
+		url.pathname.startsWith("/media/")
 	)
-		return;
-	event.respondWith(play(clientId, url.pathname, request));
+		event.respondWith(load(request, clientId));
 });
 
-// A fresh channel per window, never a broadcast or a lookup by URL. An abandoned player
-// cannot borrow another tab's session, even if both tabs have the same Gallery item open.
-async function play(clientId: string, path: string, request: Request) {
-	const client = clientId && (await worker.clients.get(clientId));
+async function load(request: Request, clientId: string) {
+	const client = await worker.clients.get(clientId);
 	if (!client) return Response.error();
-	const stopped = new AbortController();
-	const signal = AbortSignal.any([request.signal, stopped.signal]);
-	async function read(client: Client, range: string) {
-		signal.throwIfAborted();
-		const { port1, port2 } = new MessageChannel();
-		const { promise, resolve, reject } = Promise.withResolvers<WindowReply>();
-		const cancel = () => {
-			port1.postMessage(null);
-			reject();
-		};
-		const timer = setTimeout(cancel, 15000);
-		try {
-			signal.addEventListener("abort", cancel);
-			port1.onmessage = ({ data }) => (data ? resolve(data) : reject());
-			port1.onmessageerror = cancel;
-			client.postMessage({ path, range }, [port2]);
-			return await promise;
-		} finally {
-			clearTimeout(timer);
-			signal.removeEventListener("abort", cancel);
-			port1.close();
-		}
-	}
-	// Some players start with a GET without Range. Keep that a 200, but fetch it in
-	// exactly the same small authenticated windows as a seek or an open-ended range.
 	const range = request.headers.get("range");
-	let next: WindowReply | null = await read(client, range ?? "bytes=0-");
-	const { start, last, size } = next;
-	let offset = start;
-	const body = new ReadableStream({
-		async pull(controller) {
-			const current = next ?? (await read(client, `bytes=${offset}-${last}`));
-			next = null;
-			const bytes = new Uint8Array(await current.blob.arrayBuffer());
-			signal.throwIfAborted();
-			controller.enqueue(bytes);
-			offset += bytes.byteLength;
-			if (offset > last) controller.close();
-		},
-		cancel() {
-			stopped.abort();
-		},
-	});
-	const headers = new Headers({
-		"Content-Type": "video/mp4",
-		"Content-Length": String(last - start + 1),
-		"Accept-Ranges": "bytes",
-		"Cache-Control": "no-store",
-		"Cross-Origin-Resource-Policy": "same-origin",
-	});
-	if (range) headers.set("Content-Range", `bytes ${start}-${last}/${size}`);
-	return new Response(body, { status: range ? 206 : 200, headers });
+	const send = (bearer: string) =>
+		fetch(request.url, {
+			headers: { authorization: `Bearer ${bearer}`, ...(range && { range }) },
+			signal: request.signal,
+			cache: "no-store",
+			credentials: "omit",
+			redirect: "error",
+		});
+	const bearer = await askFor(client, null);
+	if (!bearer) return Response.error();
+	const response = await send(bearer);
+	if (response.status !== 401) return response;
+	const renewed = await askFor(client, bearer);
+	return renewed ? send(renewed) : response;
+}
+
+/** The page's bearer. `rejected` is one the studio refused, which the page then replaces. */
+function askFor(client: Client, rejected: string | null) {
+	const { port1, port2 } = new MessageChannel();
+	return new Promise<string | null>((resolve) => {
+		const timer = setTimeout(() => resolve(null), answerMs);
+		port1.onmessage = ({ data }) => {
+			clearTimeout(timer);
+			resolve(typeof data === "string" ? data : null);
+		};
+		client.postMessage({ rejected }, [port2]);
+	}).finally(() => port1.close());
 }

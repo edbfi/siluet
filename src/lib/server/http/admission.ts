@@ -1,190 +1,114 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
-import { AccessError } from "../services/owner/access-error";
-import { accessBody, accessPage } from "../services/owner/access-response";
-import type { StudioRuntime } from "../services/owner/runtime";
-import { legacyCookieDeletions } from "./legacy-cookies";
+import type { Studio } from "../studio";
 
-/** Every route with a `+page.svelte`. A test keeps this equal to the route tree. */
+/** Every route with a `+page.svelte`. Anything not listed needs a bearer. */
 export const pageRoutes: ReadonlySet<string> = new Set([
 	"/",
 	"/gallery",
-	"/gallery/[jobId]",
-	"/gallery/[jobId]/remove",
 	"/image",
 	"/jobs",
-	"/jobs/[jobId]",
-	"/jobs/batch/[batchId]",
+	"/jobs/[id]",
 	"/settings/appearance",
 	"/settings/diagnostics",
 	"/settings/privacy",
 	"/settings/providers",
-	"/settings/providers/[provider]",
-	"/settings/providers/[provider]/models",
 	"/settings/security",
 	"/setup",
 	"/sign-in",
 	"/video",
 ]);
-/** Every route with a `+server.ts`. A test keeps this equal to the route tree. */
-export const endpointRoutes: ReadonlySet<string> = new Set([
-	"/activity",
-	"/gallery/[jobId]/export",
-	"/gallery/[jobId]/export/[position]",
-	"/gallery/[jobId]/export/[position]/[revision]",
-	"/gallery/[jobId]/media",
-	"/gallery/[jobId]/media/[position]",
-	"/gallery/[jobId]/media/[position]/[revision]",
-	"/gallery/[jobId]/poster",
-	"/gallery/[jobId]/poster/[position]/[revision]",
-	"/gallery/[jobId]/thumbnail",
-	"/gallery/[jobId]/thumbnail/[position]/[revision]",
-	"/healthz",
-	"/image/file-queue",
-	"/image/file-review",
-	"/image/files/[draft]",
-	"/image/files/[draft]/[handle]",
-	"/image/queue",
-	"/image/review",
-	"/jobs/[jobId]/original/[position]/[revision]",
-	"/jobs/[jobId]/prompt",
-	"/jobs/batch/prompt",
-	"/jobs/prompts/state",
-	"/jobs/result-link",
-	"/jobs/result-link/watch",
+/** These check a browser key's signature, or a download code, themselves. */
+export const selfCheckedRoutes: ReadonlySet<string> = new Set([
+	"/download",
 	"/owner/challenge",
 	"/owner/claim",
-	"/owner/composer",
 	"/owner/factor",
 	"/owner/resume",
-	"/owner/session",
 	"/owner/sign-in",
 	"/owner/sign-out",
-	"/providers/inventory",
-	"/settings/privacy/state",
-	"/video/file-queue",
-	"/video/file-review",
-	"/video/files/[draft]/audio",
-	"/video/files/[draft]/video",
-	"/video/queue",
-	"/video/review",
 ]);
-/** Browser-key endpoints. They verify their own signature, then check access. */
-export const signedRoutes: ReadonlySet<string> = new Set([
-	"/owner/challenge",
-	"/owner/claim",
-	"/owner/sign-in",
-	"/owner/factor",
-	"/owner/resume",
-	"/owner/sign-out",
-]);
+/** Polled by open tabs, so they do not keep an idle session alive. */
+const idleRoutes: ReadonlySet<string> = new Set(["/activity", "/owner/session"]);
 
-/**
- * Routes that read their session without marking activity: polling them never keeps an idle
- * session alive.
- */
-export const peekRoutes: ReadonlySet<string> = new Set(["/owner/session", "/activity"]);
+type Admission = "document" | "health" | "self-checked" | "public-data" | "private";
 
-export type Admission = "document" | "health" | "signed" | "public-data" | "private";
-/**
- * Which row of the admission matrix a request falls in. Documents are public shells with no
- * private data; everything else needs a bearer unless it is listed here.
- */
-export function classify(method: string, route: string | null, isDataRequest: boolean): Admission {
+/** Pages are empty shells without private data. Everything else needs a bearer unless listed here. */
+export function classify(method: string, route: string | null, isData: boolean): Admission {
 	const read = method === "GET" || method === "HEAD";
 	if (route === "/healthz") return "health";
-	if (read && !isDataRequest && (route === null || pageRoutes.has(route))) return "document";
-	if (method === "POST" && route !== null && signedRoutes.has(route)) return "signed";
-	if (read && isDataRequest && (route === "/setup" || route === "/sign-in")) return "public-data";
+	if (read && !isData && (route === null || pageRoutes.has(route))) return "document";
+	if (read && isData && (route === "/setup" || route === "/sign-in")) return "public-data";
+	if (method === "POST" && route !== null && selfCheckedRoutes.has(route)) return "self-checked";
 	return "private";
 }
 
-/** A form action, as SvelteKit's `enhance` posts it. */
-const isAction = (event: RequestEvent) =>
-	event.request.method === "POST" && event.route.id !== null && pageRoutes.has(event.route.id);
-export const bearerOf = (request: Request) => {
-	const header = request.headers.get("authorization");
-	return header?.startsWith("Bearer ") ? header.slice(7) : null;
+/** Whether the request came from this studio's own address, and not from another site or port. */
+export function fromOwnOrigin(event: RequestEvent, origin: URL) {
+	const { request } = event;
+	const { headers, method } = request;
+	if (headers.get("host") !== origin.host) return false;
+	const sent = headers.get("origin");
+	const read = method === "GET" || method === "HEAD";
+	if (sent !== origin.origin && !(read && sent === null)) return false;
+	// Another site may link to a page, but may not load anything else from here.
+	const site = headers.get("sec-fetch-site");
+	return (
+		site === null ||
+		site === "same-origin" ||
+		site === "none" ||
+		classify(method, event.route.id, event.isDataRequest) === "document"
+	);
+}
+
+const defaultBodyBytes = 512 * 1024;
+/** Routes that write a body to disk instead of holding it in memory. They stop at their own limit. */
+const streamedRoutes: ReadonlySet<string> = new Set(["/attachments/[id]"]);
+
+/** Whether a body is larger than its route reads, or does not say how large it is. */
+export function isTooLarge({ request, route }: RequestEvent) {
+	if (!request.body || (route.id !== null && streamedRoutes.has(route.id))) return false;
+	const length = request.headers.get("content-length");
+	return !length || !(Number(length) <= defaultBodyBytes);
+}
+
+type Resolve = (event: RequestEvent, options?: ResolveOptions) => Response | Promise<Response>;
+type Gate = Pick<Studio, "id"> & {
+	access: Pick<Studio["access"], "hasOwner" | "session">;
 };
 
-type Studio = Pick<
-	StudioRuntime,
-	"access" | "checkAccess" | "hasOwner" | "origin" | "installationId"
->;
-type Resolve = (event: RequestEvent, options?: ResolveOptions) => Response | Promise<Response>;
-
-export async function admit(
-	event: RequestEvent,
-	resolve: Resolve,
-	studio: Studio,
-	headers: Record<string, string>,
-) {
+/** Let a request through to its route, with its session, or answer it here. */
+export async function admit(event: RequestEvent, resolve: Resolve, studio: Gate) {
 	const { request, route, locals } = event;
-	const json = (body: unknown, status: number, extra: Record<string, string> = {}) =>
-		new Response(JSON.stringify(body), {
-			status,
-			headers: { ...headers, ...extra, "content-type": "application/json" },
-		});
-	// Page and 404 shells carry the installation ID, which the client checks before its key.
-	const pages: ResolveOptions = {
-		transformPageChunk: ({ html }) => html.replace("%siluet.installation%", studio.installationId),
-	};
-	const kind = classify(request.method, route.id, event.isDataRequest);
-	locals.studio = studio as StudioRuntime;
+	const { access } = studio;
+	const json = (body: unknown, status: number, headers: Record<string, string> = {}) =>
+		Response.json(body, { status, headers });
+	locals.studio = studio as Studio;
 	locals.session = null;
-	locals.owner = null;
-	if (kind === "health" || kind === "signed") return resolve(event);
-	try {
-		await studio.checkAccess();
-	} catch (error) {
-		if (!(error instanceof AccessError)) throw error;
-		if (kind === "document") {
-			// Built from fixed keys, never the raw query. Setup's offer survives the retry.
-			const offer = event.url.searchParams.has("offer");
-			const retry =
-				route.id === "/settings/security" || route.id === "/settings/privacy"
-					? `${route.id}${offer ? "?offer" : ""}`
-					: "/";
-			return new Response(accessPage(error, retry), {
-				status: error.status,
-				headers: { ...headers, "content-type": "text/html; charset=utf-8" },
-			});
-		}
-		const body = accessBody(error);
-		return json(isAction(event) ? { type: "error", error: body } : body, error.status);
-	}
+
+	const kind = classify(request.method, route.id, event.isDataRequest);
+	if (kind === "health" || kind === "self-checked") return resolve(event);
+	if (route.id === "/setup" && kind !== "private" && (await access.hasOwner()))
+		return new Response("Not Found", { status: 404 });
 	if (kind === "document") {
-		if (route.id === "/setup" && (await studio.hasOwner()))
-			return new Response("Not Found", { status: 404, headers });
-		const response = await resolve(event, pages);
+		// The browser looks up its key by the installation's ID.
+		const response = await resolve(event, {
+			transformPageChunk: ({ html }) => html.replace("%siluet.installation%", studio.id),
+		});
 		response.headers.set("cross-origin-opener-policy", "same-origin");
-		for (const cookie of legacyCookieDeletions(
-			request.headers.get("cookie"),
-			studio.installationId,
-			studio.origin,
-		))
-			response.headers.append("set-cookie", cookie);
 		return response;
 	}
-	const bearer = bearerOf(request);
-	const session =
-		(route.id !== null && peekRoutes.has(route.id)) ||
-		(route.id === "/owner/composer" && event.url.searchParams.has("preview"))
-			? await studio.access.peek(bearer)
-			: await studio.access.session(bearer);
-	locals.session = session;
-	locals.owner = session?.username ?? null;
-	if (kind === "public-data") {
-		if (route.id === "/setup" && (await studio.hasOwner()))
-			return new Response("Not Found", { status: 404, headers });
-		return resolve(event, pages);
-	}
-	if (!session) {
-		const location = (await studio.hasOwner()) ? "/sign-in" : "/setup";
-		const challenge = { "www-authenticate": `Bearer${bearer ? ' error="invalid_token"' : ""}` };
-		return isAction(event)
-			? json({ type: "redirect", status: 303, location }, 401, challenge)
-			: json({ message: "Sign in to open the studio.", location }, 401, challenge);
-	}
-	return resolve(event, pages);
+	const header = request.headers.get("authorization");
+	const bearer = header?.startsWith("Bearer ") ? header.slice(7) : null;
+	locals.session = await access.session(bearer, {
+		peek: route.id !== null && idleRoutes.has(route.id),
+	});
+	if (locals.session || kind === "public-data") return resolve(event);
+
+	const location = (await access.hasOwner()) ? "/sign-in" : "/setup";
+	const challenge = { "www-authenticate": `Bearer${bearer ? ' error="invalid_token"' : ""}` };
+	const isAction = request.method === "POST" && route.id !== null && pageRoutes.has(route.id);
+	return isAction
+		? json({ type: "redirect", status: 303, location }, 401, challenge)
+		: json({ message: "Sign in to open the studio.", location }, 401, challenge);
 }

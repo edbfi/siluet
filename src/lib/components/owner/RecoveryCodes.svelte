@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { CodesNotice } from "#lib/shared/owner/session-client.ts";
+import type { CodesNotice } from "#lib/session/session-client.ts";
 import { css } from "#styled-system/css";
 import { afterNavigate } from "$app/navigation";
 

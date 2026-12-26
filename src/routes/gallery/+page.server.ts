@@ -1,12 +1,16 @@
-import { mergeTiles } from "#lib/server/services/gallery/pair-tiles.ts";
-import type { PageServerLoad } from "./$types";
+import { error } from "@sveltejs/kit";
+import { jobsKey } from "#lib/jobs/live.svelte.ts";
+import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ locals, request }) => {
-	const { gallery } = locals.studio;
-	const ordinary = await gallery.list();
-	const pairs = await gallery.pairTiles?.(request.signal);
-	return {
-		images: mergeTiles(ordinary, pairs),
-		pending: !!pairs && !!(await gallery.pendingPairRemoval?.(request.signal)),
-	};
+export const load: PageServerLoad = ({ locals, url, depends }) => {
+	depends(jobsKey);
+	return locals.studio.gallery.list(url.searchParams.get("after") ?? undefined);
 };
+
+export const actions = {
+	remove: async ({ locals, request }) => {
+		const id = (await request.formData()).get("id");
+		if (typeof id !== "string") error(400, "Name the file to remove.");
+		await locals.studio.gallery.remove(id);
+	},
+} satisfies Actions;

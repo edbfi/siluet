@@ -1,63 +1,50 @@
 import { error, fail } from "@sveltejs/kit";
-import { AccessError, CandidateRetry } from "#lib/server/services/owner/access-error.ts";
-import { formField } from "#lib/server/services/owner/form.ts";
+import type { SecurityChange } from "#lib/server/owner/access.ts";
+import { AccessError } from "#lib/server/owner/errors.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-const copy = {
-	changed: "Security updated. Other sessions have been signed out.",
-	scan: "Scan the QR code or enter this setup key manually.",
-	lastCode:
-		"Using the final recovery code leaves your authenticator as the only factor until you generate a new set.",
-	add: "Add an authenticator to require a one-time code when you sign in.",
-};
+const changes: readonly unknown[] = ["enable", "replace", "regenerate", "disable"];
+const isChange = (value: unknown): value is SecurityChange => changes.includes(value);
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!locals.session) error(401);
-	const requested = url.searchParams.get("resume") ?? undefined;
+	const resume = url.searchParams.get("resume") ?? undefined;
 	return {
-		...(await locals.studio.access.security.settings(locals.session.digest, requested)),
+		...(await locals.studio.access.security.status(locals.session.digest, resume)),
 		offer: url.searchParams.has("offer"),
-		copy,
 	};
 };
+
 export const actions = {
 	default: async ({ locals, request, setHeaders }) => {
-		const { access } = locals.studio;
-		const form = await request.formData(),
-			field = (k: string) => formField(form, k);
-		const session = locals.session?.digest ?? "",
-			action = field("change"),
-			proof = field("proof");
+		const { security } = locals.studio.access;
+		const session = locals.session?.digest ?? "";
+		const form = await request.formData();
+		const field = (name: string) => {
+			const value = form.get(name);
+			return typeof value === "string" ? value : "";
+		};
+		const change = form.get("change");
+		const proof = field("proof");
 		try {
-			if (
-				action !== "enable" &&
-				action !== "replace" &&
-				action !== "regenerate" &&
-				action !== "disable"
-			)
-				throw new AccessError("Choose a Security action.", 400);
-			if (proof && action !== "enable" && action !== "replace")
-				throw new AccessError("Restart authorization.", 403);
-			const result =
-				proof && (action === "enable" || action === "replace")
-					? {
-							kind: "changed" as const,
-							...(await access.security.activate(action, session, proof, field("code"))),
-						}
-					: await access.security.authorize(action, session, field("password"), field("code"));
+			if (!isChange(change)) throw new AccessError("Choose a Security action.", 400);
+			const result = proof
+				? await security.activate(session, proof, field("code"))
+				: await security.change(change, session, field("password"), field("code"));
 			if (result.kind === "candidate") return result;
-			// The successor's bearer travels in a header the client strips before the form sees it.
+			// The new bearer travels in a header, which the client removes before the form sees it.
 			setHeaders({ "x-siluet-bearer": result.bearer });
-			return { kind: "changed" as const, sessionId: result.sessionId, codes: result.codes };
+			return { kind: result.kind, sessionId: result.sessionId, codes: result.codes };
 		} catch (e) {
-			if (e instanceof AccessError)
-				return fail(e.status, {
-					kind: "error" as const,
-					message: e.message,
-					proof: e instanceof CandidateRetry ? e.proof : "",
-					action: action === "enable" || action === "replace" ? action : null,
-				});
-			throw e;
+			if (!(e instanceof AccessError)) throw e;
+			// After a wrong code the same setup can be tried again.
+			const retry = e.reason === "invalid-code" && (change === "enable" || change === "replace");
+			return fail(e.status, {
+				kind: "error" as const,
+				message: e.message,
+				proof: retry ? proof : "",
+				action: retry ? change : null,
+			});
 		}
 	},
 } satisfies Actions;

@@ -1,4 +1,4 @@
 import type { PageServerLoad } from "./$types";
 
-/** No data: a server load makes the client request it, and admission checks that request. */
+/** The page has no data, but loading it checks the session. */
 export const load: PageServerLoad = () => ({});

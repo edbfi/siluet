@@ -2,182 +2,101 @@ import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { RequestEvent } from "@sveltejs/kit";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
-import type { StudioRuntime } from "./lib/server/services/owner/runtime";
+import { network } from "./lib/server/net/network";
+import type { Studio } from "./lib/server/studio";
 
-// The hook reads SvelteKit's build flags; under Bun the studio runs as `vite dev` would.
+// Under Bun the hooks run as they do in `vite dev`.
 mock.module("$app/env", () => ({ building: false, dev: true }));
+// The studio asks for a newer model list by itself, which must not leave this computer.
+Object.assign(network, { resolve: () => Promise.reject(new Error("Offline")) });
 const hooks = await import("./hooks.server");
-
-const keys = ["SILUET_DATA_DIR", "SILUET_SERVER_HOST", "SILUET_SERVER_ORIGIN"] as const;
-const saved = keys.map((key) => process.env[key]);
 const origin = "http://127.0.0.1:5173";
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 let directory: string;
-let studio: StudioRuntime;
+let studio: Studio;
 
+function request(path: string, method = "GET", headers: Record<string, string> = {}) {
+	const url = new URL(path, origin);
+	return {
+		url,
+		request: new Request(url, { method, headers: { host: url.host, ...headers } }),
+		route: { id: path },
+		locals: {},
+		isDataRequest: false,
+	} as unknown as RequestEvent;
+}
 beforeAll(async () => {
 	directory = await createOwnerDirectory();
-	for (const key of keys) delete process.env[key];
 	process.env.SILUET_DATA_DIR = directory;
-	spyOn(console, "info").mockImplementation(() => {});
-	// `init` narrows the umask for the process; keep it to this file.
-	const mask = process.umask(0o077);
-	try {
-		await hooks.init?.();
-	} finally {
-		process.umask(mask);
-	}
-	// Admission hands each request the runtime `init` opened.
-	const probe = requestEvent("/healthz", "/healthz");
+	const info = spyOn(console, "info").mockImplementation(() => {});
+	const mask = process.umask();
+	await hooks.init?.();
+	// A second run, as after a source change, replaces the first without a conflict.
+	await hooks.init?.();
+	process.umask(mask);
+	expect(info.mock.calls.map(([label]) => label)).toEqual([
+		"Setup URL:",
+		"Claim token:",
+		"Setup URL:",
+		"Claim token:",
+	]);
+	info.mockRestore();
+	const probe = request("/healthz");
 	await hooks.handle({ event: probe, resolve: async () => new Response("ok") });
 	studio = probe.locals.studio;
-	// Startup never waits for diagnostics; these tests read the store.
-	await studio.diagnostics.ready;
 });
 afterAll(async () => {
-	await studio?.close();
-	for (const [index, key] of keys.entries()) {
-		if (saved[index] === undefined) delete process.env[key];
-		else process.env[key] = saved[index];
-	}
+	await studio.close();
+	delete process.env.SILUET_DATA_DIR;
 	mock.restore();
 	await rm(directory, { recursive: true, force: true });
 });
 
-function requestEvent(route: string | null, path: string, method = "GET", body?: BodyInit) {
-	const url = new URL(path, origin);
-	return {
-		url,
-		request: new Request(url, { method, body, headers: { host: url.host } }),
-		route: { id: route },
-		locals: {},
-		params: {},
-		platform: undefined,
-		isDataRequest: false,
-		setHeaders() {},
-	} as unknown as RequestEvent;
-}
-
-async function events(type: string) {
-	await studio.diagnostics.flush();
-	return (await studio.diagnostics.page()).filter((event) => event.type === type);
-}
-
-test("each request gets its own ID, and the outer catch records a failure with it", async () => {
-	const error = spyOn(console, "error").mockImplementation(() => {});
-	try {
-		const ok = requestEvent("/healthz", "/healthz");
-		await hooks.handle({ event: ok, resolve: async () => new Response("ok") });
-		const failing = requestEvent("/healthz", "/healthz");
-		const response = await hooks.handle({
-			event: failing,
-			resolve: () => {
-				throw Object.assign(new TypeError("PROMPTMARKER at /home/me/ABSMARKER"), {
-					code: "E_TEST",
-				});
-			},
-		});
-		expect(response.status).toBe(500);
-		expect(ok.locals.requestId).toMatch(uuid);
-		expect(failing.locals.requestId).toMatch(uuid);
-		expect(failing.locals.requestId).not.toBe(ok.locals.requestId);
-		// The console keeps its line.
-		expect(error.mock.calls).toEqual([["Studio request failed on route", "/healthz"]]);
-		const [failed] = await events("app.request.failed");
-		expect(failed).toMatchObject({
-			level: "error",
-			category: "app",
-			ids: { request: failing.locals.requestId },
-			detail: {
-				hook: "handle",
-				route: "/healthz",
-				method: "GET",
-				status: 500,
-				error: "TypeError",
-				code: "E_TEST",
-			},
-		});
-		expect(JSON.stringify(failed)).not.toMatch(/PROMPTMARKER|ABSMARKER/u);
-	} finally {
-		error.mockRestore();
+test("every reply is uncached and carries the security headers", async () => {
+	const ok = await hooks.handle({
+		event: request("/healthz"),
+		resolve: async () => new Response("ok"),
+	});
+	const foreign = await hooks.handle({
+		event: request("/owner/claim", "POST", { origin: "http://127.0.0.1:5174" }),
+		resolve: async () => new Response("resolved"),
+	});
+	expect([ok.status, foreign.status]).toEqual([200, 403]);
+	for (const response of [ok, foreign]) {
+		expect(response.headers.get("cache-control")).toBe("no-store");
+		expect(response.headers.get("x-frame-options")).toBe("DENY");
+		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
 	}
+	const own = await hooks.handle({
+		event: request("/healthz"),
+		resolve: async () =>
+			new Response("", {
+				headers: { "content-security-policy": "default-src 'self'", "cache-control": "private" },
+			}),
+	});
+	expect(own.headers.get("content-security-policy")).toBe("default-src 'self'");
+	expect(own.headers.get("cache-control")).toBe("private");
 });
 
-test("handleError records an unknown error only, with the request's ID", async () => {
-	const error = spyOn(console, "error").mockImplementation(() => {});
-	try {
-		const before = (await events("app.request.failed")).length;
-		const event = requestEvent(null, "/missing", "POST");
-		event.locals.requestId = crypto.randomUUID();
-		for (const kind of ["app", "framework"] as const)
-			expect(
-				await hooks.handleError({ event, kind, error: { status: 404, message: "Not Found" } }),
-			).toBeUndefined();
-		expect(await hooks.handleError({ event, kind: "unknown", error: new RangeError("x") })).toEqual(
-			{ message: "The studio could not complete the request." },
-		);
-		expect(error.mock.calls).toEqual([["Studio request failed on route", "(unmatched)"]]);
-		const recorded = await events("app.request.failed");
-		expect(recorded).toHaveLength(before + 1);
-		expect(recorded[0]).toMatchObject({
-			ids: { request: event.locals.requestId },
-			detail: { hook: "handleError", method: "POST", status: 500, error: "RangeError" },
-		});
-		expect(recorded[0].detail.route).toBeUndefined();
-	} finally {
-		error.mockRestore();
-	}
-});
-
-test("handleError before handle ran gives the request a fresh ID", async () => {
-	const error = spyOn(console, "error").mockImplementation(() => {});
-	try {
-		// SvelteKit calls handleError alone when, for example, a route module fails to load.
-		const event = requestEvent("/jobs", "/jobs");
-		await hooks.handleError({ event, kind: "unknown", error: new SyntaxError("x") });
-		expect(event.locals.requestId).toMatch(uuid);
-		const [recorded] = await events("app.request.failed");
-		expect(recorded).toMatchObject({
-			ids: { request: event.locals.requestId },
-			detail: { hook: "handleError", route: "/jobs", error: "SyntaxError" },
-		});
-	} finally {
-		error.mockRestore();
-	}
-});
-
-test.each(["/jobs/result-link", "/jobs/result-link/watch"])(
-	"the %s hook rejects foreign ports and unauthenticated requests without resolving",
-	async (path) => {
-		for (const [headers, status] of [
-			[{ origin: "http://127.0.0.1:5174" }, 403],
-			[{ origin, host: "127.0.0.1:5174" }, 403],
-			[{ origin, "sec-fetch-site": "same-site" }, 403],
-			[{}, 403],
-			[{ origin }, 401],
-			[{ origin, authorization: "Bearer expired" }, 401],
-		] as const) {
-			const event = requestEvent(path, path, "POST");
-			for (const [key, value] of Object.entries(headers)) event.request.headers.set(key, value);
-			const response = await hooks.handle({ event, resolve: async () => new Response("resolved") });
-			expect(response.status).toBe(status);
-			expect(response.headers.get("cache-control")).toBe("private, no-store");
-			expect(response.headers.has("location")).toBeFalse();
-			if (status === 401) expect(response.headers.get("www-authenticate")).toStartWith("Bearer");
-		}
-	},
-);
-
-test("dynamic poster uploads require admission before reading the frame", async () => {
-	const event = requestEvent(
-		"/gallery/[jobId]/poster/[position]/[revision]",
-		"/gallery/job/poster/2/revision",
-		"POST",
-		new Uint8Array(512 * 1024 + 1),
-	);
-	event.request.headers.set("origin", origin);
-	const response = await hooks.handle({ event, resolve: async () => new Response("resolved") });
-	expect(response.status).toBe(401);
-	expect(event.request.bodyUsed).toBe(false);
-	expect(response.headers.get("cache-control")).toBe("private, no-store");
+test("a failure is recorded by route and kind, without the error's own text", async () => {
+	using error = spyOn(console, "error").mockImplementation(() => {});
+	const response = await hooks.handle({
+		event: request("/healthz"),
+		resolve: async () => {
+			throw new TypeError("a private prompt at /home/ada");
+		},
+	});
+	expect(response.status).toBe(500);
+	const event = request("/activity");
+	for (const kind of ["app", "framework"] as const)
+		expect(hooks.handleError({ event, kind, error: { status: 404, message: "" } })).toBeUndefined();
+	expect(hooks.handleError({ event, kind: "unknown", error: new RangeError("private") })).toEqual({
+		message: "The studio could not complete the request.",
+	});
+	const { events } = await studio.diagnostics.list({ level: "error" });
+	expect(events.map(({ message }) => message)).toEqual([
+		"GET /activity failed with RangeError.",
+		"GET /healthz failed with TypeError.",
+	]);
+	expect(JSON.stringify([events, error.mock.calls])).not.toContain("private");
 });

@@ -1,0 +1,360 @@
+import { expect, test } from "bun:test";
+import { toBase64Url } from "./key-message";
+import type { BrowserKey } from "./key-store";
+import { createSessionClient } from "./session-client";
+
+// Unread-codes and Security settlement rules, against a fake studio.
+const origin = "http://127.0.0.1:4000";
+const page = { href: `${origin}/settings/security?offer`, pathname: "/settings/security" };
+Object.assign(globalThis, {
+	location: {
+		origin,
+		get href() {
+			return page.href;
+		},
+		get pathname() {
+			return page.pathname;
+		},
+	},
+	document: { visibilityState: "visible" },
+	localStorage: { setItem() {}, getItem: () => null },
+});
+const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+	"sign",
+	"verify",
+]);
+const key: BrowserKey = {
+	key: pair.privateKey,
+	spki: toBase64Url(new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey))),
+};
+
+type Answer = { status: number; body?: unknown };
+function harness() {
+	const challenges: (Answer | Error)[] = [];
+	const resumes: (Answer | Error | Promise<Answer>)[] = [];
+	/** Answers to `GET /owner/session`; without one it finds no session ID. */
+	const checks: Promise<Answer>[] = [];
+	const navigations: string[] = [];
+	const requests: string[] = [];
+	/** Paths whose answer the client has read. What follows the read runs without a timer. */
+	const answered: string[] = [];
+	const native = (async (input: RequestInfo | URL) => {
+		const path = new URL(String(input), origin).pathname;
+		requests.push(path);
+		const answer = await (path === "/owner/challenge"
+			? (challenges.shift() ?? { status: 200, body: { nonce: "n" } })
+			: path === "/owner/resume"
+				? (resumes.shift() ?? { status: 500 })
+				: path === "/owner/session"
+					? (checks.shift() ?? { status: 200, body: {} })
+					: { status: 200, body: {} });
+		if (answer instanceof Error) throw answer;
+		const response = new Response(JSON.stringify(answer.body ?? null), { status: answer.status });
+		const json = response.json.bind(response);
+		response.json = async () => {
+			const value = await json();
+			answered.push(path);
+			return value;
+		};
+		return response;
+	}) as typeof fetch;
+	const client = createSessionClient(
+		"7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f",
+		native,
+		{
+			assign: (url) => navigations.push(`assign ${url}`),
+			reload: () => navigations.push("reload"),
+			replace: (url) => navigations.push(`replace ${url}`),
+		},
+		{
+			read: async () => key,
+			base: async () => ({ expected: key.spki, base: key }),
+			candidate: async () => key,
+			commit: async () => true,
+		},
+	);
+	const states: unknown[] = [];
+	client.subscribe((state) => states.push(state));
+	const session = (sessionId: string, loginId = "login-1") => ({
+		status: 200,
+		body: { bearer: `bearer-${sessionId}`, sessionId, loginId },
+	});
+	return { client, challenges, resumes, checks, navigations, requests, answered, states, session };
+}
+const count = (paths: string[], path: string) => paths.filter((p) => p === path).length;
+/** Wait for observable state; a timer drains every promise step the client queued first. */
+async function until(reached: () => boolean, timeoutMs = 5000) {
+	const deadline = performance.now() + timeoutMs;
+	while (!reached() && performance.now() < deadline) await Bun.sleep(1);
+	expect(reached()).toBe(true);
+}
+async function bound(h: ReturnType<typeof harness>, sessionId = "s1") {
+	h.resumes.push(h.session(sessionId));
+	await h.client.classify(await h.client.renew());
+}
+
+test("renewal recovers a reset challenge before sending one signed resume", async () => {
+	const h = harness();
+	h.challenges.push(new TypeError("Network connection reset"));
+	h.resumes.push(h.session("s1"));
+	const [first, second] = await Promise.all([h.client.renew(), h.client.renew()]);
+	expect(first).toMatchObject({ kind: "session", sessionId: "s1" });
+	expect(second).toEqual(first);
+	expect(h.requests).toEqual(["/owner/challenge", "/owner/challenge", "/owner/resume"]);
+});
+
+test("renewal stops after a second transport failure or an HTTP refusal", async () => {
+	const h = harness();
+	h.challenges.push(new TypeError("Network connection reset"), new TypeError("Still offline"));
+	expect(await h.client.renew()).toMatchObject({ kind: "failure" });
+	expect(h.requests).toEqual(["/owner/challenge", "/owner/challenge"]);
+
+	h.requests.length = 0;
+	h.challenges.push({ status: 429 });
+	expect(await h.client.renew()).toMatchObject({ kind: "failure" });
+	expect(h.requests).toEqual(["/owner/challenge"]);
+});
+
+test("a lost signed resume response ends the renewal", async () => {
+	const h = harness();
+	h.resumes.push(new TypeError("Network connection reset"));
+	expect(await h.client.renew()).toMatchObject({ kind: "failure" });
+	expect(h.requests).toEqual(["/owner/challenge", "/owner/resume"]);
+});
+
+test("a lone Security change adopts, keeps the codes until Done, then continues the offer", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.beginSecurity();
+	h.client.stashSecurityBearer("successor");
+	expect(h.client.settleSecurity({ sessionId: "s2", codes: ["a", "b"] }, true, page.href)).toBe(
+		true,
+	);
+	expect(h.client.bound()).toEqual({ sessionId: "s2", loginId: "login-1" });
+	expect(h.client.remountKey).toBe(1);
+	// The same owner goes on, so the tab keeps its drafts and sends.
+	expect(h.states.at(-1)).toMatchObject({
+		loginKey: 0,
+		codes: { codes: ["a", "b"], notice: null },
+	});
+	expect(h.client.done()).toBe("/settings/privacy?offer");
+	expect(h.navigations).toEqual([]);
+	// Without the offer, or after the URL moved, Done stays.
+	h.client.beginSecurity();
+	h.client.stashSecurityBearer("third");
+	h.client.settleSecurity({ sessionId: "s3", codes: ["c"] }, true, page.href);
+	page.href = `${origin}/jobs`;
+	expect(h.client.done()).toBeNull();
+	page.href = `${origin}/settings/security?offer`;
+});
+
+test("a check meeting another session while Security is pending waits, then the latest result applies", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.beginSecurity();
+	h.resumes.push(h.session("other", "login-2"));
+	const check = h.client.check();
+	// The renewal names another session and waits on the pending change.
+	await until(() => count(h.answered, "/owner/resume") === 2);
+	expect(h.navigations).toEqual([]);
+	h.client.stashSecurityBearer("successor");
+	// The waited result names another session: no adoption, the codes are held for Done.
+	expect(h.client.settleSecurity({ sessionId: "s2", codes: ["a"] }, true, page.href)).toBe(false);
+	await check;
+	expect(h.states.at(-1)).toMatchObject({ codes: { notice: "changed" } });
+	expect(h.states.at(-1)).not.toMatchObject({ loginKey: 0 });
+	expect(h.client.mode).toBe("held");
+	h.client.done();
+	expect(h.navigations).toEqual([`replace ${origin}/settings/security`]);
+});
+
+test("rows while codes are shown: a later change marks them replaced, sign-out adds the caveat", async () => {
+	for (const [answer, notice, destination, loginKey] of [
+		[
+			{ status: 200, body: { bearer: "b", sessionId: "s9", loginId: "login-1" } },
+			"replaced",
+			"/settings/security",
+			0,
+		],
+		[{ status: 401, body: { message: "Gone", location: "/sign-in" } }, "signed-out", "/sign-in", 1],
+	] as const) {
+		const h = harness();
+		await bound(h);
+		h.client.beginSecurity();
+		h.client.stashSecurityBearer("successor");
+		h.client.settleSecurity({ sessionId: "s2", codes: ["a"] }, true, page.href);
+		h.resumes.push(answer);
+		await h.client.check();
+		expect(h.states.at(-1)).toMatchObject({ loginKey, codes: { notice } });
+		expect(h.navigations).toEqual([]);
+		h.client.done();
+		expect(h.navigations).toEqual([`replace ${origin}${destination}`]);
+	}
+});
+
+test("a response after the owner left installs nothing; pagehide and pageshow load a destination once", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.beginSecurity();
+	h.client.stashSecurityBearer("successor");
+	h.resumes.push(h.session("s2"));
+	expect(h.client.settleSecurity({ sessionId: "s2", codes: ["a"] }, false, page.href)).toBe(false);
+	expect(h.states.at(-1)).toMatchObject({ codes: null });
+	expect(h.client.liveBearer()).not.toBe("successor");
+	h.client.registerDestination("/settings/security?offer");
+	h.client.pagehide();
+	h.client.pageshow(true);
+	h.client.pageshow(true);
+	expect(h.navigations.filter((n) => n.startsWith("replace") || n === "reload")).toHaveLength(1);
+});
+
+test("a back/forward-cache restore with a destination loads it and checks nothing; without one it checks", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.registerDestination("/settings/security");
+	h.client.pagehide();
+	h.requests.length = 0;
+	h.client.pageshow(true);
+	await Bun.sleep(5);
+	expect(h.navigations).toEqual([`replace ${origin}/settings/security`]);
+	expect(h.requests).toEqual([]);
+	// The control: a restore with nothing pending revalidates the session.
+	const plain = harness();
+	await bound(plain);
+	plain.client.pageshow(true);
+	// Wait for the whole check, through its renewal, so a navigation it caused would show.
+	await until(() => count(plain.answered, "/owner/resume") === 2);
+	expect(plain.navigations).toEqual([]);
+});
+
+test("a tab restored after leaving for another session reloads, and no check runs while it loads", async () => {
+	const h = harness();
+	await bound(h);
+	h.resumes.push(h.session("s2"));
+	await h.client.check();
+	expect(h.navigations).toEqual(["reload"]);
+	h.requests.length = 0;
+	await h.client.check();
+	expect(h.requests).toEqual([]);
+	// Back restores this document from the cache: it is still on a session it left.
+	h.client.pagehide();
+	h.client.pageshow(true);
+	expect(h.navigations).toEqual(["reload", "reload"]);
+	// Done's own load also stops checks while the next document loads.
+	const done = harness();
+	await bound(done);
+	done.client.beginSecurity();
+	done.client.stashSecurityBearer("successor");
+	done.client.settleSecurity({ sessionId: "s2", codes: ["a"] }, true, page.href);
+	done.client.registerDestination("/settings/security");
+	done.client.done();
+	done.requests.length = 0;
+	await done.client.check();
+	expect(done.requests).toEqual([]);
+});
+
+test("a check answered for the session the tab just left by its own Security change is dropped", async () => {
+	for (const via of ["session", "resume"] as const) {
+		const h = harness();
+		await bound(h);
+		const answer = Promise.withResolvers<Answer>();
+		if (via === "session") h.checks.push(answer.promise);
+		else {
+			// Without a live bearer the check renews instead.
+			h.client.refused("bearer-s1");
+			h.resumes.push(answer.promise);
+		}
+		const check = h.client.check();
+		await until(() =>
+			via === "session"
+				? count(h.requests, "/owner/session") === 1
+				: count(h.requests, "/owner/resume") === 2,
+		);
+		h.client.beginSecurity();
+		h.client.stashSecurityBearer("successor");
+		h.client.settleSecurity({ sessionId: "s2", codes: ["a"] }, true, page.href);
+		// The server answered before the change committed.
+		answer.resolve(
+			via === "session"
+				? { status: 200, body: { sessionId: "s1", loginId: "login-1" } }
+				: h.session("s1"),
+		);
+		h.checks.push(Promise.resolve({ status: 200, body: { sessionId: "s2", loginId: "login-1" } }));
+		await check;
+		expect(h.states.at(-1)).toMatchObject({ codes: { codes: ["a"], notice: null } });
+		expect(h.client.mode).toBe("bound");
+		expect(h.client.bound()?.sessionId).toBe("s2");
+		expect(h.navigations).toEqual([]);
+	}
+});
+
+test("a check queued behind one that starts a document load sends nothing more", async () => {
+	const h = harness();
+	await bound(h);
+	const answer = Promise.withResolvers<Answer>();
+	h.checks.push(answer.promise);
+	const first = h.client.check();
+	void h.client.check();
+	await until(() => h.requests.includes("/owner/session"));
+	answer.resolve({ status: 200, body: { sessionId: "s2", loginId: "login-2" } });
+	await first;
+	expect(h.navigations).toEqual(["reload"]);
+	expect(h.requests.filter((path) => path === "/owner/challenge")).toHaveLength(1);
+});
+
+test("returning to the tab checks once, though focus and visibility both fire", async () => {
+	const h = harness();
+	await bound(h);
+	const answer = Promise.withResolvers<Answer>();
+	h.checks.push(answer.promise);
+	const visible = h.client.check(true);
+	void h.client.check(true);
+	answer.resolve({ status: 200, body: { sessionId: "s1", loginId: "login-1" } });
+	await visible;
+	await Bun.sleep(1);
+	expect(h.requests.filter((path) => path === "/owner/session")).toHaveLength(1);
+});
+
+test("a notice reaching a hidden tab mid-check waits for the tab to come back", async () => {
+	const h = harness();
+	await bound(h);
+	const view = globalThis.document as { visibilityState: string };
+	const channel = new BroadcastChannel("siluet-owner-7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f");
+	const resumes = () => h.requests.filter((path) => path === "/owner/resume").length;
+	try {
+		const answer = Promise.withResolvers<Answer>();
+		h.checks.push(answer.promise);
+		const first = h.client.check();
+		await until(() => h.requests.includes("/owner/session"));
+		view.visibilityState = "hidden";
+		channel.postMessage({ id: crypto.randomUUID(), kind: "sign-in", sessionId: "s2" });
+		// The hidden tab drops its bearer when the notice arrives.
+		await until(() => h.client.liveBearer() === null);
+		answer.resolve({ status: 200, body: { sessionId: "s1", loginId: "login-1" } });
+		await first;
+		// Hidden, the tab dropped its bearer and asked nothing more.
+		expect(resumes()).toBe(1);
+		view.visibilityState = "visible";
+		h.resumes.push(h.session("s2", "login-2"));
+		await h.client.check(true);
+		expect(resumes()).toBe(2);
+	} finally {
+		view.visibilityState = "visible";
+		channel.close();
+	}
+});
+
+test("a second Security change releases what waited on the first", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.beginSecurity();
+	h.resumes.push(h.session("other", "login-2"));
+	let settled = false;
+	const check = h.client.check().then(() => {
+		settled = true;
+	});
+	await until(() => count(h.answered, "/owner/resume") === 2);
+	h.client.beginSecurity();
+	await until(() => settled);
+	await check;
+});

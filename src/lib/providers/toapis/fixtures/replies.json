@@ -1,0 +1,433 @@
+{
+	"operation": "video.generate",
+	"task": "tsk_vid_example",
+	"accepted": {
+		"queued": {
+			"source": "recorded 2026-12-09",
+			"status": 200,
+			"body": {
+				"client_business_id": "00000000-0000-4000-8000-000000000001",
+				"created_at": 1796857007,
+				"id": "tsk_vid_example",
+				"model": "MiniMax-H3",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "queued"
+			}
+		},
+		"empty state": {
+			"source": "recorded 2026-12-09",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_example",
+				"task_id": "tsk_vid_example",
+				"object": "video",
+				"model": "kling-v3",
+				"status": "",
+				"progress": 0,
+				"created_at": 1796859502
+			}
+		},
+		"already running": {
+			"source": "recorded 2026-12-09",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_example",
+				"task_id": "tsk_vid_example",
+				"object": "video",
+				"model": "gemini-omni-flash-preview-official",
+				"status": "in_progress",
+				"progress": 0,
+				"created_at": 1796857442
+			}
+		}
+	},
+	"refused": {
+		"numeric text code": {
+			"source": "recorded 2026-12-09",
+			"status": 400,
+			"body": {
+				"code": "2013",
+				"message": "Invalid input. Check the request parameters and try again.",
+				"data": null
+			}
+		},
+		"flat error": {
+			"source": "recorded 2026-12-10",
+			"status": 400,
+			"body": {
+				"code": "fail_to_fetch_task",
+				"message": "Invalid input. Check the request parameters and try again.",
+				"data": null
+			}
+		},
+		"nested error": {
+			"source": "https://docs.toapis.com/docs/en/api-reference/errors.md",
+			"status": 400,
+			"body": {
+				"error": {
+					"code": "invalid_request",
+					"type": "toapis_error",
+					"param": "",
+					"message": "Image dimensions or aspect ratio do not meet this model's requirements."
+				}
+			}
+		},
+		"bad key": {
+			"source": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+			"status": 401,
+			"body": {
+				"error": {
+					"code": 401,
+					"message": "Authentication failed, please check your API key",
+					"type": "authentication_error"
+				}
+			}
+		},
+		"limiter down": {
+			"source": "https://docs.toapis.com/docs/en/api-reference/rate-limits/async-tasks.md",
+			"status": 503,
+			"body": {
+				"error": {
+					"code": "rate_limit_unavailable",
+					"message": "The async task submit limiter is temporarily unavailable"
+				}
+			}
+		}
+	},
+	"uncertain": {
+		"forwarding failed": {
+			"source": "https://docs.toapis.com/docs/en/api-reference/errors.md (code only, wording assumed)",
+			"status": 500,
+			"body": {
+				"error": {
+					"code": "do_request_failed",
+					"message": "The request timed out"
+				}
+			}
+		},
+		"unconfirmed with HTTP 400": {
+			"source": "https://docs.toapis.com/docs/en/api-reference/errors.md (code only, wording assumed)",
+			"status": 400,
+			"body": {
+				"error": {
+					"code": "submission_unconfirmed",
+					"message": "The submission could not be confirmed"
+				}
+			}
+		},
+		"upstream error with HTTP 400": {
+			"source": "https://docs.toapis.com/docs/en/api-reference/errors.md (code only, wording assumed)",
+			"status": 400,
+			"body": {
+				"code": "upstream_error",
+				"message": "Service error",
+				"data": null
+			}
+		},
+		"text code with HTTP 200": {
+			"source": "https://docs.toapis.com/docs/en/api-reference/errors.md (code only, wording assumed)",
+			"status": 200,
+			"body": {
+				"code": "unknown_error",
+				"message": "Unknown error",
+				"data": null
+			}
+		},
+		"no task": {
+			"source": "constructed",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"status": "queued"
+			}
+		}
+	},
+	"throttled": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/rate-limits/async-tasks.md",
+		"status": 429,
+		"headers": {
+			"Retry-After": "7",
+			"X-RateLimit-Category": "async_submit"
+		},
+		"body": {
+			"error": {
+				"code": "rate_limit_exceeded",
+				"message": "Async task request rate exceeded"
+			}
+		}
+	},
+	"unauthorized": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"status": 401,
+		"body": {
+			"error": {
+				"code": 401,
+				"message": "Authentication failed, please check your API key",
+				"type": "authentication_error"
+			}
+		}
+	},
+	"queued": {
+		"source": "recorded 2026-12-09",
+		"status": 200,
+		"body": {
+			"created_at": 1796856762,
+			"id": "tsk_vid_example",
+			"model": "grok-video-1.5",
+			"object": "generation.task",
+			"progress": 0,
+			"status": "queued",
+			"billing": {
+				"status": "pending"
+			}
+		}
+	},
+	"running": {
+		"source": "recorded 2026-12-09",
+		"status": 200,
+		"body": {
+			"progress": 50,
+			"status": "in_progress",
+			"client_business_id": "00000000-0000-4000-8000-000000000001",
+			"created_at": 1796857007,
+			"id": "tsk_vid_example",
+			"model": "MiniMax-H3",
+			"object": "generation.task",
+			"billing": {
+				"status": "pending"
+			}
+		}
+	},
+	"finished": {
+		"source": "recorded 2026-12-09",
+		"status": 200,
+		"body": {
+			"object": "generation.task",
+			"progress": 100,
+			"result": {
+				"type": "video",
+				"data": [
+					{
+						"url": "https://files.example/result.mp4",
+						"format": "mp4"
+					}
+				]
+			},
+			"status": "completed",
+			"completed_at": 1796857031,
+			"created_at": 1796857007,
+			"finished_at": 1796857031,
+			"client_business_id": "00000000-0000-4000-8000-000000000001",
+			"expires_at": 1799449031,
+			"id": "tsk_vid_example",
+			"model": "MiniMax-H3",
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 4
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "32",
+				"cost_usd": "0.16"
+			}
+		}
+	},
+	"failed": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_example",
+			"object": "generation.task",
+			"model": "gemini-3-pro-image-preview",
+			"status": "failed",
+			"progress": 0,
+			"created_at": 1768215312,
+			"billing": {
+				"status": "refunded",
+				"credits": "0",
+				"cost_usd": "0"
+			},
+			"error": {
+				"code": "generation_failed",
+				"message": "call upstream API failed: upstream returned status 422"
+			}
+		}
+	},
+	"missing": {
+		"source": "recorded 2026-12-10",
+		"status": 404,
+		"body": {
+			"code": "task_not_found",
+			"message": "Task not found.",
+			"data": null
+		}
+	},
+	"uploaded": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/uploads/images.md",
+		"status": 200,
+		"body": {
+			"success": true,
+			"message": "",
+			"data": {
+				"id": "upload_abc12345",
+				"url": "https://files.toapis.com/uploads/123/1737568800_abc12345.jpg",
+				"mime_type": "image/jpeg",
+				"size": 3242
+			}
+		}
+	},
+	"uploadRefused": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/uploads/images.md",
+		"status": 400,
+		"body": {
+			"success": false,
+			"message": "Image too large. Maximum size is 30MB"
+		}
+	},
+	"expected": {
+		"files": [
+			{
+				"url": "https://files.example/result.mp4",
+				"expiresAt": "2027-01-08T22:57:11.000Z"
+			}
+		],
+		"charge": {
+			"state": "settled",
+			"amount": 0.16,
+			"currency": "USD"
+		}
+	},
+	"missingNested": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"status": 404,
+		"body": {
+			"error": {
+				"code": 404,
+				"message": "Task not found",
+				"type": "not_found_error"
+			}
+		}
+	},
+	"lastFrame": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"status": 200,
+		"body": {
+			"id": "task_example",
+			"object": "generation.task",
+			"model": "seedance-2-global",
+			"client_business_id": "order_123",
+			"status": "completed",
+			"progress": 100,
+			"created_at": 1792400000,
+			"expires_at": 1794992060,
+			"result": {
+				"type": "video",
+				"data": [
+					{
+						"url": "https://cdn.example/result.mp4",
+						"fallback_url": "https://files.toapis.com/videos/task_example/result.mp4",
+						"format": "mp4",
+						"last_frame_url": "https://cdn.example/last-frame.jpg",
+						"fallback_last_frame_url": "https://files.toapis.com/videos/task_example/last-frame.jpg"
+					}
+				]
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "87.3",
+				"cost_usd": "0.4365"
+			}
+		}
+	},
+	"needsMask": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/images/midjourney/query.md (fields; no example is printed)",
+		"status": 200,
+		"body": {
+			"id": "tsk_img_xxx",
+			"object": "midjourney.task",
+			"model": "midjourney",
+			"status": "MODAL",
+			"progress": 100,
+			"created_at": 1710000000,
+			"modal_required": true,
+			"action": "INPAINT"
+		}
+	},
+	"grid": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/images/midjourney/query.md",
+		"status": 200,
+		"body": {
+			"id": "tsk_img_xxx",
+			"object": "midjourney.task",
+			"model": "midjourney",
+			"status": "completed",
+			"progress": 100,
+			"created_at": 1710000000,
+			"action": "IMAGINE",
+			"grid_image_url": "https://cdn.example.com/grid.png",
+			"image_urls": ["https://cdn.example.com/1.png", "https://cdn.example.com/2.png"],
+			"buttons": [
+				{
+					"customId": "MJ::JOB::upsample::1::abc",
+					"label": "U1"
+				}
+			],
+			"result": {
+				"type": "image",
+				"data": [
+					{
+						"url": "https://cdn.example.com/1.png"
+					},
+					{
+						"url": "https://cdn.example.com/2.png"
+					}
+				]
+			}
+		}
+	},
+	"text": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/images/midjourney/query.md (fields; no example is printed)",
+		"status": 200,
+		"body": {
+			"id": "tsk_img_xxx",
+			"object": "midjourney.task",
+			"model": "midjourney",
+			"status": "completed",
+			"progress": 100,
+			"created_at": 1710000000,
+			"action": "DESCRIBE",
+			"description": "A lighthouse"
+		}
+	},
+	"reconciling": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/errors.md (reason only, wording assumed)",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_example",
+			"object": "generation.task",
+			"status": "failed",
+			"error": {
+				"code": "generation_failed",
+				"reason": "submission_pending_reconciliation",
+				"message": "The outcome still needs confirmation."
+			}
+		}
+	},
+	"keyAccepted": {
+		"source": "https://docs.toapis.com/docs/en/api-reference/chat/list-models.md",
+		"status": 200,
+		"body": {
+			"success": true,
+			"object": "list",
+			"data": [
+				{
+					"id": "example-model",
+					"object": "model",
+					"created": 1626777600,
+					"owned_by": "example"
+				}
+			]
+		}
+	}
+}

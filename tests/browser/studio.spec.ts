@@ -1,181 +1,462 @@
-import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { mkdtemp, readdir, rm, unlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import { expect } from "@playwright/test";
-import { createOwnerDirectory } from "../fixtures/owner-directory";
-import { startStudio } from "./built-studio";
-import { test } from "./studio-test";
+import { expect, type Page } from "@playwright/test";
+import { TOTP } from "otpauth";
+import type { SendRequest } from "../../src/lib/jobs/types";
+import { fixtureKeys } from "../fixtures/driver";
+import type { BuiltStudio } from "./built-studio";
+import { openFile, password, test } from "./studio-test";
 
-test("one owner can claim the studio and sign in after a process restart", async ({ browser }) => {
-	const directory = await createOwnerDirectory();
-	const password = randomUUID();
-	const owner = await browser.newContext({ colorScheme: "light" });
-	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
-	try {
-		server = await startStudio(directory, "0", true);
-		const { origin } = server;
-		const page = await owner.newPage();
-		await page.goto(origin.href);
-		await expect(page).toHaveURL(new URL("/setup", origin).href);
-		await expect.poll(server.setupUrl).toBe(page.url());
-		const setup = await page.goto(server.setupUrl());
-		expect(setup?.headers()["cache-control"]).toBe("no-store");
-		await expect.poll(() => Boolean(server?.token())).toBe(true);
-		const token = server.token();
-		expect(server.announcements()).toBe(1);
-		expect((await page.content()).includes(token)).toBe(false);
-		const wrongOrigin = await page.request.post(new URL("/owner/challenge", origin).href, {
-			headers: { Origin: "http://localhost" },
-			data: { purpose: "claim" },
-		});
-		expect(wrongOrigin.status()).toBe(403);
-		expect(await (await page.request.get(new URL("/healthz", origin).href)).json()).toEqual({
-			status: "ok",
-		});
-		expect((await page.request.post(origin.href)).status()).toBe(403);
-		expect((await page.request.get(origin.href, { headers: { Host: "localhost" } })).status()).toBe(
-			403,
-		);
-		await page.getByLabel("Claim token").fill(token);
-		await page.getByLabel("Username", { exact: true }).fill("studio-owner");
-		await page.getByLabel("Password", { exact: true }).fill(password);
-		await page.getByRole("button", { name: "Claim studio" }).press("Enter");
-		await page.getByRole("link", { name: "Skip for now" }).click();
-		await page.getByRole("button", { name: "Continue to studio" }).click();
-		await expect(page).toHaveURL(origin.href);
-		await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-		// Without JavaScript a page is a public shell: it shows no private data and no studio.
-		const scriptless = await browser.newPage({ javaScriptEnabled: false, colorScheme: "dark" });
-		try {
-			await scriptless.goto(new URL("/jobs", origin).href);
-			// The shell carries a <noscript> notice and nothing else.
-			expect(await scriptless.content()).toContain("Siluet needs JavaScript");
-			await expect(scriptless.locator("main")).toHaveCount(0);
-			await expect(scriptless.getByText("studio-owner")).toHaveCount(0);
-			await expect(scriptless.getByRole("link", { name: "Jobs", exact: true })).toHaveCount(0);
-		} finally {
-			await scriptless.close();
-		}
-		const missing = await page.request.get(new URL("/missing-studio-route", origin).href);
-		expect(missing.status()).toBe(404);
-		expect(await missing.text()).toContain('name="siluet-installation"');
-		// The studio never sets a cookie.
-		expect(await owner.cookies()).toEqual([]);
-		await page.keyboard.press("Tab");
-		await page.keyboard.press("Tab");
-		const homeLink = page.getByRole("link", { name: "Studio home" });
-		await expect(homeLink).toBeFocused();
-		await expect(homeLink).toHaveCSS("outline-color", "rgb(244, 196, 97)");
-		// The theme lives in Settings › Appearance, in this browser only.
-		await page.goto(new URL("/settings/appearance", origin).href);
-		await page.getByRole("radio", { name: "Dark" }).check();
-		await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
-		await expect(page.locator("html")).toHaveCSS("background-color", "rgb(21, 30, 46)");
-		await page.setViewportSize({ width: 320, height: 720 });
-		await page.getByRole("button", { name: "Menu", exact: true }).click();
-		await expect(page.getByRole("dialog")).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
-		await page.emulateMedia({ colorScheme: "dark" });
-		await page.getByRole("radio", { name: "Light" }).check();
-		await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
-		await expect(page.locator("html")).toHaveCSS("background-color", "rgb(242, 245, 250)");
-		await page.goto(origin.href);
-		await server.stop();
-		server = undefined;
-		server = await startStudio(directory, origin.port);
-		// The browser key resumes its stored session after a restart.
-		await page.reload();
-		await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-		await expect(page.locator("html")).toHaveCSS("background-color", "rgb(242, 245, 250)");
-		// A signed-in tab opening the sign-in page lands in the studio.
-		await page.goto(new URL("/sign-in", origin).href);
-		await expect(page).toHaveURL(origin.href);
-		await page.getByRole("button", { name: "Sign out" }).click();
-		await expect(page).toHaveURL(new URL("/sign-in", origin).href);
-		await page.goto(origin.href);
-		await expect(page).toHaveURL(new URL("/sign-in", origin).href);
-		const fresh = await browser.newContext();
-		try {
-			const revisit = await fresh.newPage();
-			await revisit.goto(origin.href);
-			await expect(revisit).toHaveURL(new URL("/sign-in", origin).href);
-			const denied = await fresh.request.post(new URL("/jobs?/lookup", origin).href, {
-				headers: { Origin: origin.origin },
-				maxRedirects: 0,
-			});
-			expect(denied.status()).toBe(401);
-			expect(denied.headers()["cache-control"]).toBe("private, no-store");
-			const repeat = await fresh.request.post(new URL("/owner/claim", origin).href, {
-				headers: { Origin: origin.origin },
-				data: { token, username: "other", password },
-			});
-			expect(repeat.status()).toBe(403);
-			expect(server.announcements()).toBe(0);
-			// Client navigation to a claimed /setup finds nothing. The form renders only once the
-			// client router runs (`ssr = false`); a click before that would load the document.
-			await expect(revisit.getByLabel("Username", { exact: true })).toBeVisible();
-			await revisit.evaluate(() => {
-				const link = document.createElement("a");
-				link.href = "/setup";
-				link.textContent = "setup";
-				document.body.append(link);
-			});
-			await revisit.getByRole("link", { name: "setup" }).click();
-			await expect(revisit.getByLabel("Claim token")).toHaveCount(0);
-			await expect(revisit.getByRole("heading", { name: "Not found" })).toBeVisible();
-			await revisit.goto(origin.href);
-			await expect(revisit).toHaveURL(new URL("/sign-in", origin).href);
-			await revisit.getByLabel("Username", { exact: true }).fill("studio-owner");
-			await revisit.getByLabel("Password", { exact: true }).fill("incorrect");
-			await revisit.getByRole("button", { name: "Sign in" }).click();
-			await expect(revisit.getByRole("alert")).toBeFocused();
-			await expect(revisit.getByLabel("Username", { exact: true })).toHaveValue("studio-owner");
-			await expect(revisit.getByLabel("Password", { exact: true })).toHaveValue("");
-			await revisit.getByLabel("Password", { exact: true }).fill(password);
-			await revisit.getByRole("button", { name: "Sign in" }).click();
-			await expect(revisit.getByRole("button", { name: "Sign out" })).toBeVisible();
-		} finally {
-			await fresh.close();
-		}
-		await server.stop();
-		server = undefined;
-		await unlink(join(directory, "studio.db"));
-		await expect(startStudio(directory, origin.port)).rejects.toThrow("Studio stopped");
-	} finally {
-		await server?.stop();
-		await owner.close();
-		await rm(directory, { recursive: true, force: true });
-	}
+async function connect(page: Page, studio: BuiltStudio) {
+	await page.goto(`${studio.origin}/settings/providers`);
+	await page.getByLabel("API key").fill(fixtureKeys.valid);
+	await page.getByRole("button", { name: "Connect" }).click();
+	await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+}
+async function choose(page: Page, search: string, name: string) {
+	await page.getByRole("combobox", { name: "Model" }).fill(search);
+	await page.getByRole("option", { name }).click();
+}
+async function visit(page: Page, name: string) {
+	const navigation = page.getByRole("navigation", { name: "Studio navigation" });
+	await navigation.getByRole("link", { name }).click();
+	await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+}
+const prompt = (page: Page) => page.getByLabel("Prompt", { exact: true });
+const send = (page: Page) => page.getByRole("button", { name: "Send", exact: true });
+const recent = (page: Page) =>
+	page.getByRole("region", { name: "Recent jobs" }).getByRole("listitem");
+const picture = (folder: string) => join(folder, "tide.webp");
+/** The bodies of the page's own sends, and the methods of its uploads. The studio answers them. */
+async function watch(page: Page) {
+	const seen = { sends: [] as SendRequest[], uploads: [] as string[] };
+	page.on("request", (request) => {
+		if (new URL(request.url()).pathname.startsWith("/attachments/"))
+			seen.uploads.push(request.method());
+	});
+	await page.route("**/send", (route) => {
+		seen.sends.push(route.request().postDataJSON());
+		return route.fallback();
+	});
+	return seen;
+}
+/** The provider takes no more requests for now, so whatever is sent next has to wait. */
+const holdOff = { outcome: "refused", message: "Slow down.", retryAfterMs: 60_000 } as const;
+
+test("five quick sends each take the draft as it is, share one upload and show up at once", async ({
+	page,
+	studio,
+	folder,
+	outside,
+}) => {
+	const seen = await watch(page);
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor at dawn");
+	await page.getByLabel("Add image for Images").setInputFiles(picture(folder));
+	await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
+
+	for (let press = 0; press < 3; press++) await send(page).click();
+	await prompt(page).fill("A harbor at dusk");
+	await prompt(page).press("ControlOrMeta+Enter");
+	await prompt(page).press("ControlOrMeta+Enter");
+	// The cursor stays where the user was typing.
+	await expect(prompt(page)).toBeFocused();
+
+	// They reach the provider at its own pace, each with the same link.
+	await expect.poll(() => outside.submissions.length).toBe(5);
+	expect(outside.submissions.map(({ input }) => input.prompt).sort()).toEqual([
+		"A harbor at dawn",
+		"A harbor at dawn",
+		"A harbor at dawn",
+		"A harbor at dusk",
+		"A harbor at dusk",
+	]);
+	for (const { input } of outside.submissions)
+		expect(input.image_urls).toEqual(["https://files.example.com/upload-1"]);
+	expect(outside.uploads).toHaveLength(1);
+	expect(seen.uploads).toEqual(["POST"]);
+	expect(new Set(seen.sends.map(({ sendId }) => sendId)).size).toBe(5);
+	await expect(recent(page).getByText("Running")).toHaveCount(5);
+
+	// The draft is still there after a look at the results.
+	outside.answers.push(holdOff);
+	await send(page).click();
+	await visit(page, "Jobs");
+	await expect(page.getByRole("heading", { name: "Sketch 1" })).toHaveCount(7);
+	await page.getByRole("button", { name: "Cancel: Sketch 1" }).click();
+	await expect(page.getByRole("main").getByText("Not sent", { exact: true })).toBeVisible();
+	await visit(page, "Image Studio");
+	await expect(prompt(page)).toHaveValue("A harbor at dusk");
+	await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
+	expect(seen.uploads).toEqual(["POST"]);
 });
 
-test("a direct built-server invocation explains the required launcher before opening storage", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "siluet-direct-start-"));
-	try {
-		const processHandle = spawn("bun", ["build/index.js"], {
-			env: {
-				...process.env,
-				SILUET_SERVER_PORT: "3000",
-				SILUET_SERVER_ORIGIN: "http://127.0.0.1:3000",
-				SILUET_DATA_DIR: directory,
-			},
-			stdio: ["ignore", "ignore", "pipe"],
-			timeout: 8000,
-		});
-		let launcherHint = false;
-		const lines = createInterface({ input: processHandle.stderr });
-		lines.on("line", (line) => {
-			if (line.includes("Start Siluet with bun run start.")) launcherHint = true;
-		});
-		const [code] = await once(processHandle, "close");
-		expect(code).toBe(1);
-		expect(launcherHint).toBe(true);
-		expect(await readdir(directory)).toEqual([]);
-	} finally {
-		await rm(directory, { recursive: true, force: true });
+test("a send whose answer is lost is repeated as the same send, and a refused one waits", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	const seen = await watch(page);
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+
+	// The studio takes the first two tries, but the page never hears of it.
+	await page.route(
+		"**/send",
+		async (route) => {
+			seen.sends.push(route.request().postDataJSON());
+			await route.fetch();
+			await route.abort("connectionreset");
+		},
+		{ times: 2 },
+	);
+	await send(page).click();
+	await expect(page.getByText("Siluet does not answer. Trying again…")).toBeVisible();
+	await expect.poll(() => seen.sends.length).toBe(3);
+	expect(new Set(seen.sends.map(({ sendId }) => sendId)).size).toBe(1);
+	await expect(recent(page).getByText("Running")).toHaveCount(1);
+	expect(outside.submissions).toHaveLength(1);
+
+	await page.route(
+		"**/send",
+		(route) => {
+			seen.sends.push(route.request().postDataJSON());
+			return route.fulfill({ status: 409, json: { message: "The disk is full." } });
+		},
+		{ times: 1 },
+	);
+	await send(page).click();
+	const alert = page.getByRole("alert").filter({ hasText: "Not sent." });
+	await expect(alert).toContainText("The disk is full.");
+	// A later edit does not change what is tried again.
+	await prompt(page).fill("Something else");
+	await page.getByRole("button", { name: "Try again" }).click();
+	await expect(alert).toHaveCount(0);
+	expect(seen.sends[4]).toEqual(seen.sends[3]);
+	await expect.poll(() => outside.submissions.length).toBe(2);
+	expect(outside.submissions[1]?.input).toMatchObject({ prompt: "A harbor" });
+});
+
+test("a failed upload can be repeated, and an uncleaned image needs a decision", async ({
+	page,
+	studio,
+	folder,
+}) => {
+	const seen = await watch(page);
+	const stored = () => readdir(join(folder, "data", "attachments"));
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	const damaged = join(folder, "beschädigt.webp");
+	await writeFile(damaged, (await readFile(picture(folder))).subarray(0, 2000));
+	await page.route("**/attachments/*", (route) => route.abort("connectionreset"), { times: 1 });
+	await page.getByLabel("Add image for Images").setInputFiles(damaged);
+	await expect(page.getByText("Upload failed. Siluet did not answer.")).toBeVisible();
+	await expect(page.getByText("Jobs that use it wait until you retry.")).toBeVisible();
+
+	await page.getByRole("button", { name: "Retry: beschädigt.webp" }).click();
+	await expect(
+		page.getByText("Siluet could not remove the metadata from beschädigt.webp."),
+	).toBeVisible();
+	expect(await stored()).toEqual([]);
+	await page.getByRole("button", { name: "Send unchanged: beschädigt.webp" }).click();
+	await expect(page.getByRole("button", { name: "Send unchanged: beschädigt.webp" })).toHaveCount(
+		0,
+	);
+	await expect.poll(stored).toHaveLength(1);
+	await page.getByRole("button", { name: "Remove Images 1" }).click();
+	await expect.poll(() => seen.uploads).toEqual(["POST", "POST", "POST", "DELETE"]);
+});
+
+test("a draft and its upload outlive a new authenticator, and only closing the tab warns", async ({
+	page,
+	studio: _,
+	folder,
+}) => {
+	const seen = await watch(page);
+	const dialogs: string[] = [];
+	page.on("dialog", (dialog) => {
+		dialogs.push(dialog.type());
+		return dialog.accept();
+	});
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	// The answer to this upload comes only after the session has changed.
+	const changed = Promise.withResolvers<void>();
+	await page.route(
+		"**/attachments/*",
+		async (route) => {
+			await changed.promise;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	await page.getByLabel("Add image for Images").setInputFiles(picture(folder));
+
+	await visit(page, "Settings");
+	await page.getByRole("link", { name: "Security" }).click();
+	await page.getByLabel("Current password").fill(password);
+	await page.getByRole("button", { name: "Set up authenticator" }).click();
+	const secret = await page.locator("code").innerText();
+	await page.getByLabel("New authenticator code").fill(new TOTP({ secret }).generate());
+	await page.getByRole("button", { name: "Confirm authenticator" }).click();
+	await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+	changed.resolve();
+
+	await visit(page, "Image Studio");
+	await expect(prompt(page)).toHaveValue("A harbor");
+	await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
+	await expect.poll(() => readdir(join(folder, "data", "attachments"))).toHaveLength(1);
+	await expect(page.getByText("Upload failed.")).toHaveCount(0);
+	expect(new Set(seen.uploads)).toEqual(new Set(["POST"]));
+
+	// A download leaves the page open, so it asks nothing.
+	await visit(page, "Gallery");
+	await page.getByRole("button", { name: "Open Tide loop.webm" }).click();
+	const [download] = await Promise.all([
+		page.waitForEvent("download"),
+		page.getByRole("button", { name: "Download Tide loop.webm" }).click(),
+	]);
+	expect(await download.failure()).toBeNull();
+	expect(dialogs).toEqual([]);
+	await page.reload();
+	await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
+	expect(dialogs).toEqual(["beforeunload"]);
+	await page.reload();
+	await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
+	expect(dialogs).toHaveLength(1);
+});
+
+test("an open studio drops a price that was wrong twice, and keeps the draft with unfinished JSON", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await expect(page.getByText("4 credits", { exact: true })).toBeVisible();
+	for (const task of ["task-1", "task-2"]) outside.finish(task, ["a file"], 9);
+	await send(page).click();
+	await send(page).click();
+	await page.getByRole("button", { name: "Request details" }).click();
+	const json = page.getByLabel("Request as JSON");
+	await json.fill('{"prompt": "A harbor at');
+	await expect(page.getByText("Price unknown", { exact: true })).toBeVisible();
+	await expect(page.getByText("The last charges did not match this price")).toBeVisible();
+	await expect(json).toBeFocused();
+	await expect(json).toHaveValue('{"prompt": "A harbor at');
+
+	await visit(page, "Jobs");
+	await visit(page, "Image Studio");
+	await expect(page.getByText("The edited JSON has an error.")).toBeVisible();
+	await expect(prompt(page)).toHaveValue("A harbor");
+	await page.getByRole("button", { name: "Request details" }).click();
+	await expect(json).toHaveValue('{"prompt": "A harbor at');
+});
+
+test("without a key the studio links to Settings and sends nothing", async ({
+	page,
+	studio,
+	folder,
+}) => {
+	const sends: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().endsWith("/send")) sends.push(request.url());
+	});
+	await page.goto(`${studio.origin}/video`);
+	await choose(page, "reel", "Reel 2 (Extend)");
+	await expect(page.getByText(/^Model list from 2 days ago$/)).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	await prompt(page).fill("Waves");
+	await prompt(page).press("ControlOrMeta+Enter");
+	// A clip is previewed and measured in the page, under its content policy.
+	await page.getByLabel("Add video for Video").setInputFiles(join(folder, "tide.webm"));
+	await expect(page.getByRole("button", { name: "Preview Video" })).toContainText("0:04");
+	await expect(page.getByText("Sent as it is", { exact: true })).toBeVisible();
+	await page.getByRole("link", { name: "Add a Fixture Provider key" }).click();
+	await expect(page).toHaveURL(`${studio.origin}/settings/providers`);
+	expect(sends).toEqual([]);
+});
+
+test("run again, use in and continue fill a studio and send nothing by themselves", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	const seen = await watch(page);
+	await connect(page, studio);
+	// A clip that stops to ask for more.
+	outside.tasks.set("task-1", {
+		state: "needs-input",
+		label: "Needs a mask",
+		operation: "extend",
+		input: { parent_task_id: "task-1" },
+	});
+	await visit(page, "Video Studio");
+	await choose(page, "reel", "Reel 2 (Generate)");
+	await prompt(page).fill("Waves");
+	await send(page).click();
+	await expect(recent(page).getByText("Needs input")).toBeVisible();
+
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("My own draft");
+
+	await visit(page, "Jobs");
+	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
+	await expect(page.getByText("Charged: 3.5 credits")).toBeVisible();
+	await page.getByRole("button", { name: "Run again" }).click();
+	await expect(page).toHaveURL(`${studio.origin}/image`);
+	await expect(prompt(page)).toHaveValue("Tide over black sand");
+	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("2");
+	await page.getByRole("button", { name: "Go back to my draft" }).click();
+	await expect(prompt(page)).toHaveValue("My own draft");
+
+	await visit(page, "Jobs");
+	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
+	await page.getByLabel("Use in…").selectOption({ label: "Reel 2 (Extend)" });
+	await page.getByRole("button", { name: "Open", exact: true }).click();
+	await expect(page).toHaveURL(`${studio.origin}/video`);
+	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-tide");
+
+	await visit(page, "Jobs");
+	await page.getByRole("link", { name: "Open job, Reel 2" }).click();
+	await expect(page.getByText("Needs a mask")).toBeVisible();
+	await page.getByRole("button", { name: "Continue" }).click();
+	await expect(page.getByText("This continues your Reel 2 job.")).toBeVisible();
+	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-1");
+	await expect(page.getByLabel("Jobs per Send")).toHaveCount(0);
+	expect(seen.sends).toHaveLength(1);
+	outside.finish("task-1", ["a finished clip"]);
+	outside.answers.push({ outcome: "accepted", task: "task-1" });
+	await send(page).click();
+	await expect(recent(page).getByText("Continued")).toBeVisible();
+	await expect(recent(page).getByText("Done", { exact: true })).toHaveCount(1);
+	expect(outside.submissions[1]).toMatchObject({
+		operation: "extend",
+		input: { parent_task_id: "task-1" },
+	});
+});
+
+test("options come back without a saved prompt", async ({ page, studio, outside }) => {
+	await connect(page, studio);
+	await page.goto(`${studio.origin}/settings/privacy`);
+	await page.getByRole("switch", { name: "Save prompts" }).click();
+	await expect(page.getByText("Saved.")).toBeVisible();
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A private harbor");
+	await page.getByLabel("Count", { exact: true }).fill("3");
+	await send(page).click();
+	await expect.poll(() => outside.submissions[0]?.input.n).toBe(3);
+	await page.reload();
+	await visit(page, "Jobs");
+	await page.getByRole("link", { name: "Open job, Sketch 1" }).first().click();
+	await expect(page.getByText("A private harbor")).toHaveCount(0);
+	await page.getByRole("button", { name: "Run again" }).click();
+	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("3");
+	await expect(prompt(page)).toHaveValue("");
+});
+
+test("the jobs page follows a job until its files are there", async ({
+	page,
+	studio,
+	folder,
+	outside,
+}) => {
+	outside.tasks.set("task-1", { state: "running", progress: 10 });
+	outside.answers.push({ outcome: "accepted", task: "task-1" }, "lost");
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await send(page).click();
+	await visit(page, "Jobs");
+	const jobs = page.getByRole("main");
+	await expect(jobs.getByText("Running 10%")).toBeVisible();
+	outside.tasks.set("task-1", { state: "running", progress: 55 });
+	await expect(jobs.getByText("Running 55%")).toBeVisible();
+	outside.finish("task-1", [await readFile(picture(folder))]);
+	await expect(jobs.getByText("Done", { exact: true })).toHaveCount(2);
+	await expect(jobs.getByRole("progressbar")).toHaveCount(0);
+	await expect(jobs.locator("img").first()).toHaveAttribute("src", /^\/media\/.+\.preview$/);
+	await expect
+		.poll(() =>
+			jobs
+				.locator("img")
+				.first()
+				.evaluate((image: HTMLImageElement) => image.naturalWidth),
+		)
+		.toBeGreaterThan(0);
+
+	await visit(page, "Image Studio");
+	await send(page).click();
+	await visit(page, "Jobs");
+	await expect(jobs.getByText("Siluet will not send it again.")).toBeVisible();
+	await jobs.getByRole("button", { name: "Remove", exact: true }).click();
+	const dialog = page.getByRole("alertdialog");
+	await dialog.getByRole("button", { name: "Remove" }).click();
+	await expect(jobs.getByText("Siluet will not send it again.")).toHaveCount(0);
+	for (const left of [1, 0]) {
+		await jobs.getByRole("button", { name: "Remove: Sketch 1" }).first().click();
+		await expect(jobs.getByRole("heading", { name: "Sketch 1" })).toHaveCount(left);
 	}
+	await expect(jobs.getByText("Every job you send appears here")).toBeVisible();
+	expect(outside.submissions).toHaveLength(2);
+});
+
+test("a job that waits after a key change says so and goes on when asked", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	outside.answers.push({ ...holdOff, retryAfterMs: 4000 });
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await send(page).click();
+	await expect(recent(page).getByText("Waiting to send")).toBeVisible();
+	await page.goto(`${studio.origin}/settings/providers`);
+	await page.getByLabel("API key").fill(fixtureKeys.valid);
+	await page.getByRole("button", { name: "Replace key" }).click();
+	await expect(page.getByText("Key accepted and saved.")).toBeVisible();
+	await visit(page, "Jobs");
+	const jobs = page.getByRole("main");
+	await expect(jobs.getByText("Paused", { exact: true })).toBeVisible();
+	await expect(jobs.getByText("key changed after you sent this")).toBeVisible();
+	expect(outside.submissions).toHaveLength(1);
+	await jobs.getByRole("button", { name: "Resume: Sketch 1" }).click();
+	await expect(jobs.getByText("Running")).toBeVisible();
+	expect(outside.submissions).toHaveLength(2);
+});
+
+test("an open file stays open while a job changes in the background", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	outside.tasks.set("task-1", { state: "running", progress: 10 });
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await send(page).click();
+	await expect(recent(page).getByText("Running 10%")).toBeVisible();
+	await openFile(page, studio, "Tide study.webp");
+	const refreshed = page.waitForResponse((response) => response.url().includes("/gallery/__data"));
+	outside.finish("task-1", ["a new file"]);
+	await refreshed;
+	// The page takes in the answer just after it arrives.
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await expect(page.getByRole("dialog").getByAltText("Tide study.webp")).toBeVisible();
 });

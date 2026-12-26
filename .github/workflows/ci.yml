@@ -20,26 +20,16 @@ jobs:
       - name: Enforce Bun-only commands
         run: bash scripts/ci/bun-only.sh
       - run: bun ci
-      - name: Provision ExifTool for the media tests
-        if: github.event_name != 'push'
-        run: bun scripts/media-cleanup/exiftool.ts >> "$GITHUB_ENV"
-      - name: Check sources, types and fast tests
-        if: github.event_name != 'push'
+      - name: Check sources, types and unit tests
         uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
-        # Fails a unit test batch that needs more memory than a small machine has.
-        env: { SILUET_TEST_MAX_MB: "768" }
         with: { extra-args: "--all-files --hook-stage manual" }
       - run: bun run --bun build
-      - name: Check client headroom and built server
-        run: |
-          bun -e 'import { checkClientHeadroom } from "./tests/browser/client-headroom"; await checkClientHeadroom(process.cwd(), "Ordinary");'
-          bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
       - run: bash scripts/ci/install-linux-browser.sh chromium
-      - run: bun run --bun smoke
+      - run: bun run --bun test:browser --project=chromium --forbid-only
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: smoke-${{ github.run_attempt }}
+          name: browser-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7

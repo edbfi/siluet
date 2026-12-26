@@ -1,8 +1,8 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import tide from "#lib/assets/kestrel-point.jpg";
-import { sessionClient } from "#lib/shared/owner/session-client.ts";
-import type { AttemptView } from "#lib/shared/owner/sign-in-attempt.ts";
+import { sessionClient } from "#lib/session/session-client.ts";
+import type { AttemptView } from "#lib/session/sign-in-attempt.ts";
 import { css } from "#styled-system/css";
 import { goto } from "$app/navigation";
 import Brand from "./Brand.svelte";
@@ -99,7 +99,7 @@ async function open(destination: string | null) {
 	if (!destination) return;
 	navigating = true;
 	try {
-		await goto(destination, { replaceState: true });
+		await goto(destination, { replace: true });
 	} finally {
 		navigating = false;
 	}

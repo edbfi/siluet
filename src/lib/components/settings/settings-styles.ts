@@ -1,9 +1,7 @@
 import {
 	badge,
-	confirmDialog,
-	diagnosticLog,
-	modelList,
-	providerTabs,
+	dialog as dialogRecipe,
+	eventList,
 	settingSwitch,
 	settings,
 	settingsTabs,
@@ -12,17 +10,13 @@ import {
 	themePicker,
 } from "#styled-system/recipes";
 
-// Panda resolves these calls at build time, including each tone selected by live status.
 export const setting = settings();
 export const settingsPanel = `${studioPanel()} ${setting.panel}`;
-export const categoryTabs = settingsTabs({ level: "category" });
-export const sectionTabs = settingsTabs({ level: "section" });
-export const providerCards = providerTabs();
-export const models = modelList();
+export const categoryTabs = settingsTabs();
 export const picker = themePicker();
 export const switchControl = settingSwitch();
-export const dialog = confirmDialog();
-export const logStyles = diagnosticLog();
+export const dialog = dialogRecipe();
+export const events = eventList();
 
 export const secondaryButton = studioButton({ appearance: "secondary" });
 export const dangerButton = studioButton({ appearance: "dangerSolid" });
@@ -31,8 +25,7 @@ export const dangerAction = `${studioButton({ appearance: "danger" })} ${setting
 
 export const badges = {
 	neutral: badge({ tone: "neutral" }),
-	caution: badge({ tone: "caution" }),
+	warning: badge({ tone: "warning" }),
 	danger: badge({ tone: "danger" }),
 	success: badge({ tone: "success" }),
-	stale: badge({ tone: "stale" }),
 };

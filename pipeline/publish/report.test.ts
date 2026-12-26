@@ -1,0 +1,87 @@
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { composeIssue, title, updateIssue } from "./report";
+
+const url = "https://github.com/edbfi/siluet/actions/runs/1";
+const findings = (text: string) => [
+	{
+		provider: "demo",
+		kept: [{ provider: "demo", operation: "generate", id: "one" }],
+		notes: [{ about: "price" as const, subject: "one", text, urgent: true as const }],
+	},
+];
+
+test("shows provider text only inside a code block that it cannot leave", () => {
+	const body = composeIssue({
+		url,
+		failed: false,
+		findings: findings("a\n```\n@owner [x](https://bad.example)\u2028#1 \u202e`b` <img src=x>"),
+	});
+	expect(body?.split("\n").slice(-3)).toEqual([
+		"```text",
+		"price: one: a ''' @owner [x](https://bad.example) #1  'b' <img src=x>",
+		"```",
+	]);
+	expect(body?.match(/```/g)).toHaveLength(4);
+	expect(body).toContain("generate one");
+});
+
+test("leaves known gaps out", () => {
+	const notes = [{ about: "price" as const, subject: "one", text: "Billed by tokens" }];
+	expect(
+		composeIssue({ url, failed: false, findings: [{ provider: "demo", kept: [], notes }] }),
+	).toBeUndefined();
+});
+
+test("stays short enough for GitHub and has nothing to say when all is well", () => {
+	const many = Array.from({ length: 1000 }, () => findings("x".repeat(1000))).flat();
+	expect(composeIssue({ url, failed: true, findings: many })?.length).toBeLessThan(1000);
+	expect(composeIssue({ url, failed: true, findings: [] })).toContain("failed");
+	expect(
+		composeIssue({ url, failed: false, findings: [{ provider: "demo", kept: [], notes: [] }] }),
+	).toBeUndefined();
+});
+
+type Issue = { number: number; title: string; state: string; user: { login: string } };
+let issues: Issue[];
+let changes: string[];
+const server = Bun.serve({
+	port: 0,
+	hostname: "127.0.0.1",
+	async fetch(request) {
+		if (request.headers.get("authorization") !== "Bearer secret")
+			return new Response("", { status: 401 });
+		if (request.method === "GET") return Response.json(issues);
+		const content = await request.json();
+		changes.push(`${request.method} ${new URL(request.url).pathname} ${JSON.stringify(content)}`);
+		return Response.json({});
+	},
+});
+afterAll(() => server.stop(true));
+beforeEach(() => {
+	issues = [];
+	changes = [];
+});
+const update = (body?: string) => updateIssue(`${server.url}issues`, "secret", body);
+const ours = (state: string) => ({
+	number: 7,
+	title,
+	state,
+	user: { login: "github-actions[bot]" },
+});
+
+test("opens one issue, updates it in place and closes it", async () => {
+	await update();
+	expect(changes).toEqual([]);
+	issues = [{ ...ours("open"), number: 3, user: { login: "someone" } }];
+	await update("Look");
+	issues.push(ours("closed"));
+	await update();
+	await update("Again");
+	issues = [ours("open")];
+	await update();
+	expect(changes).toEqual([
+		`POST /issues {"title":"${title}","body":"Look"}`,
+		'PATCH /issues/7 {"state":"open","body":"Again"}',
+		'PATCH /issues/7 {"state":"closed"}',
+	]);
+});

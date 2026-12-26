@@ -1,0 +1,208 @@
+<script lang="ts">
+import { onMount, untrack } from "svelte";
+import { activityPoller } from "#lib/activity/poller.ts";
+import Composer from "#lib/composer/Composer.svelte";
+import type { Provider } from "#lib/composer/models.ts";
+import { estimate } from "#lib/core/estimate.ts";
+import type { ModelSpec, OutputKind } from "#lib/core/model.ts";
+import { validate } from "#lib/core/validate.ts";
+import { note, panel, textAction } from "#lib/styles/controls.ts";
+import { css } from "#styled-system/css";
+import { invalidate } from "$app/navigation";
+import { followJobs, modelsKey } from "./live.svelte.ts";
+import RecentJobs from "./RecentJobs.svelte";
+import type { JobSummary } from "./types.ts";
+import { ageText, timeText } from "./words.ts";
+import { getWorkspace } from "./workspace.svelte.ts";
+
+let {
+	title,
+	output,
+	models,
+	providers,
+	builtAt,
+	version,
+	needsUpdate,
+}: {
+	title: string;
+	output: OutputKind;
+	models: ModelSpec[];
+	providers: Provider[];
+	builtAt: string;
+	/** Of the models and their prices. */
+	version: string;
+	needsUpdate: boolean;
+} = $props();
+
+const workspace = getWorkspace();
+const recentLimit = 12;
+let jobs = $state.raw<JobSummary[]>();
+let failed = $state(false);
+
+async function refresh() {
+	try {
+		const response = await fetch("/jobs/recent", { headers: { accept: "application/json" } });
+		if (!response.ok) throw new Error("No jobs.");
+		jobs = await response.json();
+		failed = false;
+	} catch (error) {
+		failed = true;
+		throw error;
+	}
+}
+const retry = () => void refresh().catch(() => {});
+const live = followJobs(() => jobs ?? [], refresh);
+$effect(() => {
+	void workspace.accepted;
+	untrack(retry);
+});
+// The draft is kept apart from the models, so it stays as it is when they change.
+let reading = false;
+onMount(() =>
+	activityPoller().subscribe(async ({ catalog }) => {
+		if (reading || catalog === version) return;
+		reading = true;
+		try {
+			await invalidate(modelsKey, true);
+		} catch {
+			// The next poll tries again.
+		} finally {
+			reading = false;
+		}
+	}),
+);
+const recent = $derived(
+	jobs
+		?.filter((job) => job.output === output)
+		.slice(0, recentLimit)
+		.map(live),
+);
+const earlierJobs = $derived(
+	(jobs ?? []).flatMap(({ task, state, title, model, createdAt }) =>
+		task && state === "done"
+			? { task, title: `${title}, ${timeText(createdAt)}`, provider: model.provider }
+			: [],
+	),
+);
+
+const filled = $derived(workspace.filled(output));
+const hadDraft = $derived(
+	!!filled && (!!filled.previous.model || !!filled.previous.attachments.length),
+);
+let restored = $state(0);
+function restore() {
+	workspace.restore(output);
+	restored++;
+}
+
+const built = $derived(Date.parse(builtAt));
+const notice = css({
+	display: "flex",
+	flexWrap: "wrap",
+	alignItems: "center",
+	justifyContent: "space-between",
+	gap: "0 1.25rem",
+	marginBlockEnd: "1rem",
+	padding: "0.4rem 1rem",
+	borderRadius: "10px",
+	background: "accentSurface",
+	fontSize: "0.875rem",
+	"& > p": { flex: "1 1 16rem", paddingBlock: "0.4rem" },
+	"& > div": { display: "flex", gap: "1rem" },
+});
+</script>
+
+<header
+	class={css({
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "baseline",
+		justifyContent: "space-between",
+		gap: "0.25rem 1.5rem",
+		marginBlockEnd: "1.25rem",
+	})}
+>
+	<h1>{title}</h1>
+	{#if models.length}
+		<p class={note}>
+			Model list from
+			<time datetime={builtAt} title={timeText(built)}>{ageText(built, Date.now())}</time>
+		</p>
+	{/if}
+</header>
+
+{#if needsUpdate}
+	<div class={notice} role="status">
+		<p>
+			A newer model list is available, but this version of Siluet cannot read it. Update Siluet to
+			get it.
+		</p>
+	</div>
+{/if}
+{#each workspace.stranded as file (file.id)}
+	<div class={notice} role="alert">
+		<p>{file.name} did not upload. Jobs that you sent with it are waiting.</p>
+		<button
+			type="button"
+			class={textAction}
+			aria-label={`Upload ${file.name} again`}
+			onclick={() => workspace.upload(file.id)}
+		>
+			Upload again
+		</button>
+	</div>
+{/each}
+{#if filled}
+	<div class={notice} role="status">
+		<p>
+			{#if filled.continues}
+				This continues your {filled.name} job. Press Send when it is ready.
+			{:else}
+				Filled in for {filled.name}. Press Send when it is ready.
+			{/if}
+			{#if filled.missingFiles}
+				{filled.missingFiles === 1 ? "A file" : `${filled.missingFiles} files`}
+				from your computer must be attached again.
+			{/if}
+		</p>
+		<div>
+			{#if hadDraft}
+				<button type="button" class={textAction} onclick={restore}>Go back to my draft</button>
+			{/if}
+			<button type="button" class={textAction} onclick={() => workspace.dismissFilled(output)}>
+				Dismiss
+			</button>
+		</div>
+	</div>
+{/if}
+
+{#if models.length}
+	<!-- What the composer remembers beside a draft does not fit the one that comes back. -->
+	{#key restored}
+		<Composer
+			{models}
+			{providers}
+			bind:draft={() => workspace.draft(output), (draft) => workspace.setDraft(output, draft)}
+			uploads={workspace.uploads}
+			reconnecting={workspace.reconnecting(output)}
+			failedSends={workspace.failedSends(output)}
+			{earlierJobs}
+			{validate}
+			{estimate}
+			onsend={(sending) => workspace.send(output, sending, builtAt)}
+			onattach={(attachment) => workspace.attach(attachment)}
+			ondetach={(id) => workspace.detach(id)}
+			onretry={(id, unchanged) => workspace.upload(id, unchanged)}
+		/>
+	{/key}
+{:else}
+	<div class={[panel, css({ padding: "1.5rem", maxWidth: "40rem" })]}>
+		<p>There are no {output} models to choose from yet.</p>
+		<p class={note}>
+			Siluet reads its model list from GitHub when it starts. Check your connection, then restart
+			Siluet.
+		</p>
+	</div>
+{/if}
+
+<RecentJobs jobs={recent} {failed} onretry={retry} />

@@ -1,0 +1,108 @@
+{
+	"exclude": {
+		"midjourney.describe": "It returns text.",
+		"POST /v1/midjourney/generations": "Another address for imagine.",
+		"POST /v1/images/edits": "Another address for the same request as /v1/images/generations.",
+		"POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis": "The same models in another provider's format.",
+		"video.extend-url grok-video-1.0": "Its page only names this route to point to another model."
+	},
+	"output": { "midjourney.video": "video" },
+	"promptFlags": {
+		"midjourney.edits": "The overview page says that flags also work in the prompt of edits."
+	},
+	"free": {
+		"midjourney.modal": "`modal` continues the parent task's workflow, reuses and returns the same `task_id`, and does not charge a second time."
+	},
+	"priceTerms": {
+		"midjourney_action": "operation",
+		"midjourney_speed": "speed",
+		"midjourney_batch_size": "batch_size",
+		"midjourney_video_type": "video_type"
+	},
+	"prices": [
+		{
+			"models": {
+				"Veo3.1-fast-official": "48d8fa3fff99cf98",
+				"Veo3.1-lite-official": "87a8fec85dcc3711",
+				"Veo3.1-quality-official": "48d8fa3fff99cf98"
+			},
+			"note": "The page describes metadata.generateAudio as the audio that is billed. Its default differs by model, so there is no price without it.",
+			"terms": { "audio": "metadata.generateAudio" }
+		},
+		{
+			"models": { "kling-v3": "c01c2ded2ae58603" },
+			"note": "A motion video selects motion control. Text and first frames cost the same.",
+			"terms": {
+				"capability": "present(video_list.video_url) ? 'motion-control' : 'text2video'"
+			}
+		},
+		{
+			"models": { "kling-v2-6": "fb42883982b5bc84" },
+			"note": "Audio, and a last frame, upgrade the standard mode to 1080p. The table does not say so.",
+			"formula": "mode == 'std' ? (present(image_with_roles) ? unknown : audio ? unknown : table) : table"
+		},
+		{
+			"models": { "seedance-2.5-ext": "85586022187c8376" },
+			"note": "The option seconds sets the length with and without reference videos.",
+			"terms": { "has_video_input": "present(video_with_roles.url)" }
+		},
+		{
+			"models": {
+				"doubao-seedream-5-0-pro": "2068d2af15a11cd2",
+				"doubao-seedream-5-5": "1e259ae58bfa7f5b"
+			},
+			"note": "Splitting an image into layers returns an unknown number of images.",
+			"formula": "layer_decomposition ? unknown : table"
+		},
+		{
+			"models": { "doubao-seedream-5-0": "468a424990def113" },
+			"note": "A series returns several images, and the price of tools is not stated.",
+			"formula": "metadata.sequential_image_generation == 'disabled' ? (present(metadata.tools) ? unknown : table) : unknown",
+			"choices": { "metadata.sequential_image_generation": ["disabled", "auto"] }
+		},
+		{
+			"models": { "gemini-3.1-flash-image-preview": "3a93769792a947ea" },
+			"note": "Searching is billed for each query on top.",
+			"formula": "metadata.grounding == 'none' ? table : unknown",
+			"choices": { "metadata.grounding": ["none", "web", "image", "web_image"] }
+		},
+		{
+			"models": { "gemini-nano-banana-3": "be762d8c825b9eb6" },
+			"note": "Upscaling returns and bills one image for each source. In other modes the model decides how many images it returns.",
+			"terms": { "n": "max(1, len(image_urls))" }
+		},
+		{
+			"models": {
+				"viduq3": "f77136d2b4d7e17d",
+				"viduq3-pro": "a4beb774c0be63fb",
+				"viduq3-turbo": "a4beb774c0be63fb",
+				"viduq4-preview": "995b0e76aeb0577b"
+			},
+			"note": "Off-peak videos cost less, and the table does not say how much.",
+			"formula": "present(metadata.off_peak) ? unknown : table"
+		},
+		{
+			"models": { "kling-4.5-preview": "a9f1fa8c7221e52d" },
+			"note": "A draft upgrade inherits a duration that the request does not state.",
+			"formula": "present(draft_task_id) ? unknown : table"
+		}
+	],
+	"copyFields": {
+		"midjourney.edits": {
+			"from": "midjourney.imagine",
+			"fields": [
+				"size",
+				"quality",
+				"style",
+				"seed",
+				"stylize",
+				"chaos",
+				"weird",
+				"negative_prompt",
+				"nsfw_check",
+				"metadata",
+				"extra"
+			]
+		}
+	}
+}

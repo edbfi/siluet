@@ -42,3 +42,8 @@ test:
 # Build the production app
 build:
     bun run --bun build
+
+# Run the browser journeys
+[positional-arguments]
+journeys *args:
+    bun run --bun test:browser "$@"

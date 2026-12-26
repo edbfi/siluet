@@ -1,0 +1,76 @@
+import { amountText, priceText } from "#lib/composer/price.ts";
+import type { JobSummary } from "./types.ts";
+
+const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const timeText = (at: number) => moment.format(at);
+
+const units = ["bytes", "KB", "MB", "GB"];
+export function sizeText(bytes: number) {
+	const step = Math.min(units.length - 1, bytes > 0 ? Math.floor(Math.log10(bytes) / 3) : 0);
+	const value = bytes / 1000 ** step;
+	return `${value.toLocaleString("en-US", { maximumFractionDigits: value < 10 && step ? 1 : 0 })} ${units[step]}`;
+}
+
+/** How long ago something happened, in its largest whole unit. */
+export function ageText(from: number, now: number) {
+	const minutes = Math.max(0, Math.floor((now - from) / 60_000));
+	for (const [size, unit] of [
+		[1440, "day"],
+		[60, "hour"],
+		[1, "minute"],
+	] as const) {
+		const count = Math.floor(minutes / size);
+		if (count) return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+	}
+	return "just now";
+}
+
+/** The estimate beside what the provider charged. */
+export function costText({ estimate, charge, state, continues }: JobSummary) {
+	const expected = estimate.known ? priceText(estimate, 1).toLowerCase() : "unknown";
+	const actual = {
+		settled:
+			charge?.state === "settled" &&
+			`Charged${continues ? " for the whole task" : ""}: ${amountText(charge.amount, charge.currency)}`,
+		pending: "Charge not reported yet",
+		unavailable: "The provider did not report the charge",
+		none: state === "not-sent" ? "Nothing was charged" : "",
+	}[charge?.state ?? "none"];
+	return [`Estimate${continues ? " for this step" : ""}: ${expected}`, actual]
+		.filter(Boolean)
+		.join(". ");
+}
+
+/** What removing the job gives up that the user may still want. Then Siluet asks first. */
+export function removalWarning({ state, provider }: JobSummary) {
+	switch (state) {
+		case "running":
+			return `It may still finish at ${provider} and be charged. Siluet stops following it and does not save its files.`;
+		case "not-saved":
+			return "Some of its files are not saved yet. Siluet stops trying to save them.";
+		case "uncertain":
+			return "Siluet forgets that this job may have run and may have been charged.";
+		case "needs-input":
+			return "You can then not continue the task from here.";
+	}
+}
+
+/** What the state means for the user, beyond its name and the provider's message. */
+export function stateHelp({ state, provider, files, message, paused }: JobSummary) {
+	switch (state) {
+		case "uncertain":
+			return `The answer from ${provider} was lost, so this job may have run and may have been charged. Siluet will not send it again. Check your ${provider} account. If the job is not there, open this one and choose Run again.`;
+		case "not-saved":
+			return paused ? "" : "Some files are not saved yet. Siluet keeps trying.";
+		case "not-sent":
+			return message ? "" : "It stopped before anything reached the provider.";
+		case "continued":
+			return "Another job went on with this task.";
+		case "done":
+			return files.length || message ? "" : `${provider} returned no file.`;
+		case "needs-input":
+			return message ? "" : `${provider} waits for something from you.`;
+		default:
+			return "";
+	}
+}

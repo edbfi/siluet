@@ -23,22 +23,14 @@ test("reads up to the limit and cancels a stream that exceeds it", async () => {
 	expect(over.cancelled()).toBeTrue();
 });
 
-test("refuses non-byte chunks and stops when its check or signal does", async () => {
+test("refuses non-byte chunks and stops when its signal does", async () => {
 	const text = chunks(["text"]);
 	await expect(readBounded(text.stream, 10)).rejects.toBeInstanceOf(TypeError);
 	expect(text.cancelled()).toBeTrue();
 
-	const stopped = chunks([new Uint8Array(1)]);
-	await expect(
-		readBounded(stopped.stream, 10, () => {
-			throw new Error("stopped");
-		}),
-	).rejects.toThrow("stopped");
-	expect(stopped.cancelled()).toBeTrue();
-
 	const pending = chunks([]);
 	const abort = new AbortController();
-	const read = readBounded(pending.stream, 10, undefined, abort.signal);
+	const read = readBounded(pending.stream, 10, abort.signal);
 	abort.abort();
 	await read.catch(() => {});
 	expect(pending.cancelled()).toBeTrue();
@@ -47,6 +39,6 @@ test("refuses non-byte chunks and stops when its check or signal does", async ()
 test("cancels at once and refuses a body whose signal has already aborted", async () => {
 	const waiting = chunks([new Uint8Array(1)]);
 	const aborted = AbortSignal.abort(new Error("aborted"));
-	await expect(readBounded(waiting.stream, 10, undefined, aborted)).rejects.toThrow("aborted");
+	await expect(readBounded(waiting.stream, 10, aborted)).rejects.toThrow("aborted");
 	expect(waiting.cancelled()).toBeTrue();
 }, 1000);

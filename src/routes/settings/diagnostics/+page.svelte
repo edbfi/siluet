@@ -1,123 +1,142 @@
 <script lang="ts">
-import DiagnosticLog from "#lib/components/diagnostics/DiagnosticLog.svelte";
-import ReportDialog from "#lib/components/diagnostics/ReportDialog.svelte";
-import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
+import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import {
 	badges,
-	dangerAction,
+	events,
+	secondaryAction,
 	setting,
 	settingsPanel,
 } from "#lib/components/settings/settings-styles.ts";
-import { applyAction, enhance } from "$app/forms";
-import { refreshAll } from "$app/navigation";
+import { enhance } from "$app/forms";
+import { page } from "$app/state";
 import type { PageProps } from "./$types";
+import ReportDialog from "./ReportDialog.svelte";
 
 let { data }: PageProps = $props();
 let open = $state(false);
 let pending = $state(false);
 let error = $state<string | null>(null);
-let status = $state("");
-// A failure belongs to one attempt; reopening starts clean.
-$effect(() => {
-	if (!open) error = null;
-});
+const tones = { info: badges.neutral, warning: badges.warning, error: badges.danger };
+const words = { info: "Info", warning: "Warning", error: "Error" };
+const labels: Record<string, string> = {
+	method: "Method",
+	endpoint: "Address",
+	status: "HTTP status",
+	ms: "Milliseconds",
+	requestId: "Request ID",
+	task: "Task ID",
+	code: "Error code",
+	text: "Provider's message",
+};
+const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+
+/** This page's address with one part of its query changed. */
+function link(name: string, value: string | number) {
+	const query = new URLSearchParams(page.url.search);
+	query.set(name, String(value));
+	return `?${query}`;
+}
 </script>
 
 <svelte:head><title>Diagnostics · Settings · Siluet</title></svelte:head>
-
 <section class={settingsPanel} aria-label="Diagnostics">
 	<div class={setting.rows}>
-		<section class={setting.row} data-stack aria-labelledby="events-title">
+		<div class={setting.row}>
 			<div class={setting.text}>
-				<div class={setting.title}>
-					<h2 id="events-title">Diagnostic events</h2>
-					<span class={badges[data.status.tone]}>{data.status.word}</span>
-				</div>
+				<div class={setting.title}><h2>Diagnostic events</h2></div>
 				<p class={setting.para}>
-					{data.copy.events}
+					Siluet notes failed requests on this computer for 30 days, without keys, prompts, links or
+					file names. It never sends them anywhere.
 				</p>
-				<p class={setting.para}>
-					{data.copy.kept}
-				</p>
-				{#if data.status.note}
-					<p class={setting.alert}>{data.status.note}</p>
-				{/if}
-			</div>
-		</section>
-		<section class={setting.row} aria-labelledby="clear-title">
-			<div class={setting.text}>
-				<div class={setting.title}><h2 id="clear-title" tabindex="-1">Clear diagnostics</h2></div>
-				<p class={setting.para} id="clear-help">
-					{data.canClear ? data.copy.clear : data.copy.cannotClear}
-				</p>
-				<p class={setting.para} role="status">{status}</p>
 			</div>
 			<form
-				class={setting.control}
 				method="POST"
 				action="?/clear"
 				use:enhance={({ cancel }) => {
-					if (pending || !data.canClear) return cancel();
+					if (pending) return cancel();
 					pending = true;
 					error = null;
-					status = "";
-					return async ({ result }) => {
-						try {
-							// A sign-in redirect or an access error replaces the page.
-							if (
-								result.type === "redirect" ||
-								(result.type === "error" &&
-									typeof result.error === "object" &&
-									result.error !== null &&
-									"recoveryRequired" in result.error)
-							) {
-								pending = false;
-								open = false;
-								await applyAction(result);
-							} else if (result.type === "success") {
-								status = "Diagnostics cleared.";
-								open = false;
-								await refreshAll();
-							} else if (result.type === "failure") {
-								error =
-									typeof result.data?.message === "string" ? result.data.message : data.copy.failed;
-								await refreshAll();
-							} else {
-								error = data.copy.failed;
-							}
-						} finally {
-							pending = false;
-						}
+					return async ({ result, update }) => {
+						await update();
+						pending = false;
+						if (result.type === "success") open = false;
+						else error = "Siluet could not clear the events. Try again.";
 					};
 				}}
 			>
 				<ConfirmDialog
 					bind:open
-					title="Clear diagnostics?"
-					trigger="Clear diagnostics"
-					triggerClass={dangerAction}
-					disabled={!data.canClear}
-					describedBy="clear-help"
-					fallback="clear-title"
-					confirm="Clear diagnostics"
-					pendingLabel="Clearing…"
+					title="Clear diagnostic events?"
+					action="Clear events"
 					{pending}
 					{error}
 				>
-					<p>{data.copy.deletes}</p>
-					<p>{data.copy.lost}</p>
+					<p>This deletes every event, including those you have not reported yet.</p>
 				</ConfirmDialog>
 			</form>
-		</section>
-		{#if typeof data.report === "string"}
-			<p class={[setting.row, setting.para]} role="status">{data.report}</p>
-		{:else if data.report}
-			{#key data.report}
-				<ReportDialog report={data.report} copy={data.copy.report} />
-			{/key}
-		{/if}
-		{#if data.state !== "unavailable"}
-			<DiagnosticLog log={data.log} />
-		{/if}
+		</div>
+		<div class={setting.row} data-stack>
+			<form class={events.filters} aria-label="Filter events">
+				<label
+					>Level<select name="level" value={data.filters.level}>
+						<option value="">All</option>
+						{#each data.levels.slice(1) as level (level)}
+							<option value={level}>{words[level]}{level === "warning" ? " or worse" : ""}</option>
+						{/each}
+					</select></label
+				>
+				<label
+					>Provider<select name="provider" value={data.filters.provider}>
+						<option value="">All</option>
+						{#each data.providers as provider (provider.id)}
+							<option value={provider.id}>{provider.name}</option>
+						{/each}
+					</select></label
+				>
+				<button class={secondaryAction} type="submit">Show</button>
+			</form>
+			{#if data.events.length}
+				<!-- biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics with list-style: none. -->
+				<ul class={events.list} role="list" aria-label="Events">
+					{#each data.events as event (event.id)}
+						<li class={events.event}>
+							<details>
+								<summary class={events.summary}>
+									<span class={tones[event.level]}>{words[event.level]}</span>
+									{event.message}
+								</summary>
+								<dl class={events.facts}>
+									<dt>Time</dt>
+									<dd>{time.format(event.at)}</dd>
+									<dt>Type</dt>
+									<dd>{event.type}</dd>
+									{#if event.provider}
+										<dt>Provider</dt>
+										<dd>{event.provider}</dd>
+									{/if}
+									{#each Object.entries(event.detail) as [name, value] (name)}
+										<dt>{labels[name] ?? name}</dt>
+										<dd>{value}</dd>
+									{/each}
+								</dl>
+								{#if event.provider}
+									<a href={link("report", event.id)} data-sveltekit-reset="false"
+										>Report to {event.provider}</a
+									>
+								{/if}
+							</details>
+						</li>
+					{/each}
+				</ul>
+				{#if data.older}
+					<p><a href={link("before", data.older)}>Older events</a></p>
+				{/if}
+			{:else}
+				<p class={setting.para}>No events.</p>
+			{/if}
+		</div>
 	</div>
 </section>
+{#if data.report}
+	<ReportDialog report={data.report} />
+{/if}

@@ -7,14 +7,12 @@ export class BodyLimitError extends Error {
 }
 
 /**
- * Read a byte stream up to `limit` bytes. `check` runs around every read and may
- * throw to stop it; an abort, including one before the call, cancels the stream
- * and rejects with its reason. Failure cancels the stream.
+ * Read a byte stream up to `limit` bytes. An abort, including one before the call, cancels the
+ * stream and rejects with its reason. Failure cancels the stream.
  */
 export async function readBounded(
 	stream: ReadableStream<Uint8Array>,
 	limit: number,
-	check?: () => void,
 	signal?: AbortSignal,
 ) {
 	const reader = stream.getReader();
@@ -30,10 +28,8 @@ export async function readBounded(
 	try {
 		for (;;) {
 			signal?.throwIfAborted();
-			check?.();
 			const chunk = await reader.read();
 			signal?.throwIfAborted();
-			check?.();
 			if (chunk.done) {
 				const data = sink.end();
 				return data instanceof ArrayBuffer

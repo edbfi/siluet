@@ -1,0 +1,138 @@
+import { expect, test } from "bun:test";
+import { estimate } from "../../src/lib/core/estimate";
+import type { JsonObject } from "../../src/lib/core/json";
+import type { ModelSpec } from "../../src/lib/core/model";
+import type { Price } from "../../src/lib/core/price";
+import type { JsonSchema } from "../../src/lib/core/schema";
+import { FinalError } from "../get";
+import { readPrices } from "./price-list";
+
+const input: JsonSchema = { type: "object", properties: { duration: { type: "integer" } } };
+
+const total = (price: Price | undefined, request: JsonObject) => {
+	const result = price && estimate(price, { input: request, schema: input });
+	return result?.known ? result.amount : undefined;
+};
+
+const addresses = {
+	list: "https://example.com/list",
+	guides: "https://example.com/guide/",
+	field: "tables",
+};
+/** A guide page as the site's framework writes it. A leading dollar sign is written twice. */
+function page(tables: JsonObject) {
+	const text = JSON.stringify({ intro: "a } in a text", tables, after: [1] });
+	const push = (part: string) => `<script>self.__next_f.push([1,${JSON.stringify(part)}])</script>`;
+	return `<html>${push(`5:${text.slice(0, 40)}`)}${push(`${text.slice(40)}\n`)}</html>`;
+}
+const quote = {
+	charge_type: "per_second",
+	unit_price: 0.1,
+	estimated_price: 0.4,
+	estimated_price_type: "normal",
+	display_price: "$$0.4000",
+};
+const params = { duration: "4s" };
+const table: JsonObject = {
+	currency: "USD",
+	sales_region: "global",
+	param_schema: { duration: { affects: ["pricing"], default: "4s" } },
+	rows: [{ key: "duration=4s", params, quote }],
+};
+const spec = (id: string): ModelSpec => ({
+	provider: "demo",
+	operation: "video.generate",
+	id,
+	title: id,
+	output: "video",
+	input,
+	examples: [],
+	source: { url: "", readAt: "", hash: "" },
+});
+
+async function read(files: Record<string, string | Error>, ids: string[]) {
+	const asked: string[] = [];
+	const get = async (url: string) => {
+		asked.push(url);
+		const file = files[url] ?? new FinalError("HTTP 404", 404);
+		if (file instanceof Error) throw file;
+		return file;
+	};
+	const prices = await readPrices(addresses, ids, {}, get, "2030-01-01");
+	const notes = [...prices.notes];
+	const models = ids.map((id) => {
+		const model = spec(id);
+		const isRead = prices.apply(model, true, notes);
+		return { isRead, total: total(model.price, { duration: 8 }), price: model.price };
+	});
+	return { asked, models, urgent: notes.filter(({ urgent }) => urgent).map(({ text }) => text) };
+}
+const list = (...entries: JsonObject[]) => JSON.stringify({ data: entries });
+
+test("reads one page for each model or family, and knows no price without a page", async () => {
+	const family = page({ "demo-1.5": table, sister: table, unpriced: null });
+	const { asked, models, urgent } = await read(
+		{
+			[addresses.list]: list({ model_name: "alone", default_quote: { params, quote } }),
+			[`${addresses.guides}demo-1-5`]: family,
+		},
+		["Demo-1.5", "sister", "alone"],
+	);
+	expect(asked).toEqual([
+		addresses.list,
+		`${addresses.guides}demo-1-5`,
+		`${addresses.guides}alone`,
+	]);
+	expect(models.map(({ total }) => total)).toEqual([0.8, 0.8, undefined]);
+	expect(models[2]?.price).toBeUndefined();
+	expect(models.every(({ isRead }) => isRead)).toBe(true);
+	expect(urgent).toEqual([]);
+});
+
+test("stops asking a site that refuses, and says which prices are not current", async () => {
+	const { asked, models, urgent } = await read(
+		{
+			[addresses.list]: list(),
+			[`${addresses.guides}one`]: page({ one: table }),
+			[`${addresses.guides}two`]: new FinalError("HTTP 403", 403),
+		},
+		["one", "two", "three"],
+	);
+	expect(asked).not.toContain(`${addresses.guides}three`);
+	expect(models.map(({ isRead }) => isRead)).toEqual([true, false, false]);
+	expect(urgent).toEqual(["HTTP 403"]);
+});
+
+test("a page that cannot be read or a list that fails leaves the others alone", async () => {
+	const { models, urgent } = await read(
+		{
+			[addresses.list]: list(),
+			[`${addresses.guides}one`]: "<html>Another layout</html>",
+			[`${addresses.guides}two`]: page({ two: table }),
+		},
+		["one", "two"],
+	);
+	expect(models.map(({ isRead, total }) => [isRead, total])).toEqual([
+		[false, undefined],
+		[true, 0.8],
+	]);
+	expect(urgent).toEqual(["The page has no price table, or several."]);
+	const offline = await read({ [`${addresses.guides}one`]: page({ one: table }) }, ["one"]);
+	expect(offline.models[0]?.isRead).toBe(false);
+});
+
+test("gives no total when the list quotes another price for the same settings", async () => {
+	const { models, urgent } = await read(
+		{
+			[addresses.list]: list({
+				model_name: "demo",
+				default_quote: { params, quote: { ...quote, unit_price: 0.2, estimated_price: 0.8 } },
+			}),
+			[`${addresses.guides}demo`]: page({ demo: table }),
+		},
+		["demo"],
+	);
+	expect(models[0]?.total).toBeUndefined();
+	expect(models[0]?.price?.text).toContain("$0.1 per second");
+	expect(urgent).toEqual(["Its page and the price list state different prices."]);
+});
