@@ -33,4 +33,4 @@ Every day a GitHub workflow runs the pipeline:
 
 A price is data: a unit and a small rule that the app calculates from the request. If the pipeline does not understand all of a price, the model has only the provider's own words and Siluet shows no total.
 
-Siluet comes with a copy of the catalog. At start and once a day it looks for a newer one, checks its size, hashes and shape, and then changes over. It never waits for GitHub.
+Siluet comes with a copy of the catalog. At start and once a day it looks for a newer one, checks its size, hashes and shape, and then changes over. Open pages take it in by themselves, and drafts stay as they are. It never waits for GitHub.
