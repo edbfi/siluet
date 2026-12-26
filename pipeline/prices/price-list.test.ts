@@ -106,6 +106,10 @@ test("believes that a model has no price only when its page and the list agree",
 	// A list that lost its entries or their names proves nothing.
 	expect(await state({ [addresses.list]: list() })).toBe("unread");
 	expect(await state({ [addresses.list]: list({ model: "listed" }) })).toBe("unread");
+	const partly = await read({ ...files, [addresses.list]: list({ model_name: "x" }, {}) }, ids);
+	expect(partly.models.map(({ state }) => state)).toEqual(["unread", "read", "unread"]);
+	expect(partly.models[1]?.total).toBe(0.8);
+	expect(partly.urgent).toEqual(["Some entries of the price list have no name."]);
 	// The page that failed could have been the one with the price.
 	for (const answer of [new FinalError("HTTP 403", 403), "", page([] as unknown as JsonObject)])
 		expect(await state({ [`${addresses.guides}family`]: answer }, ["family"])).toBe("unread");

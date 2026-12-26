@@ -32,12 +32,15 @@ export async function readPrices(
 	const report = (subject: string, error: unknown) =>
 		notes.push({ about: "price", subject, text: (error as Error).message, urgent: true });
 	const examples = await readList(list, get).catch((error) => void report(list, error));
+	const isListWhole = !!examples && !examples.delete(nameless);
+	if (examples && !isListWhole)
+		report(list, new Error("Some entries of the price list have no name."));
 	const found = new Map<string, Guide | null>();
 	const unread = new Set<string>();
 	let isRefused = false;
 	for (const id of ids) {
 		const name = id.toLowerCase();
-		// The page of a family holds several models.
+		// The page of a family holds several models. One without a price here may have it on its own page.
 		if (found.get(name)) continue;
 		if (isRefused) {
 			unread.add(id);
@@ -83,8 +86,8 @@ export async function readPrices(
 			if (example) compareOptions(example, spec, into);
 			if (!examples || (!guide && unread.has(spec.id))) return "unread";
 			if (guide !== null || example) return "read";
-			// A page that could not be read may be the one with its table.
-			return unread.size ? "unread" : "none";
+			// What could not be read may be what has its price.
+			return unread.size || !isListWhole ? "unread" : "none";
 		},
 	};
 }
@@ -105,14 +108,16 @@ function asOffered(value: Json, option: JsonSchema): Json {
 	);
 }
 
+/** Key of the entries whose name cannot be read. */
+const nameless = "";
+
 async function readList(url: string, get: Get) {
 	const { data } = asObject(JSON.parse(await get(url)));
 	const entries = Array.isArray(data) ? data.map(asObject) : [];
-	const names = entries.map(({ model_name }) => model_name);
-	// A model that is missing here may lose its price, so the list must be complete.
-	if (!names.length || !names.every((name) => typeof name === "string" && name))
-		throw new Error("The public price list has a different layout.");
-	return new Map(entries.map((entry) => [String(entry.model_name).toLowerCase(), entry]));
+	const name = ({ model_name }: JsonObject) =>
+		typeof model_name === "string" ? model_name.toLowerCase() : nameless;
+	if (!entries.some(name)) throw new Error("The public price list has a different layout.");
+	return new Map(entries.map((entry) => [name(entry), entry]));
 }
 
 /** Reports values that only one of the page and the price list offers. */
