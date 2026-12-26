@@ -39,6 +39,8 @@ const fill = css({ display: "block", width: "100%", height: "100%", objectFit: "
 		overflow: "hidden",
 		background: "canvas",
 		color: "muted",
+		// The picture can change during a press, and a click needs what was pressed to stay.
+		pointerEvents: "none",
 	})}
 	{@attach kind === "video" && !url && makePoster}
 >

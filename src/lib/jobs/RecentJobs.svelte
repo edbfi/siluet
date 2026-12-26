@@ -39,6 +39,8 @@ const picture = css({
 	borderRadius: "10px",
 	background: "surface",
 	color: "muted",
+	// A file can replace the icon during a press, and a click needs what was pressed to stay.
+	pointerEvents: "none",
 });
 </script>
 

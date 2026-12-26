@@ -31,13 +31,12 @@ const picture = (folder: string) => join(folder, "tide.webp");
 async function watch(page: Page) {
 	const seen = { sends: [] as SendRequest[], uploads: [] as string[] };
 	page.on("request", (request) => {
-		if (new URL(request.url()).pathname.startsWith("/attachments/"))
-			seen.uploads.push(request.method());
+		const { pathname } = new URL(request.url());
+		if (pathname.startsWith("/attachments/")) seen.uploads.push(request.method());
+		if (pathname === "/send") seen.sends.push(request.postDataJSON());
 	});
-	await page.route("**/send", (route) => {
-		seen.sends.push(route.request().postDataJSON());
-		return route.fallback();
-	});
+	// Chromium tells the body of a request only if it has a route.
+	await page.route("**/send", (route) => route.fallback());
 	return seen;
 }
 /** The provider takes no more requests for now, so whatever is sent next has to wait. */
@@ -93,144 +92,148 @@ test("five quick sends each take the draft as it is, share one upload and show u
 	expect(seen.uploads).toEqual(["POST"]);
 });
 
-test("a send whose answer is lost is repeated as the same send, and a refused one waits", async ({
-	page,
-	studio,
-	outside,
-}) => {
-	const seen = await watch(page);
-	await connect(page, studio);
-	await visit(page, "Image Studio");
-	await choose(page, "sketch", "Sketch 1");
-	await prompt(page).fill("A harbor");
+// In WebKit, routes no longer apply once the worker controls the page.
+test.describe("without a service worker", () => {
+	test.use({ serviceWorkers: "block" });
 
-	// The studio takes the first two tries, but the page never hears of it.
-	await page.route(
-		"**/send",
-		async (route) => {
-			seen.sends.push(route.request().postDataJSON());
-			await route.fetch();
-			await route.abort("connectionreset");
-		},
-		{ times: 2 },
-	);
-	await send(page).click();
-	await expect(page.getByText("Siluet does not answer. Trying again…")).toBeVisible();
-	await expect.poll(() => seen.sends.length).toBe(3);
-	expect(new Set(seen.sends.map(({ sendId }) => sendId)).size).toBe(1);
-	await expect(recent(page).getByText("Running")).toHaveCount(1);
-	expect(outside.submissions).toHaveLength(1);
+	test("a send whose answer is lost is repeated as the same send, and a refused one waits", async ({
+		page,
+		studio,
+		outside,
+	}) => {
+		const seen = await watch(page);
+		await connect(page, studio);
+		await visit(page, "Image Studio");
+		await choose(page, "sketch", "Sketch 1");
+		await prompt(page).fill("A harbor");
 
-	await page.route(
-		"**/send",
-		(route) => {
-			seen.sends.push(route.request().postDataJSON());
-			return route.fulfill({ status: 409, json: { message: "The disk is full." } });
-		},
-		{ times: 1 },
-	);
-	await send(page).click();
-	const alert = page.getByRole("alert").filter({ hasText: "Not sent." });
-	await expect(alert).toContainText("The disk is full.");
-	// A later edit does not change what is tried again.
-	await prompt(page).fill("Something else");
-	await page.getByRole("button", { name: "Try again" }).click();
-	await expect(alert).toHaveCount(0);
-	expect(seen.sends[4]).toEqual(seen.sends[3]);
-	await expect.poll(() => outside.submissions.length).toBe(2);
-	expect(outside.submissions[1]?.input).toMatchObject({ prompt: "A harbor" });
-});
+		// The studio takes the first two tries, but the page never hears of it.
+		await page.route(
+			"**/send",
+			async (route) => {
+				await route.fetch();
+				await route.abort("connectionreset");
+			},
+			{ times: 2 },
+		);
+		await send(page).click();
+		await expect(page.getByText("Siluet does not answer. Trying again…")).toBeVisible();
+		await expect.poll(() => seen.sends.length).toBe(3);
+		expect(new Set(seen.sends.map(({ sendId }) => sendId)).size).toBe(1);
+		await expect(recent(page).getByText("Running")).toHaveCount(1);
+		expect(outside.submissions).toHaveLength(1);
 
-test("a failed upload can be repeated, and an uncleaned image needs a decision", async ({
-	page,
-	studio,
-	folder,
-}) => {
-	const seen = await watch(page);
-	const stored = () => readdir(join(folder, "data", "attachments"));
-	await connect(page, studio);
-	await visit(page, "Image Studio");
-	await choose(page, "sketch", "Sketch 1");
-	await prompt(page).fill("A harbor");
-	const damaged = join(folder, "beschädigt.webp");
-	await writeFile(damaged, (await readFile(picture(folder))).subarray(0, 2000));
-	await page.route("**/attachments/*", (route) => route.abort("connectionreset"), { times: 1 });
-	await page.getByLabel("Add image for Images").setInputFiles(damaged);
-	await expect(page.getByText("Upload failed. Siluet did not answer.")).toBeVisible();
-	await expect(page.getByText("Jobs that use it wait until you retry.")).toBeVisible();
-
-	await page.getByRole("button", { name: "Retry: beschädigt.webp" }).click();
-	await expect(
-		page.getByText("Siluet could not remove the metadata from beschädigt.webp."),
-	).toBeVisible();
-	expect(await stored()).toEqual([]);
-	await page.getByRole("button", { name: "Send unchanged: beschädigt.webp" }).click();
-	await expect(page.getByRole("button", { name: "Send unchanged: beschädigt.webp" })).toHaveCount(
-		0,
-	);
-	await expect.poll(stored).toHaveLength(1);
-	await page.getByRole("button", { name: "Remove Images 1" }).click();
-	await expect.poll(() => seen.uploads).toEqual(["POST", "POST", "POST", "DELETE"]);
-});
-
-test("a draft and its upload outlive a new authenticator, and only closing the tab warns", async ({
-	page,
-	studio: _,
-	folder,
-}) => {
-	const seen = await watch(page);
-	const dialogs: string[] = [];
-	page.on("dialog", (dialog) => {
-		dialogs.push(dialog.type());
-		return dialog.accept();
+		await page.route(
+			"**/send",
+			(route) => route.fulfill({ status: 409, json: { message: "The disk is full." } }),
+			{ times: 1 },
+		);
+		await send(page).click();
+		const alert = page.getByRole("alert").filter({ hasText: "Not sent." });
+		await expect(alert).toContainText("The disk is full.");
+		// A later edit does not change what is tried again.
+		await prompt(page).fill("Something else");
+		await page.getByRole("button", { name: "Try again" }).click();
+		await expect(alert).toHaveCount(0);
+		expect(seen.sends[4]).toEqual(seen.sends[3]);
+		await expect.poll(() => outside.submissions.length).toBe(2);
+		expect(outside.submissions[1]?.input).toMatchObject({ prompt: "A harbor" });
 	});
-	await visit(page, "Image Studio");
-	await choose(page, "sketch", "Sketch 1");
-	await prompt(page).fill("A harbor");
-	// The answer to this upload comes only after the session has changed.
-	const changed = Promise.withResolvers<void>();
-	await page.route(
-		"**/attachments/*",
-		async (route) => {
-			await changed.promise;
-			await route.continue();
-		},
-		{ times: 1 },
-	);
-	await page.getByLabel("Add image for Images").setInputFiles(picture(folder));
 
-	await visit(page, "Settings");
-	await page.getByRole("link", { name: "Security" }).click();
-	await page.getByLabel("Current password").fill(password);
-	await page.getByRole("button", { name: "Set up authenticator" }).click();
-	const secret = await page.locator("code").innerText();
-	await page.getByLabel("New authenticator code").fill(new TOTP({ secret }).generate());
-	await page.getByRole("button", { name: "Confirm authenticator" }).click();
-	await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
-	changed.resolve();
+	test("a failed upload can be repeated, and an uncleaned image needs a decision", async ({
+		page,
+		studio,
+		folder,
+	}) => {
+		const seen = await watch(page);
+		const stored = () => readdir(join(folder, "data", "attachments"));
+		await connect(page, studio);
+		await visit(page, "Image Studio");
+		await choose(page, "sketch", "Sketch 1");
+		await prompt(page).fill("A harbor");
+		const damaged = join(folder, "beschädigt.webp");
+		await writeFile(damaged, (await readFile(picture(folder))).subarray(0, 2000));
+		await page.route("**/attachments/*", (route) => route.abort("connectionreset"), { times: 1 });
+		await page.getByLabel("Add image for Images").setInputFiles(damaged);
+		await expect(page.getByText("Upload failed. Siluet did not answer.")).toBeVisible();
+		await expect(page.getByText("Jobs that use it wait until you retry.")).toBeVisible();
 
-	await visit(page, "Image Studio");
-	await expect(prompt(page)).toHaveValue("A harbor");
-	await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
-	await expect.poll(() => readdir(join(folder, "data", "attachments"))).toHaveLength(1);
-	await expect(page.getByText("Upload failed.")).toHaveCount(0);
-	expect(new Set(seen.uploads)).toEqual(new Set(["POST"]));
+		await page.getByRole("button", { name: "Retry: beschädigt.webp" }).click();
+		await expect(
+			page.getByText("Siluet could not remove the metadata from beschädigt.webp."),
+		).toBeVisible();
+		expect(await stored()).toEqual([]);
+		await page.getByRole("button", { name: "Send unchanged: beschädigt.webp" }).click();
+		await expect(page.getByRole("button", { name: "Send unchanged: beschädigt.webp" })).toHaveCount(
+			0,
+		);
+		await expect.poll(stored).toHaveLength(1);
+		await page.getByRole("button", { name: "Remove Images 1" }).click();
+		await expect.poll(() => seen.uploads).toEqual(["POST", "POST", "POST", "DELETE"]);
+	});
 
-	// A download leaves the page open, so it asks nothing.
-	await visit(page, "Gallery");
-	await page.getByRole("button", { name: "Open Tide loop.webm" }).click();
-	const [download] = await Promise.all([
-		page.waitForEvent("download"),
-		page.getByRole("button", { name: "Download Tide loop.webm" }).click(),
-	]);
-	expect(await download.failure()).toBeNull();
-	expect(dialogs).toEqual([]);
-	await page.reload();
-	await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
-	expect(dialogs).toEqual(["beforeunload"]);
-	await page.reload();
-	await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
-	expect(dialogs).toHaveLength(1);
+	test("a draft and its upload outlive a new authenticator, and only closing the tab warns", async ({
+		page,
+		studio: _,
+		folder,
+	}) => {
+		const seen = await watch(page);
+		const dialogs: string[] = [];
+		page.on("dialog", (dialog) => {
+			dialogs.push(dialog.type());
+			return dialog.accept();
+		});
+		await visit(page, "Image Studio");
+		await choose(page, "sketch", "Sketch 1");
+		await prompt(page).fill("A harbor");
+		// The answer to this upload comes only after the session has changed.
+		const held = Promise.withResolvers<void>();
+		const changed = Promise.withResolvers<void>();
+		await page.route(
+			"**/attachments/*",
+			async (route) => {
+				held.resolve();
+				await changed.promise;
+				await route.continue();
+			},
+			{ times: 1 },
+		);
+		await page.getByLabel("Add image for Images").setInputFiles(picture(folder));
+		await held.promise;
+
+		await visit(page, "Settings");
+		await page.getByRole("link", { name: "Security" }).click();
+		await page.getByLabel("Current password").fill(password);
+		await page.getByRole("button", { name: "Set up authenticator" }).click();
+		const secret = await page.locator("code").innerText();
+		await page.getByLabel("New authenticator code").fill(new TOTP({ secret }).generate());
+		await page.getByRole("button", { name: "Confirm authenticator" }).click();
+		await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+		changed.resolve();
+
+		await visit(page, "Image Studio");
+		await expect(prompt(page)).toHaveValue("A harbor");
+		await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
+		await expect.poll(() => readdir(join(folder, "data", "attachments"))).toHaveLength(1);
+		await expect(page.getByText("Upload failed.")).toHaveCount(0);
+		expect(new Set(seen.uploads)).toEqual(new Set(["POST"]));
+
+		// A download leaves the page open, so it asks nothing.
+		await visit(page, "Gallery");
+		await page.getByRole("button", { name: "Open Tide loop.webm" }).click();
+		const [download] = await Promise.all([
+			page.waitForEvent("download"),
+			page.getByRole("button", { name: "Download Tide loop.webm" }).click(),
+		]);
+		expect(await download.failure()).toBeNull();
+		expect(dialogs).toEqual([]);
+		await page.reload();
+		await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
+		expect(dialogs).toEqual(["beforeunload"]);
+		await page.reload();
+		await expect(page.getByRole("heading", { level: 1, name: "Gallery" })).toBeVisible();
+		expect(dialogs).toHaveLength(1);
+	});
 });
 
 test("an open studio drops a price that was wrong twice, and keeps the draft with unfinished JSON", async ({

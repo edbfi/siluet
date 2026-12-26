@@ -113,6 +113,8 @@ export const track = css({
 	overflow: "hidden",
 	borderRadius: "full",
 	background: "line",
+	// It goes when the job is done. A press on it still has to open the job.
+	pointerEvents: "none",
 	"@media (forced-colors: active)": { outline: "1px solid CanvasText" },
 });
 export const range = css({
