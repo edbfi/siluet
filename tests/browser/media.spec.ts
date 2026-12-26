@@ -134,6 +134,9 @@ test.describe("without a service worker", () => {
 test("a poster frame is taken from a private video", async ({ page, studio }) => {
 	await openFile(page, studio, "Tide loop.webm");
 	await loaded(page);
+	// Gallery makes a poster as well, with a player of its own. Its tile shows it afterwards.
+	const tile = page.getByRole("button", { name: "Open Tide loop.webm", includeHidden: true });
+	await expect(tile.locator("img")).toHaveCount(1, { timeout: 15_000 });
 	const built = await Bun.build({
 		entrypoints: ["src/lib/media/poster.ts"],
 		format: "cjs",

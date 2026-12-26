@@ -179,6 +179,19 @@ test("a file that the studio has deleted meanwhile is uploaded again as it was",
 	expect(workspace.failedSends("image")).toBeUndefined();
 });
 
+test("a file that arrives while its job is being sent is not uploaded again", async () => {
+	const answer = Promise.withResolvers<Response>();
+	const { workspace, settle, uploads } = setUp([() => answer.promise]);
+	workspace.attach(file);
+	workspace.send("image", press("a", [file]), builtAt);
+	settle[0]?.(Response.json({ treatment: "cleaned" }));
+	await flush();
+	// The studio wrote this answer before it had the file.
+	answer.resolve(Response.json({ jobs: ["1"], awaited: [file.id] }));
+	await flush();
+	expect(uploads).toHaveLength(1);
+});
+
 test("a sent file that failed after it left the draft can still be uploaded again", async () => {
 	const { workspace, settle } = setUp();
 	workspace.attach(file);
