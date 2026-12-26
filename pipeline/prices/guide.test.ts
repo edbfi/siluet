@@ -100,6 +100,61 @@ test("adds images beyond the free ones, and multiplies by the number of results"
 	expect(total({ n: 3, image_urls: [clip, clip, clip] })).toBe(0.17);
 });
 
+test("counts every documented name of a setting as one, and gives no total when they differ", () => {
+	const schema: JsonSchema = {
+		type: "object",
+		properties: {
+			duration: { type: "integer", default: 10, description: "Also accepts `length_seconds`." },
+			video_urls: {
+				...files,
+				description: "Compatible fields:\n- `clips_url`\n- `metadata.videos`",
+			},
+			image_urls: { ...files, description: "References (`image` is also accepted)." },
+		},
+	};
+	const settings = { duration: { affects, default: "5s" } };
+	const rows = [row("per_second", 0.1, { duration: "5s" }, { input_image_unit_price: 0.01 })];
+	const { total } = read(rows, settings, schema);
+	expect(total({})).toBe(1);
+	expect(total({ length_seconds: 30 })).toBe(3);
+	expect(total({ duration: 30, length_seconds: 30 })).toBe(3);
+	expect(total({ duration: 5, length_seconds: 30 })).toBeUndefined();
+	// A usual name that the page does not mention could still count.
+	expect(total({ seconds: 30 })).toBeUndefined();
+	expect(total({ clips_url: [clip] })).toBeUndefined();
+	expect(total({ metadata: { videos: [clip] } })).toBeUndefined();
+	expect(total({ image: clip })).toBe(1.01);
+	expect(total({ image: clip, image_urls: [clip] })).toBeUndefined();
+});
+
+test("gives no total when a rate of the page could apply and is not in the sum", () => {
+	const seconds = [row("per_second", 0.1, { duration: "5s" }, { input_unit_price: 0.1 })];
+	const withInput = read(seconds, {}, only("duration", "video_urls"));
+	expect(withInput.total({})).toBe(0.5);
+	expect(withInput.total({ video_urls: [clip] })).toBeUndefined();
+
+	const results = (rates: JsonObject) =>
+		read([row("per_image", 0.05, {}, { result_rates: rates })], {}, only("n")).total({});
+	expect(results({ default: { unit_price: 0.05 } })).toBe(0.05);
+	expect(results({ default: { unit_price: 0.05 }, large: { unit_price: 0.2 } })).toBeUndefined();
+	expect(results({ default: { unit_price: 0.2 } })).toBeUndefined();
+
+	const images = [row("per_image", 0.05, {}, { input_image_unit_price: 0.01 })];
+	expect(read(images, {}, only("n")).problem).toContain("no option is known to hold them");
+});
+
+test("a row for one length covers others only for a plain rate per second", () => {
+	const settings = { duration: { affects, default: "5s" } };
+	const totals = (charge: Charge, more: JsonObject = {}) => {
+		const rows = [row(charge, 0.1, { duration: "5s" }, more)];
+		const { total } = read(rows, settings, only("duration"));
+		return [total({ duration: 5 }), total({ duration: 10 })];
+	};
+	expect(totals("per_second")).toEqual([0.5, 1]);
+	expect(totals("per_second", { price_basis: "blocks" })).toEqual([0.5, undefined]);
+	expect(totals("per_request")).toEqual([0.1, undefined]);
+});
+
 test("a row for one image covers other numbers only if the provider says the number costs nothing", () => {
 	const rows = [row("per_request", 0.02, { input_image_count: 1, resolution: "720p" })];
 	const totals = (count: JsonObject) => {
@@ -212,8 +267,15 @@ test("a reviewed condition holds until the settings of the table change", () => 
 
 	const dearer = [row("per_request", 3, { resolution: "720p" })];
 	expect(read(dearer, { resolution }, schema, { corrections }).total({})).toBe(3);
-	const more = [...rows, row("per_request", 9, { resolution: "8k" })];
-	const changed = read(more, { resolution }, schema, { corrections });
-	expect(changed.problem).toContain("changed since it was reviewed");
-	expect(changed.price.rule).toBeUndefined();
+	const others: [Guide["rows"], number][] = [
+		[[...rows, row("per_request", 9, { resolution: "8k" })], 0],
+		[[row("per_image", 1, { resolution: "720p" })], 0],
+		[[row("per_request", 1, { resolution: "720p" }, { input_unit_price: 1 })], 0],
+		[rows, 3],
+	];
+	for (const [changed, freeImages] of others) {
+		const { problem, price } = read(changed, { resolution }, schema, { corrections, freeImages });
+		expect(problem).toContain("changed since it was reviewed");
+		expect(price.rule).toBeUndefined();
+	}
 });

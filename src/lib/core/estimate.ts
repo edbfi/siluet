@@ -34,7 +34,7 @@ function calculate(rule: PriceRule, request: Request): Json | undefined {
 		case "number":
 			return rule.value;
 		case "field":
-			return readField(rule.path, rule.fallback, request);
+			return readField(rule, request);
 		case "quantity":
 			return measure(rule, request);
 		case "table": {
@@ -82,21 +82,30 @@ function calculate(rule: PriceRule, request: Request): Json | undefined {
 	}
 }
 
-function readField(path: string[], fallback: Json | undefined, { input, schema }: Request) {
-	let value: Json | undefined = input;
+function readField(
+	{ path, others = [], fallback }: Extract<PriceRule, { kind: "field" }>,
+	{ input, schema }: Request,
+) {
+	const stated = [path, ...others].map((names) => valueAt(input, names)).filter((it) => it != null);
+	// The same length may be written as 5 and "5".
+	if (new Set(stated.map(String)).size > 1) return;
 	let property: JsonSchema | undefined = schema;
-	for (const name of path) {
-		value = isObject(value) && Object.hasOwn(value, name) ? value[name] : undefined;
+	for (const name of path)
 		property =
 			property?.properties && Object.hasOwn(property.properties, name)
 				? property.properties[name]
 				: undefined;
-	}
-	value ??= fallback ?? property?.default;
+	const value = stated[0] ?? fallback ?? property?.default;
 	// Providers use zero and negative numbers for "automatic", and refuse a value outside the limits.
 	if (value === undefined || (typeof value === "number" && value <= 0)) return;
 	return property && validate(property, value).length ? undefined : value;
 }
+
+const valueAt = (input: JsonObject, path: string[]) =>
+	path.reduce<Json | undefined>(
+		(value, name) => (isObject(value) && Object.hasOwn(value, name) ? value[name] : undefined),
+		input,
+	);
 
 function measure(
 	{ name, paths, round }: Extract<PriceRule, { kind: "quantity" }>,

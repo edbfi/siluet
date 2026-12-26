@@ -58,6 +58,7 @@ test("gives no total for a sentence that is not understood", () => {
 		{ parameters: { resolution: "Rounded up at night." } },
 		{ settlement: "The final charge may differ." },
 		{ formula: `${perSecond.formula}; doubled on weekends` },
+		{ parameters: { resolution: "HD adds 10 credits, default is 720p" } },
 	];
 	for (const extra of unclear) {
 		const { price, problem, total } = read(
@@ -108,13 +109,40 @@ test("gives no total while a rate is unused or a default differs", () => {
 	expect(read({ ...perSecond, parameters }, schema).problem).toContain("disagree on the default");
 });
 
-test("limits a price that is silent about results, length or clips", () => {
+test("a price that depends on the speed needs it stated where the prompt accepts flags", () => {
+	const schema = (description: string): JsonSchema => ({
+		type: "object",
+		properties: {
+			prompt: { type: "string", description },
+			speed: { type: "string", enum: ["fast", "turbo"], default: "fast" },
+		},
+	});
+	const billing = {
+		unit: "request",
+		formula: "speed_credits[speed]",
+		speed_credits: { fast: 1, turbo: 2 },
+	};
+	expect(read(billing, schema("What to draw.")).total({})).toBe(1);
+	const flagged = read(billing, schema("Accepts inline flags such as --turbo."));
+	expect([flagged.total({}), flagged.total({ speed: "turbo" })]).toEqual([undefined, 2]);
+});
+
+test("limits a price that is silent about results, length, shots or clips", () => {
 	const fixed = { unit: "request", credits: 4 };
 	const { total } = read(fixed, only("n", "video_url"));
 	expect(total({})).toBe(4);
 	expect(total({ n: 2 })).toBeUndefined();
 	expect(total({ video_url: "https://example.com/a" })).toBeUndefined();
 	expect(read(fixed, only("duration")).problem).toContain("whether duration changes it");
+	const about = { ...fixed, parameters: { duration: "Requested seconds, 3-15" } };
+	expect(read(about, only("duration")).problem).toContain("whether duration changes it");
+
+	const schema = only("duration", "resolution");
+	const shot: JsonSchema = { type: "object", properties: { duration: { type: "integer" } } };
+	const shots: JsonSchema = { type: "array", items: shot };
+	const long = read(perSecond, { ...schema, properties: { ...schema.properties, shots } });
+	expect(long.total({})).toBe(10);
+	expect(long.total({ shots: [{ duration: 9 }, { duration: 9 }] })).toBeUndefined();
 });
 
 /** The reviewed reading of a price, with the fingerprint that the build reports for it. */

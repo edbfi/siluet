@@ -13,6 +13,10 @@ export type Names = {
 	choices: Record<string, string[]>;
 	/** Documented defaults for fields whose schema gives none. */
 	defaults: Record<string, Json>;
+	/** More names that the provider accepts for a field. The schema need not list them. */
+	others?: Record<string, string[]>;
+	/** Names that the schema does not list, for use in `len` and `present` only. */
+	unlisted?: string[];
 };
 
 type Condition = { on: PriceRule; equals: Json };
@@ -239,7 +243,8 @@ class Reader {
 			do {
 				if (paths.length) this.#take(",");
 				const field = this.#take();
-				if (!findOption(this.#names.schema, field.split(".")))
+				const { schema, unlisted } = this.#names;
+				if (!findOption(schema, field.split(".")) && !unlisted?.includes(field))
 					throw new Error(`names ${field}, which is not an option`);
 				this.#used.add(field);
 				paths.push(field.split("."));
@@ -264,6 +269,7 @@ class Reader {
 
 	#name(name: string): Value {
 		const { terms, schema, rates, defaults } = this.#names;
+		const others = this.#names.others?.[name]?.map((other) => other.split("."));
 		if (Object.hasOwn(terms, name) && !this.#open.includes(name))
 			return new Reader(terms[name] ?? "", this.#names, this.#used, [...this.#open, name]).read();
 		if (findOption(schema, name.split("."))) {
@@ -274,6 +280,7 @@ class Reader {
 				rule: {
 					kind: "field",
 					path: name.split("."),
+					...(others?.length ? { others } : {}),
 					...(fallback === undefined ? {} : { fallback }),
 				},
 			};
@@ -324,6 +331,23 @@ export function unlessSet(paths: string[][], price: PriceRule): PriceRule {
 	const on: PriceRule = { kind: "quantity", name: "present", paths };
 	return { kind: "table", rows: [{ when: [{ on, equals: false }], price }] };
 }
+
+/**
+ * A prompt can hold flags such as `--turbo`, which choose a speed with a price of its own. So where a
+ * prompt accepts flags, a price that depends on the speed holds only for a request that states it.
+ */
+export function unlessFlagged(price: PriceRule, used: Set<string>, schema: JsonSchema): PriceRule {
+	const { description = "" } = findOption(schema, ["prompt"]) ?? {};
+	if (!used.has("speed") || !/\binline\b[^.]*\bflags?\b/i.test(description)) return price;
+	const on: PriceRule = { kind: "quantity", name: "present", paths: [["speed"]] };
+	return { kind: "table", rows: [{ when: [{ on, equals: true }], price }] };
+}
+
+/** Lists whose entries each have a length, such as the shots of a video. The sum is not known here. */
+export const listsOfLengths = (schema: JsonSchema) =>
+	Object.entries(schema.properties ?? {}).flatMap(([name, { items }]) =>
+		items?.properties?.duration ? [name] : [],
+	);
 
 /** An option by path. List entries are looked through. */
 export function findOption(schema: JsonSchema, path: string[]): JsonSchema | undefined {

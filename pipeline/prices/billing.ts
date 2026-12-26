@@ -5,7 +5,15 @@ import type { JsonSchema } from "../../src/lib/core/schema";
 import { fingerprint } from "../fingerprint";
 import { mediaPaths, options } from "../schema";
 import type { Corrections } from "../source";
-import { findOption, leaves, readFormula, unlessSet, usedValues } from "./formula";
+import {
+	findOption,
+	leaves,
+	listsOfLengths,
+	readFormula,
+	unlessFlagged,
+	unlessSet,
+	usedValues,
+} from "./formula";
 
 type Model = { id: string; description?: string; input: JsonSchema; rawInput: Json };
 
@@ -56,7 +64,8 @@ export function readBilling(
 			defaults: { ...statedDefaults(parameters), ...defaults },
 		});
 		checkRates(billing, parameters, used, reviewed?.ignore ?? []);
-		price.rule = reviewed ? rule : guard(rule, drivers, used, clauses);
+		const known = reviewed ? rule : guard(rule, drivers, used, clauses);
+		price.rule = unlessFlagged(known, used, model.input);
 		if (reviewed?.basis) price.basis = reviewed.basis;
 		if (typeof billing.default_credits === "number") {
 			const usual = estimate(price, { input: {}, schema: withDefaults(model.input, parameters) });
@@ -110,7 +119,7 @@ const plainClauses = [
 	`(?:requested |generated |integer |output |video |image |whole )*(?:seconds|duration|count|integer)(?: in(?: whole)? seconds)?(?:,? (?:from )?${range})?`,
 	"output resolution tier",
 	"no extra charge",
-	"(?:optional )?reference images?(?: \\w+)? are not charged",
+	"(?:optional )?reference images? are not charged",
 	"audio does not change the rate",
 	"(?:synchronized )?audio is included in the rate",
 	"does not change the (?:credit )?price",
@@ -121,9 +130,11 @@ const plainClauses = [
 	"credits are calculated by duration and selected resolution",
 ].map((pattern) => new RegExp(`^${pattern}$`, "i"));
 const defaultClause = new RegExp(
-	`^(?:.*[;,] )?defaults? (?:to|is) (${value})(?: \\((\\d[\\d.]*) credits\\))?$`,
+	`^defaults? (?:to|is) (${value})(?: \\((\\d[\\d.]*) credits\\))?$`,
 	"i",
 );
+/** Beside an option that the formula leaves out, any other text could name a price of its own. */
+const isFree = /not charged|no extra charge|does not change the/i;
 const tierClause = new RegExp(`^output resolution tier: ${value} \\(default\\) or ${value}$`, "i");
 const amountClause = /^(\d[\d.]*) credits per (?:image|[\w -]*task(?: \(returns [\w ]+\))?)$/i;
 
@@ -138,7 +149,7 @@ function understand(clauses: Clause[], billing: JsonObject, schema: JsonSchema) 
 	for (const { name, text } of clauses) {
 		const isFormula = name === "formula";
 		const parts = text
-			.split(/[;.]\s+|[.;]$/)
+			.split(/[;.]\s+|[.;]$|,\s+(?=defaults? (?:to|is) )/)
 			.map((part) => part.trim())
 			.filter(Boolean);
 		if (isFormula && typeof billing.credits !== "number") parts.shift();
@@ -201,19 +212,21 @@ function checkRates(
 
 type Driver = {
 	path: string[];
-	kind: "clip" | "length" | "count";
+	kind: "clip" | "length" | "shots" | "count";
 	option: JsonSchema;
 	isRequired: boolean;
 };
 
-/** Options that usually change a price: attached clips, how long and how many. */
+/** Options that usually change a price: attached clips, how long, in how many shots and how many. */
 function priceDrivers(schema: JsonSchema): Driver[] {
 	const kinds = ["video", "audio", "unclear"] as const;
 	const clips = new Set(kinds.flatMap((kind) => mediaPaths(schema, kind)).map(String));
+	const shots = listsOfLengths(schema);
 	return options(schema).flatMap(([path, option]): Driver[] => {
 		const name = path.join(".");
 		const isRequired = schema.required?.includes(name) ?? false;
 		if (clips.has(String(path))) return [{ path, kind: "clip", option, isRequired }];
+		if (shots.includes(name)) return [{ path, kind: "shots", option, isRequired }];
 		if (option.maximum === 1 || option.enum?.length === 1) return [];
 		if (/^(?:duration|seconds)$/.test(name)) return [{ path, kind: "length", option, isRequired }];
 		const counts = /^(?:n|count|batch_size|num_\w+|max_images)$/.test(name);
@@ -222,15 +235,15 @@ function priceDrivers(schema: JsonSchema): Driver[] {
 }
 
 /**
- * Limits a price that is silent about one of its usual drivers. It holds without clips and for one
- * result. An unmentioned length, or a clip that every request needs, leaves no price.
+ * Limits a price that is silent about one of its usual drivers. It holds without clips or shots and
+ * for one result. An unmentioned length, or a clip that every request needs, leaves no price.
  */
 function guard(rule: PriceRule, drivers: Driver[], used: Set<string>, clauses: Clause[]) {
 	const silent = drivers.filter(({ path }) => {
 		const name = path.join(".");
-		return !used.has(name) && !clauses.some((clause) => clause.name === name);
+		return !used.has(name) && !clauses.some((it) => it.name === name && isFree.test(it.text));
 	});
-	const clips = silent.filter(({ kind }) => kind === "clip");
+	const clips = silent.filter(({ kind }) => kind === "clip" || kind === "shots");
 	const needed = clips.find(({ isRequired }) => isRequired);
 	if (needed) throw new Error(`The price does not say whether ${needed.path} changes it.`);
 	let guarded = unlessSet(

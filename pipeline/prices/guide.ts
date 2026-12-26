@@ -2,9 +2,17 @@ import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { Price } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import { fingerprint } from "../fingerprint";
-import { asObject, mediaPaths } from "../schema";
+import { asObject, type Media, mediaPaths, options } from "../schema";
 import type { Corrections, PriceCorrection } from "../source";
-import { findOption, leaves, readFormula, usedValues } from "./formula";
+import {
+	findOption,
+	leaves,
+	listsOfLengths,
+	readFormula,
+	unlessFlagged,
+	usedValues,
+} from "./formula";
+import { otherNames } from "./other-names";
 
 type Row = { key: string; settings: JsonObject; quote: JsonObject };
 
@@ -98,10 +106,15 @@ export function guidePrice(
 		),
 	);
 	const price: Price = { currency: "USD", basis: "list", text: describe(guide, rows), readAt };
-	// A reading holds for these settings, rows and options. The amounts may change.
+	// A reading holds for these settings, rows, kinds of rates and options. The amounts may change.
 	const basis = [
 		...leaves(guide.settings).map(([path, value]) => `${path.join(".")}=${value}`),
-		...rows.map(({ key }) => key),
+		`free images=${guide.freeImages}`,
+		...rows.map(({ key, quote }) => {
+			const rates = leaves(quote).filter(([, rate]) => typeof rate === "number" && rate !== 0);
+			const names = rates.map(([path]) => path.join(".")).sort();
+			return `${key}: ${quote.charge_type} ${names.join(" ")}`;
+		}),
 		...usedValues(
 			`${Object.keys(guide.settings).join(" ")} ${reviewed?.formula ?? ""}`,
 			terms,
@@ -134,10 +147,24 @@ function readRows(
 	if (charges.size !== 1 || !["per_request", "per_image", "per_second"].includes(charge))
 		throw new Error(`Its way of charging is not known: ${[...charges].join(", ")}.`);
 
-	const setting = (name: string) => places(schema, name);
+	const others = otherNames(schema);
+	/** Options that must be absent, since the table does not say what they do to the price. */
+	const unset: string[] = [];
+	/** The option that states a setting. Its documented other names count as the same option. */
+	const setting = (name: string) => {
+		const [path, ...copies] = places(schema, name);
+		if (path === undefined) return;
+		const guesses = [...(synonyms[name] ?? []), `metadata.${name}`];
+		const same = [path, ...(others[path] ?? [])];
+		unset.push(...[...copies, ...guesses].filter((other) => !same.includes(other)));
+		return path;
+	};
 	const isPerSecond = charge === "per_second";
 	const paysForImages = rows.some(({ quote }) => quote.input_image_unit_price);
-	const images = mediaPaths(schema, "image").map((path) => path.join("."));
+	const paysForInput = rows.some(({ quote }) => quote.input_unit_price);
+	const images = files(schema, "image", others);
+	if (paysForImages && !images.length)
+		throw new Error("It charges for images, but no option is known to hold them.");
 	const lengths = new Set(rows.map(({ settings }) => settings.duration ?? null));
 	const priced = Object.entries(guide.settings).flatMap(([name, { affects }]) =>
 		Array.isArray(affects) && affects.includes("pricing") ? [name] : [],
@@ -151,16 +178,24 @@ function readRows(
 		if (isStated && quoted.size === 1) names.delete(name);
 	}
 	// These multiply or add to a rate, so they do not choose one.
-	if (isPerSecond && lengths.size <= 1) names.delete("duration");
+	if (lengths.size <= 1 && rows.every(isPlainRate)) names.delete("duration");
 	if (charge === "per_image") names.delete("n");
 	if (paysForImages) names.delete("input_image_count");
 	for (const name of names) if (/^input_\w+_duration_seconds$/.test(name)) names.delete(name);
 
-	/** Options that must be absent, since the table does not say what they do to the price. */
-	const unset = kinds
+	for (const kind of kinds) {
+		const name = `has_${kind}_input`;
 		// A clip can set the length of the result. Only a reviewed term says that it does not.
-		.filter((kind) => (isPerSecond ? !terms[`has_${kind}_input`] : !names.has(`has_${kind}_input`)))
-		.flatMap((kind) => mediaPaths(schema, kind).map((path) => path.join(".")));
+		const isKnown = !paysForInput && (isPerSecond ? terms[name] : names.has(name));
+		const paths = files(schema, kind, others);
+		unset.push(...(isKnown ? paths.filter((path) => !isCovered(path, name, terms)) : paths));
+	}
+	// So can the shots of a video, and the result of an earlier request.
+	if (isPerSecond) unset.push(...listsOfLengths(schema));
+	if (isPerSecond || paysForInput)
+		for (const [path] of options(schema))
+			if (/(?:^|_)(?:task|video|interaction)_id$/.test(path.at(-1) ?? ""))
+				unset.push(path.join("."));
 	const defaults: Record<string, Json> = { n: 1 };
 	const choices: Record<string, string[]> = { ...reviewed };
 	const chosen: { index: string; values: string[] }[] = [];
@@ -168,8 +203,8 @@ function readRows(
 		const usual = guide.settings[name]?.default ?? null;
 		const values = rows.map(({ settings }) => asText(name, settings[name] ?? usual));
 		const isQuoted = rows.some(({ settings }) => Object.hasOwn(settings, name));
-		const [path, ...copies] = setting(isOptionName(terms, name) ? (terms[name] ?? name) : name);
-		let index = indexOf(name, path, schema, terms, usual);
+		const path = setting(isOptionName(terms, name) ? (terms[name] ?? name) : name);
+		let index = indexOf(name, path, schema, terms, usual, others);
 		if (index === undefined) {
 			// Neither the quotes nor a request can state it, or it makes no difference.
 			if (!isQuoted || isIrrelevant(name, guide, rows, names)) continue;
@@ -177,7 +212,6 @@ function readRows(
 		}
 		const option = path ? findOption(schema, path.split(".")) : undefined;
 		if (path && option) {
-			unset.push(...copies);
 			const offered = [...(option["x-suggestions"] ?? []), option.default ?? null, ...values];
 			choices[path] = [...new Set(offered.filter((value) => typeof value === "string"))];
 		}
@@ -185,16 +219,17 @@ function readRows(
 			// A request without the option costs what a quote without it costs.
 			if (usual !== null && !isQuoted)
 				defaults[path] = option?.type === "string" ? String(usual) : usual;
-			if (values.includes("none")) index = `(present(${path}) ? ${path} : 'none')`;
+			if (values.includes("none"))
+				index = `(present(${[path, ...(others[path] ?? [])]}) ? ${path} : 'none')`;
 		}
 		chosen.push({ index: `[${index}]`, values });
 	}
-	const count = Object.hasOwn(terms, "n") ? "n" : setting("n")[0];
+	const count = Object.hasOwn(terms, "n") ? "n" : setting("n");
 	if (count && charge !== "per_image" && !names.has("n"))
 		chosen.push({ index: `[${count}]`, values: rows.map(() => "1") });
 	// More results than one, by other names than `n`.
 	for (const other of ["max_images", "sampleCount", "batch_size"])
-		if (!Object.values(terms).includes(other)) unset.push(...setting(other));
+		if (!Object.values(terms).includes(other)) unset.push(...places(schema, other));
 
 	const amounts = rows.map((row) => readRow(guide, row));
 	const index = chosen.map((choice) => choice.index).join("");
@@ -208,31 +243,40 @@ function readRows(
 	let formula = `_unit${index}`;
 	if (charge === "per_image" && count) formula = `${count} * ${formula}`;
 	if (isPerSecond) {
-		const [length] = setting("duration");
+		const length = setting("duration");
 		if (!length) throw new Error("No option of the model states the length.");
 		formula = `${length} * ${formula}`;
 	}
-	if (paysForImages && images.length)
-		formula += ` + max(0, len(${images}) - ${guide.freeImages}) * _image${index}`;
+	if (paysForImages) formula += ` + max(0, len(${images}) - ${guide.freeImages}) * _image${index}`;
+	// The same images under two names would count twice.
+	if (paysForImages || names.has("input_image_count"))
+		for (const [at, path] of images.entries()) {
+			const same = images.slice(at + 1).filter((other) => isSame(path, other, others));
+			if (same.length) formula += ` + (present(${path}) ? (present(${same}) ? unknown : 0) : 0)`;
+		}
 	// Some models take a tier or pixels as their size, which could overrule the resolution.
-	const size = findOption(schema, ["size"]);
-	if (names.has("resolution") && !names.has("size") && size && !size.enum) {
+	if (names.has("resolution") && !names.has("size")) {
 		choices.size = ratiosOf(schema);
 		if (choices.size.length) formula += " + (present(size) ? _sizes[size] : 0)";
 		else unset.push("size");
 	}
-	if (unset.length) formula = `present(${unset}) ? unknown : ${formula}`;
-	return readFormula(whole, {
+	if (unset.length) formula = `present(${[...new Set(unset)]}) ? unknown : ${formula}`;
+	const { rule, used } = readFormula(whole, {
 		schema,
 		rates: JSON.parse(JSON.stringify(rates)),
 		terms: { ...terms, table: formula },
 		choices,
 		defaults,
-	}).rule;
+		others,
+		unlisted: [...unset, ...Object.keys(others)],
+	});
+	return unlessFlagged(rule, used, schema);
 }
 
-const otherNames: Record<string, string[]> = {
-	duration: ["seconds"],
+/** Common other names of a setting. Unless the model documents one, it leaves no total. */
+const synonyms: Record<string, string[]> = {
+	duration: ["seconds", "duration_seconds"],
+	resolution: ["image_size"],
 	size: ["aspect_ratio", "ratio"],
 	aspect_ratio: ["ratio", "size"],
 };
@@ -240,7 +284,7 @@ const otherNames: Record<string, string[]> = {
 /** Every option that could state a setting: by its name first, then by its other common names. */
 function places(schema: JsonSchema, name: string) {
 	const groups = Object.entries(schema.properties ?? {}).filter(([, { items }]) => !items);
-	return [name, ...(otherNames[name] ?? [])].flatMap((wanted) =>
+	return [name, ...(synonyms[name] ?? [])].flatMap((wanted) =>
 		[wanted.split("."), ...groups.map(([group]) => [group, wanted])]
 			.filter((path) => findOption(schema, path))
 			.map((path) => path.join(".")),
@@ -258,6 +302,7 @@ function indexOf(
 	schema: JsonSchema,
 	terms: Record<string, string>,
 	usual: Json,
+	others: Record<string, string[]>,
 ) {
 	const term = terms[name];
 	if (term !== undefined) {
@@ -269,10 +314,37 @@ function indexOf(
 		/^(?:has_(image|video|audio)_input|input_(image|video|audio)_count)$/.exec(name) ?? [];
 	const kind = (has ?? counted) as "image" | "video" | "audio" | undefined;
 	if (!kind) return path;
-	const files = mediaPaths(schema, kind).map((file) => file.join("."));
-	if (!files.length) return has ? "'false'" : "'0'";
-	return has ? `present(${files})` : `len(${files})`;
+	const paths = files(schema, kind, others);
+	if (!paths.length) return has ? "'false'" : "'0'";
+	return has ? `present(${paths})` : `len(${paths})`;
 }
+
+/** Every name under which a request can hold files of a kind, listed in the schema or not. */
+function files(schema: JsonSchema, kind: Media | "unclear", others: Record<string, string[]>) {
+	const paths = mediaPaths(schema, kind).map((path) => path.join("."));
+	for (const path of [...paths])
+		for (const other of namesFor(path, others))
+			if (!paths.some((known) => known === other || known.startsWith(`${other}.`)))
+				paths.push(other);
+	return paths;
+}
+
+/** The documented other names of an option, and of the list that it is in. */
+const namesFor = (path: string, others: Record<string, string[]>) =>
+	path.split(".").flatMap((_, at, parts) => others[parts.slice(0, at + 1).join(".")] ?? []);
+
+const isSame = (path: string, other: string, others: Record<string, string[]>) =>
+	namesFor(path, others).some((name) => other === name || other.startsWith(`${name}.`));
+
+/** Whether a reviewed term for a kind of files names this option. Without a term, all count. */
+const isCovered = (path: string, name: string, terms: Record<string, string>) =>
+	(terms[name]?.match(/[\w.]+/g) ?? [path]).includes(path);
+
+/** A price for each second and nothing else, which holds for any length. */
+const isPlainRate = ({ quote }: Row) =>
+	quote.charge_type === "per_second" &&
+	(quote.unit ?? "second") === "second" &&
+	quote.price_basis === undefined;
 
 /** Whether every value of a setting costs the same, whatever the others are. */
 function isIrrelevant(name: string, { settings }: Guide, rows: Row[], names: Set<string>) {
@@ -302,12 +374,20 @@ function readRow({ settings, freeImages }: Guide, { key, settings: own, quote }:
 			key.split("|").every((part) => Object.hasOwn(own, part.split("=")[0] ?? ""))) &&
 		(quote.free_input_image_count ?? freeImages) === freeImages &&
 		Object.keys(quote).every((name) => known.includes(name)) &&
+		hasOneResultRate(quote) &&
 		quote.estimated_price_type === "normal";
 	const length = Number(asText("duration", own.duration ?? settings.duration?.default ?? 1));
 	const paid = Math.max(0, number(own.input_image_count) - freeImages);
 	const sum = unit * (quote.charge_type === "per_second" ? length : 1) + paid * image;
 	const isRight = unit > 0 && Math.abs(sum - number(quote.estimated_price)) < 2e-6;
 	return isWhole && isRight ? { unit, image } : undefined;
+}
+
+/** Some results may have a rate of their own, and a request cannot tell which it will return. */
+function hasOneResultRate({ result_rates: rates, unit_price }: JsonObject) {
+	if (rates === undefined) return true;
+	const [name, ...others] = Object.keys(asObject(rates));
+	return !others.length && asObject(asObject(rates)[name ?? ""]).unit_price === unit_price;
 }
 
 /** A table inside a table for each setting. Rows with the same settings must have the same amounts. */
@@ -338,10 +418,11 @@ function nest(
 const asText = (name: string, value: Json) =>
 	value === null ? "none" : name === "duration" ? String(value).replace(/s$/, "") : String(value);
 
-const ratiosOf = (schema: JsonSchema) =>
-	(findOption(schema, ["size"])?.["x-suggestions"] ?? [])
-		.map(String)
-		.filter((value) => /^(?:\d+:\d+|auto)$/.test(value));
+function ratiosOf(schema: JsonSchema) {
+	const size = findOption(schema, ["size"]);
+	const values = [...(size?.enum ?? []), ...(size?.["x-suggestions"] ?? [])].map(String);
+	return values.filter((value) => /^(?:\d+:\d+|auto)$/.test(value));
+}
 
 const units: Record<string, string> = {
 	per_request: "request",

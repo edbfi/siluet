@@ -374,7 +374,7 @@
 		},
 		{
 			"models": {
-				"kling-4.0": "d0ce682a442761cd"
+				"kling-4.0": "d824704873969531"
 			},
 			"note": "The provider's terms, written as expressions. The length of a multi-shot video without a duration is not added up.",
 			"terms": {

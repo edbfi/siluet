@@ -181,7 +181,7 @@ function isRule(value: unknown, depth = 0): boolean {
 		case "number":
 			return isNumber(value.value);
 		case "field":
-			return isPath(value.path);
+			return isPath(value.path) && (value.others === undefined || isList(value.others, isPath));
 		case "quantity":
 			return (
 				isOneOf("count", "present", "seconds")(value.name) &&

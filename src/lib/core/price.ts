@@ -21,8 +21,11 @@ export type Price = {
 
 export type PriceRule =
 	| { kind: "number"; value: number }
-	/** A request value, by path. `fallback` is the documented default for an omitted field. */
-	| { kind: "field"; path: string[]; fallback?: Json }
+	/**
+	 * A request value, by path. `others` are more names that the provider accepts for it. Names that
+	 * disagree make it unknown. `fallback` is the documented default for an omitted field.
+	 */
+	| { kind: "field"; path: string[]; others?: string[][]; fallback?: Json }
 	/** `round` applies to the length of each clip before they are added up. */
 	| { kind: "quantity"; name: Quantity; paths: string[][]; round?: "up" | "down" }
 	/** The one row whose conditions all match. No match, or several, means the total is unknown. */
