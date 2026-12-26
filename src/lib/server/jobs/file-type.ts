@@ -26,11 +26,13 @@ export const extensionOf = (type: string) =>
 const ascii = (bytes: Uint8Array, start: number, end: number) =>
 	String.fromCharCode(...bytes.subarray(start, end));
 
-const stillBrands = /^(?:heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/;
+const stillBrands = /^(?:heic|heix|heim|heis|hevc|hevx|mif1|msf1|miaf)$/;
 
-function ofContainer(brand: string): string {
-	if (brand === "avif" || brand === "avis") return "image/avif";
-	if (stillBrands.test(brand)) return "image/heic";
+/** The first brand is the main one. The others can still tell a photo from a video. */
+function ofContainer(brands: string[]): string {
+	const [brand] = brands;
+	if (brands.some((name) => name === "avif" || name === "avis")) return "image/avif";
+	if (brands.some((name) => stillBrands.test(name))) return "image/heic";
 	if (brand === "qt  ") return "video/quicktime";
 	if (brand === "M4A " || brand === "M4B ") return "audio/mp4";
 	return "video/mp4";
@@ -57,7 +59,11 @@ export function detectType(head: Uint8Array): string {
 		if (form === "WAVE") return "audio/wav";
 		if (form === "AVI ") return "video/x-msvideo";
 	}
-	if (ascii(head, 4, 8) === "ftyp") return ofContainer(ascii(head, 8, 12));
+	if (ascii(head, 4, 8) === "ftyp") {
+		const end = Math.min(new DataView(head.buffer, head.byteOffset).getUint32(0), head.length);
+		const others = ascii(head, 16, Math.max(end, 16)).match(/.{4}/gs) ?? [];
+		return ofContainer([ascii(head, 8, 12), ...others]);
+	}
 	if (first === "\x1a\x45\xdf\xa3")
 		return ascii(head, 0, 64).includes("webm") ? "video/webm" : "video/x-matroska";
 	if (first === "II*\0" || first === "MM\0*") return "image/tiff";
