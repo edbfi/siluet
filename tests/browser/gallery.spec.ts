@@ -70,7 +70,15 @@ test("a video opens even if its preview appears during the press", async ({ page
 	await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("a file is written to the place that the user picks", async ({ page, studio }) => {
+test("a file is written to the place that the user picks", async ({
+	page,
+	studio,
+	browserName,
+}) => {
+	test.skip(
+		browserName === "webkit",
+		"The picker here needs storage that WebKit lacks in a private context.",
+	);
 	await page.addInitScript(() => {
 		const showSaveFilePicker = async ({ suggestedName }: { suggestedName: string }) =>
 			(await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true });

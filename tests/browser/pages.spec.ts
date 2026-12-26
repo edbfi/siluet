@@ -118,22 +118,30 @@ test("privacy and appearance choices are kept", async ({ page, studio }) => {
 	await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
 });
 
-test("the activity strip follows jobs from page to page", async ({ page, studio }) => {
-	const item = { job: "1", title: "A model", provider: "Fixture Provider", state: "running" };
-	const rest = { charging: [], catalog: "1" };
-	let answer = { items: [{ ...item, progress: 20 }], more: 0, ...rest };
-	await page.route("**/activity", (route) => route.fulfill({ json: answer }));
-	await page.goto(`${studio.origin}/jobs`);
-	const strip = page.getByRole("region", { name: "Activity" });
-	await expect(strip.getByRole("progressbar", { name: "A model" })).toHaveAttribute(
-		"aria-valuenow",
-		"20",
-	);
-	answer = { items: [{ ...item, progress: 60 }], more: 2, ...rest };
-	await expect(strip.getByRole("listitem").getByText("Running 60%")).toBeVisible();
-	await expect(strip.getByRole("link", { name: "and 2 more" })).toBeVisible();
-	await page.setViewportSize({ width: 400, height: 800 });
-	await expect(strip.getByRole("list")).toBeHidden();
-	await strip.getByRole("button", { expanded: false }).click();
-	await expect(strip.getByRole("list")).toBeVisible();
+// In WebKit, routes no longer apply once the worker controls the page.
+test.describe("without a service worker", () => {
+	test.use({ serviceWorkers: "block" });
+
+	test("the activity strip shows progress and folds away on a small screen", async ({
+		page,
+		studio,
+	}) => {
+		const item = { job: "1", title: "A model", provider: "Fixture Provider", state: "running" };
+		const rest = { charging: [], catalog: "1" };
+		let answer = { items: [{ ...item, progress: 20 }], more: 0, ...rest };
+		await page.route("**/activity", (route) => route.fulfill({ json: answer }));
+		await page.goto(`${studio.origin}/jobs`);
+		const strip = page.getByRole("region", { name: "Activity" });
+		await expect(strip.getByRole("progressbar", { name: "A model" })).toHaveAttribute(
+			"aria-valuenow",
+			"20",
+		);
+		answer = { items: [{ ...item, progress: 60 }], more: 2, ...rest };
+		await expect(strip.getByRole("listitem").getByText("Running 60%")).toBeVisible();
+		await expect(strip.getByRole("link", { name: "and 2 more" })).toBeVisible();
+		await page.setViewportSize({ width: 400, height: 800 });
+		await expect(strip.getByRole("list")).toBeHidden();
+		await strip.getByRole("button", { expanded: false }).click();
+		await expect(strip.getByRole("list")).toBeVisible();
+	});
 });
