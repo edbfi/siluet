@@ -62,8 +62,8 @@ async function read(files: Record<string, string | Error>, ids: string[]) {
 	const notes = [...prices.notes];
 	const models = ids.map((id) => {
 		const model = spec(id);
-		const isRead = prices.apply(model, true, notes);
-		return { isRead, total: total(model.price, { duration: 8 }), price: model.price };
+		const state = prices.apply(model, true, notes);
+		return { state, total: total(model.price, { duration: 8 }), price: model.price };
 	});
 	return { asked, models, urgent: notes.filter(({ urgent }) => urgent).map(({ text }) => text) };
 }
@@ -85,8 +85,23 @@ test("reads one page for each model or family, and knows no price without a page
 	]);
 	expect(models.map(({ total }) => total)).toEqual([0.8, 0.8, undefined]);
 	expect(models[2]?.price).toBeUndefined();
-	expect(models.every(({ isRead }) => isRead)).toBe(true);
+	expect(models.every(({ state }) => state === "read")).toBe(true);
 	expect(urgent).toEqual([]);
+});
+
+test("believes that a model has no price only when its page and the list agree", async () => {
+	const files = {
+		[addresses.list]: list({ model_name: "listed" }),
+		[`${addresses.guides}one`]: page({ one: null, two: null, three: null, listed: null }),
+		[`${addresses.guides}two`]: page({ two: table, one: null }),
+		[`${addresses.guides}three`]: new FinalError("HTTP 403", 403),
+	};
+	const { models } = await read(files, ["one", "two", "listed", "three"]);
+	expect(models.map(({ state }) => state)).toEqual(["none", "read", "read", "unread"]);
+	expect(models.map(({ total }) => total)).toEqual([undefined, 0.8, undefined, undefined]);
+
+	const offline = await read({ ...files, [addresses.list]: "{}" }, ["one"]);
+	expect(offline.models[0]?.state).toBe("unread");
 });
 
 test("stops asking a site that refuses, and says which prices are not current", async () => {
@@ -99,7 +114,7 @@ test("stops asking a site that refuses, and says which prices are not current", 
 		["one", "two", "three"],
 	);
 	expect(asked).not.toContain(`${addresses.guides}three`);
-	expect(models.map(({ isRead }) => isRead)).toEqual([true, false, false]);
+	expect(models.map(({ state }) => state)).toEqual(["read", "unread", "unread"]);
 	expect(urgent).toEqual(["HTTP 403"]);
 });
 
@@ -112,13 +127,13 @@ test("a page that cannot be read or a list that fails leaves the others alone", 
 		},
 		["one", "two"],
 	);
-	expect(models.map(({ isRead, total }) => [isRead, total])).toEqual([
-		[false, undefined],
-		[true, 0.8],
+	expect(models.map(({ state, total }) => [state, total])).toEqual([
+		["unread", undefined],
+		["read", 0.8],
 	]);
 	expect(urgent).toEqual(["The page has no price table, or several."]);
 	const offline = await read({ [`${addresses.guides}one`]: page({ one: table }) }, ["one"]);
-	expect(offline.models[0]?.isRead).toBe(false);
+	expect(offline.models[0]?.state).toBe("unread");
 });
 
 test("gives no total when the list quotes another price for the same settings", async () => {

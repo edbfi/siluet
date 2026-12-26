@@ -29,12 +29,17 @@ export type Guide = {
 
 export type Model = { id: string; operation: string; input: JsonSchema };
 
-/** Gets the price tables out of a page, by model ID in lower case. */
-export function readGuide(html: string, name: string): Map<string, Guide> {
-	const guides = new Map<string, Guide>();
+/**
+ * Gets the price tables out of a page, by model ID in lower case. A model that the page knows but has
+ * no price for is null.
+ */
+export function readGuide(html: string, name: string): Map<string, Guide | null> {
+	const guides = new Map<string, Guide | null>();
 	for (const [id, entry] of Object.entries(readPageData(html, name))) {
-		// The page knows the model but has no price for it.
-		if (entry === null) continue;
+		if (entry === null) {
+			guides.set(id.toLowerCase(), null);
+			continue;
+		}
 		const { currency, sales_region: region, rows, param_schema, capabilities } = asObject(entry);
 		if (currency !== "USD" || typeof region !== "string" || !Array.isArray(rows))
 			throw new Error("Its price table has a different layout.");

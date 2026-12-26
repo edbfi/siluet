@@ -87,7 +87,16 @@ test("keeps a price that the provider stops publishing, and says so", () => {
 			urgent: true,
 		},
 	]);
+	// Nobody has to act when the provider itself says that there is no price.
+	const gone = passed.map((draft) => ({ ...draft, hasNoPrice: true as const }));
+	const next = compare([{ ...spec("a"), price }], { ...none, passed: gone }, rest);
+	expect(next.models[0]?.price).toBeUndefined();
+	expect(next.changes.changed.map(({ what }) => what)).toEqual([["Changed the price"]]);
+	expect(next.notes).toEqual([
+		{ about: "price", subject: "generate a", text: "The provider no longer gives it a price." },
+	]);
 	// A model that never had one is no news.
+	expect(compare([spec("a")], { ...none, passed: gone }, rest).notes).toEqual([]);
 	expect(compare([spec("a")], { ...none, passed }, rest).notes).toEqual([]);
 });
 

@@ -28,19 +28,26 @@ export function compare(
 	const unwanted = new Set(excluded.map(({ key }) => modelKey(key)));
 	const models: ModelSpec[] = [];
 	const complete = !unread.length && !isIncomplete;
-	for (const { key, spec: read, isPriceUnread } of passed) {
+	for (const { key, spec: read, isPriceUnread, hasNoPrice } of passed) {
 		if (!read) continue;
 		const last = before.get(modelKey(key));
 		const lostPrice = read.price ? undefined : last?.price;
+		if (lostPrice && hasNoPrice)
+			notes.push({
+				about: "price",
+				subject: `${key.operation} ${key.id}`,
+				text: "The provider no longer gives it a price.",
+			});
 		// A price that could not be read was reported where that happened.
-		if (lostPrice && !isPriceUnread)
+		else if (lostPrice && !isPriceUnread)
 			notes.push({
 				about: "price",
 				subject: `${key.operation} ${key.id}`,
 				text: `Its price disappeared, so the one of ${lostPrice.readAt.slice(0, 10)} stays.`,
 				urgent: true,
 			});
-		const spec = (lostPrice || isPriceUnread) && last?.price ? withLastPrice(read, last) : read;
+		const keepsPrice = isPriceUnread || (lostPrice && !hasNoPrice);
+		const spec = keepsPrice && last?.price ? withLastPrice(read, last) : read;
 		before.delete(modelKey(key));
 		if (last && lostMostOptions(last, spec)) {
 			notes.push({
