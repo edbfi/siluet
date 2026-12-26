@@ -46,7 +46,7 @@ Paths are under `src/lib/`.
 - Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs a whole studio with a scripted provider and clock.
 - While working, run focused tests. Run the manual prek hooks, the build and the journeys once before you push.
 - Use signed-off Conventional Commits (`git commit -s`) and Conventional PR titles. Changes reach `main` through pull requests.
-- The last pull request before a tag sets the new version in `package.json` and in the README's `git clone` command.
+- The last pull request before a tag sets the new version in `package.json` and in the README's `git clone` command. The tag is the plain version, such as `0.1.0`, and the GitHub release is titled `v0.1.0`.
 - Take workflow changes from the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/templates).
 - For interface work, use the pinned skills `impeccable` and `frontend-design`, and the Panda tokens and recipes in `panda.config.ts`.
 - Keep plans and notes out of the repository. Leave generated files to their tools, and preserve license notices.

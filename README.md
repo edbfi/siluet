@@ -23,7 +23,7 @@ Siluet is a private studio for image and video models. It runs on your own compu
 You need Git and [Bun](https://bun.sh) 1.5 on Linux or macOS. The newest version is on the [Releases](https://github.com/edbfi/siluet/releases) page.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/edbfi/siluet.git
+git clone --branch 0.1.0 https://github.com/edbfi/siluet.git
 cd siluet
 bun ci
 bun run --bun build
