@@ -123,7 +123,7 @@ test("a speed flag in the prompt leaves the price open unless the request states
 		speed_credits: { fast: 1, turbo: 2 },
 	};
 	expect(read(billing, schema("What to draw.")).total({})).toBe(1);
-	const flagged = read(billing, schema("Accepts inline flags such as --turbo."));
+	const flagged = read(billing, schema("Accepts inline flags; explicit fields take precedence."));
 	expect(flagged.total({ prompt: "A cat --ar 16:9" })).toBe(1);
 	expect(flagged.total({ prompt: "A cat --Turbo" })).toBeUndefined();
 	expect(flagged.total({ prompt: "A cat --turbo", speed: "fast" })).toBe(1);

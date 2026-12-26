@@ -261,6 +261,31 @@ test("shows only the rate of a price by tokens", () => {
 	expect(problem).toContain("billed by tokens");
 });
 
+test("a flag in the prompt that changes the speed or repeats the work leaves no total", () => {
+	const settings = { speed: { affects, values: ["slow", "fast"], default: "slow" } };
+	const rows = [row("per_request", 1, { speed: "slow" }), row("per_request", 2, { speed: "fast" })];
+	const totals = (description: string, corrections: Corrections = {}) => {
+		const prompt: JsonSchema = { type: "string", description };
+		const schema = { type: "object", properties: { prompt, ...only("speed").properties } } as const;
+		const { total } = read(rows, settings, schema, { corrections });
+		const texts = ["A cat --ar 16:9", "A cat --fast", "A cat --repeat 4", "A cat --R 4"];
+		return [
+			texts.map((prompt) => total({ prompt })),
+			texts.map((prompt) => total({ prompt, speed: "slow" })),
+		];
+	};
+	const none = [1, undefined, undefined, undefined];
+	expect(totals("Supports inline flags.")).toEqual([none, none]);
+	expect(totals("Supports inline flags; explicit fields take precedence.")).toEqual([
+		none,
+		[1, 1, undefined, undefined],
+	]);
+	const all = [1, 1, 1, 1];
+	expect(totals("What to draw.")).toEqual([all, all]);
+	const corrections = { promptFlags: { "video.generate": "The overview says so." } };
+	expect(totals("What to draw.", corrections)).toEqual([none, none]);
+});
+
 test("finds the rows of an operation, and settings under another name", () => {
 	const settings = {
 		demo_action: { affects, values: ["draw", "film"], default: "draw" },

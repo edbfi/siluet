@@ -1,6 +1,7 @@
 import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { PriceRule } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
+import type { Corrections } from "../source";
 
 /** What the names in a formula stand for. */
 export type Names = {
@@ -332,31 +333,50 @@ export function unlessSet(paths: string[][], price: PriceRule): PriceRule {
 	return { kind: "table", rows: [{ when: [{ on, equals: false }], price }] };
 }
 
+/** Whether the prompt of a model can hold flags, by its description or a reviewed statement. */
+export const acceptsFlags = (
+	{ id, operation, input }: { id: string; operation?: string; input: JsonSchema },
+	{ promptFlags = {} }: Corrections,
+) =>
+	[id, operation ?? ""].some((name) => Object.hasOwn(promptFlags, name)) ||
+	/\bflags?\b/i.test(findOption(input, ["prompt"])?.description ?? "");
+
+/** Flags that make a request run several times. */
+const repeats = ["repeat", "r"];
+
 /**
- * A prompt can hold flags such as `--turbo`, which choose a speed with a price of its own. So where a
- * prompt accepts flags, a price that depends on the speed holds only if the prompt has no such flag or
- * the request states the speed, which comes first.
+ * A flag in the prompt, such as `--turbo`, can choose a speed with a price of its own or repeat the
+ * work. The price holds only without such a flag. A speed that the request states overrules a flag only
+ * where the provider says so.
  */
-export function unlessFlagged(price: PriceRule, used: Set<string>, schema: JsonSchema): PriceRule {
+export function unlessFlagged(
+	price: PriceRule,
+	used: Set<string>,
+	schema: JsonSchema,
+	isFlagged: boolean,
+): PriceRule {
+	if (!isFlagged) return price;
+	const { enum: listed = [], "x-suggestions": suggested = [] } = used.has("speed")
+		? (findOption(schema, ["speed"]) ?? {})
+		: {};
+	const speeds = [...listed, ...suggested].map((value) => String(value).toLowerCase());
+	const without = (flags: string[]) => ({
+		on: { kind: "flagged", paths: [["prompt"]], flags: [...new Set(flags)] } as PriceRule,
+		equals: false,
+	});
+	const all = { when: [without([...speeds, ...repeats])], price };
 	const { description = "" } = findOption(schema, ["prompt"]) ?? {};
-	if (!used.has("speed") || !/\binline\b[^.]*\bflags?\b/i.test(description)) return price;
-	const speed = findOption(schema, ["speed"]);
-	const flags = [...(speed?.enum ?? []), ...(speed?.["x-suggestions"] ?? [])].map((value) =>
-		String(value).toLowerCase(),
-	);
-	const stated: PriceRule = { kind: "quantity", name: "present", paths: [["speed"]] };
-	const flagged: PriceRule = { kind: "flagged", paths: [["prompt"]], flags: [...new Set(flags)] };
+	if (!speeds.length || !/\bfields? takes? precedence\b/i.test(description))
+		return { kind: "table", rows: [all] };
+	const states = (equals: boolean) => ({
+		on: { kind: "quantity", name: "present", paths: [["speed"]] } as PriceRule,
+		equals,
+	});
 	return {
 		kind: "table",
 		rows: [
-			{ when: [{ on: stated, equals: true }], price },
-			{
-				when: [
-					{ on: stated, equals: false },
-					{ on: flagged, equals: false },
-				],
-				price,
-			},
+			{ when: [states(true), without(repeats)], price },
+			{ when: [states(false), ...all.when], price },
 		],
 	};
 }

@@ -7,6 +7,9 @@
 		"video.extend-url grok-video-1.0": "Its page only names this route to point to another model."
 	},
 	"output": { "midjourney.video": "video" },
+	"promptFlags": {
+		"midjourney.edits": "The overview page says that flags also work in the prompt of edits."
+	},
 	"free": {
 		"midjourney.modal": "`modal` continues the parent task's workflow, reuses and returns the same `task_id`, and does not charge a second time."
 	},

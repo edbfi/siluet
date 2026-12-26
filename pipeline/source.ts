@@ -54,6 +54,11 @@ export type Corrections = {
 	/** Names that every price formula may use, as expressions. */
 	priceTerms?: Record<string, string>;
 	prices?: PriceCorrection[];
+	/**
+	 * Reasons why the prompt of a model ID or an operation accepts flags such as `--turbo`, where its own
+	 * description does not say so.
+	 */
+	promptFlags?: Record<string, string>;
 	/** Operations that cost nothing, each with the words of its page that say so. */
 	free?: Record<string, string>;
 };

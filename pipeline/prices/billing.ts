@@ -6,6 +6,7 @@ import { fingerprint } from "../fingerprint";
 import { mediaPaths, options } from "../schema";
 import type { Corrections } from "../source";
 import {
+	acceptsFlags,
 	findOption,
 	leaves,
 	listsOfLengths,
@@ -65,7 +66,7 @@ export function readBilling(
 		});
 		checkRates(billing, parameters, used, reviewed?.ignore ?? []);
 		const known = reviewed ? rule : guard(rule, drivers, used, clauses);
-		price.rule = unlessFlagged(known, used, model.input);
+		price.rule = unlessFlagged(known, used, model.input, acceptsFlags(model, corrections));
 		if (reviewed?.basis) price.basis = reviewed.basis;
 		if (typeof billing.default_credits === "number") {
 			const usual = estimate(price, { input: {}, schema: withDefaults(model.input, parameters) });

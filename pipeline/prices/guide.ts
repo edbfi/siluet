@@ -5,6 +5,7 @@ import { fingerprint } from "../fingerprint";
 import { asObject, type Media, mediaPaths, options } from "../schema";
 import type { Corrections, PriceCorrection } from "../source";
 import {
+	acceptsFlags,
 	findOption,
 	leaves,
 	listsOfLengths,
@@ -136,7 +137,14 @@ export function guidePrice(
 	try {
 		if (needsReview)
 			throw new Error(`The price table changed since it was reviewed. It is now ${print}.`);
-		price.rule = readRows(guide, rows, model.input, terms, reviewed);
+		price.rule = readRows(
+			guide,
+			rows,
+			model.input,
+			terms,
+			reviewed,
+			acceptsFlags(model, corrections),
+		);
 		return { price };
 	} catch (error) {
 		const problem = `${(error as Error).message} [${print}]`;
@@ -150,6 +158,7 @@ function readRows(
 	schema: JsonSchema,
 	terms: Record<string, string>,
 	{ formula: whole = "table", choices: reviewed }: Partial<PriceCorrection> = {},
+	isFlagged = false,
 ) {
 	const charges = new Set(rows.map(({ quote }) => String(quote.charge_type)));
 	const [charge = ""] = charges;
@@ -280,7 +289,7 @@ function readRows(
 		others,
 		unlisted: [...unset, ...Object.keys(others)],
 	});
-	return unlessFlagged(rule, used, schema);
+	return unlessFlagged(rule, used, schema, isFlagged);
 }
 
 /** Common other names of a setting. Unless the model documents one, it leaves no total. */
