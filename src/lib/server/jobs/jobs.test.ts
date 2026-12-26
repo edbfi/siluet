@@ -746,6 +746,9 @@ test("a charge that was settled while the task ran is kept when the last reply h
 	provider.tasks.set("task-1", finished([], { charge: undefined }));
 	await test.after(2000);
 	expect(await test.job(id)).toMatchObject({ state: "done", charge: settled });
+	const checks = provider.checks.length;
+	await test.after(hour);
+	expect(provider.checks).toHaveLength(checks);
 
 	// A last reply that calls it pending is followed, and the known charge stays until there is another.
 	const other = await task(test, provider, { state: "running", charge: settled });
@@ -753,6 +756,23 @@ test("a charge that was settled while the task ran is kept when the last reply h
 	await test.after(25 * hour);
 	await test.after(hour);
 	expect((await test.job(other)).charge).toEqual(settled);
+});
+
+test("a charge that can be compared with the estimate is not replaced by one that cannot", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const credits = { state: "settled", amount: 6, currency: "credits" } as const;
+	const dollars = { state: "settled", amount: 0.03, currency: "USD" } as const;
+	const running = await task(test, provider, { state: "running", charge: dollars });
+	expect((await test.job(running)).charge).toEqual(dollars);
+	for (const charge of [credits, dollars]) {
+		provider.tasks.set("task-1", { state: "running", charge });
+		await test.after(2000);
+		expect((await test.job(running)).charge).toEqual(credits);
+	}
+	provider.tasks.set("task-1", finished([], { charge: dollars }));
+	await test.after(2000);
+	expect(await test.job(running)).toMatchObject({ state: "done", charge: credits });
 });
 
 test("a price that twice did not match the charge is not shown until the next catalog", async () => {

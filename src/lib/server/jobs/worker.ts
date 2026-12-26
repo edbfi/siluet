@@ -471,7 +471,7 @@ export function createWorker({
 			answeredAt: now(),
 			progress: task.progress ?? null,
 			message,
-			...(task.charge?.state === "settled" ? { charge: task.charge } : {}),
+			...(task.charge?.state === "settled" ? { charge: latest(job, task.charge) } : {}),
 		};
 		if (task.state === "finished") return finished(job, driver, task, message);
 		if (task.state === "failed") {
@@ -511,15 +511,23 @@ export function createWorker({
 		return !parent || parent.task === job.task;
 	}
 
-	/** A settled charge stays known when a later reply leaves it out. */
-	function latest(job: Job, charge: Charge = { state: "pending" }) {
-		return charge.state !== "settled" && job.charge?.state === "settled" ? job.charge : charge;
+	/**
+	 * A settled charge stays known when a later reply leaves it out, or gives it in another currency than
+	 * the estimate's.
+	 */
+	function latest({ charge: known, estimate }: Job, charge: Charge = { state: "pending" }) {
+		if (known?.state !== "settled") return charge;
+		if (charge.state !== "settled") return known;
+		const comparable = ({ currency }: typeof known) =>
+			estimate.known && currency === estimate.currency;
+		return comparable(known) && !comparable(charge) ? known : charge;
 	}
 	/** A charge that is not final yet is asked for again later, apart from the job itself. */
-	const following = (job: Job, charge: Charge | undefined) => ({
-		charge: latest(job, charge),
-		chargeAt: charge && charge.state !== "pending" ? null : now() + chargeGap(0),
-	});
+	function following(job: Job, reported: Charge | undefined) {
+		const charge = latest(job, reported);
+		const isPending = (reported ?? charge).state === "pending";
+		return { charge, chargeAt: isPending ? now() + chargeGap(0) : null };
+	}
 
 	/** Every link is stored in the transaction that records the end, before any file is fetched. */
 	async function finished(
