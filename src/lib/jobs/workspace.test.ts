@@ -53,6 +53,7 @@ const press = (sendId: string, attachments: Attachment[] = []): Sending => ({
 	jobs: 1,
 	estimate: { known: false, text: "" },
 });
+const builtAt = "2026-01-01T00:00:00.000Z";
 const lost = () => Promise.reject(new TypeError("lost"));
 
 test("a lost answer is asked for again with the same Send ID", async () => {
@@ -60,10 +61,11 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 		lost,
 		() => new Response(null, { status: 502 }),
 	]);
-	workspace.send("image", press("a"));
+	workspace.send("image", press("a"), builtAt);
 	expect(workspace.holdsWork).toBe(true);
 	await flush();
 	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "a", "a"]);
+	expect(sent.map(({ catalogBuiltAt }) => catalogBuiltAt)).toEqual([builtAt, builtAt, builtAt]);
 	expect(pauses).toEqual([500, 1000]);
 	expect([accepts(), workspace.holdsWork, workspace.failedSends("image")]).toEqual([
 		1,
@@ -74,9 +76,9 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 
 test("a refused send stays until it is repeated with its own ID or dismissed", async () => {
 	const { workspace, sent, pauses } = setUp([() => refused("No key."), () => refused("No key.")]);
-	workspace.send("image", press("a"));
-	workspace.send("image", press("b"));
-	workspace.send("video", press("c"));
+	workspace.send("image", press("a"), builtAt);
+	workspace.send("image", press("b"), builtAt);
+	workspace.send("video", press("c"), builtAt);
 	await flush();
 	expect(workspace.failedSends("image")).toMatchObject({ count: 2, message: "No key." });
 	expect(workspace.failedSends("video")).toBeUndefined();
@@ -89,7 +91,7 @@ test("a refused send stays until it is repeated with its own ID or dismissed", a
 
 test("a studio that stays away ends in a failed send, not in silence", async () => {
 	const { workspace, sent } = setUp(Array(20).fill(lost));
-	workspace.send("image", press("a"));
+	workspace.send("image", press("a"), builtAt);
 	await flush();
 	expect(new Set(sent.map(({ sendId }) => sendId))).toEqual(new Set(["a"]));
 	expect(workspace.failedSends("image")?.message).toContain("never sends a job twice");
@@ -101,7 +103,7 @@ test("a file taken out of the draft is kept until its sends are answered and it 
 	const answer = Promise.withResolvers<Response>();
 	const { workspace, released, settle, uploads } = setUp([() => answer.promise]);
 	workspace.attach(file);
-	workspace.send("image", press("a", [file]));
+	workspace.send("image", press("a", [file]), builtAt);
 	workspace.detach(file.id);
 	await flush();
 	expect([released, uploads[0]?.signal.aborted]).toEqual([[], false]);
@@ -148,13 +150,13 @@ test("a file that the studio has deleted meanwhile is uploaded again as it was",
 	const waits = () => Response.json({ jobs: ["1"], awaited: [file.id] });
 	const { workspace, settle, uploads } = setUp([waits, waits]);
 	workspace.attach(file);
-	workspace.send("image", press("a", [file]));
+	workspace.send("image", press("a", [file]), builtAt);
 	await flush();
 	// Its first upload is still under way.
 	expect(uploads).toHaveLength(1);
 	settle[0]?.(Response.json({ treatment: "as-is" }));
 	await flush();
-	workspace.send("image", press("b", [file]));
+	workspace.send("image", press("b", [file]), builtAt);
 	await flush();
 	expect(uploads).toHaveLength(2);
 	expect(uploads[1]?.headers).toMatchObject({ "x-send-unchanged": "true" });
@@ -164,7 +166,7 @@ test("a file that the studio has deleted meanwhile is uploaded again as it was",
 test("a sent file that failed after it left the draft can still be uploaded again", async () => {
 	const { workspace, settle } = setUp();
 	workspace.attach(file);
-	workspace.send("image", press("a", [file]));
+	workspace.send("image", press("a", [file]), builtAt);
 	workspace.detach(file.id);
 	settle[0]?.(new Error("lost"));
 	await flush();
@@ -175,7 +177,7 @@ test("an earlier job fills a studio, attaches files again and can be undone", as
 	const { workspace, uploads, released, sent } = setUp();
 	workspace.setDraft("image", { values: { prompt: "mine" }, attachments: [] });
 	workspace.attach(file);
-	workspace.send("image", press("a", [file]));
+	workspace.send("image", press("a", [file]), builtAt);
 	await flush();
 	workspace.fill({
 		name: "Sketch 1",
@@ -232,7 +234,7 @@ test("closing the tab loses written drafts, files and sends without an answer", 
 	workspace.setDraft("image", { ...draft, written: true });
 	expect(workspace.holdsWork).toBe(true);
 	workspace.setDraft("image", draft);
-	workspace.send("image", press("a"));
+	workspace.send("image", press("a"), builtAt);
 	expect(workspace.holdsWork).toBe(true);
 	await flush();
 	expect(workspace.holdsWork).toBe(true);
@@ -255,7 +257,7 @@ test("a change of login empties everything and stops what is under way", async (
 	const { workspace, sent, uploads } = setUp([lost]);
 	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });
 	workspace.attach(file);
-	workspace.send("video", press("a"));
+	workspace.send("video", press("a"), builtAt);
 	workspace.reset();
 	await flush();
 	expect(sent).toHaveLength(1);

@@ -192,6 +192,7 @@ export async function testStudio(
 				attachments: JSON.stringify(input).match(/attachment:[0-9a-f-]{36}/g) ?? [],
 				jobs: 1,
 				estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+				catalogBuiltAt: studio.catalog.builtAt,
 				...rest,
 			});
 		},

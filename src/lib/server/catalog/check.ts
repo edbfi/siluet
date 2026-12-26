@@ -99,7 +99,7 @@ const isFilled = (value: unknown, limit: number) =>
 	isText(value) && value.length > 0 && value.length <= limit;
 
 /** Catalog dates are compared as text, so only one spelling is allowed. */
-const isDate = (value: unknown) =>
+export const isDate = (value: unknown): value is string =>
 	isText(value) &&
 	!Number.isNaN(Date.parse(value)) &&
 	new Date(value).toISOString() === value &&

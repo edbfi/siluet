@@ -259,11 +259,11 @@ export class Workspace {
 		);
 	});
 
-	/** Takes one press of Send. The caller goes on at once. */
-	send(output: OutputKind, sending: Sending) {
+	/** Takes one press of Send, from a page with the catalog of this date. The caller goes on at once. */
+	send(output: OutputKind, sending: Sending, catalogBuiltAt: string) {
 		const attachments = sending.attachments.map(({ id }) => id);
 		for (const id of attachments) this.#sent.add(id);
-		const request: SendRequest = { ...sending, attachments };
+		const request: SendRequest = { ...sending, attachments, catalogBuiltAt };
 		this.#sends = [...this.#sends, { output, request, state: "sending" }];
 		void this.#deliver(request);
 	}

@@ -16,6 +16,7 @@ import type {
 	SendReply,
 	SendRequest,
 } from "../../jobs/types";
+import { isDate } from "../catalog/check";
 import { filesOf } from "../gallery";
 import type { ProviderKeys } from "../provider-keys";
 import type { Connection, Storage, Transaction } from "../storage/storage";
@@ -52,11 +53,12 @@ export function parseSend(value: unknown): SendRequest {
 	const wrong = () =>
 		new Refused(400, "This request could not be read. Reload the page and try again.");
 	if (!isObject(value)) throw wrong();
-	const { sendId, model, input, attachments, jobs, estimate, continues } = value;
+	const { sendId, model, input, attachments, jobs, estimate, catalogBuiltAt, continues } = value;
 	if (typeof sendId !== "string" || !uuid.test(sendId)) throw wrong();
 	if (!isObject(model) || !isText(model.provider) || !isText(model.operation) || !isText(model.id))
 		throw wrong();
 	if (!isObject(input) || !isObject(estimate) || typeof estimate.known !== "boolean") throw wrong();
+	if (!isDate(catalogBuiltAt)) throw wrong();
 	if (!Array.isArray(attachments) || !attachments.every((id) => typeof id === "string"))
 		throw wrong();
 	if (continues !== undefined && !isText(continues)) throw wrong();
@@ -70,15 +72,20 @@ export function parseSend(value: unknown): SendRequest {
 		attachments: attachments as string[],
 		jobs: Number(jobs),
 		estimate: estimate as Estimate,
+		catalogBuiltAt,
 		...(continues === undefined ? {} : { continues }),
 	};
 }
 
 /** The estimate the user saw. Its text is the catalog's own, so nothing else can get in with it. */
 function keptEstimate(estimate: Estimate, spec: ModelSpec): Estimate {
-	if (estimate.known && spec.price && Number.isFinite(estimate.amount) && estimate.amount >= 0) {
-		const { currency, basis } = spec.price;
-		return { known: true, amount: estimate.amount, currency, basis };
+	if (estimate.known) {
+		// The price may have changed since, so the page also says what kind of amount it showed.
+		const { amount, currency, basis } = estimate;
+		const isPrice =
+			["credits", "USD"].includes(currency) && ["exact", "maximum", "list"].includes(basis);
+		if (isPrice && Number.isFinite(amount) && amount >= 0)
+			return { known: true, amount, currency, basis };
 	}
 	return { known: false, text: spec.price?.text ?? "" };
 }
@@ -181,7 +188,6 @@ export function createJobs({
 		if (first) return first;
 
 		const spec = catalog.find(model);
-		const catalogBuiltAt = catalog.builtAt();
 		const driver = drivers.find(({ id }) => id === model.provider);
 		if (!spec || !driver)
 			throw new Refused(404, "This model is no longer available. Choose another.");
@@ -222,7 +228,7 @@ export function createJobs({
 						output: spec.output,
 						options: safeOptions(readForm(spec.input, reserved), input),
 						estimate: keptEstimate(request.estimate, spec),
-						catalogBuiltAt,
+						catalogBuiltAt: request.catalogBuiltAt,
 						referenceField: spec.referenceField ?? null,
 						continues: continues ?? null,
 						claimedBy: null,

@@ -27,6 +27,8 @@ export type SendRequest = {
 	jobs: number;
 	/** The estimate for one job, as the user saw it. */
 	estimate: Estimate;
+	/** When the catalog that the estimate comes from was built. */
+	catalogBuiltAt: string;
 	/** The job that waits for this one, such as for its mask. */
 	continues?: string;
 };

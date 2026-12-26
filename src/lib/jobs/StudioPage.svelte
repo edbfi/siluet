@@ -169,7 +169,7 @@ const notice = css({
 			{earlierJobs}
 			{validate}
 			{estimate}
-			onsend={(sending) => workspace.send(output, sending)}
+			onsend={(sending) => workspace.send(output, sending, builtAt)}
 			onattach={(attachment) => workspace.attach(attachment)}
 			ondetach={(id) => workspace.detach(id)}
 			onretry={(id, unchanged) => workspace.upload(id, unchanged)}

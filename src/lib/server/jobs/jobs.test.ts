@@ -14,6 +14,7 @@ import {
 import { ProviderError, type TaskState } from "../../core/driver";
 import { DiskFull } from "../disk";
 import { loadStudioPage } from "../pages";
+import { parseSend } from "./jobs";
 
 const hour = 3_600_000;
 const image = await sharp({ create: { width: 40, height: 30, channels: 3, background: "teal" } })
@@ -806,6 +807,38 @@ test("a price that twice did not match the charge is not shown until the next ca
 	expect(doubted?.text).toEndWith("4 credits");
 	const next = await test.studio.jobs.unreliablePrices("2026-01-03T00:00:00.000Z");
 	expect(next.size).toBe(0);
+});
+
+test("an estimate from an earlier catalog says nothing about the prices of this one", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const catalogBuiltAt = "2025-12-31T00:00:00.000Z";
+	const estimate = { known: true, amount: 0.02, currency: "USD", basis: "list" } as const;
+	for (const task of ["task-1", "task-2"]) {
+		const charge = { state: "settled", amount: 0.05, currency: "USD" } as const;
+		provider.tasks.set(task, finished([], { charge }));
+		const id = await first(test.send({ prompt: "A boat" }, { estimate, catalogBuiltAt }));
+		await test.studio.settled();
+		await test.after(2000);
+		expect(await test.job(id)).toMatchObject({ state: "done", estimate, charge });
+	}
+	expect((await test.studio.jobs.unreliablePrices(test.studio.catalog.builtAt)).size).toBe(0);
+	expect((await test.studio.jobs.unreliablePrices(catalogBuiltAt)).size).toBe(1);
+});
+
+test("a request without the date of its catalog is refused", () => {
+	const request = {
+		sendId: crypto.randomUUID(),
+		model: { provider: "acme", operation: "generate", id: "studio/sketch:1" },
+		input: {},
+		attachments: [],
+		jobs: 1,
+		estimate: { known: false, text: "" } as const,
+	};
+	const catalogBuiltAt = "2026-01-01T00:00:00.000Z";
+	expect(parseSend({ ...request, catalogBuiltAt })).toEqual({ ...request, catalogBuiltAt });
+	for (const wrong of [undefined, 5, "", "yesterday", "2026-01-01"])
+		expect(() => parseSend({ ...request, catalogBuiltAt: wrong })).toThrow("could not be read");
 });
 
 const needsMask = (id: string): TaskState => ({
