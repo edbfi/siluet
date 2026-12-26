@@ -136,7 +136,10 @@ const mediaWords = {
 };
 export type Media = keyof typeof mediaWords;
 
-/** Options that take the address of a file, by the kind that their name states. */
+/**
+ * Options that take the address of a file, by the kind that their name and the roles beside them state.
+ * `unclear` are those that state no kind, or several.
+ */
 export function mediaPaths(schema: JsonSchema, kind: Media | "unclear"): string[][] {
 	return options(schema)
 		.filter(([path, option]) => {
@@ -148,11 +151,28 @@ export function mediaPaths(schema: JsonSchema, kind: Media | "unclear"): string[
 					last,
 				);
 			if (!isAddress || ![holds].flat().includes("string")) return false;
-			const name = path.join("_").toLowerCase();
-			const kinds = Object.values(mediaWords).filter((words) => words.test(name));
-			return kind === "unclear" ? !kinds.length : mediaWords[kind].test(name);
+			const texts = [path.join("_"), ...rolesBeside(schema, path)].map((text) =>
+				text.toLowerCase(),
+			);
+			const kinds = (Object.keys(mediaWords) as Media[]).filter((name) =>
+				texts.some((text) => mediaWords[name].test(text)),
+			);
+			return kinds.length === 1 ? kinds[0] === kind : kind === "unclear";
 		})
 		.map(([path]) => path);
+}
+
+/** The roles that an entry with a file can have, such as `reference_video`. */
+function rolesBeside(schema: JsonSchema, path: string[]) {
+	const group = path.slice(0, -1).join(".");
+	return options(schema)
+		.filter(
+			([other]) =>
+				/^(?:role|type)$/.test(other.at(-1) ?? "") && other.slice(0, -1).join(".") === group,
+		)
+		.flatMap(([, option]) =>
+			[...(option.enum ?? []), ...(option["x-suggestions"] ?? [])].map(String),
+		);
 }
 
 /** Marks an option that no text describes. */

@@ -153,6 +153,30 @@ test("gives no total when a rate of the page could apply and is not in the sum",
 	expect(read(images, {}, only("n")).problem).toContain("no option is known to hold them");
 });
 
+test("a list that takes images and videos counts as neither", () => {
+	const holding = (...roles: string[]): JsonSchema => {
+		const role: JsonSchema = { type: "string", "x-suggestions": roles };
+		const items: JsonSchema = { type: "object", properties: { url: { type: "string" }, role } };
+		const image_with_roles: JsonSchema = { type: "array", items };
+		return { type: "object", properties: { ...only("duration").properties, image_with_roles } };
+	};
+	const request = { image_with_roles: [{ url: clip, role: "first_frame" }] };
+	const rows = [row("per_second", 0.1, { duration: "5s" }, { input_unit_price: 0.1 })];
+	const totals = (schema: JsonSchema) => {
+		const { total } = read(rows, {}, schema);
+		return [total({}), total(request)];
+	};
+	expect(totals(holding("first_frame", "reference_image"))).toEqual([0.5, 0.5]);
+	expect(totals(holding("first_frame", "reference_video"))).toEqual([0.5, undefined]);
+
+	const settings = { has_video_input: { affects, type: "boolean", default: false } };
+	const states = [false, true].map((has_video_input) =>
+		row("per_request", has_video_input ? 2 : 1, { has_video_input }),
+	);
+	const { total } = read(states, settings, holding("first_frame", "reference_video"));
+	expect([total({}), total(request)]).toEqual([1, undefined]);
+});
+
 test("a row for one length covers others only for a plain rate per second", () => {
 	const settings = { duration: { affects, default: "5s" } };
 	const totals = (charge: Charge, more: JsonObject = {}) => {
