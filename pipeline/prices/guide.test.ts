@@ -340,7 +340,11 @@ test("a reviewed condition holds until the settings of the table change", () => 
 });
 
 test("a rate for one length does not hold for others", () => {
-	const settings = { duration: { affects, default: "5" }, resolution };
+	const settings = {
+		duration: { affects, default: "5" },
+		quality: { default: "standard" },
+		resolution,
+	};
 	const total = (conditions: JsonObject) => {
 		const result_rates = { video: { unit_price: 0.1, conditions } };
 		const rows = [row("per_second", 0.1, { duration: "5", resolution: "720p" }, { result_rates })];
@@ -349,4 +353,6 @@ test("a rate for one length does not hold for others", () => {
 	};
 	expect(total({ resolution: "720p" })).toEqual([0.5, 0.8]);
 	expect(total({ duration: "5" })).toEqual([0.5, undefined]);
+	// No option of the model can state it.
+	expect(total({ quality: "standard" })).toEqual([undefined, undefined]);
 });

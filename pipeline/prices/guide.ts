@@ -230,7 +230,8 @@ function readRows(
 		let index = indexOf(name, path, schema, terms, usual, others);
 		if (index === undefined) {
 			// Neither the quotes nor a request can state it, or it makes no difference.
-			if (!isQuoted || isIrrelevant(name, guide, rows, names)) continue;
+			const isOpen = !conditions.has(name) && (!isQuoted || isIrrelevant(name, guide, rows, names));
+			if (isOpen) continue;
 			throw new Error(`No option of the model states ${name}.`);
 		}
 		const option = path ? findOption(schema, path.split(".")) : undefined;
