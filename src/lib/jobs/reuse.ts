@@ -1,5 +1,5 @@
 import { type Field, readForm, shows } from "#lib/composer/fields.ts";
-import { namesOf, reservedFor } from "#lib/composer/models.ts";
+import { namesOf, related, reservedFor } from "#lib/composer/models.ts";
 import { buildRequest, startValues } from "#lib/composer/values.ts";
 import type { JsonObject } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey, type OutputKind } from "#lib/core/model.ts";
@@ -18,7 +18,7 @@ export type Filling = {
 type Reuse = {
 	again: Filling;
 	next?: Filling;
-	/** Other operations of the provider that take this job's task. */
+	/** Operations of related models that take this job's task. */
 	uses: Filling[];
 };
 
@@ -53,7 +53,7 @@ export function reuse(job: JobDetail, models: ModelSpec[], reservedFields: strin
 	const uses =
 		task && job.state === "done"
 			? models.flatMap((spec) => {
-					if (spec.provider !== job.model.provider) return [];
+					if (!related(spec, job.model)) return [];
 					const field = formOf(spec).find(({ control }) => control.kind === "task");
 					if (!field) return [];
 					return fill(spec, { [field.name]: task });

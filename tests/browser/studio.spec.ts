@@ -324,13 +324,6 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 	await expect(prompt(page)).toHaveValue("My own draft");
 
 	await visit(page, "Jobs");
-	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
-	await page.getByLabel("Use in…").selectOption({ label: "Reel 2 (Extend)" });
-	await page.getByRole("button", { name: "Open", exact: true }).click();
-	await expect(page).toHaveURL(`${studio.origin}/video`);
-	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-tide");
-
-	await visit(page, "Jobs");
 	await page.getByRole("link", { name: "Open job, Reel 2" }).click();
 	await expect(page.getByText("Needs a mask")).toBeVisible();
 	await page.getByRole("button", { name: "Continue" }).click();
@@ -347,6 +340,16 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 		operation: "extend",
 		input: { parent_task_id: "task-1" },
 	});
+
+	const finished = recent(page).filter({ hasText: "Done" });
+	await finished.getByRole("link").click();
+	await page.getByLabel("Use in…").selectOption({ label: "Reel 2 (Extend)" });
+	await page.getByRole("button", { name: "Open", exact: true }).click();
+	await expect(page).toHaveURL(`${studio.origin}/video`);
+	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-1");
+	// It is a request of its own, not the continued one from before.
+	await expect(page.getByLabel("Jobs per Send")).toBeVisible();
+	expect(seen.sends).toHaveLength(2);
 });
 
 test("options come back without a saved prompt", async ({ page, studio, outside }) => {

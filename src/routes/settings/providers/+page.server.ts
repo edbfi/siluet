@@ -10,12 +10,11 @@ export const load: PageServerLoad = async ({ locals }) => ({
 	})),
 });
 
-const messages: Record<KeyOutcome, string> = {
+const messages: Record<Extract<KeyOutcome, string>, string> = {
 	connected: "Key accepted and saved.",
 	valid: "The provider accepts the saved key.",
 	removed: "Key removed.",
 	malformed: "Enter a valid API key.",
-	invalid: "The provider did not accept this key.",
 	unreachable: "The provider could not be reached. Try again later.",
 	busy: "Another check of this key is running. Try again when it finishes.",
 	throttled: "Too many checks. Try again in a minute.",
@@ -36,7 +35,9 @@ const action =
 			driver,
 			typeof key === "string" ? key : "",
 		);
-		const feedback = { provider: driver.id, message: messages[outcome] };
+		const message =
+			typeof outcome === "string" ? messages[outcome] : `Key not accepted: ${outcome.refused}`;
+		const feedback = { provider: driver.id, message };
 		return done.includes(outcome) ? feedback : fail(400, feedback);
 	};
 

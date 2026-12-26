@@ -178,13 +178,8 @@ export const toapis: Driver = {
 	reservedFields,
 
 	async checkKey(context) {
-		try {
-			const reply = await request(context, `${origin}/v1/models?type=image`);
-			if (reply.ok && Array.isArray(reply.body?.data)) return "valid";
-			return readFailure(reply).reason === "unauthorized" ? "invalid" : "unreachable";
-		} catch {
-			return "unreachable";
-		}
+		const reply = await request(context, `${origin}/v1/models?type=image`);
+		if (!reply.ok || !Array.isArray(reply.body?.data)) throw readFailure(reply);
 	},
 
 	async submit(context, { operation, model, input, reference }) {

@@ -44,8 +44,10 @@ test("run again without a saved request fills in the options that are known", ()
 	expect(reuse(job, [], reserved).again.input).toEqual({});
 });
 
-test("a finished task is offered to the provider's operations that take one", () => {
-	const { uses } = reuse(job, models, reserved);
+test("a finished task is offered to the operations of related models that take one", () => {
+	expect(reuse(job, models, reserved).uses).toEqual([]);
+	const clip = { ...job, model: { ...job.model, id: "reel-1" } };
+	const { uses } = reuse(clip, models, reserved);
 	expect(uses.map(({ name }) => name)).toEqual(["Reel 2 (Extend)", "Reel 2 (Generate)"]);
 	expect(uses[0]).toMatchObject({
 		output: "video",
@@ -53,7 +55,7 @@ test("a finished task is offered to the provider's operations that take one", ()
 		input: { parent_task_id: "task-1", duration: 5, camera: { move: "still" } },
 	});
 	expect(uses[0]).not.toHaveProperty("continues");
-	expect(reuse({ ...job, state: "running" }, models, reserved).uses).toEqual([]);
+	expect(reuse({ ...clip, state: "running" }, models, reserved).uses).toEqual([]);
 });
 
 test("a job that waits for input names itself as the one to continue", () => {

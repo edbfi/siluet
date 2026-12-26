@@ -101,7 +101,7 @@ export function scriptedProvider({ find = false } = {}) {
 			mask: { route: "POST /mask" },
 		},
 		reservedFields: ["model", "callback_url"],
-		checkKey: async () => "valid",
+		checkKey: async () => {},
 		async submit(context, submission) {
 			script.submissions.push({ ...submission, key: context.key });
 			const answer = script.answers.shift();

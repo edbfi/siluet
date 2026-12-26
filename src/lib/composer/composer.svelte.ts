@@ -6,7 +6,7 @@ import type { JsonSchema } from "#lib/core/schema.ts";
 import { type Attachment, newAttachmentId, readSeconds, type Upload } from "./attachments.ts";
 import { type Field, hasText, labelAt, readForm } from "./fields.ts";
 import { kindOfFile, type MediaKind } from "./media.ts";
-import { type Provider, reservedFor } from "./models.ts";
+import { type Provider, related, reservedFor } from "./models.ts";
 import type { Estimator } from "./price.ts";
 import {
 	attachmentIds,
@@ -77,7 +77,7 @@ export type Issue = { path: Path; message: string; length?: true };
 export type Validator = (schema: JsonSchema, value: Json) => Issue[];
 
 /** An earlier job that a task ID field can point to. */
-type EarlierJob = { task: string; title: string; provider: string };
+type EarlierJob = { task: string; title: string; model: ModelKey };
 
 export type ComposerProps = {
 	/** The models of one studio. */
@@ -195,7 +195,7 @@ export class Composer {
 	);
 	readonly jsonError = $derived.by(() => this.draft.json?.error);
 	readonly earlierJobs = $derived.by(() =>
-		(this.#props.earlierJobs ?? []).filter(({ provider }) => provider === this.spec?.provider),
+		(this.#props.earlierJobs ?? []).filter(({ model }) => this.spec && related(model, this.spec)),
 	);
 
 	#reservedOf(spec: ModelSpec) {

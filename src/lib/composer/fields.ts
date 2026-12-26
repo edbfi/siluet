@@ -298,6 +298,9 @@ const mediaOrder = (field: Field) =>
 		: Number.POSITIVE_INFINITY;
 
 const commonWords = ["ratio", "size", "resolution", "quality", "duration", "n", "count"];
+/** The option's text says when it is needed. "`other` is required when" is about another option. */
+const neededAtTimes = ({ help = "" }: Field) =>
+	/(?<!\b(?:is|are|not) \**)\brequired\** (?:when|if|unless|in|for)\b/i.test(help);
 const commonRank = (field: Field) =>
 	commonWords.findIndex((word) => wordsOf(field.name).includes(word));
 
@@ -307,7 +310,7 @@ export function arrange(fields: Field[]) {
 		const { kind } = field.control;
 		if (kind === "text" && field.name === "prompt") return 0;
 		if (kind === "media" || kind === "task") return 1;
-		if (field.required) return 2;
+		if (field.required || neededAtTimes(field)) return 2;
 		return commonRank(field) < 0 ? undefined : 3;
 	};
 	const common = fields.filter((field) => place(field) !== undefined);

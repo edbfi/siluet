@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import type { Driver, DriverContext } from "../core/driver";
+import { type Driver, type DriverContext, ProviderError } from "../core/driver";
 import type { Diagnostics } from "./diagnostics";
 import { type Network, network } from "./net/network";
 import { createProviderFetch } from "./net/provider-fetch";
 import { takeStart } from "./rate-limits";
+import { redact } from "./redact";
 import type { Storage } from "./storage/storage";
 
 const checkMs = 20_000;
@@ -24,12 +25,13 @@ export type KeyOutcome =
 	| "valid"
 	| "removed"
 	| "malformed"
-	| "invalid"
 	| "unreachable"
 	| "busy"
 	| "throttled"
 	| "changed"
-	| "missing";
+	| "missing"
+	/** The provider does not accept the key. This is the reason it gave. */
+	| { refused: string };
 
 /** The owner's provider keys: checked before they are saved, and stored encrypted. */
 export function createProviderKeys(
@@ -77,20 +79,19 @@ export function createProviderKeys(
 		checks.set(driver.id, [...recent, now()]);
 		checking.add(driver.id);
 		try {
-			const outcome = await driver
-				.checkKey(contextFor(driver, key, checkMs))
-				.catch(() => "unreachable" as const);
-			if (outcome === "valid") return outcome;
+			await driver.checkKey(contextFor(driver, key, checkMs));
+			return "valid" as const;
+		} catch (error) {
+			const refused = error instanceof ProviderError && error.reason === "unauthorized";
 			diagnostics.record({
 				level: "warning",
 				type: "provider.key-check",
-				message:
-					outcome === "invalid"
-						? `${driver.name} did not accept the API key.`
-						: `Siluet could not check the ${driver.name} API key.`,
+				message: refused
+					? `${driver.name} did not accept the API key.`
+					: `Siluet could not check the ${driver.name} API key.`,
 				provider: driver.id,
 			});
-			return outcome;
+			return refused ? { refused: redact(error.message, [key]) } : "unreachable";
 		} finally {
 			checking.delete(driver.id);
 		}

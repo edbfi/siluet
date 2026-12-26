@@ -50,10 +50,10 @@ test("a key that is refused or cannot be checked is not saved, and the owner can
 		["", "malformed"],
 		["two words", "malformed"],
 		["k".repeat(1025), "malformed"],
-		["wrong", "invalid"],
+		["wrong", { refused: "The key [withheld] has expired." }],
 		[fixtureKeys.offline, "unreachable"],
 	] as const)
-		expect(await keys.connect(fixtureDriver, value)).toBe(outcome);
+		expect(await keys.connect(fixtureDriver, value)).toEqual(outcome);
 	expect(await keys.credential("fixture")).toBeNull();
 	expect((await diagnostics.list({})).events.map(({ message }) => message)).toEqual([
 		"Siluet could not check the Fixture Provider API key.",
@@ -84,7 +84,7 @@ test("the balance needs a key, and a provider that does not answer only leaves i
 
 test("checks run one at a time and a few each minute", async () => {
 	const { keys } = create();
-	const answer = Promise.withResolvers<"valid">();
+	const answer = Promise.withResolvers<void>();
 	using check = spyOn(fixtureDriver, "checkKey").mockReturnValueOnce(answer.promise);
 	const first = keys.connect(fixtureDriver, "first");
 	await Bun.sleep(5);
@@ -93,7 +93,7 @@ test("checks run one at a time and a few each minute", async () => {
 	await opened.storage.use((db) =>
 		db.run(sql`INSERT INTO provider_key VALUES ('fixture', 1, 'other', 0)`),
 	);
-	answer.resolve("valid");
+	answer.resolve();
 	expect(await first).toBe("changed");
 	for (let i = 0; i < 4; i++) await keys.connect(fixtureDriver, "wrong");
 	expect(await keys.connect(fixtureDriver, fixtureKeys.valid)).toBe("throttled");
