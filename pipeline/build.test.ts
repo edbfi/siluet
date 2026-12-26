@@ -165,6 +165,27 @@ test("keeps the last good version of a model that cannot be read", async () => {
 	expect(next.evidence.filter(({ model }) => model.id === "b")).toHaveLength(5);
 });
 
+test("keeps the last good version of a model that the app could not read", async () => {
+	const { input_schema } = row("a");
+	const properties = {
+		...((input_schema as JsonObject).properties as JsonObject),
+		seed: { type: "integer", maximum: 7 },
+	};
+	const changed = row("a", { input_schema: { ...(input_schema as JsonObject), properties } });
+	const items = [changed, row("b", { title: "New" })];
+	// A number this large is read as infinite and written as null.
+	const reply = JSON.stringify({ data: { items } }).replace('"maximum":7', '"maximum":1e999');
+	const next = await buildProvider({ source, corrections }, folder, now, async () => reply);
+	expect(next.models.map(({ title }) => title)).toEqual(["A", "New"]);
+	expect(next.changes.kept.map(({ id }) => id)).toEqual(["a"]);
+	expect(next.notes).toContainEqual({
+		about: "model",
+		subject: "generate a",
+		text: "Its description has an unexpected shape.",
+		urgent: true,
+	});
+});
+
 test("merges equal entries, and keeps the last version of a model described in two ways", async () => {
 	const other = row("a", { title: "Other" });
 	const next = await build([row("a"), row("b"), row("b"), other], folder);

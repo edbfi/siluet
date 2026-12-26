@@ -1,13 +1,15 @@
-import { type ModelSpec, modelKey } from "../src/lib/core/model";
+import { catalogFormat, type ModelSpec, modelKey } from "../src/lib/core/model";
 import type { JsonSchema } from "../src/lib/core/schema";
 import { validate } from "../src/lib/core/validate";
+import { readFiles } from "../src/lib/server/catalog/check";
+import { sha256 } from "./fingerprint";
 import type { Reading } from "./read";
 import type { Corrections, Note } from "./source";
 
 const specLimit = 400_000;
 
 /** What passed, and why the rest did not. A model that fails never stops the others. */
-export function check(reading: Reading, corrections: Corrections) {
+export async function check(reading: Reading, corrections: Corrections) {
 	const notes: Note[] = [...reading.notes];
 	const passed: Reading["drafts"] = [];
 	const failed: Reading["drafts"] = [];
@@ -24,7 +26,7 @@ export function check(reading: Reading, corrections: Corrections) {
 			excluded.push(draft);
 			continue;
 		}
-		const problem = spec ? findProblem(spec, seen) : undefined;
+		const problem = spec ? await findProblem(spec, seen) : undefined;
 		if (!spec || problem) {
 			if (problem) notes.push({ about: "model", subject, text: problem, urgent: true });
 			failed.push(draft);
@@ -63,11 +65,24 @@ function withTitles(input: JsonSchema, titles: Record<string, string>): JsonSche
 	return { ...input, properties: Object.fromEntries(properties) };
 }
 
-function findProblem(spec: ModelSpec, seen: Set<string>) {
+async function findProblem(spec: ModelSpec, seen: Set<string>) {
 	if (!/^[\w][\w./: -]{0,199}$/.test(spec.id)) return "Its ID has unexpected characters.";
 	if (seen.has(modelKey(spec))) return "It is described twice.";
 	if (spec.title.length > 300) return "Its title is too long.";
 	if (spec.input.type !== "object") return "Its input is not a group of options.";
 	if (!Object.keys(spec.input.properties ?? {}).length) return "It has no options.";
 	if (JSON.stringify(spec).length > specLimit) return "Its description is too large.";
+	if (!(await isReadable(spec))) return "Its description has an unexpected shape.";
+}
+
+/** Whether the app could read a catalog with only this model. Publishing stops at one that it cannot. */
+function isReadable(spec: ModelSpec) {
+	const content = Buffer.from(JSON.stringify({ provider: spec.provider, models: [spec] }));
+	const file = { sha256: sha256(String(content)), bytes: content.byteLength };
+	const files = { [`${spec.provider}/models.json`]: file };
+	const index = { format: catalogFormat, builtAt: spec.source.readAt, files };
+	return readFiles(index, async () => content).then(
+		() => true,
+		() => false,
+	);
 }

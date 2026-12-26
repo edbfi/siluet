@@ -46,7 +46,7 @@ export async function buildProvider(
 	const previous = await readPrevious(previousFolder, source.provider);
 	const described = new Set(previous.evidence.map(({ url }) => url));
 	const reading = await read(source, corrections, get, readAt, described);
-	const checked = check(reading, corrections);
+	const checked = await check(reading, corrections);
 	// Several pages can describe one model. Without all of them, its last version is better.
 	const partial = new Set(
 		previous.evidence.flatMap(({ model, url }) =>
