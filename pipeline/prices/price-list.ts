@@ -51,7 +51,7 @@ export async function readPrices(
 			unread.add(id);
 			report(url, error);
 		});
-		if (!html) continue;
+		if (html === undefined) continue;
 		try {
 			for (const [model, guide] of readGuide(html, field))
 				if (guide || !found.has(model)) found.set(model, guide);

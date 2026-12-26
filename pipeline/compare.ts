@@ -34,7 +34,8 @@ export function compare(
 			hasNoPrice && spec && !spec.price && before.get(modelKey(key))?.price,
 	);
 	// So many at once are more likely misread, and then every last price stays.
-	const withdrawnPrices = new Set(unpriced.length > limit ? [] : unpriced);
+	const unpricedIds = new Set(unpriced.map(({ key }) => key.id));
+	const withdrawnPrices = new Set(unpricedIds.size > limit ? [] : unpriced);
 	for (const draft of passed) {
 		const { key, spec: read, isPriceUnread } = draft;
 		if (!read) continue;

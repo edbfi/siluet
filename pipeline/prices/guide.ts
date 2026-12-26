@@ -77,7 +77,10 @@ function readPageData(html: string, name: string) {
 	for (const { 0: token, index } of data.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]]/g)) {
 		if (token === "{" || token === "[") depth++;
 		else if (token === "}" || token === "]") depth--;
-		if (!depth) return asObject(JSON.parse(data.slice(0, index + token.length)));
+		if (depth) continue;
+		const tables = JSON.parse(data.slice(0, index + token.length));
+		if (!isObject(tables)) throw new Error("The page's price tables have a different layout.");
+		return tables;
 	}
 	throw new Error("The page's price table is cut off.");
 }

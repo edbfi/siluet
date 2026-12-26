@@ -107,8 +107,8 @@ test("believes that a model has no price only when its page and the list agree",
 	expect(await state({ [addresses.list]: list() })).toBe("unread");
 	expect(await state({ [addresses.list]: list({ model: "listed" }) })).toBe("unread");
 	// The page that failed could have been the one with the price.
-	const failed = { [`${addresses.guides}family`]: new FinalError("HTTP 403", 403) };
-	expect(await state(failed, ["family"])).toBe("unread");
+	for (const answer of [new FinalError("HTTP 403", 403), "", page([] as unknown as JsonObject)])
+		expect(await state({ [`${addresses.guides}family`]: answer }, ["family"])).toBe("unread");
 });
 
 test("stops asking a site that refuses, and says which prices are not current", async () => {

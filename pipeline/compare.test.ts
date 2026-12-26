@@ -96,7 +96,7 @@ test("keeps a price that the provider stops publishing, and says so", () => {
 		{ about: "price", subject: "generate a", text: "The provider no longer gives it a price." },
 	]);
 	// A model that never had one is no news.
-	expect(compare([spec("a")], { ...none, passed }, rest).notes).toEqual([]);
+	expect(compare([spec("a")], { ...none, passed: gone }, rest).notes).toEqual([]);
 	expect(compare([spec("a")], { ...none, passed }, rest).notes).toEqual([]);
 });
 
@@ -122,8 +122,11 @@ test("names a change to what a list holds", () => {
 test("drops a withdrawn price with the old options, but not many prices at once", () => {
 	const rule = { kind: "number", value: 1 } as const;
 	const price = { currency: "USD", basis: "list", text: "$1", readAt: "2030-01-01", rule } as const;
-	const next = (count: number, last: Partial<ModelSpec> = {}) => {
-		const specs = Array.from({ length: count }, (_, at) => spec(`m${at}`));
+	const next = (count: number, last: Partial<ModelSpec> = {}, ids = count) => {
+		const specs = Array.from({ length: count }, (_, at) => ({
+			...spec(`m${at % ids}`),
+			operation: `act${at}`,
+		}));
 		const passed = specs.map((spec) => {
 			const { provider, operation, id } = spec;
 			return { key: { provider, operation, id }, spec, evidence: [], hasNoPrice: true as const };
@@ -137,6 +140,8 @@ test("drops a withdrawn price with the old options, but not many prices at once"
 	expect(kept?.price).toBeUndefined();
 
 	expect(next(5).models.some(({ price }) => price)).toBe(false);
+	// One model with many operations has one price page.
+	expect(next(6, {}, 1).models.some(({ price }) => price)).toBe(false);
 	const many = next(6);
 	expect(many.models.every((model) => model.price === price)).toBe(true);
 	expect(many.notes.filter(({ urgent }) => urgent)).toHaveLength(6);
