@@ -47,7 +47,7 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 	</header>
 	<ul class={css({ margin: 0, padding: 0, listStyle: "none" })}>
 		{#each jobs as job (job.job)}
-			{@const several = job.batch.jobs > 1}
+			{const several = $derived(job.batch.jobs > 1)}
 			<li
 				class={css({
 					position: "relative",
@@ -73,7 +73,7 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 					})}
 				>
 					{#if job.files.length}
-						{@const files = job.files.slice(0, shownFiles)}
+						{const files = $derived(job.files.slice(0, shownFiles))}
 						<span
 							class={css({
 								display: "grid",

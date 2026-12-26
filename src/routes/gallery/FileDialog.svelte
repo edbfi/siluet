@@ -220,7 +220,7 @@ const fact = css({ display: "grid", gap: "0.1rem" });
 			<form
 				method="POST"
 				action="?/remove"
-				use:enhance={({ cancel }) => {
+				{@attach enhance(({ cancel }) => {
 					if (removing) return cancel();
 					removing = true;
 					problem = null;
@@ -233,7 +233,7 @@ const fact = css({ display: "grid", gap: "0.1rem" });
 						asking = false;
 						onremoved(item);
 					};
-				}}
+				})}
 			>
 				<input type="hidden" name="id" value={item.id}>
 				<ConfirmDialog

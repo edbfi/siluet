@@ -22,7 +22,7 @@ const id = $props.id();
 	bind:this={form}
 	class={setting.row}
 	method="POST"
-	use:enhance={() => {
+	{@attach enhance(() => {
 		pending = true;
 		message = problem = "";
 		return async ({ result, update }) => {
@@ -33,7 +33,7 @@ const id = $props.id();
 			// Show what is stored, whatever was asked.
 			input.checked = enabled;
 		};
-	}}
+	})}
 >
 	<input type="hidden" name="name" value={name}>
 	<div class={setting.text}>

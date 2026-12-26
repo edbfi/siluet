@@ -52,7 +52,7 @@ function link(name: string, value: string | number) {
 			<form
 				method="POST"
 				action="?/clear"
-				use:enhance={({ cancel }) => {
+				{@attach enhance(({ cancel }) => {
 					if (pending) return cancel();
 					pending = true;
 					error = null;
@@ -62,7 +62,7 @@ function link(name: string, value: string | number) {
 						if (result.type === "success") open = false;
 						else error = "Siluet could not clear the events. Try again.";
 					};
-				}}
+				})}
 			>
 				<ConfirmDialog
 					bind:open

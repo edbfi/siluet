@@ -33,7 +33,7 @@ function move(at: number, by: -1 | 1) {
 	{#if entries.length}
 		<ol class={css({ display: "grid", gap: "0.75rem", margin: 0, padding: 0, listStyle: "none" })}>
 			{#each entries as entry, at (at)}
-				{@const name = `${item.label} ${at + 1}`}
+				{const name = $derived(`${item.label} ${at + 1}`)}
 				<li
 					class={css({
 						display: "flex",

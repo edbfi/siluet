@@ -153,7 +153,7 @@ function paste(event: ClipboardEvent) {
 					</p>
 				{/if}
 				{#if composer.spec}
-					{@const values = composer.draft.values}
+					{const values = $derived(composer.draft.values)}
 					<Fields
 						fields={common}
 						path={[]}

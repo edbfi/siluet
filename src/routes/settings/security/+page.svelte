@@ -126,7 +126,7 @@ const choices = [
 					>
 					<p class={manual}><code>{result.manual}</code></p>
 				{/if}
-				<form class={fields} method="POST" use:enhance={submit}>
+				<form class={fields} method="POST" {@attach enhance(submit)}>
 					<input type="hidden" name="change" value={result.action}>
 					<input
 						type="hidden"
@@ -164,7 +164,7 @@ const choices = [
 			{:else}
 				<p>Add an authenticator to require a one-time code when you sign in.</p>
 			{/if}
-			<form class={fields} method="POST" use:enhance={submit}>
+			<form class={fields} method="POST" {@attach enhance(submit)}>
 				<label
 					>Current password<input
 						type="password"
