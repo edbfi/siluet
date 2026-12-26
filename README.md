@@ -18,14 +18,12 @@
 
 Siluet is a private studio for image and video models. It runs on your own computer, with your own API keys.
 
-It has not been released yet.
-
 ## Quick start
 
-You need Git and [Bun](https://bun.sh) 1.5 on Linux or macOS.
+You need Git and [Bun](https://bun.sh) 1.5 on Linux or macOS. The newest version is on the [Releases](https://github.com/edbfi/siluet/releases) page.
 
 ```sh
-git clone https://github.com/edbfi/siluet.git
+git clone --branch v0.1.0 https://github.com/edbfi/siluet.git
 cd siluet
 bun ci
 bun run --bun build

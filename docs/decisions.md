@@ -39,5 +39,4 @@ What was decided, and why. [architecture.md](architecture.md) shows how the part
 ## Data directory
 
 - **Siluet opens only an empty directory or its own.** It reads the marker before it touches anything, so a wrong path harms nothing.
-- **There is one schema and no migration before the first release.** There is no data to carry over yet.
-- **After it, a new version keeps the owner's data.** Whoever changes what is stored also writes its conversion. The marker names the schema, so a later version can recognize an older directory. The name is a hash of the SQL statements alone, comments included. A change to what a column holds, to the files beside the database or to how secrets are sealed needs a new name too, for example through a comment in the schema.
+- **A new version keeps the owner's data.** Whoever changes what is stored also writes its conversion from every released version. The marker names the schema, so a later version can recognize an older directory. The name is a hash of the SQL statements alone, comments included. A change to what a column holds, to the files beside the database or to how secrets are sealed needs a new name too, for example through a comment in the schema.
