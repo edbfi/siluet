@@ -154,7 +154,10 @@ test("a data directory problem is printed on its own, without a stack", async ()
 			join(root, "build/index.js"),
 			`throw Object.assign(new Error("Choose another directory."), { name: "DirectoryError" });`,
 		);
-		const child = Bun.spawnSync([process.execPath, join(root, "scripts/start.ts")]);
+		const child = Bun.spawnSync([process.execPath, join(root, "scripts/start.ts")], {
+			// CI asks for colors, which would add codes to the text.
+			env: { ...process.env, FORCE_COLOR: undefined },
+		});
 		expect(child.stderr.toString()).toBe("Choose another directory.\n");
 		expect(child.exitCode).toBe(1);
 	} finally {
