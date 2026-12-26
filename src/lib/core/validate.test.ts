@@ -100,6 +100,7 @@ test("runs only patterns that finish quickly", () => {
 		"^(?:auto|1:1|\\s*\\d+\\s*[xX]\\s*\\d+\\s*)$",
 		"^(https?://\\S+|data:image/[A-Za-z0-9.+-]+;base64,\\S+)$",
 		"^[a-z]{2,8}$",
+		"^\\d{4}-?\\d{2}$",
 	])
 		expect([pattern, isSafePattern(pattern)]).toEqual([pattern, true]);
 	for (const pattern of [
@@ -108,6 +109,10 @@ test("runs only patterns that finish quickly", () => {
 		"(?:a{1,}){2,}",
 		"\\s*\\s*x",
 		"^(a+|b)(a+|c)$",
+		`^${"a{0,99}".repeat(12)}b$`,
+		"a?a?b",
+		"^一*一*一*b$",
+		"\\u4e00*\\u4e00*b",
 		"(?=a)b",
 		"(a)\\1",
 		"(",

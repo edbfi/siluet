@@ -194,21 +194,20 @@ function describeForbidden(schema: JsonSchema): string {
 	return "is a combination that this model does not allow";
 }
 
-/** One character of a pattern, as its source text. */
+/** One character of a pattern, as its source text. It `repeats` if it can match in several lengths. */
 type Atom = { source: string; repeats: boolean; optional: boolean };
 
 const variantLimit = 200;
-const token =
-	/\\u\{[^}]*\}|\\[pP]\{[^}]*\}|\\u[\da-fA-F]{4}|\\x[\da-fA-F]{2}|\\c[A-Za-z]|\\.|\[(?:\\.|[^\]\\])*\]|\(\?:|[\s\S]/uy;
+const token = /\\.|\[(?:\\.|[^\]\\])*\]|\(\?:|[\s\S]/uy;
 const quantifier = /(?:[*+?]|\{\d+(?:,\d*)?\})\??/uy;
 
 /**
  * Whether a pattern from a provider can run without a risk of extreme running time. It refuses
- * repeated groups, look-around, back references, and two open-ended repeats that can both match the
- * same text.
+ * repeated groups, look-around, back references, characters outside ASCII or named by a code, and two
+ * repeats that can both match the same text.
  */
 export function isSafePattern(pattern: string): boolean {
-	if (pattern.length > patternLimit) return false;
+	if (pattern.length > patternLimit || /[^ -~]|\\[cpPux]/.test(pattern)) return false;
 	try {
 		new RegExp(pattern, "u");
 		return expand(pattern).every(hasClearRepeats);
@@ -242,7 +241,7 @@ function expand(pattern: string): Atom[][] {
 			const inner = isGroup ? alternatives() : [[]];
 			if (isGroup) next(token);
 			const count = next(quantifier);
-			const repeats = /^(?:[*+]|\{\d+,\}|\{\d*,?\d{3,}\})/.test(count);
+			const repeats = count !== "" && !/^\{\d+\}/.test(count);
 			const optional = /^(?:[*?]|\{0)/.test(count);
 			if (isGroup && count && !/^\?/.test(count)) throw new Error("Not allowed");
 			const isPosition = /^(?:[\^$]|\\[bB])$/.test(part);
@@ -269,6 +268,10 @@ function hasClearRepeats(atoms: Atom[]) {
 	});
 }
 
+/**
+ * Whether one character fits both. Trying the first 256 is enough: a pattern in plain ASCII cannot
+ * tell any later character from the ones between 128 and 255.
+ */
 function overlap(a: Atom, b: Atom) {
 	const [left, right] = [a, b].map(({ source }) => new RegExp(`^(?:${source})$`, "u"));
 	for (let code = 0; code < 256; code++) {
