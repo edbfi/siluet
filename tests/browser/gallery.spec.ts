@@ -51,6 +51,25 @@ test("Gallery needs nothing but the studio, shows a job's files and removes one"
 	expect(elsewhere).toEqual([]);
 });
 
+test("a video opens even if its preview appears during the press", async ({ page, studio }) => {
+	await page.addInitScript(() => {
+		const { toBlob } = HTMLCanvasElement.prototype;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		HTMLCanvasElement.prototype.toBlob = function (...args) {
+			void promise.then(() => toBlob.apply(this, args));
+		};
+		addEventListener("mousedown", () => resolve());
+	});
+	await page.goto(`${studio.origin}/gallery`);
+	const tile = page.getByRole("button", { name: "Open Tide loop.webm" });
+	await expect(tile.locator("img")).toHaveCount(0);
+	await tile.hover();
+	await page.mouse.down();
+	await expect(tile.locator("img")).toBeVisible();
+	await page.mouse.up();
+	await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("a file is written to the place that the user picks", async ({ page, studio }) => {
 	await page.addInitScript(() => {
 		const showSaveFilePicker = async ({ suggestedName }: { suggestedName: string }) =>
