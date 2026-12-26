@@ -117,7 +117,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           IS_BUILT: ${{ needs.build.result == 'success' }}
-          RUN_FAILED: ${{ contains(needs.*.result, 'failure') }}
+          # A job that runs out of time counts as cancelled, not as failed.
+          RUN_FAILED: ${{ needs.publish.result != 'success' }}
         run: |
           folder=()
           if [[ $IS_BUILT == true ]]; then
