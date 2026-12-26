@@ -7,6 +7,12 @@ test.each([
 	['{"api_key":"abc123"}', '{"api_key":"[secret]"}'],
 	["token=abc&next", "token=[secret]&next"],
 	["key sk-live-4f9a8b7c6d5e4f3a2b1c is wrong", "key [secret] is wrong"],
+	["id 3f2b8c1e-9d4a-4b6f-8e21-7a5c3d9f0b12", "id [secret]"],
+	[
+		"Model maker-dance-1-5-pro-251215 is not on the Basic plan.",
+		"Model maker-dance-1-5-pro-251215 is not on the Basic plan.",
+	],
+	["Basic dXNlcjpwYXNz", "Basic [secret]"],
 	["wrote /home/ada/.cache/file.png", "wrote [path]"],
 	["mail ada@example.com or 10.0.0.12", "mail [email] or [address]"],
 	["image data:image/png;base64,AAAA was bad", "image [data] was bad"],

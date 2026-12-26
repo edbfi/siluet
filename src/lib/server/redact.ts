@@ -2,7 +2,11 @@ const limit = 500;
 
 const patterns: [RegExp, string][] = [
 	[/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, "[link]"],
-	[/\b(bearer|basic)\s+[\w.~+/=-]+/gi, "$1 [secret]"],
+	// "Bearer" and "basic" are also plain words, so what follows must look like a token.
+	[
+		/\b([Bb]earer|[Bb]asic|BEARER|BASIC)\s+(?=[\w.~+/-]*(?:\d|=|[a-z][A-Z]|\.\w)|[\w-]{16})[\w.~+/=-]+/g,
+		"$1 [secret]",
+	],
 	[
 		/\b((?:api[-_ ]?)?key|token|secret|password|signature)(["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi,
 		"$1$2[secret]",
@@ -11,8 +15,9 @@ const patterns: [RegExp, string][] = [
 	[/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]"],
 	[/(?<![\w/])(?:~|\.{1,2})?(?:\/[\w.@+-]+){2,}\/?/g, "[path]"],
 	[/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, "[address]"],
-	// Long runs that mix letters and digits, as keys and tokens do.
-	[/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{20,}\b/gi, "[secret]"],
+	// Long runs that mix letters and digits, as keys and tokens do. In the ID of a model, such as
+	// `name-1-5-pro-251215`, no part of eight characters or more mixes them.
+	[/\b(?=[\w-]*?(?<![a-z\d])(?=[a-z]*\d)(?=\d*[a-z])[a-z\d]{8})[\w-]{20,}\b/gi, "[secret]"],
 ];
 
 const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
