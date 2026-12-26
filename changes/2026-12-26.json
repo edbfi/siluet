@@ -2,25 +2,7 @@
 	{
 		"provider": "poyo",
 		"added": [],
-		"changed": [
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "kling-4.5-preview"
-				},
-				"what": [
-					"Added reference_image_urls",
-					"Changed prompt",
-					"Changed duration",
-					"Changed image_urls",
-					"Changed resolution",
-					"Changed aspect_ratio",
-					"Changed draft_task_id",
-					"Changed the title or description"
-				]
-			}
-		],
+		"changed": [],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
@@ -144,7 +126,18 @@
 	{
 		"provider": "toapis",
 		"added": [],
-		"changed": [],
+		"changed": [
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "minimax-h3-image"
+				},
+				"what": [
+					"Changed the price"
+				]
+			}
+		],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
@@ -421,8 +414,7 @@
 			{
 				"about": "price",
 				"subject": "image.generate minimax-h3-image",
-				"text": "Its price disappeared, so the one of 2026-12-26 stays.",
-				"urgent": true
+				"text": "The provider no longer gives it a price."
 			}
 		]
 	}
