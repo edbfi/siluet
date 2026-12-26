@@ -31,9 +31,13 @@ for (const host of ["127.0.0.1", "::1"])
 			const resumes: string[] = [];
 			const bearers = new Set<string>();
 			page.on("request", (request) => {
-				if (request.url().endsWith("/owner/resume")) resumes.push(request.postData() ?? "");
 				const { authorization } = request.headers();
 				if (authorization) bearers.add(authorization);
+			});
+			// Only once it is answered: a copy that overtakes its original would be the first to use it.
+			page.on("response", (response) => {
+				const request = response.request();
+				if (request.url().endsWith("/owner/resume")) resumes.push(request.postData() ?? "");
 			});
 			await claimStudio(page, studio);
 			await openFile(page, studio, "Tide study.webp");
