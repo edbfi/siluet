@@ -136,7 +136,10 @@ export function createWorker({
 	async function quote(job: Job, text: string | undefined, key: string) {
 		if (!text) return;
 		const safe = job.options.flatMap(({ value }) => value);
-		return withoutRequest(text, await requests.read(job), { key, safe }) ?? undefined;
+		return (
+			withoutRequest(text, await requests.read(job), { key, safe, strict: !job.requestKept }) ??
+			undefined
+		);
 	}
 	const withheld = "Its message is left out because it may repeat your prompt.";
 

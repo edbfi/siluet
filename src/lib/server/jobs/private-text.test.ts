@@ -18,6 +18,7 @@ describe("text from a provider", () => {
 		"Blocked words: IN THE NORTHERN FOG, at dawn",
 		"Your prompt 'boat in the northern fo…' is not allowed",
 		"Unknown style: Watercolour!",
+		"Not allowed: small boat",
 	])("is dropped when it still quotes some of the request: %s", (text) => {
 		expect(read(text)).toBeNull();
 	});
@@ -30,6 +31,14 @@ describe("text from a provider", () => {
 		[" ", "Not allowed.", "Not allowed."],
 	])("a short prompt %j in %j gives %j", (prompt, text, expected) => {
 		expect(withoutRequest(text, { prompt })).toBe(expected);
+	});
+	test("is dropped for a single telling word when nothing may be kept", () => {
+		const prompt = "A photo of Siobhan in the garden";
+		const text = "Sensitive word: Siobhan.";
+		expect(withoutRequest(text, { prompt })).toBe(text);
+		expect(withoutRequest(text, { prompt }, { strict: true })).toBeNull();
+		const general = "The photo violates the content policy.";
+		expect(withoutRequest(general, { prompt }, { strict: true })).toBe(general);
 	});
 	test("may name a safe option, and never the key", () => {
 		const text = "The style watercolour is not available for key abc-123.";
@@ -71,6 +80,9 @@ test("only options that say nothing private are kept, under their labels", () =>
 		image_urls: ["https://private.example.com/a.png"],
 		typed: "by hand",
 	};
+	const looksLikeSize = { prompt: "1920x1080" };
+	expect(safeOptions(readForm(schema, []), looksLikeSize)).toEqual([]);
+	expect(withoutRequest("Not allowed: 1920x1080", looksLikeSize)).toBe("Not allowed: [withheld]");
 	expect(safeOptions(readForm(schema, []), input)).toEqual([
 		{ label: "Count", value: 2 },
 		{ label: "HD", value: true },

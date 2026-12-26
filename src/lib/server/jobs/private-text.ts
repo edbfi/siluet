@@ -3,7 +3,8 @@ import { isObject, type Json, type JsonObject } from "../../core/json";
 import type { JsonSchema } from "../../core/schema";
 import { redact } from "../redact";
 
-/** `16:9`, `1024x1024` and the like. */
+/** `16:9`, `1024x1024` and the like, which a prompt could be as well. */
+const sizeName = /size|ratio|resolution|dimension/i;
 const size = /^\d{1,5}(?:\.\d{1,3})?\s?[:x×*]\s?\d{1,5}(?:\.\d{1,3})?$/;
 
 function listedIn(schema: JsonSchema): Json[] {
@@ -13,10 +14,14 @@ function listedIn(schema: JsonSchema): Json[] {
 	return [...own, ...choices, ...suggestions, ...parts.flat().flatMap(listedIn)];
 }
 
-function isSafe(value: Json, listed: Json[]): boolean {
+function isSafe(value: Json, listed: Json[], isSize: boolean): boolean {
 	if (typeof value === "number" || typeof value === "boolean") return true;
-	if (typeof value === "string") return size.test(value) || listed.includes(value);
-	return Array.isArray(value) && value.length > 0 && value.every((entry) => isSafe(entry, listed));
+	if (typeof value === "string") return (isSize && size.test(value)) || listed.includes(value);
+	return (
+		Array.isArray(value) &&
+		value.length > 0 &&
+		value.every((entry) => isSafe(entry, listed, isSize))
+	);
 }
 
 /** The options that say nothing private: numbers, switches, sizes and choices the provider lists. */
@@ -31,12 +36,12 @@ export function safeOptions(
 		const place = around + label;
 		if (control.kind === "group" && isObject(value))
 			return safeOptions(control.fields, value, `${place} › `);
-		return isSafe(value, listedIn(schema)) ? [{ label: place, value }] : [];
+		return isSafe(value, listedIn(schema), sizeName.test(name)) ? [{ label: place, value }] : [];
 	});
 }
 
 function textsIn(value: Json): string[] {
-	if (typeof value === "string") return size.test(value) ? [] : [value];
+	if (typeof value === "string") return [value];
 	if (typeof value !== "object" || value === null) return [];
 	return Object.values(value).flatMap(textsIn);
 }
@@ -49,18 +54,50 @@ const plain = (text: string) =>
 		.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, " $& ")
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim();
-/** This many characters in a row are a quote and not a coincidence. */
-const quoteLength = 20;
+/** A phrase of two words or more, with this many letters, is a quote and not a coincidence. */
+const phraseLength = 6;
+/** One Chinese or Japanese character says as much as a few letters. */
+const weight = (word: string) =>
+	/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(word) ? 2 : word.length;
 
-/** Whether some of a private text is in `text`, in whatever case or punctuation. */
-function quotes(text: string, secret: string) {
-	const [reply, original] = [plain(text), plain(secret)];
+/** The shortest telling phrase that starts at each word. */
+function phrases(words: string[]) {
+	return words.flatMap((_, start) => {
+		let letters = 0;
+		for (let end = start; end < words.length; end++) {
+			letters += weight(words[end] ?? "");
+			if (end > start && letters >= phraseLength) return words.slice(start, end + 1).join(" ");
+		}
+		return [];
+	});
+}
+
+/** Words that providers use themselves, so one of them alone repeats nothing. */
+const ordinary = new Set(
+	`about above after again also been before below between both cannot could does each either else from
+	have here into just least less like more most must only other over same should some such than that
+	their them then there these they this those under until very were what when where which while will
+	with within without would your account aspect audio change check contain contains content credits
+	description detected different duration error failed file files format found generate generated
+	generation input image images invalid length limit maximum message minimum model models number
+	output photo picture please policy prompt provide provided quality ratio reference request
+	resolution result safety second seconds setting size style support supported system task text
+	time timeout type unsupported upload user valid value video videos violation words wrong`.split(
+		/\s+/,
+	),
+);
+
+/**
+ * Whether some of a private text is in `text`, in whatever case or punctuation. A `strict` check also
+ * finds a single telling word, such as a name.
+ */
+function quotes(text: string, secret: string, strict: boolean) {
+	const [reply, original] = [` ${plain(text)} `, plain(secret)];
 	// Only symbols, such as emoji.
 	if (!original) return secret.trim() !== "" && text.includes(secret.trim());
-	if (original.length <= quoteLength) return ` ${reply} `.includes(` ${original} `);
-	for (let at = 0; at + quoteLength <= reply.length; at++)
-		if (original.includes(reply.slice(at, at + quoteLength))) return true;
-	return false;
+	const words = original.split(" ");
+	const telling = strict ? words.filter((word) => word.length >= 4 && !ordinary.has(word)) : [];
+	return [original, ...phrases(words), ...telling].some((part) => reply.includes(` ${part} `));
 }
 
 /**
@@ -70,12 +107,12 @@ function quotes(text: string, secret: string) {
 export function withoutRequest(
 	text: string,
 	input: JsonObject | null,
-	{ key = "", safe = [] }: { key?: string; safe?: Json[] } = {},
+	{ key = "", safe = [], strict = false }: { key?: string; safe?: Json[]; strict?: boolean } = {},
 ) {
 	if (!input) return null;
 	const secrets = textsIn(input)
 		.filter((value) => !safe.includes(value))
 		.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]);
 	const clean = redact(text.slice(0, 4000), [key, ...secrets]);
-	return secrets.some((secret) => quotes(clean, secret)) ? null : clean;
+	return secrets.some((secret) => quotes(clean, secret, strict)) ? null : clean;
 }

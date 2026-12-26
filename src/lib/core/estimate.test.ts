@@ -86,3 +86,24 @@ test("allows a negative difference only as a step", () => {
 	expect(total(over, {})).toBe("The rate");
 	expect(total({ kind: "quotient", left: number(1), right: number(0) }, {})).toBe("The rate");
 });
+
+test("finds whole flags in a text, also after a long dash", () => {
+	const rule: PriceRule = { kind: "flagged", paths: [["prompt"]], flags: ["turbo", "r"] };
+	const isFlagged = (prompt: string) =>
+		total(
+			{ kind: "table", rows: [{ when: [{ on: rule, equals: true }], price: number(1) }] },
+			{ prompt },
+		) === 1;
+	expect(["a --turbo", "a --Turbo, b", "a —turbo", "a --r 4"].map(isFlagged)).toEqual([
+		true,
+		true,
+		true,
+		true,
+	]);
+	expect(["a turbo", "a --turbocharged", "a --ar 16:9", "a --raw"].map(isFlagged)).toEqual([
+		false,
+		false,
+		false,
+		false,
+	]);
+});

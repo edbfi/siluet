@@ -40,9 +40,7 @@ function calculate(rule: PriceRule, request: Request): Json | undefined {
 		case "flagged":
 			return rule.paths
 				.flatMap((path) => collect(request.input, path))
-				.some((text) =>
-					rule.flags.some((flag) => String(text).toLowerCase().includes(`--${flag}`)),
-				);
+				.some((text) => flagsIn(String(text)).some((flag) => rule.flags.includes(flag)));
 		case "table": {
 			const matches = [];
 			for (const row of rule.rows) {
@@ -131,6 +129,12 @@ function measure(
 	}
 	return total;
 }
+
+/** The names of flags such as `--turbo`. Some keyboards turn the two dashes into one long dash. */
+const flagsIn = (text: string) =>
+	[...text.toLowerCase().matchAll(/(?:--|—)([\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*)/gu)].map(
+		([, name = ""]) => name,
+	);
 
 /** The set values at a path. Lists on the way are searched entry by entry. */
 function collect(value: Json | undefined, path: string[]): Json[] {
