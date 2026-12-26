@@ -105,6 +105,19 @@ test("broken or reserved JSON never touches the form", () => {
 	expect(composer.request).toEqual({ prompt: "x", unlisted: { a: 1 } });
 });
 
+test("half-finished JSON is still there after another page, until another model is chosen", () => {
+	const first = setUp();
+	first.composer.chooseModel(sketch);
+	first.composer.editJson('{"prompt": "br');
+	const { composer } = setUp({ props: first.props });
+	expect(composer.jsonText).toBe('{"prompt": "br');
+	expect(composer.jsonError).toBeString();
+	composer.change({ prompt: "from the form" });
+	expect(composer.jsonText).toBe('{"prompt": "br');
+	composer.chooseModel(reel);
+	expect(composer.jsonError).toBeUndefined();
+});
+
 test("a file moves with the model and is let go once it is removed", () => {
 	const { composer, attached, detached } = setUp();
 	composer.chooseModel(sketch);

@@ -216,6 +216,15 @@ test("Run again twice keeps the user's own draft, until they edit the filled one
 	workspace.restore("image");
 	expect(workspace.draft("image")).toEqual({ values: { prompt: "mine" }, attachments: [file] });
 
+	const json = { text: "{", error: "This is not complete JSON." };
+	fill("first job");
+	workspace.setDraft("image", { ...workspace.draft("image"), json });
+	fill("second job");
+	workspace.restore("image");
+	expect(workspace.draft("image")).toMatchObject({ values: { prompt: "first job" }, json });
+
+	workspace.setDraft("image", { values: {}, attachments: [file] });
+	released.length = 0;
 	fill("first job");
 	workspace.setDraft("image", { ...workspace.draft("image"), values: { prompt: "edited" } });
 	fill("second job");
@@ -232,6 +241,8 @@ test("closing the tab loses written drafts, files and sends without an answer", 
 	workspace.setDraft("image", { ...draft, attachments: [file] });
 	expect(workspace.holdsWork).toBe(true);
 	workspace.setDraft("image", { ...draft, written: true });
+	expect(workspace.holdsWork).toBe(true);
+	workspace.setDraft("image", { ...draft, json: { text: "{", error: "Not complete." } });
 	expect(workspace.holdsWork).toBe(true);
 	workspace.setDraft("image", draft);
 	workspace.send("image", press("a"), builtAt);

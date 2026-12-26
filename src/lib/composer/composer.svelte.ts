@@ -39,6 +39,8 @@ export type Draft = {
 	attachments: Attachment[];
 	/** It holds text that the user entered. */
 	written?: boolean;
+	/** The request as edited in Request details, while its text differs from the form's. */
+	json?: { text: string; error?: string };
 	/** Jobs for each Send, as typed. */
 	jobs?: string;
 	/** The job whose task this request continues. */
@@ -117,8 +119,6 @@ const isWritten = (fields: Field[], values: Values, leftOut: LeftOut) =>
 /** The draft and everything that follows from it. */
 export class Composer {
 	readonly #props: ComposerProps;
-	/** What the user typed as JSON, while it differs from the form. */
-	#json = $state<{ text: string; error?: string }>();
 	/** Jobs handed over since the page opened. */
 	requested = $state(0);
 	/** Why a file was not added. */
@@ -188,8 +188,10 @@ export class Composer {
 			this.upload(id)?.state === "failed" ? (this.attachment(id)?.name ?? []) : [],
 		),
 	);
-	readonly jsonText = $derived.by(() => this.#json?.text ?? JSON.stringify(this.request, null, 2));
-	readonly jsonError = $derived.by(() => this.#json?.error);
+	readonly jsonText = $derived.by(
+		() => this.draft.json?.text ?? JSON.stringify(this.request, null, 2),
+	);
+	readonly jsonError = $derived.by(() => this.draft.json?.error);
 	readonly earlierJobs = $derived.by(() =>
 		(this.#props.earlierJobs ?? []).filter(({ provider }) => provider === this.spec?.provider),
 	);
@@ -212,7 +214,7 @@ export class Composer {
 		const kept = new Set(attachmentIds(values));
 		const removed = new Set(attachmentIds(this.draft.values).filter((id) => !kept.has(id)));
 		this.#setValues(values, removed);
-		if (!this.#json?.error) this.#json = undefined;
+		this.settleJson();
 		this.fileNotice = "";
 		this.#detachUnused();
 	}
@@ -250,7 +252,6 @@ export class Composer {
 			...new Set([...attachmentIds(offeredValues), ...attachmentIds(set), ...leftOut.files]),
 		];
 		const fields = readForm(spec.input, this.#reservedOf(spec));
-		this.#json = undefined;
 		this.fileNotice = "";
 		const next = carry(
 			offeredValues,
@@ -276,6 +277,7 @@ export class Composer {
 			values: next.values,
 			leftOut: left,
 			written: isWritten(fields, next.values, left),
+			json: undefined,
 			continues: undefined,
 		});
 	}
@@ -292,17 +294,17 @@ export class Composer {
 		} catch {
 			error = "This is not complete JSON.";
 		}
-		this.#json = { text, error };
+		this.#update({ json: { text, error } });
 	}
 
 	/** Shows the form's request again. */
 	resetJson() {
-		this.#json = undefined;
+		this.#update({ json: undefined });
 	}
 
 	/** Tidies valid JSON once the user is done with it. */
 	settleJson() {
-		if (!this.#json?.error) this.#json = undefined;
+		if (this.draft.json && !this.draft.json.error) this.resetJson();
 	}
 
 	attachment(id: string) {

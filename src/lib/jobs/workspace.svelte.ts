@@ -87,7 +87,9 @@ export class Workspace {
 		return (
 			this.#transfers.size > 0 ||
 			this.#sends.length > 0 ||
-			drafts.some(({ written, attachments }) => written || attachments.length > 0)
+			drafts.some(
+				({ written, json, attachments }) => written || json?.error || attachments.length > 0,
+			)
 		);
 	}
 
@@ -118,7 +120,7 @@ export class Workspace {
 		const current = this.draft(output);
 		const filled = this.#filled[output];
 		// The user's own draft is the one before, until they edit what an earlier job filled in.
-		const isCopy = filled?.values === current.values;
+		const isCopy = filled?.values === current.values && !current.json?.error;
 		const previous = filled && isCopy ? filled.previous : current;
 		const replaced = isCopy ? current : filled?.previous;
 		const attachments = new Map<string, Attachment>();
