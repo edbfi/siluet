@@ -152,7 +152,9 @@ function filesIn({ result, expires_at }: JsonObject) {
 	const seconds = typeof expires_at === "number" && expires_at > 0 && expires_at < 1e11;
 	const expiresAt = seconds ? new Date(expires_at * 1000) : undefined;
 	const file = (url: unknown, fallbackUrl: unknown) =>
-		typeof url === "string" ? [{ url, fallbackUrl, expiresAt }] : [];
+		typeof url === "string" || typeof fallbackUrl === "string"
+			? [{ url, fallbackUrl, expiresAt }]
+			: [];
 	return result.data
 		.filter(isObject)
 		.flatMap((item) => [

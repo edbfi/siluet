@@ -131,7 +131,7 @@ export function percentage(value: unknown) {
 
 /** The files of a result. One without a secure link is left out, and `message` says so. */
 export function readResults(
-	entries: { url: string; fallbackUrl?: unknown; expiresAt?: Date }[],
+	entries: { url: unknown; fallbackUrl?: unknown; expiresAt?: Date }[],
 	message?: string,
 ): { files: ResultFile[]; message?: string } {
 	const files = entries.flatMap(({ url, fallbackUrl, expiresAt }) => {

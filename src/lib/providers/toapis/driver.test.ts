@@ -161,6 +161,15 @@ test("keeps the last frame and both addresses of each file", async () => {
 	});
 });
 
+test("uses the second address of a file when it is the only one", async () => {
+	const { result, ...body } = replies.lastFrame.body;
+	const data = result.data.map(({ url: _, last_frame_url: __, ...second }) => second);
+	const files = "https://files.toapis.com/videos/task_example";
+	expect(
+		await status({ ...replies.lastFrame, body: { ...body, result: { ...result, data } } }),
+	).toMatchObject({ files: [{ url: `${files}/result.mp4` }, { url: `${files}/last-frame.jpg` }] });
+});
+
 test("lists every image of a grid, and none for a text result", async () => {
 	expect(await status(replies.grid, "midjourney.imagine")).toMatchObject({
 		files: [{ url: "https://cdn.example.com/1.png" }, { url: "https://cdn.example.com/2.png" }],
