@@ -1046,6 +1046,25 @@ test("an error code that repeats the prompt is not stored", async () => {
 	expect(JSON.stringify(await test.studio.diagnostics.list({}))).not.toMatch(/fox|owl/i);
 });
 
+test("a reply is held to the setting that applies when it arrives", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const leaving = Promise.withResolvers<void>();
+	const answered = Promise.withResolvers<void>();
+	provider.answers.push(async () => {
+		leaving.resolve();
+		await answered.promise;
+		return { outcome: "refused", message: "Blocked name: Siobhan." };
+	});
+	const id = await first(test.send({ prompt: "Portrait of Siobhan in a garden" }));
+	await leaving.promise;
+	await test.studio.preferences.set("savePrompts", false);
+	answered.resolve();
+	await test.studio.settled();
+	expect((await test.job(id)).message).toContain("may repeat your prompt");
+	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+});
+
 test("a prompt file that could not be deleted is deleted at the next start", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
