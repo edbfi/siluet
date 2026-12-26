@@ -65,6 +65,8 @@ export type Sending = {
 /** Sends that did not get through, and what to do about them. */
 type FailedSends = {
 	count: number;
+	/** Whether some may have arrived all the same. */
+	isUnknown: boolean;
 	/** Why the last one failed. */
 	message: string;
 	retry: () => void;

@@ -12,6 +12,13 @@ const id = $props.id();
 const [warning, ...others] = $derived(composer.warnings);
 const failed = $derived(composer.failedSends);
 const missing = $derived(composer.missingFiles);
+const outcome = $derived.by(() => {
+	if (!failed) return "";
+	const { count, isUnknown } = failed;
+	if (isUnknown)
+		return `Nobody knows yet whether ${count === 1 ? "this" : `all ${count} sends`} arrived.`;
+	return count === 1 ? "Not sent." : `${count} sends did not go through.`;
+});
 
 const sendShape = css.raw({
 	flex: "1 1 auto",
@@ -162,7 +169,7 @@ const sendShape = css.raw({
 				class={css({ flex: "1 1 14rem", color: "danger", fontSize: "0.85rem", textAlign: "end" })}
 				role="alert"
 			>
-				{failed.count === 1 ? "Not sent." : `${failed.count} sends did not go through.`}
+				{outcome}
 				{failed.message}
 			</p>
 			<span class={css({ display: "flex", gap: "1rem" })}>

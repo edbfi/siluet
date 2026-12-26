@@ -36,6 +36,8 @@ type Send = {
 	request: SendRequest;
 	state: "sending" | "retrying" | "failed";
 	message?: string;
+	/** No answer came, so its jobs may exist all the same. */
+	isUnknown?: boolean;
 };
 /** What stood in a studio before an earlier job filled it. */
 type Filled = {
@@ -280,10 +282,15 @@ export class Workspace {
 		if (!last) return;
 		return {
 			count: failed.length,
+			isUnknown: failed.some((send) => send.isUnknown),
 			message: last.message ?? "",
 			retry: () => {
 				for (const { request } of failed) {
-					this.#change(request.sendId, { state: "sending", message: undefined });
+					this.#change(request.sendId, {
+						state: "sending",
+						message: undefined,
+						isUnknown: false,
+					});
 					void this.#deliver(request);
 				}
 			},
@@ -324,6 +331,7 @@ export class Workspace {
 		}
 		this.#change(request.sendId, {
 			state: "failed",
+			isUnknown: true,
 			message: `${noAnswer} Trying again never sends a job twice.`,
 		});
 	}
