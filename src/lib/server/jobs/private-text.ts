@@ -138,5 +138,10 @@ export function withoutRequest(
 	}
 	const secrets = texts.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]);
 	const clean = redact(text.slice(0, 4000), [key, ...secrets]);
-	return secrets.some((secret) => quotes(clean, secret, strict)) ? null : clean;
+	// The same letters can be encoded in several ways. Each comparison finds words the other misses.
+	const same = (text: string) => text.normalize("NFKC");
+	const repeats = secrets.some(
+		(secret) => quotes(clean, secret, strict) || quotes(same(clean), same(secret), strict),
+	);
+	return repeats ? null : clean;
 }
