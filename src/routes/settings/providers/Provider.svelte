@@ -93,7 +93,7 @@ const run =
 				{/if}
 			</div>
 			{#if provider.state === "connected"}
-				<form method="POST" action="?/check" use:enhance={run("check")}>
+				<form method="POST" action="?/check" {@attach enhance(run("check"))}>
 					<input type="hidden" name="provider" value={provider.id}>
 					<button class={secondaryAction} type="submit" aria-disabled={!!pending}>Check key</button>
 				</form>
@@ -131,7 +131,7 @@ const run =
 					Siluet checks the key with {provider.name} and stores it encrypted on this computer.
 				</p>
 			</div>
-			<form method="POST" action="?/connect" use:enhance={run("connect")}>
+			<form method="POST" action="?/connect" {@attach enhance(run("connect"))}>
 				<input type="hidden" name="provider" value={provider.id}>
 				<div class={setting.control}>
 					<input
@@ -156,7 +156,7 @@ const run =
 					<div class={setting.title}><h3>Remove key</h3></div>
 					<p class={setting.para}>Siluet deletes the key from this computer.</p>
 				</div>
-				<form method="POST" action="?/remove" use:enhance={run("remove")}>
+				<form method="POST" action="?/remove" {@attach enhance(run("remove"))}>
 					<input type="hidden" name="provider" value={provider.id}>
 					<ConfirmDialog
 						bind:open={removing}

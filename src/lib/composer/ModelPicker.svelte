@@ -124,7 +124,7 @@ const option = css({
 							{provider.name}
 						</p>
 						{#each families as family (family.key)}
-							{@const several = names.get(modelKey(family.specs[0] as ModelSpec))?.several}
+							{const several = $derived(names.get(modelKey(family.specs[0] as ModelSpec))?.several)}
 							{#if several}
 								<p
 									class={css({
