@@ -235,8 +235,6 @@ export const toapis: Driver = {
 		};
 		switch (state) {
 			case "needs-input":
-				// The parent keeps this state for a moment after its mask was sent.
-				if (operation === "midjourney.modal") return { ...about, state: "running" };
 				return {
 					...about,
 					state,
@@ -246,9 +244,11 @@ export const toapis: Driver = {
 				};
 			case "finished": {
 				const failed = isObject(task.result) ? task.result.failed_images : undefined;
-				if (Array.isArray(failed) && failed.length)
-					about.message = `Images that failed: ${failed.length}.`;
-				return { ...about, state, ...readResults(filesIn(task), about.message) };
+				const notice =
+					Array.isArray(failed) && failed.length
+						? `Images that failed: ${failed.length}.`
+						: undefined;
+				return { ...about, state, ...readResults(filesIn(task), notice) };
 			}
 			case "failed":
 				// The provider is still finding out what happened and may yet deliver a result.

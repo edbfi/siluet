@@ -133,15 +133,17 @@ test("looks each kind of task up at its own address", async () => {
 	]);
 });
 
-test("asks for a mask, then treats the same state as running", async () => {
-	expect(await status(replies.needsMask, "midjourney.inpaint")).toMatchObject({
-		state: "needs-input",
-		label: "Needs a mask",
-		operation: "midjourney.modal",
-		input: { task_id: "tsk_img_xxx" },
-	});
-	expect(await status(replies.needsMask, "midjourney.modal")).toMatchObject({ state: "running" });
-});
+test.each(["midjourney.inpaint", "midjourney.modal"])(
+	"asks for a mask after %s",
+	async (operation) => {
+		expect(await status(replies.needsMask, operation)).toMatchObject({
+			state: "needs-input",
+			label: "Needs a mask",
+			operation: "midjourney.modal",
+			input: { task_id: "tsk_img_xxx" },
+		});
+	},
+);
 
 test("keeps the last frame and both addresses of each file", async () => {
 	const files = "https://files.toapis.com/videos/task_example";
@@ -184,7 +186,7 @@ test("says how many images failed", async () => {
 	const { result, ...body } = replies.grid.body;
 	const partial = { ...result, failed_images: [{ image_index: 2, error: {} }] };
 	expect(await status({ ...replies.grid, body: { ...body, result: partial } })).toMatchObject({
-		message: "Images that failed: 1.",
+		notice: "Images that failed: 1.",
 		files: [{}, {}],
 	});
 });

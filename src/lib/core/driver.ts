@@ -53,6 +53,7 @@ export type Charge =
 export type TaskState = {
 	/** From 0 to 100. */
 	progress?: number;
+	/** The provider's own words. */
 	message?: string;
 	/** Absent while the provider has not said anything about it. */
 	charge?: Charge;
@@ -60,7 +61,8 @@ export type TaskState = {
 	| { state: "queued" | "running" | "failed" }
 	/** The task continues once the user sends the named operation with this input. */
 	| { state: "needs-input"; label: string; operation: string; input: JsonObject }
-	| { state: "finished"; files: ResultFile[] }
+	/** `notice` is for what Siluet itself has to say about the files. */
+	| { state: "finished"; files: ResultFile[]; notice?: string }
 	/** The provider does not know the task. This never proves that a request was not received. */
 	| { state: "missing" }
 );

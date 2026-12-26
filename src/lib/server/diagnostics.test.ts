@@ -53,6 +53,8 @@ test("old and excess events are removed", async () => {
 	await diagnostics.list({});
 	now += retentionMs;
 	const later = createDiagnostics(opened.storage, () => now);
+	await later.prune();
+	expect((await later.list({})).events).toEqual([]);
 	later.record(event("new"));
 	await Bun.sleep(1);
 	expect((await later.list({})).events.map(({ message }) => message)).toEqual(["new"]);

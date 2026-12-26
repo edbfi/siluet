@@ -37,6 +37,8 @@ const uploadTries = 5;
 const maxSaving = 3;
 /** How long an uncertain job is looked up by its reference. */
 const lookupMs = hour;
+/** How long a task may go on asking for an answer it was sent. */
+const lingerMs = 15 * minute;
 /** How long a charge may take to appear. */
 const chargeMs = 24 * hour;
 /** Assumed for a result link when the provider does not say. */
@@ -132,14 +134,25 @@ export function createWorker({
 		detail: { ms?: number; code?: string; task?: string; text?: string } = {},
 	) => diagnostics.record({ level, type, message, provider: job.provider, job: job.id, detail });
 
-	/** The provider's words, if they can be shown to hold nothing from the request. */
-	async function quote(job: Job, text: string | undefined, key: string) {
-		if (!text) return;
+	/**
+	 * The provider's words, if they can be shown to hold nothing from the request. Whoever stores them
+	 * asks for them and stores them in one `requests.inTurn`.
+	 */
+	async function quote(
+		job: Job,
+		text: string | undefined,
+		key: string,
+	): Promise<{ text?: string; logged?: string }> {
+		if (!text) return {};
 		const safe = job.options.flatMap(({ value }) => value);
 		const input = await requests.read(job);
 		// The owner may have stopped saving prompts since the job was read.
 		const kept = (await storage.use((db) => readJob(db, job.id)))?.requestKept;
-		return withoutRequest(text, input, { key, safe, strict: !kept }) ?? undefined;
+		return {
+			text: withoutRequest(text, input, { key, safe, strict: !kept }) ?? undefined,
+			// Diagnostics promise to hold no prompt, whatever the setting.
+			logged: withoutRequest(text, input, { key, safe, strict: true }) ?? undefined,
+		};
 	}
 	const withheld = "Its message is left out because it may repeat your prompt.";
 
@@ -210,7 +223,9 @@ export function createWorker({
 		if (errors.some((error) => error instanceof FileGone))
 			return giveUpUnsent(job, "A file of this request is no longer here. Add it again and send.");
 		const failed = errors.find((error) => !(error instanceof Later));
-		if (failed) return uploadFailed(job, driver, failed, go.credential.key);
+		if (failed instanceof ProviderError)
+			return requests.inTurn(() => uploadFailed(job, driver, failed, go.credential.key));
+		if (failed) throw failed;
 		const later = errors.filter((error) => error instanceof Later).map(({ at }) => at);
 		if (later.length) return void (await change(job, { actAt: Math.min(...later) }));
 
@@ -223,7 +238,10 @@ export function createWorker({
 				actAt: now(),
 			}));
 		const arriving = awaited.some(({ id }) => attachments.isReceiving(id));
-		if (now() >= job.createdAt + arrivalMs && !arriving)
+		// It may have arrived while the others were uploaded.
+		const current = await storage.use((db) => attachmentsOf(db, job.id));
+		const isMissing = current.some(({ state }) => state === "awaited");
+		if (now() >= job.createdAt + arrivalMs && !arriving && isMissing)
 			return giveUpUnsent(job, "A file did not reach Siluet. Add it again and send.");
 		await storage.transaction(async (tx) => {
 			// It may have arrived since the files were read. Otherwise its arrival brings this forward.
@@ -233,11 +251,10 @@ export function createWorker({
 		});
 	}
 
-	async function uploadFailed(job: Job, driver: Driver, error: unknown, key: string) {
-		if (!(error instanceof ProviderError)) throw error;
-		const text = await quote(job, error.message, key);
+	async function uploadFailed(job: Job, driver: Driver, error: ProviderError, key: string) {
+		const { text, logged } = await quote(job, error.message, key);
 		const attempts = job.attempts + 1;
-		note(job, "job.upload", `${driver.name} did not take a file.`, "warning", { text });
+		note(job, "job.upload", `${driver.name} did not take a file.`, "warning", { text: logged });
 		if (error.reason === "throttled") return void (await change(job, { actAt: now() + second }));
 		const reason = `${driver.name} did not take a file${text ? `: ${text}` : "."}`;
 		if (error.reason !== "unavailable" || attempts >= uploadTries)
@@ -300,7 +317,7 @@ export function createWorker({
 			});
 			return { links, start: start.start };
 		});
-		if (!claimed || stopping) {
+		if (!claimed || stopping || signal.aborted) {
 			// Nothing left yet, so the job simply goes back.
 			if (claimed)
 				await recordSurely(async (tx) => {
@@ -344,7 +361,9 @@ export function createWorker({
 			outcome = { outcome: "unknown", message: "" };
 		}
 		const ms = Math.round(performance.now() - began);
-		await submitted(job, driver, outcome, { unsent, start: claimed.start, key, ms });
+		const record = () => submitted(job, driver, outcome, { unsent, start: claimed.start, key, ms });
+		// A task's ID has no words to compare, so it is stored without waiting.
+		await (outcome.outcome === "accepted" ? record() : requests.inTurn(record));
 	}
 
 	async function submitted(
@@ -367,11 +386,12 @@ export function createWorker({
 			);
 			return note(job, "job.submit", `${name} accepted the request.`, "info", { ms, task });
 		}
-		const text = await quote(job, outcome.message, key);
+		const { text, logged } = await quote(job, outcome.message, key);
 		if (outcome.outcome === "refused") {
 			const { retryAfterMs } = outcome;
 			const code = await quote(job, outcome.code, key);
-			note(job, "job.submit", `${name} refused the request.`, "warning", { ms, code, text });
+			const facts = { ms, code: code.logged, text: logged };
+			note(job, "job.submit", `${name} refused the request.`, "warning", facts);
 			if (retryAfterMs !== undefined) {
 				const until = now() + retryAfterMs;
 				return settle(
@@ -384,7 +404,7 @@ export function createWorker({
 					(tx) => holdStarts(tx, { provider: driver.id, kind: "submit" }, until),
 				);
 			}
-			const shown = code && /^[\w.:-]{1,80}$/.test(code) ? ` (${code})` : "";
+			const shown = code.text && /^[\w.:-]{1,80}$/.test(code.text) ? ` (${code.text})` : "";
 			await settle(
 				{
 					state: "failed",
@@ -410,7 +430,7 @@ export function createWorker({
 				(tx) => returnStart(tx, start),
 			);
 		}
-		note(job, "job.submit", `The answer of ${name} was lost.`, "warning", { ms, text });
+		note(job, "job.submit", `The answer of ${name} was lost.`, "warning", { ms, text: logged });
 		await recordSurely((tx) => loseReply(tx, job));
 	}
 
@@ -468,7 +488,18 @@ export function createWorker({
 			const message = `${driver.name} does not know this task right now. Siluet keeps asking.`;
 			return void (await change(job, { actAt: now() + 30 * second, message }));
 		}
-		const text = await quote(job, task.message, credential.key);
+		const answer = task;
+		await requests.inTurn(() => answered(job, driver, answer, credential.key));
+	}
+
+	async function answered(
+		job: Job,
+		driver: Driver,
+		task: Exclude<TaskState, { state: "missing" }>,
+		key: string,
+	) {
+		const gap = checkGap(now() - (job.sentAt ?? job.createdAt));
+		const { text, logged } = await quote(job, task.message, key);
 		const message = text ?? null;
 		const seen = {
 			answeredAt: now(),
@@ -488,8 +519,8 @@ export function createWorker({
 				endedAt: now(),
 			});
 			note(job, "job.check", `A task at ${driver.name} failed.`, "warning", {
-				task: job.task,
-				text,
+				task: job.task ?? undefined,
+				text: logged,
 			});
 			return requests.forget(job.id);
 		}
@@ -507,9 +538,12 @@ export function createWorker({
 		await change(job, { ...seen, state: "running", next: null, actAt: now() + gap });
 	}
 
-	/** For a moment after a task was continued, it still asks for what it has just received. */
+	/**
+	 * For a moment after a task was continued, it still asks for what it has just received. If it goes on
+	 * asking, the answer never arrived, and the owner can give it again.
+	 */
 	async function isLingering(job: Job) {
-		if (!job.continues) return false;
+		if (!job.continues || now() - (job.sentAt ?? job.createdAt) >= lingerMs) return false;
 		const parent = await storage.use((db) => readJob(db, job.continues ?? ""));
 		return !parent || parent.task === job.task;
 	}
@@ -536,7 +570,7 @@ export function createWorker({
 	async function finished(
 		job: Job,
 		driver: Driver,
-		{ files, charge }: Extract<TaskState, { state: "finished" }>,
+		{ files, notice, charge }: Extract<TaskState, { state: "finished" }>,
 		message: string | null,
 	) {
 		const empty = files.length ? null : `${driver.name} returned no file.`;
@@ -545,7 +579,7 @@ export function createWorker({
 			const moved = await changeJob(tx, job.id, [job.state], {
 				...cost,
 				state: files.length ? "saving" : "done",
-				message: [empty, message].filter(Boolean).join(" ") || null,
+				message: [empty, notice, message].filter(Boolean).join(" ") || null,
 				progress: null,
 				next: null,
 				attempts: 0,
@@ -698,20 +732,25 @@ export function createWorker({
 				actAt: now() + wait,
 			}));
 		}
-		const lost = await storage.use((db) =>
-			db.get<{ count: number }>(
-				sql`SELECT count(*) AS count FROM result WHERE job=${job.id} AND state='gone'`,
-			),
-		);
-		if (lost?.count)
-			return void (await change(job, {
-				state: "not-saved",
-				paused: 1,
-				actAt: null,
-				message: `The provider deleted ${lost.count === 1 ? "a file" : `${lost.count} files`} before Siluet could save ${lost.count === 1 ? "it" : "them"}.`,
-			}));
-		const message = job.state === "not-saved" ? null : job.message;
-		await change(job, { state: "done", attempts: 0, message, actAt: null });
+		await storage.transaction(async (tx) => {
+			const left = await tx.all<{ state: string }>(
+				sql`SELECT state FROM result WHERE job=${job.id} AND state<>'saved'`,
+			);
+			// The owner asked for a deleted file again while this ran, so it goes round once more.
+			if (left.some(({ state }) => state === "pending"))
+				return changeJob(tx, job.id, [job.state], { actAt: now() });
+			const [files, them] = left.length === 1 ? ["a file", "it"] : [`${left.length} files`, "them"];
+			const deleted = `The provider deleted ${files} before Siluet could save ${them}.`;
+			const message = job.state === "not-saved" ? null : job.message;
+			return changeJob(
+				tx,
+				job.id,
+				[job.state],
+				left.length
+					? { state: "not-saved", paused: 1, actAt: null, message: deleted }
+					: { state: "done", attempts: 0, message, actAt: null },
+			);
+		});
 	}
 
 	// ── The loop ───────────────────────────────────────────────────────────────────────────────────
@@ -796,7 +835,12 @@ export function createWorker({
 		}
 		if (time >= housekeepingAt) {
 			housekeepingAt = time + housekeepingMs;
-			await Promise.all([attachments.sweep(), uploads.sweep(), requests.sweep()]);
+			await Promise.all([
+				attachments.sweep(),
+				uploads.sweep(),
+				requests.sweep(),
+				diagnostics.prune(),
+			]);
 		}
 		const next = await storage.use((db) =>
 			db.get<{ at: number | null }>(sql`SELECT min(at) AS at FROM (

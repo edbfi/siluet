@@ -11,7 +11,7 @@ import {
 	testStart,
 	testStudio,
 } from "../../../../tests/fixtures/studio";
-import { ProviderError, type TaskState } from "../../core/driver";
+import { type Charge, ProviderError, type TaskState } from "../../core/driver";
 import { DiskFull } from "../disk";
 import { loadStudioPage } from "../pages";
 import { parseSend } from "./jobs";
@@ -20,7 +20,7 @@ const hour = 3_600_000;
 const image = await sharp({ create: { width: 40, height: 30, channels: 3, background: "teal" } })
 	.png()
 	.toBuffer();
-const finished = (urls: string[], more: Pick<TaskState, "charge"> = {}): TaskState => ({
+const finished = (urls: string[], more: { charge?: Charge; notice?: string } = {}): TaskState => ({
 	state: "finished",
 	files: urls.map((url) => ({ url, expiresAt: new Date(testStart + 24 * hour) })),
 	charge: { state: "settled", amount: 4, currency: "credits" },
@@ -617,6 +617,36 @@ test("a deleted result is given up only after its deadline", async () => {
 	expect(job.saveBy).toBeUndefined();
 });
 
+test("asking for a deleted file while another is being saved tries it again", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	let isBack = false;
+	const back = test.host(
+		"back",
+		() => new Response(isBack ? image : "", { status: isBack ? 200 : 404 }),
+	);
+	const asked = Promise.withResolvers<void>();
+	const told = Promise.withResolvers<void>();
+	let isSlow = false;
+	const slow = test.host("slow", async () => {
+		if (!isSlow) return new Response("", { status: 500 });
+		asked.resolve();
+		await told.promise;
+		return new Response(image);
+	});
+	const id = await task(test, provider, finished([back, slow]));
+	await test.after(25 * hour);
+	expect(await test.job(id)).toMatchObject({ state: "not-saved", files: [] });
+	[isSlow, isBack] = [true, true];
+	const saving = test.after(25 * hour);
+	await asked.promise;
+	await test.studio.jobs.act(id, "save");
+	told.resolve();
+	await saving;
+	await test.studio.settled();
+	expect(await test.job(id)).toMatchObject({ state: "done", files: [{}, {}] });
+});
+
 test("the provider's second address is used when the first fails", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
@@ -912,6 +942,31 @@ test("a mask continues the task in one other job, which alone saves it and recor
 	expect(await gallery(test)).toHaveLength(1);
 });
 
+test("a mask that never arrived can be given again, by the owner only", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const parent = await task(test, provider, needsMask("task-1"));
+	const mask = attachmentId();
+	await test.attach(mask, image);
+	const answer = { task_id: "task-1", mask_url: mask };
+	provider.answers.push(() => ({ outcome: "unknown", message: "" }));
+	const lost = await first(test.send(answer, { operation: "mask", continues: parent }));
+	await test.studio.settled();
+	await test.after(10 * 60_000);
+	expect((await test.job(lost)).state).toBe("running");
+	await test.after(5 * 60_000);
+	expect(await test.job(lost)).toMatchObject({
+		state: "needs-input",
+		next: { operation: "mask", input: { task_id: "task-1" } },
+	});
+	expect(provider.submissions).toHaveLength(2);
+	provider.answers.push(() => ({ outcome: "accepted", task: "task-1" }));
+	const again = await first(test.send(answer, { operation: "mask", continues: lost }));
+	await test.studio.settled();
+	expect((await test.job(lost)).state).toBe("continued");
+	expect((await test.job(again)).state).toBe("running");
+});
+
 test("a mask whose reply is lost follows the known task and is never sent again", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
@@ -1063,6 +1118,58 @@ test("a reply is held to the setting that applies when it arrives", async () => 
 	await test.studio.settled();
 	expect((await test.job(id)).message).toContain("may repeat your prompt");
 	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+});
+
+test("a reply that arrives while saving prompts is being turned off is held to the new setting", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: 1000 };
+	await using test = await testStudio(provider);
+	const leaving = Promise.withResolvers<void>();
+	const answered = Promise.withResolvers<void>();
+	provider.answers.push(async () => {
+		leaving.resolve();
+		await answered.promise;
+		return { outcome: "refused", message: "Blocked name: Siobhan." };
+	});
+	const id = await first(test.send({ prompt: "Portrait of Siobhan in a garden" }));
+	await leaving.promise;
+	const waiting = await first(test.send({ prompt: "Next" }));
+	// The setting reads this prompt before it changes, and a pipe makes it wait for that.
+	const path = join(test.directory, "requests", `${waiting}.json`);
+	await rm(path);
+	expect(Bun.spawnSync(["mkfifo", path]).success).toBe(true);
+	const changed = test.studio.preferences.set("savePrompts", false);
+	await Bun.sleep(20);
+	answered.resolve();
+	await Bun.sleep(50);
+	await writeFile(path, JSON.stringify({ prompt: "Next" }));
+	await changed;
+	await test.studio.settled();
+	expect((await test.job(id)).message).toContain("may repeat your prompt");
+	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+});
+
+test("diagnostics never quote a name from a prompt, and a job may while prompts are saved", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	provider.answers.push(() => ({ outcome: "refused", message: "Blocked name: Siobhan." }));
+	const id = await first(test.send({ prompt: "Portrait of Siobhan" }));
+	await test.studio.settled();
+	expect((await test.job(id)).message).toBe("Blocked name: Siobhan.");
+	expect(JSON.stringify(await test.studio.diagnostics.list({}))).not.toContain("Siobhan");
+});
+
+test("what Siluet says about the files stays when the prompt is gone", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	await test.studio.preferences.set("savePrompts", false);
+	const id = await first(test.send({ prompt: "Four images" }));
+	await test.studio.settled();
+	await using restarted = await test.crash();
+	const notice = "Images that failed: 1.";
+	provider.tasks.set("task-1", finished([test.host("a", serve(image))], { notice }));
+	await restarted.after(2000);
+	expect(await restarted.job(id)).toMatchObject({ state: "done", message: notice });
 });
 
 test("a prompt file that could not be deleted is deleted at the next start", async () => {

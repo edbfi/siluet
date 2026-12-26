@@ -138,7 +138,7 @@ export const poyo: Driver = {
 			.flatMap(({ file_url }) =>
 				typeof file_url === "string" ? [{ url: file_url, expiresAt }] : [],
 			);
-		return { ...about, state, ...readResults(entries, about.message) };
+		return { ...about, state, ...readResults(entries) };
 	},
 
 	async upload(context, file) {

@@ -129,20 +129,20 @@ export function percentage(value: unknown) {
 	return typeof value === "number" && value >= 0 && value <= 100 ? value : undefined;
 }
 
-/** The files of a result. One without a secure link is left out, and `message` says so. */
+/** The files of a result. One without a secure link is left out, and `notice` says so. */
 export function readResults(
 	entries: { url: unknown; fallbackUrl?: unknown; expiresAt?: Date }[],
-	message?: string,
-): { files: ResultFile[]; message?: string } {
+	notice?: string,
+): { files: ResultFile[]; notice?: string } {
 	const files = entries.flatMap(({ url, fallbackUrl, expiresAt }) => {
 		const [first, second] = [url, fallbackUrl].filter(isSecureLink);
 		return first ? [{ url: first, fallbackUrl: second, expiresAt }] : [];
 	});
 	const left = entries.length - files.length;
-	if (!left) return { files, message };
+	if (!left) return { files, notice };
 	const what = left === 1 ? "A file has" : `${left} files have`;
 	const refused = `${what} no secure link, so Siluet did not download ${left === 1 ? "it" : "them"}.`;
-	return { files, message: message ? `${message} ${refused}` : refused };
+	return { files, notice: notice ? `${notice} ${refused}` : refused };
 }
 
 /** A form with one file, sent as it is read. The length is stated so a cut upload cannot pass. */

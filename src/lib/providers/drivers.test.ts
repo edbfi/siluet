@@ -200,7 +200,7 @@ describe.each(drivers.map((driver) => [driver.id, driver] as const))("%s", (id, 
 		expect(await driver.status(context, operation, task)).toMatchObject({
 			state: "finished",
 			files: [],
-			message: expect.stringContaining("no secure link"),
+			notice: expect.stringContaining("no secure link"),
 		});
 	});
 

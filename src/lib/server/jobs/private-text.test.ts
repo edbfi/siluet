@@ -46,6 +46,7 @@ describe("text from a provider", () => {
 			["Portrait of Max in a garden", "Blocked name: Max."],
 			["Rooms with PostImpressionistPrismaticPanels", "Not allowed: PostImpr…"],
 			["公园里的王芳在画画", "敏感词：王芳"],
+			["给王拍肖像", "敏感词：王"],
 		])
 			expect(withoutRequest(reply ?? "", { prompt: words ?? "" }, { strict: true })).toBeNull();
 		const general = "The photo violates the content policy.";

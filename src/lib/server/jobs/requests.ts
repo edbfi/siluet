@@ -17,7 +17,7 @@ export async function createRequests(storage: Storage) {
 	const memory = new Map<string, JsonObject>();
 	const pathOf = (job: string) => join(folder, `${job}.json`);
 
-	// One at a time, so a file is never written after the setting that forbids it.
+	// One at a time, so nothing is written after the setting that forbids it.
 	let tail: Promise<unknown> = Promise.resolve();
 	function inTurn<T>(work: () => Promise<T>) {
 		const result = tail.then(work);
@@ -55,6 +55,11 @@ export async function createRequests(storage: Storage) {
 	}
 
 	return {
+		/**
+		 * Run `work` while "Save prompts" cannot change, so a provider's words are stored under the
+		 * setting they were compared under.
+		 */
+		inTurn,
 		/** Keep requests while `record` commits their jobs. If that fails, they are forgotten again. */
 		publish: <T>(inputs: Map<string, JsonObject>, record: (kept: boolean) => Promise<T>) =>
 			inTurn(async () => {

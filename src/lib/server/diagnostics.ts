@@ -86,6 +86,8 @@ export function createDiagnostics(storage: Storage, now = Date.now) {
 
 	return {
 		record,
+		/** Drop what is too old, or more than is kept. */
+		prune,
 		/** Note a provider exchange that failed or was refused. */
 		recordExchange(provider: { id: string; name: string }, exchange: Exchange, job?: string) {
 			const { failure, unsent, status, method, host, path, ms, requestId } = exchange;

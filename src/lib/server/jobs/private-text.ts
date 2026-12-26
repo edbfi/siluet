@@ -113,8 +113,7 @@ function quotes(text: string, secret: string, strict: boolean) {
 	// Even ordinary words can make a name together.
 	const parts = [original, ...phrases(words, strict ? 1 : 6).map((phrase) => phrase.join(" "))];
 	if (strict) {
-		// Single characters are too common to say something without their neighbors.
-		parts.push(...words.filter((word) => word.length > 1 && isTelling(word)));
+		parts.push(...words.filter(isTelling));
 		const cut = [...text.toLowerCase().matchAll(/([\p{L}\p{N}]{3,})(?:…|\.{3})/gu)];
 		if (cut.some(([, start = ""]) => words.some((word) => word.startsWith(start)))) return true;
 	}
