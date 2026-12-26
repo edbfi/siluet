@@ -22,6 +22,14 @@ test("jobs are read again when one changes state, and not for progress", () => {
 	expect(isBehind(shown, activity({ items: [{ ...item, paused: true }] }), seen)).toBe(true);
 });
 
+test("a job that was read between two equal polls is read again", () => {
+	const sending = [{ ...item, state: "submitting" } as unknown as JobSummary];
+	const held = activity({ items: [{ ...item, state: "waiting" }] });
+	expect(isBehind(sending, held, stamp(held))).toBe(true);
+	const paused = activity({ items: [{ ...item, paused: true }] });
+	expect(isBehind(shown, paused, stamp(paused))).toBe(true);
+});
+
 test("jobs are read again when a charge arrives", () => {
 	const waiting = activity({ items: [], charging: ["1"] });
 	expect(isBehind([], waiting, stamp(waiting))).toBe(false);
