@@ -58,7 +58,9 @@ test("a provider key is checked, kept, checked again and removed", async ({
 	await expect(provider.getByText("Not connected")).toBeVisible();
 	await key.fill("wrong-key");
 	await provider.getByRole("button", { name: "Connect" }).click();
-	await expect(provider.getByRole("alert")).toHaveText("The provider did not accept this key.");
+	await expect(provider.getByRole("alert")).toHaveText(
+		"Key not accepted: The key [withheld] has expired.",
+	);
 	await expect(key).toHaveValue("");
 	await key.fill(fixtureKeys.valid);
 	await provider.getByRole("button", { name: "Connect" }).click();

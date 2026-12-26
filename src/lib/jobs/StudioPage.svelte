@@ -79,9 +79,7 @@ const recent = $derived(
 );
 const earlierJobs = $derived(
 	(jobs ?? []).flatMap(({ task, state, title, model, createdAt }) =>
-		task && state === "done"
-			? { task, title: `${title}, ${timeText(createdAt)}`, provider: model.provider }
-			: [],
+		task && state === "done" ? { task, title: `${title}, ${timeText(createdAt)}`, model } : [],
 	),
 );
 

@@ -232,10 +232,13 @@ describe.each(drivers.map((driver) => [driver.id, driver] as const))("%s", (id, 
 
 	test("checks a key", async () => {
 		const check = (reply: () => Response) => driver.checkKey(connect(reply).context);
-		expect(await check(() => answer(fixtures.keyAccepted))).toBe("valid");
-		expect(await check(() => answer(fixtures.unauthorized))).toBe("invalid");
-		expect(await check(() => answer(fixtures.throttled))).toBe("unreachable");
-		expect(await check(() => new Response("<h1>Hello</h1>"))).toBe("unreachable");
+		await check(() => answer(fixtures.keyAccepted));
+		for (const [reply, reason] of [
+			[() => answer(fixtures.unauthorized), "unauthorized"],
+			[() => answer(fixtures.throttled), "throttled"],
+			[() => new Response("<h1>Hello</h1>"), "unavailable"],
+		] as const)
+			await expect(check(reply)).rejects.toMatchObject({ reason });
 	});
 
 	const { upload } = driver;

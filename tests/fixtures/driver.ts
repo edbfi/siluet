@@ -1,4 +1,10 @@
-import type { Driver, Submission, Submitted, TaskState } from "../../src/lib/core/driver";
+import {
+	type Driver,
+	ProviderError,
+	type Submission,
+	type Submitted,
+	type TaskState,
+} from "../../src/lib/core/driver";
 
 /** The keys the fixture provider knows. Any other key is refused. */
 export const fixtureKeys = { valid: "fixture-valid-key", offline: "fixture-offline-key" };
@@ -22,8 +28,9 @@ export const fixtureDriver = {
 	operations: { generate: { route: "POST /generate" }, extend: { route: "POST /extend" } },
 	reservedFields: ["model"],
 	async checkKey({ key }) {
-		if (key === fixtureKeys.offline) return "unreachable";
-		return key === fixtureKeys.valid ? "valid" : "invalid";
+		if (key === fixtureKeys.offline) throw new ProviderError("unavailable", "No answer.");
+		if (key !== fixtureKeys.valid)
+			throw new ProviderError("unauthorized", `The key ${key} has expired.`);
 	},
 	async submit({ fetch }, { operation, model, input }) {
 		try {

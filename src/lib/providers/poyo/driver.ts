@@ -74,14 +74,7 @@ export const poyo: Driver = {
 	reservedFields,
 
 	async checkKey(context) {
-		try {
-			readData(await request(context, `${origin}/api/user/balance`));
-			return "valid";
-		} catch (error) {
-			return error instanceof ProviderError && error.reason === "unauthorized"
-				? "invalid"
-				: "unreachable";
-		}
+		readData(await request(context, `${origin}/api/user/balance`));
 	},
 
 	async submit(context, { operation, model, input }) {

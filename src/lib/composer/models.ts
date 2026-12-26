@@ -1,5 +1,5 @@
-import { type ModelSpec, modelKey } from "#lib/core/model.ts";
-import { readableName } from "./names.ts";
+import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
+import { readableName, wordsOf } from "./names.ts";
 
 export type Provider = {
 	id: string;
@@ -24,6 +24,15 @@ type ModelGroup = {
 /** `video.remix-strong` gives `Remix strong`. */
 export const operationName = (operation: string) =>
 	readableName(operation.slice(operation.lastIndexOf(".") + 1));
+
+/**
+ * Whether one of two models may continue a task of the other: they are of one provider, and their IDs
+ * start with the same word.
+ */
+export const related = (a: ModelKey, b: ModelKey) =>
+	a.provider === b.provider && firstWord(a.id) === firstWord(b.id);
+// `wordsOf` would split `SketchPad` in two.
+const firstWord = (id: string) => wordsOf(id.toLowerCase())[0];
 
 const familyKey = (spec: ModelSpec) => modelKey({ ...spec, operation: "" });
 

@@ -70,7 +70,7 @@ export type TaskState = {
 export type UploadFile = { name: string; type: string; size: number; stream: () => ReadableStream };
 
 /**
- * What every driver function except `submit` and `checkKey` throws when it has no answer.
+ * What every driver function except `submit` throws when it has no answer.
  * `refused`: the same request would fail again. `throttled` and `unavailable`: try again later.
  */
 export class ProviderError extends Error {
@@ -94,7 +94,8 @@ export type Driver = {
 	 * and the server refuses them.
 	 */
 	reservedFields: string[];
-	checkKey(context: DriverContext): Promise<"valid" | "invalid" | "unreachable">;
+	/** Returns only when the provider accepts the key. */
+	checkKey(context: DriverContext): Promise<void>;
 	submit(context: DriverContext, submission: Submission): Promise<Submitted>;
 	status(context: DriverContext, operation: string, task: string): Promise<TaskState>;
 
