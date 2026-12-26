@@ -44,6 +44,10 @@ describe("text from a provider", () => {
 			["Portrait of May He in a\ngarden", "Blocked name: May He."],
 			["Portrait of An Do in a garden", "Blocked name: An Do."],
 			["Portrait of Max in a garden", "Blocked name: Max."],
+			// The provider encodes the same letters differently.
+			["Portrait of Zo\u00eb in a garden", "Blocked name: Zoe\u0308."],
+			["Portrait of Alexander in a garden", "Blocked name: Ａｌｅｘ…"],
+			["A bottle of Zorblax™ in a garden", "Blocked brand: Zorblax."],
 			["Rooms with PostImpressionistPrismaticPanels", "Not allowed: PostImpr…"],
 			["公园里的王芳在画画", "敏感词：王芳"],
 			["给王拍肖像", "敏感词：王"],
