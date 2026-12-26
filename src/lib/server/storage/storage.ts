@@ -20,7 +20,7 @@ const markerText = (id: string) => `siluet ${schemaId} ${id}\n`;
 
 const unrecognized = (directory: string) =>
 	new DirectoryError(
-		`Siluet does not recognize the files in ${directory}. Set SILUET_DATA_DIR to an empty directory.`,
+		`Siluet does not recognize the files in ${directory}. Another version of Siluet may have made them, so do not delete them. To start a new studio, set SILUET_DATA_DIR to an empty directory.`,
 	);
 const inUse = () => new DirectoryError("Siluet is already running with this data directory.");
 

@@ -22,15 +22,27 @@ It has not been released yet.
 
 ## Quick start
 
-You need [Bun](https://bun.sh) on Linux or macOS.
+You need Git and [Bun](https://bun.sh) 1.5 on Linux or macOS.
 
 ```sh
+git clone https://github.com/edbfi/siluet.git
+cd siluet
 bun ci
 bun run --bun build
 bun run start
 ```
 
-Open the setup URL from the terminal, paste the claim token and choose a password. After that, open `http://127.0.0.1:3000`.
+Open the setup URL from the terminal, paste the claim token and choose a username and password. Then add a key in **Settings → Providers** and send your first job from Image Studio or Video Studio. From then on, Siluet is at `http://127.0.0.1:3000` whenever it runs.
+
+If port 3000 is taken, start it with `SILUET_SERVER_PORT=3001 bun run start`. Keep the port you choose, because each browser's sign-in belongs to the exact address.
+
+### Updating
+
+Siluet does not check for new versions. GitHub tells you about them if you choose **Watch → Custom → Releases**.
+
+1. [Back up your data](#your-data), which also stops Siluet.
+2. Run `git fetch --tags`, then `git checkout` with the new version's tag.
+3. Run `bun ci`, `bun run --bun build` and `bun run start` again. Without the build, the old version starts.
 
 ## Your data
 
@@ -38,7 +50,15 @@ Everything is in `~/.local/share/siluet`, or `$XDG_DATA_HOME/siluet`. Set `SILUE
 
 Finished images and videos are in its `gallery` folder, under names with the date, model and job. They stay there until you remove them in Gallery. With **Save prompts** on, each job's prompt is a private file in `requests`.
 
-Back up the whole directory while Siluet is stopped. `studio.key` protects your API keys and authenticator, so keep backups private.
+To back up:
+
+1. Let jobs that are not sent yet finish, or cancel them. They are **Uploading**, **Waiting to send**, **Sending** or **Paused**. From a restored backup such a job can be sent again, even if it was sent and charged since.
+2. Stop Siluet with Ctrl+C.
+3. Copy the whole directory.
+
+To restore, stop Siluet, move the current directory away and put the copy in its place.
+
+`studio.key` protects your API keys and authenticator, so keep backups private.
 
 ## Signing in
 
@@ -46,7 +66,10 @@ Each browser holds its own sign-in key for the exact address you use. It cannot 
 
 - Add an authenticator in **Settings → Security**.
 - Locked out? Stop Siluet and run `bun run owner:recover`.
-- Two limits: a script running inside Siluet's own page could act as you while the page is open, and a copy of your browser profile works until you sign out, sign in again or the session ends.
+- Three limits:
+  - A script running inside Siluet's own page could act as you while the page is open.
+  - A copy of your browser profile works until you sign out, sign in again or the session ends.
+  - An app that used Siluet's address while Siluet was stopped, and that you opened in this browser, may act as you later. If that happened, close its tabs and delete the browser's data for the address before you start Siluet again.
 
 ## API providers
 
