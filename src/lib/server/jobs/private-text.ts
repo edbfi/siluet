@@ -40,7 +40,7 @@ export function safeOptions(
 	});
 }
 
-function textsIn(value: Json): string[] {
+export function textsIn(value: Json): string[] {
 	if (typeof value === "string") return [value];
 	if (typeof value !== "object" || value === null) return [];
 	return Object.values(value).flatMap(textsIn);

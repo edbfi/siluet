@@ -103,6 +103,8 @@ export const schema = [
 	paused INTEGER NOT NULL DEFAULT 0,
 	attempts INTEGER NOT NULL DEFAULT 0,
 	message TEXT,
+	-- What is to be said about the result, whatever happens while it is saved.
+	notice TEXT,
 	progress REAL,
 	task TEXT,
 	-- The request that continues the task.

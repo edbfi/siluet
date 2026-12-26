@@ -238,6 +238,7 @@ export function createJobs({
 						paused: 0,
 						attempts: 0,
 						message: null,
+						notice: null,
 						progress: null,
 						task: null,
 						next: null,
@@ -282,6 +283,7 @@ export function createJobs({
 		return jobs.map((job) => {
 			const upload = transfers.get(job.id);
 			const saveBy = deadlines.get(job.id);
+			const message = [job.message, job.notice].filter(Boolean).join(" ");
 			return {
 				...toActivity(job),
 				...(upload ? { upload } : {}),
@@ -295,7 +297,7 @@ export function createJobs({
 				estimate: job.estimate,
 				...(job.continues ? { continues: true as const } : {}),
 				...(job.charge ? { charge: job.charge } : {}),
-				...(job.message ? { message: job.message } : {}),
+				...(message ? { message } : {}),
 				actions: actionsFor(job, now()),
 			};
 		});

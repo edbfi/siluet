@@ -19,9 +19,9 @@ import { holdStarts, returnStart, takeStart } from "../rate-limits";
 import type { Storage, Transaction } from "../storage/storage";
 import { type Attachments, attachmentsOf } from "./attachments";
 import { checkPrice } from "./price-check";
-import { withoutRequest } from "./private-text";
+import { textsIn, withoutRequest } from "./private-text";
 import type { Requests } from "./requests";
-import { type Changes, changeJob, type Job, readJob, readJobs } from "./table";
+import { type Changes, changeJob, type Job, list, readJob, readJobs } from "./table";
 import { FileGone, Later, type Uploads } from "./uploads";
 import { FileError } from "./write-file";
 
@@ -135,6 +135,31 @@ export function createWorker({
 	) => diagnostics.record({ level, type, message, provider: job.provider, job: job.id, detail });
 
 	/**
+	 * A job with every earlier one whose task its request names, since a provider can repeat their
+	 * prompts as well. Null when one of their requests is gone.
+	 */
+	async function sourcesOf(job: Job) {
+		const inputs: JsonObject[] = [];
+		// Read again, as the owner may have stopped saving prompts since.
+		const current = await storage.use((db) => readJob(db, job.id));
+		const jobs = new Map([[job.id, current]]);
+		for (const source of jobs.values()) {
+			const input = source && (await requests.read(source));
+			if (!input) return null;
+			inputs.push(input);
+			const names = textsIn(input).filter((text) => text.length <= 200);
+			const earlier = await storage.use((db) =>
+				readJobs(db, sql`provider=${job.provider} AND task IN (${list([...names, ""])})`),
+			);
+			for (const found of earlier) if (!jobs.has(found.id)) jobs.set(found.id, found);
+			// The owner may have removed the job that this one continues.
+			const { continues } = source;
+			if (continues && !jobs.has(continues))
+				jobs.set(continues, await storage.use((db) => readJob(db, continues)));
+		}
+		return { jobs: [...jobs.values()].flatMap((source) => source ?? []), inputs };
+	}
+	/**
 	 * The provider's words, if they can be shown to hold nothing from the request. Whoever stores them
 	 * asks for them and stores them in one `requests.inTurn`.
 	 */
@@ -143,15 +168,16 @@ export function createWorker({
 		text: string | undefined,
 		key: string,
 	): Promise<{ text?: string; logged?: string }> {
-		if (!text) return {};
-		const safe = job.options.flatMap(({ value }) => value);
-		const input = await requests.read(job);
-		// The owner may have stopped saving prompts since the job was read.
-		const kept = (await storage.use((db) => readJob(db, job.id)))?.requestKept;
+		const sources = text ? await sourcesOf(job) : null;
+		if (!text || !sources) return {};
+		const { jobs, inputs } = sources;
+		const safe = jobs.flatMap(({ options }) => options.flatMap(({ value }) => value));
+		const compare = (strict: boolean) =>
+			withoutRequest(text, { inputs }, { key, safe, strict }) ?? undefined;
 		return {
-			text: withoutRequest(text, input, { key, safe, strict: !kept }) ?? undefined,
+			text: compare(jobs.some(({ requestKept }) => !requestKept)),
 			// Diagnostics promise to hold no prompt, whatever the setting.
-			logged: withoutRequest(text, input, { key, safe, strict: true }) ?? undefined,
+			logged: compare(true),
 		};
 	}
 	const withheld = "Its message is left out because it may repeat your prompt.";
@@ -269,10 +295,10 @@ export function createWorker({
 	const inFlight = new AbortController();
 
 	/** Record a state that must not be lost, however long the disk refuses it. */
-	async function recordSurely(work: (tx: Transaction) => Promise<unknown>) {
+	async function recordSurely(work: () => Promise<unknown>) {
 		for (;;)
 			try {
-				return void (await storage.transaction(work));
+				return void (await work());
 			} catch (error) {
 				if (closed) throw error;
 				await Bun.sleep(second);
@@ -320,14 +346,16 @@ export function createWorker({
 		if (!claimed || stopping || signal.aborted) {
 			// Nothing left yet, so the job simply goes back.
 			if (claimed)
-				await recordSurely(async (tx) => {
-					await returnStart(tx, claimed.start);
-					await changeJob(tx, job.id, ["submitting"], {
-						state: "waiting",
-						sentAt: null,
-						actAt: now(),
-					});
-				});
+				await recordSurely(() =>
+					storage.transaction(async (tx) => {
+						await returnStart(tx, claimed.start);
+						await changeJob(tx, job.id, ["submitting"], {
+							state: "waiting",
+							sentAt: null,
+							actAt: now(),
+						});
+					}),
+				);
 			return;
 		}
 
@@ -363,7 +391,8 @@ export function createWorker({
 		const ms = Math.round(performance.now() - began);
 		const record = () => submitted(job, driver, outcome, { unsent, start: claimed.start, key, ms });
 		// A task's ID has no words to compare, so it is stored without waiting.
-		await (outcome.outcome === "accepted" ? record() : requests.inTurn(record));
+		// Each try takes its own turn, so a disk that refuses it holds up nothing else.
+		await recordSurely(outcome.outcome === "accepted" ? record : () => requests.inTurn(record));
 	}
 
 	async function submitted(
@@ -374,7 +403,7 @@ export function createWorker({
 	) {
 		const { name } = driver;
 		const settle = (changes: Changes, also?: (tx: Transaction) => unknown) =>
-			recordSurely(async (tx) => {
+			storage.transaction(async (tx) => {
 				await changeJob(tx, job.id, ["submitting"], changes);
 				await also?.(tx);
 			});
@@ -431,7 +460,7 @@ export function createWorker({
 			);
 		}
 		note(job, "job.submit", `The answer of ${name} was lost.`, "warning", { ms, text: logged });
-		await recordSurely((tx) => loseReply(tx, job));
+		await storage.transaction((tx) => loseReply(tx, job));
 	}
 
 	/** Nobody knows whether the request arrived. It is never sent again. */
@@ -522,9 +551,9 @@ export function createWorker({
 				task: job.task ?? undefined,
 				text: logged,
 			});
-			return requests.forget(job.id);
+			return forgetTask(job);
 		}
-		if (task.state === "needs-input" && !(await isLingering(job))) {
+		if (task.state === "needs-input" && !isLingering(job, task.operation)) {
 			const { operation, input, label } = task;
 			const next = { operation, input };
 			return void (await change(job, {
@@ -539,14 +568,11 @@ export function createWorker({
 	}
 
 	/**
-	 * For a moment after a task was continued, it still asks for what it has just received. If it goes on
-	 * asking, the answer never arrived, and the owner can give it again.
+	 * For a moment after a task got what it asked for, it still asks. If it goes on asking, the answer
+	 * never arrived, and the owner can give it again.
 	 */
-	async function isLingering(job: Job) {
-		if (!job.continues || now() - (job.sentAt ?? job.createdAt) >= lingerMs) return false;
-		const parent = await storage.use((db) => readJob(db, job.continues ?? ""));
-		return !parent || parent.task === job.task;
-	}
+	const isLingering = (job: Job, asksFor: string) =>
+		job.operation === asksFor && now() - (job.sentAt ?? job.createdAt) < lingerMs;
 
 	/**
 	 * A settled charge stays known when a later reply leaves it out, or gives it in another currency than
@@ -579,7 +605,8 @@ export function createWorker({
 			const moved = await changeJob(tx, job.id, [job.state], {
 				...cost,
 				state: files.length ? "saving" : "done",
-				message: [empty, notice, message].filter(Boolean).join(" ") || null,
+				message: null,
+				notice: [empty, notice, message].filter(Boolean).join(" ") || null,
 				progress: null,
 				next: null,
 				attempts: 0,
@@ -596,7 +623,15 @@ export function createWorker({
 					(${job.id}, ${position}, ${sealed}, ${expiresAt?.getTime() ?? null}, 'pending', NULL)`);
 			}
 		});
-		requests.forget(job.id);
+		await forgetTask(job);
+	}
+	/** The task is over, for this job and for those it continues. */
+	async function forgetTask(job: Job) {
+		for (let over: Job | undefined = job; over; ) {
+			requests.forget(over.id);
+			const { continues }: Job = over;
+			over = continues ? await storage.use((db) => readJob(db, continues)) : undefined;
+		}
 	}
 
 	/** Look for an uncertain job's task by the reference that was sent with it. */
@@ -741,14 +776,13 @@ export function createWorker({
 				return changeJob(tx, job.id, [job.state], { actAt: now() });
 			const [files, them] = left.length === 1 ? ["a file", "it"] : [`${left.length} files`, "them"];
 			const deleted = `The provider deleted ${files} before Siluet could save ${them}.`;
-			const message = job.state === "not-saved" ? null : job.message;
 			return changeJob(
 				tx,
 				job.id,
 				[job.state],
 				left.length
 					? { state: "not-saved", paused: 1, actAt: null, message: deleted }
-					: { state: "done", attempts: 0, message, actAt: null },
+					: { state: "done", attempts: 0, message: null, actAt: null },
 			);
 		});
 	}

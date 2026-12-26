@@ -94,6 +94,7 @@ export const createFirstStudio = (directory: string, media: string) =>
 				paused: 0,
 				attempts: 0,
 				message: null,
+				notice: null,
 				progress: null,
 				task: "task-tide",
 				next: null,

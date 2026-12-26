@@ -32,6 +32,7 @@ export type Job = {
 	paused: number;
 	attempts: number;
 	message: string | null;
+	notice: string | null;
 	progress: number | null;
 	task: string | null;
 	next: NextStep | null;
@@ -70,6 +71,7 @@ const columns = {
 	paused: "paused",
 	attempts: "attempts",
 	message: "message",
+	notice: "notice",
 	progress: "progress",
 	task: "task",
 	next: "next",

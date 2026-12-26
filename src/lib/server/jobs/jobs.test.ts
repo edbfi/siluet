@@ -942,6 +942,18 @@ test("a mask continues the task in one other job, which alone saves it and recor
 	expect(await gallery(test)).toHaveLength(1);
 });
 
+test("a mask sent without the job it answers is not asked for again at once", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	provider.tasks.set("task-1", needsMask("task-1"));
+	const id = await first(test.send({ task_id: "task-1" }, { operation: "mask" }));
+	await test.studio.settled();
+	await test.after(2000);
+	expect((await test.job(id)).state).toBe("running");
+	await test.after(15 * 60_000);
+	expect((await test.job(id)).state).toBe("needs-input");
+});
+
 test("a mask that never arrived can be given again, by the owner only", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
@@ -1149,6 +1161,53 @@ test("a reply that arrives while saving prompts is being turned off is held to t
 	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
 });
 
+test("a reply that cannot be recorded yet holds up nothing else, and is recorded later", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const failed = Promise.withResolvers<void>();
+	let isBroken = true;
+	const reply = { outcome: "refused" as const, message: "" };
+	Object.defineProperty(reply, "message", {
+		get() {
+			if (!isBroken) return "Not allowed.";
+			failed.resolve();
+			throw new Error("The disk does not answer.");
+		},
+	});
+	provider.answers.push(() => reply);
+	const id = await first(test.send({ prompt: "Kept safe" }));
+	await failed.promise;
+	await test.studio.preferences.set("savePrompts", false);
+	expect((await test.job(id)).state).toBe("submitting");
+	isBroken = false;
+	await test.studio.settled();
+	expect(await test.job(id)).toMatchObject({ state: "failed", message: "Not allowed." });
+	expect(provider.submissions).toHaveLength(1);
+});
+
+test("words from the prompt of an earlier job are held back from the jobs that build on it", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const parent = await first(test.send({ prompt: "Portrait of Siobhan in heavy rain" }));
+	await test.studio.settled();
+	provider.tasks.set("task-1", needsMask("task-1"));
+	await test.after(2000);
+	const refuse = () => ({ outcome: "refused" as const, message: "Blocked: Siobhan in heavy rain" });
+	provider.answers.push(refuse, refuse);
+	const mask = attachmentId();
+	await test.attach(mask, image);
+	const jobs = [
+		// One names the task by hand, the other continues it.
+		await first(test.send({ task_id: "task-1" })),
+		await first(
+			test.send({ task_id: "task-1", mask_url: mask }, { operation: "mask", continues: parent }),
+		),
+	];
+	await test.studio.settled();
+	for (const id of jobs) expect((await test.job(id)).message).toContain("may repeat your prompt");
+	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+});
+
 test("diagnostics never quote a name from a prompt, and a job may while prompts are saved", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
@@ -1167,8 +1226,19 @@ test("what Siluet says about the files stays when the prompt is gone", async () 
 	await test.studio.settled();
 	await using restarted = await test.crash();
 	const notice = "Images that failed: 1.";
-	provider.tasks.set("task-1", finished([test.host("a", serve(image))], { notice }));
+	let isDown = true;
+	const file = test.host(
+		"a",
+		() => new Response(isDown ? "" : image, { status: isDown ? 500 : 200 }),
+	);
+	provider.tasks.set("task-1", finished([file], { notice }));
 	await restarted.after(2000);
+	expect(await restarted.job(id)).toMatchObject({
+		state: "not-saved",
+		message: `A file could not be downloaded. ${notice}`,
+	});
+	isDown = false;
+	await restarted.after(5 * 60_000);
 	expect(await restarted.job(id)).toMatchObject({ state: "done", message: notice });
 });
 
