@@ -91,23 +91,30 @@ test("reads one page for each model or family, and knows no price without a page
 
 test("believes that a model has no price only when its page and the list agree", async () => {
 	const files = {
-		[addresses.list]: list({ model_name: "listed" }),
-		[`${addresses.guides}one`]: page({ one: null, two: null, three: null, listed: null }),
-		[`${addresses.guides}two`]: page({ two: table, one: null }),
-		[`${addresses.guides}three`]: new FinalError("HTTP 403", 403),
+		[addresses.list]: list({ model_name: "Listed" }),
+		[`${addresses.guides}one`]: page({ one: null, two: null }),
+		[`${addresses.guides}two`]: page({ two: table }),
+		[`${addresses.guides}listed`]: page({ listed: null, two: null }),
 	};
-	const { models } = await read(files, ["one", "two", "listed", "three"]);
-	expect(models.map(({ state }) => state)).toEqual(["none", "read", "read", "unread"]);
-	expect(models.map(({ total }) => total)).toEqual([undefined, 0.8, undefined, undefined]);
+	const ids = ["one", "two", "listed"];
+	const { models } = await read(files, ids);
+	expect(models.map(({ state }) => state)).toEqual(["none", "read", "read"]);
+	expect(models[1]?.total).toBe(0.8);
 
-	const offline = await read({ ...files, [addresses.list]: "{}" }, ["one"]);
-	expect(offline.models[0]?.state).toBe("unread");
+	const state = async (changed: Record<string, string | Error>, more: string[] = []) =>
+		(await read({ ...files, ...changed }, [...ids, ...more])).models[0]?.state;
+	// A list that lost its entries or their names proves nothing.
+	expect(await state({ [addresses.list]: list() })).toBe("unread");
+	expect(await state({ [addresses.list]: list({ model: "listed" }) })).toBe("unread");
+	// The page that failed could have been the one with the price.
+	const failed = { [`${addresses.guides}family`]: new FinalError("HTTP 403", 403) };
+	expect(await state(failed, ["family"])).toBe("unread");
 });
 
 test("stops asking a site that refuses, and says which prices are not current", async () => {
 	const { asked, models, urgent } = await read(
 		{
-			[addresses.list]: list(),
+			[addresses.list]: list({ model_name: "other" }),
 			[`${addresses.guides}one`]: page({ one: table }),
 			[`${addresses.guides}two`]: new FinalError("HTTP 403", 403),
 		},
@@ -121,7 +128,7 @@ test("stops asking a site that refuses, and says which prices are not current", 
 test("a page that cannot be read or a list that fails leaves the others alone", async () => {
 	const { models, urgent } = await read(
 		{
-			[addresses.list]: list(),
+			[addresses.list]: list({ model_name: "other" }),
 			[`${addresses.guides}one`]: "<html>Another layout</html>",
 			[`${addresses.guides}two`]: page({ two: table }),
 		},

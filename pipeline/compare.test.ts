@@ -96,7 +96,7 @@ test("keeps a price that the provider stops publishing, and says so", () => {
 		{ about: "price", subject: "generate a", text: "The provider no longer gives it a price." },
 	]);
 	// A model that never had one is no news.
-	expect(compare([spec("a")], { ...none, passed: gone }, rest).notes).toEqual([]);
+	expect(compare([spec("a")], { ...none, passed }, rest).notes).toEqual([]);
 	expect(compare([spec("a")], { ...none, passed }, rest).notes).toEqual([]);
 });
 
@@ -117,4 +117,27 @@ test("names a change to what a list holds", () => {
 		{ listings: [new Set(["a"])], unread: [] },
 	);
 	expect(changes.changed.map(({ what }) => what)).toEqual([["Changed image_urls"]]);
+});
+
+test("drops a withdrawn price with the old options, but not many prices at once", () => {
+	const rule = { kind: "number", value: 1 } as const;
+	const price = { currency: "USD", basis: "list", text: "$1", readAt: "2030-01-01", rule } as const;
+	const next = (count: number, last: Partial<ModelSpec> = {}) => {
+		const specs = Array.from({ length: count }, (_, at) => spec(`m${at}`));
+		const passed = specs.map((spec) => {
+			const { provider, operation, id } = spec;
+			return { key: { provider, operation, id }, spec, evidence: [], hasNoPrice: true as const };
+		});
+		const previous = specs.map((spec) => ({ ...spec, ...last, price }));
+		return compare(previous, { ...none, passed }, { listings: [], unread: [] });
+	};
+	const properties = Object.fromEntries(["a", "b", "c", "d"].map((name) => [name, {}]));
+	const [kept] = next(1, { input: { type: "object", properties } }).models;
+	expect(Object.keys(kept?.input.properties ?? {})).toHaveLength(4);
+	expect(kept?.price).toBeUndefined();
+
+	expect(next(5).models.some(({ price }) => price)).toBe(false);
+	const many = next(6);
+	expect(many.models.every((model) => model.price === price)).toBe(true);
+	expect(many.notes.filter(({ urgent }) => urgent)).toHaveLength(6);
 });

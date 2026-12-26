@@ -1,4 +1,4 @@
-import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
+import type { Json, JsonObject } from "../../src/lib/core/json";
 import type { ModelSpec } from "../../src/lib/core/model";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import { FinalError } from "../get";
@@ -63,7 +63,7 @@ export async function readPrices(
 	return {
 		notes,
 		apply(spec, hasOneOperation, into) {
-			const example = examples?.get(spec.id);
+			const example = examples?.get(spec.id.toLowerCase());
 			const guide = found.get(spec.id.toLowerCase());
 			const note = (text: string, urgent?: true) =>
 				into.push({ about: "price", subject: spec.id, text, ...(urgent && { urgent }) });
@@ -81,8 +81,10 @@ export async function readPrices(
 				}
 			}
 			if (example) compareOptions(example, spec, into);
-			if (!examples || (unread.has(spec.id) && !guide)) return "unread";
-			return guide === null && !example ? "none" : "read";
+			if (!examples || (!guide && unread.has(spec.id))) return "unread";
+			if (guide !== null || example) return "read";
+			// A page that could not be read may be the one with its table.
+			return unread.size ? "unread" : "none";
 		},
 	};
 }
@@ -105,8 +107,12 @@ function asOffered(value: Json, option: JsonSchema): Json {
 
 async function readList(url: string, get: Get) {
 	const { data } = asObject(JSON.parse(await get(url)));
-	if (!Array.isArray(data)) throw new Error("The public price list has a different layout.");
-	return new Map(data.filter(isObject).map((entry) => [String(entry.model_name), entry]));
+	const entries = Array.isArray(data) ? data.map(asObject) : [];
+	const names = entries.map(({ model_name }) => model_name);
+	// A model that is missing here may lose its price, so the list must be complete.
+	if (!names.length || !names.every((name) => typeof name === "string" && name))
+		throw new Error("The public price list has a different layout.");
+	return new Map(entries.map((entry) => [String(entry.model_name).toLowerCase(), entry]));
 }
 
 /** Reports values that only one of the page and the price list offers. */

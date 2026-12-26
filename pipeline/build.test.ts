@@ -307,7 +307,7 @@ test("a reference page that no longer describes a request keeps its models", asy
 		const files: Record<string, string> = {
 			[docs.index]: `[Draw](${site}/reference/draw) [Film](${site}/reference/film)`,
 			[`${site}/models.md`]: "## Image\n| `one` |\n## Video\n| `two` |\n",
-			[`${site}/prices`]: '{"data":[]}',
+			[`${site}/prices`]: '{"data":[{"model_name":"other"}]}',
 			[`${site}/reference/draw`]: page("/draw"),
 			[`${site}/reference/film`]: film,
 		};
