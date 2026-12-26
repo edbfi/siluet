@@ -188,6 +188,8 @@ function isRule(value: unknown, depth = 0): boolean {
 				isList(value.paths, isPath) &&
 				(value.round === undefined || isOneOf("up", "down")(value.round))
 			);
+		case "flagged":
+			return isList(value.paths, isPath) && isList(value.flags, isText);
 		case "table":
 			return isList(value.rows, isRow, next);
 		case "sum":

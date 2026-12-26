@@ -109,7 +109,7 @@ test("gives no total while a rate is unused or a default differs", () => {
 	expect(read({ ...perSecond, parameters }, schema).problem).toContain("disagree on the default");
 });
 
-test("a price that depends on the speed needs it stated where the prompt accepts flags", () => {
+test("a speed flag in the prompt leaves the price open unless the request states the speed", () => {
 	const schema = (description: string): JsonSchema => ({
 		type: "object",
 		properties: {
@@ -124,7 +124,10 @@ test("a price that depends on the speed needs it stated where the prompt accepts
 	};
 	expect(read(billing, schema("What to draw.")).total({})).toBe(1);
 	const flagged = read(billing, schema("Accepts inline flags such as --turbo."));
-	expect([flagged.total({}), flagged.total({ speed: "turbo" })]).toEqual([undefined, 2]);
+	expect(flagged.total({ prompt: "A cat --ar 16:9" })).toBe(1);
+	expect(flagged.total({ prompt: "A cat --Turbo" })).toBeUndefined();
+	expect(flagged.total({ prompt: "A cat --turbo", speed: "fast" })).toBe(1);
+	expect(flagged.total({ speed: "turbo" })).toBe(2);
 });
 
 test("limits a price that is silent about results, length, shots or clips", () => {

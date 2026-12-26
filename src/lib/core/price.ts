@@ -28,6 +28,8 @@ export type PriceRule =
 	| { kind: "field"; path: string[]; others?: string[][]; fallback?: Json }
 	/** `round` applies to the length of each clip before they are added up. */
 	| { kind: "quantity"; name: Quantity; paths: string[][]; round?: "up" | "down" }
+	/** Whether any of these texts holds one of the flags, such as `--turbo`. */
+	| { kind: "flagged"; paths: string[][]; flags: string[] }
 	/** The one row whose conditions all match. No match, or several, means the total is unknown. */
 	| { kind: "table"; rows: { when: { on: PriceRule; equals: Json }[]; price: PriceRule }[] }
 	| { kind: "sum" | "product" | "max" | "min"; of: PriceRule[] }

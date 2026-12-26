@@ -37,6 +37,12 @@ function calculate(rule: PriceRule, request: Request): Json | undefined {
 			return readField(rule, request);
 		case "quantity":
 			return measure(rule, request);
+		case "flagged":
+			return rule.paths
+				.flatMap((path) => collect(request.input, path))
+				.some((text) =>
+					rule.flags.some((flag) => String(text).toLowerCase().includes(`--${flag}`)),
+				);
 		case "table": {
 			const matches = [];
 			for (const row of rule.rows) {

@@ -334,13 +334,31 @@ export function unlessSet(paths: string[][], price: PriceRule): PriceRule {
 
 /**
  * A prompt can hold flags such as `--turbo`, which choose a speed with a price of its own. So where a
- * prompt accepts flags, a price that depends on the speed holds only for a request that states it.
+ * prompt accepts flags, a price that depends on the speed holds only if the prompt has no such flag or
+ * the request states the speed, which comes first.
  */
 export function unlessFlagged(price: PriceRule, used: Set<string>, schema: JsonSchema): PriceRule {
 	const { description = "" } = findOption(schema, ["prompt"]) ?? {};
 	if (!used.has("speed") || !/\binline\b[^.]*\bflags?\b/i.test(description)) return price;
-	const on: PriceRule = { kind: "quantity", name: "present", paths: [["speed"]] };
-	return { kind: "table", rows: [{ when: [{ on, equals: true }], price }] };
+	const speed = findOption(schema, ["speed"]);
+	const flags = [...(speed?.enum ?? []), ...(speed?.["x-suggestions"] ?? [])].map((value) =>
+		String(value).toLowerCase(),
+	);
+	const stated: PriceRule = { kind: "quantity", name: "present", paths: [["speed"]] };
+	const flagged: PriceRule = { kind: "flagged", paths: [["prompt"]], flags: [...new Set(flags)] };
+	return {
+		kind: "table",
+		rows: [
+			{ when: [{ on: stated, equals: true }], price },
+			{
+				when: [
+					{ on: stated, equals: false },
+					{ on: flagged, equals: false },
+				],
+				price,
+			},
+		],
+	};
 }
 
 /** Lists whose entries each have a length, such as the shots of a video. The sum is not known here. */
