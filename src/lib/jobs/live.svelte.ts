@@ -10,9 +10,14 @@ export const modelsKey = "siluet:models";
 
 /** Whether the shown jobs are behind what the activity poller knows. */
 export function isBehind(shown: JobSummary[], activity: Activity, seen: string | undefined) {
-	const waiting = new Set(activity.items.map(({ job }) => job));
-	const left = !activity.more && shown.some((job) => isMoving(job) && !waiting.has(job.job));
-	return left || seen !== stamp(activity);
+	const items = new Map(activity.items.map((item) => [item.job, item]));
+	const left = !activity.more && shown.some((job) => isMoving(job) && !items.has(job.job));
+	// A job can change and change back between two polls, and be read in the middle.
+	const differs = shown.some((job) => {
+		const item = items.get(job.job);
+		return item && (item.state !== job.state || !!item.paused !== !!job.paused);
+	});
+	return left || differs || seen !== stamp(activity);
 }
 export const stamp = ({ items, more, charging }: Activity) =>
 	[
