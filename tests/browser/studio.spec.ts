@@ -125,9 +125,7 @@ test.describe("without a service worker", () => {
 
 		await page.route(
 			"**/send",
-			(route) => {
-				return route.fulfill({ status: 409, json: { message: "The disk is full." } });
-			},
+			(route) => route.fulfill({ status: 409, json: { message: "The disk is full." } }),
 			{ times: 1 },
 		);
 		await send(page).click();
