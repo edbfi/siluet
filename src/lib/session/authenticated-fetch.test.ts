@@ -362,19 +362,6 @@ describe("a keyed tab", () => {
 		expect(cold.sent[0].headers.has("authorization")).toBe(false);
 	});
 
-	test.each(transports)(
-		"%s: a request pinned to an earlier session sends nothing",
-		async (transport) => {
-			const h = harness({ transport });
-			h.resumes.push(session("s1"));
-			await h.fetch("/jobs/__data.json");
-			await expect(
-				h.fetch(attachment, { method: "DELETE", siluetSession: "s0" } as RequestInit),
-			).rejects.toBeInstanceOf(TypeError);
-			expect(h.sent).toHaveLength(1);
-		},
-	);
-
 	test("the caller's own abort passes through", async () => {
 		const h = harness();
 		h.resumes.push(session("s1"));

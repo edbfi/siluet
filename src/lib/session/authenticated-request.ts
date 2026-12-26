@@ -21,7 +21,6 @@ type SessionRequest = {
 	url: URL;
 	method: string;
 	signal?: AbortSignal | null;
-	siluetSession?: string;
 	onRefused?: () => void;
 };
 
@@ -30,7 +29,7 @@ type Sender = { headers: Headers; transport: (headers?: Headers) => Promise<Resp
 /** Browser-key policy for same-origin requests. Senders create a fresh body for each attempt. */
 export async function authenticatedRequest(
 	client: SessionClient,
-	{ url, method, signal, siluetSession, onRefused }: SessionRequest,
+	{ url, method, signal, onRefused }: SessionRequest,
 	prepare: (signed: boolean) => Sender,
 ): Promise<Response> {
 	/** The wrapper navigates or defers to the codes dialog. A departing caller can still abort. */
@@ -66,7 +65,7 @@ export async function authenticatedRequest(
 		return href.href;
 	};
 	// Captured now, before any renewal or wait.
-	const pinned = siluetSession ?? client.bound()?.sessionId ?? null;
+	const pinned = client.bound()?.sessionId ?? null;
 	const generation = client.remountKey;
 
 	async function send(bearer: string | null) {

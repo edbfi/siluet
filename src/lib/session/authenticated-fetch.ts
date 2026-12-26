@@ -2,8 +2,6 @@ import { authenticatedRequest } from "./authenticated-request";
 import type { SessionClient } from "./session-client";
 
 type SessionInit = RequestInit & {
-	/** The session this request belongs to, captured when its draft or retry was created. */
-	siluetSession?: string;
 	__sveltekit_fetch__?: boolean;
 };
 
@@ -18,7 +16,6 @@ export function authenticatedFetch(client: SessionClient, native: typeof fetch) 
 		if (url.origin !== location.origin) return native(input, init);
 
 		const method = (init.method ?? request?.method ?? "GET").toUpperCase();
-		const { siluetSession, ...forwarded } = init;
 		// SvelteKit marks its own load fetches with a non-enumerable flag the spread drops.
 		const flag = Object.getOwnPropertyDescriptor(init, "__sveltekit_fetch__");
 		const flagged = (options: RequestInit) =>
@@ -30,21 +27,20 @@ export function authenticatedFetch(client: SessionClient, native: typeof fetch) 
 				url,
 				method,
 				signal: init.signal !== undefined ? init.signal : request?.signal,
-				siluetSession,
 			},
 			(signed) => {
 				// A body is applied once, to a request each send clones. `init.body` replaces
 				// the caller's Request body, even a consumed one.
-				const { body, ...bodiless } = forwarded;
+				const { body, ...bodiless } = init;
 				const base =
-					!signed && (request || body != null) ? new Request(request ?? url, forwarded) : null;
+					!signed && (request || body != null) ? new Request(request ?? url, init) : null;
 				// The base includes any Content-Type its body implies, such as a form boundary.
-				const headers = new Headers(base?.headers ?? forwarded.headers ?? request?.headers);
+				const headers = new Headers(base?.headers ?? init.headers ?? request?.headers);
 				return {
 					headers,
 					transport(headers) {
 						const options = flagged({
-							...(base ? bodiless : forwarded),
+							...(base ? bodiless : init),
 							...(headers ? { headers } : {}),
 							credentials: "omit",
 						});

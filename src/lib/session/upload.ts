@@ -6,7 +6,6 @@ type UploadInit = {
 	headers?: HeadersInit;
 	body?: File;
 	signal?: AbortSignal;
-	siluetSession?: string;
 	onStart?: (resending: boolean) => void;
 	onProgress?: (loaded: number, total: number) => void;
 	onSent?: () => void;
@@ -18,10 +17,10 @@ export function authenticatedUpload(client: SessionClient, create = () => new XM
 	return async (input: string, init: UploadInit) => {
 		const url = new URL(input, location.href);
 		if (url.origin !== location.origin) throw new TypeError("Upload requires the studio's origin.");
-		const { body, signal, siluetSession, onStart, onProgress, onSent, onRefused } = init;
+		const { body, signal, onStart, onProgress, onSent, onRefused } = init;
 		const method = (init.method ?? "GET").toUpperCase();
 		let sent = false;
-		return authenticatedRequest(client, { url, method, signal, siluetSession, onRefused }, () => {
+		return authenticatedRequest(client, { url, method, signal, onRefused }, () => {
 			const headers = new Headers(init.headers);
 			return {
 				headers,
