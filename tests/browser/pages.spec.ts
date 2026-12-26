@@ -120,7 +120,8 @@ test("privacy and appearance choices are kept", async ({ page, studio }) => {
 
 test("the activity strip follows jobs from page to page", async ({ page, studio }) => {
 	const item = { job: "1", title: "A model", provider: "Fixture Provider", state: "running" };
-	let answer = { items: [{ ...item, progress: 20 }], more: 0 };
+	const rest = { charging: [], catalog: "1" };
+	let answer = { items: [{ ...item, progress: 20 }], more: 0, ...rest };
 	await page.route("**/activity", (route) => route.fulfill({ json: answer }));
 	await page.goto(`${studio.origin}/jobs`);
 	const strip = page.getByRole("region", { name: "Activity" });
@@ -128,7 +129,7 @@ test("the activity strip follows jobs from page to page", async ({ page, studio 
 		"aria-valuenow",
 		"20",
 	);
-	answer = { items: [{ ...item, progress: 60 }], more: 2 };
+	answer = { items: [{ ...item, progress: 60 }], more: 2, ...rest };
 	await expect(strip.getByRole("listitem").getByText("Running 60%")).toBeVisible();
 	await expect(strip.getByRole("link", { name: "and 2 more" })).toBeVisible();
 	await page.setViewportSize({ width: 400, height: 800 });

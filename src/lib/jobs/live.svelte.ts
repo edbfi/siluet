@@ -5,6 +5,8 @@ import type { JobSummary } from "./types.ts";
 
 /** Page loads that show jobs depend on it. */
 export const jobsKey = "siluet:jobs";
+/** Page loads that show models and prices depend on it. */
+export const modelsKey = "siluet:models";
 
 /** Whether the shown jobs are behind what the activity poller knows. */
 export function isBehind(shown: JobSummary[], activity: Activity, seen: string | undefined) {
@@ -12,12 +14,16 @@ export function isBehind(shown: JobSummary[], activity: Activity, seen: string |
 	const left = !activity.more && shown.some((job) => isMoving(job) && !waiting.has(job.job));
 	return left || seen !== stamp(activity);
 }
-export const stamp = ({ items, more }: Activity) =>
-	[more, ...items.map(({ job, state, paused }) => `${job} ${state} ${!!paused}`)].join();
+export const stamp = ({ items, more, charging }: Activity) =>
+	[
+		more,
+		...items.map(({ job, state, paused }) => `${job} ${state} ${!!paused}`),
+		...charging,
+	].join();
 
 /**
  * Keeps the jobs of a component current while it is open. Progress comes from every activity poll.
- * When a job changes state, `refresh` reads the jobs again.
+ * When a job changes state or its charge arrives, `refresh` reads the jobs again.
  */
 export function followJobs(shown: () => JobSummary[], refresh: () => Promise<unknown>) {
 	let activity = $state.raw<Activity>();

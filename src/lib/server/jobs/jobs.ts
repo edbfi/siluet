@@ -21,7 +21,7 @@ import { filesOf } from "../gallery";
 import type { ProviderKeys } from "../provider-keys";
 import type { Connection, Storage, Transaction } from "../storage/storage";
 import { attachmentsOf, isAttachmentId } from "./attachments";
-import { unreliablePrices } from "./price-check";
+import { catalogVersion, unreliablePrices } from "./price-check";
 import { safeOptions } from "./private-text";
 import { Refused } from "./refused";
 import type { Requests } from "./requests";
@@ -427,6 +427,7 @@ export function createJobs({
 		async activity(): Promise<Activity> {
 			const ended: JobState[] = ["done", "continued", "failed", "not-sent"];
 			const open = jobStates.filter((state) => !ended.includes(state));
+			const builtAt = catalog.builtAt();
 			const jobs = await storage.use(async (db) => {
 				const rows = await readJobs(
 					db,
@@ -440,8 +441,13 @@ export function createJobs({
 				};
 				const items = rows.filter(({ claimedBy }) => !claimedBy).sort((a, b) => rank(a) - rank(b));
 				const shown = items.slice(0, activitySize);
+				const charging = await db.all<{ id: string }>(
+					sql`SELECT id FROM job WHERE charge_at IS NOT NULL ORDER BY seq`,
+				);
 				return {
 					shown,
+					charging: charging.map(({ id }) => id),
+					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
 					more: items.length - shown.length,
 					transfers: await readTransfers(db, shown),
 				};
@@ -450,7 +456,7 @@ export function createJobs({
 				const upload = jobs.transfers.get(job.id);
 				return { ...toActivity(job), ...(upload ? { upload } : {}) };
 			});
-			return { items, more: jobs.more };
+			return { items, more: jobs.more, charging: jobs.charging, catalog: jobs.catalog };
 		},
 	};
 }

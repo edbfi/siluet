@@ -23,6 +23,10 @@ export type Activity = {
 	items: ActivityItem[];
 	/** How many more there are. */
 	more: number;
+	/** Ended jobs whose charge is still awaited. */
+	charging: string[];
+	/** The version of the models and prices, as a studio page shows it. */
+	catalog: string;
 };
 
 const states: Record<JobState, { label: string; moving?: true; tone?: "danger" | "warning" }> = {

@@ -30,6 +30,10 @@ export async function checkPrice(tx: Transaction, job: Job, charge: Charge) {
 		ON CONFLICT (job) DO NOTHING`);
 }
 
+/** Changes with the catalog and with each of its prices that becomes unreliable. */
+export const catalogVersion = (builtAt: string, unreliable: Set<string>) =>
+	`${builtAt} ${unreliable.size}`;
+
 /** The models, by key, whose prices in this catalog did not match what was charged. */
 export async function unreliablePrices(db: Pick<Connection, "all">, catalogBuiltAt: string) {
 	const rows = await db.all<{ model: string }>(sql`SELECT model FROM price_miss

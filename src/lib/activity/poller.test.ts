@@ -3,8 +3,9 @@ import type { Activity } from "./activity";
 import { createActivityPoller } from "./poller";
 
 const item = { job: "j", title: "Model", provider: "Provider" };
-const idle: Activity = { items: [{ ...item, state: "uncertain" }], more: 0 };
-const busy: Activity = { items: [{ ...item, state: "running" }], more: 0 };
+const rest = { more: 0, charging: [], catalog: "1" };
+const idle: Activity = { items: [{ ...item, state: "uncertain" }], ...rest };
+const busy: Activity = { items: [{ ...item, state: "running" }], ...rest };
 
 function harness(answers: Activity[]) {
 	const requests: { url: string; init?: RequestInit }[] = [];

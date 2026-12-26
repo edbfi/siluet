@@ -1,5 +1,6 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { onMount, untrack } from "svelte";
+import { activityPoller } from "#lib/activity/poller.ts";
 import Composer from "#lib/composer/Composer.svelte";
 import type { Provider } from "#lib/composer/models.ts";
 import { estimate } from "#lib/core/estimate.ts";
@@ -7,7 +8,8 @@ import type { ModelSpec, OutputKind } from "#lib/core/model.ts";
 import { validate } from "#lib/core/validate.ts";
 import { note, panel, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { followJobs } from "./live.svelte.ts";
+import { invalidate } from "$app/navigation";
+import { followJobs, modelsKey } from "./live.svelte.ts";
 import RecentJobs from "./RecentJobs.svelte";
 import type { JobSummary } from "./types.ts";
 import { ageText, timeText } from "./words.ts";
@@ -19,6 +21,7 @@ let {
 	models,
 	providers,
 	builtAt,
+	version,
 	needsUpdate,
 }: {
 	title: string;
@@ -26,6 +29,8 @@ let {
 	models: ModelSpec[];
 	providers: Provider[];
 	builtAt: string;
+	/** Of the models and their prices. */
+	version: string;
 	needsUpdate: boolean;
 } = $props();
 
@@ -51,6 +56,21 @@ $effect(() => {
 	void workspace.accepted;
 	untrack(retry);
 });
+// The draft is kept apart from the models, so it stays as it is when they change.
+let reading = false;
+onMount(() =>
+	activityPoller().subscribe(async ({ catalog }) => {
+		if (reading || catalog === version) return;
+		reading = true;
+		try {
+			await invalidate(modelsKey, true);
+		} catch {
+			// The next poll tries again.
+		} finally {
+			reading = false;
+		}
+	}),
+);
 const recent = $derived(
 	jobs
 		?.filter((job) => job.output === output)

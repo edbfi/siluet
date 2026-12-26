@@ -2,6 +2,7 @@ import type { Provider } from "../composer/models";
 import { modelKey, type OutputKind } from "../core/model";
 import type { Price } from "../core/price";
 import { reuse } from "../jobs/reuse";
+import { catalogVersion } from "./jobs/price-check";
 import type { Studio } from "./studio";
 
 /** A price that only repeats the provider's words, and says why. */
@@ -19,6 +20,7 @@ export async function loadStudioPage(
 	const unreliable = await jobs.unreliablePrices(builtAt);
 	return {
 		builtAt,
+		version: catalogVersion(builtAt, unreliable),
 		needsUpdate,
 		models: models
 			.filter((spec) => spec.output === output)

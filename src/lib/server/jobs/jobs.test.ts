@@ -726,9 +726,11 @@ test("a charge that comes late is followed for a day, apart from the job", async
 	const pending = finished([], { charge: { state: "pending" } });
 	const id = await task(test, provider, pending);
 	expect(await test.job(id)).toMatchObject({ state: "done", charge: { state: "pending" } });
+	expect((await test.studio.jobs.activity()).charging).toEqual([id]);
 	provider.tasks.set("task-1", finished([]));
 	await test.after(30_000);
 	expect((await test.job(id)).charge).toEqual({ state: "settled", amount: 4, currency: "credits" });
+	expect((await test.studio.jobs.activity()).charging).toEqual([]);
 	const checks = provider.checks.length;
 	await test.after(hour);
 	expect(provider.checks).toHaveLength(checks);
@@ -784,6 +786,10 @@ test("a price that twice did not match the charge is not shown until the next ca
 	const price = async () =>
 		(await loadStudioPage(test.studio, "image")).models.find((m) => m.operation === "generate")
 			?.price;
+	/** Whether an open page would read the models again. */
+	const isBehind = async (version: string) =>
+		(await test.studio.jobs.activity()).catalog !== version;
+	const { version } = await loadStudioPage(test.studio, "image");
 	const shown = await price();
 	expect(shown?.rule).toBeDefined();
 
@@ -799,12 +805,15 @@ test("a price that twice did not match the charge is not shown until the next ca
 	// The second one settles only after the job has ended.
 	const late = await task(test, provider, finished([], { charge: { state: "pending" } }));
 	expect(await price()).toEqual(shown);
+	expect(await isBehind(version)).toBe(false);
 	provider.tasks.set((await test.job(late)).task ?? "", charged(6));
 	await test.after(30_000);
 	const doubted = await price();
 	expect(doubted?.rule).toBeUndefined();
 	expect(doubted?.text).toContain("did not match");
 	expect(doubted?.text).toEndWith("4 credits");
+	expect(await isBehind(version)).toBe(true);
+	expect(await isBehind((await loadStudioPage(test.studio, "image")).version)).toBe(false);
 	const next = await test.studio.jobs.unreliablePrices("2026-01-03T00:00:00.000Z");
 	expect(next.size).toBe(0);
 });

@@ -9,6 +9,8 @@ const shown = [item as unknown as JobSummary];
 const activity = (change: Partial<Activity> = {}): Activity => ({
 	items: [item],
 	more: 0,
+	charging: [],
+	catalog: "1",
 	...change,
 });
 
@@ -18,6 +20,12 @@ test("jobs are read again when one changes state, and not for progress", () => {
 	expect(isBehind(shown, activity({ items: [{ ...item, progress: 40 }] }), seen)).toBe(false);
 	expect(isBehind(shown, activity({ items: [{ ...item, state: "saving" }] }), seen)).toBe(true);
 	expect(isBehind(shown, activity({ items: [{ ...item, paused: true }] }), seen)).toBe(true);
+});
+
+test("jobs are read again when a charge arrives", () => {
+	const waiting = activity({ items: [], charging: ["1"] });
+	expect(isBehind([], waiting, stamp(waiting))).toBe(false);
+	expect(isBehind([], activity({ items: [] }), stamp(waiting))).toBe(true);
 });
 
 test("a job that ended between two polls is noticed", () => {
