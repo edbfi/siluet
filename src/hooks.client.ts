@@ -1,5 +1,5 @@
 import type { ClientInit } from "@sveltejs/kit/hooks";
-import { startMediaWorker } from "#lib/media/worker-client.ts";
+import { answerMediaWorker } from "#lib/media/worker-client.ts";
 import { authenticatedFetch } from "#lib/session/authenticated-fetch.ts";
 import { isInstallationId } from "#lib/session/key-store.ts";
 import { createSessionClient, setSessionClient } from "#lib/session/session-client.ts";
@@ -18,5 +18,5 @@ export const init: ClientInit = () => {
 	window.fetch = Object.assign(authenticatedFetch(client, native), {
 		preconnect: native.preconnect,
 	});
-	startMediaWorker(client, dev);
+	answerMediaWorker(client, dev);
 };

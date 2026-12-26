@@ -1,7 +1,8 @@
 const worker = self as unknown as ServiceWorkerGlobalScope;
 const answerMs = 15_000;
 
-worker.addEventListener("activate", (event) => event.waitUntil(worker.clients.claim()));
+// Not awaited: a page can wait for the worker to be active while the claim waits for that page.
+worker.addEventListener("activate", () => void worker.clients.claim());
 worker.addEventListener("message", (event) => {
 	if (event.data === "claim") event.waitUntil(worker.clients.claim());
 });

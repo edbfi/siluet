@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import { openFile, test } from "./studio-test";
+import { claimStudio, openFile, test } from "./studio-test";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const image = (page: Page) => page.getByRole("dialog").getByAltText("Tide study.webp");
@@ -171,4 +171,20 @@ test("a poster made in the browser becomes the video's preview", async ({ page, 
 		return [response.status, response.headers.get("content-type")];
 	});
 	expect(preview).toEqual([200, "image/webp"]);
+});
+
+test("the worker starts with the first file shown, and not on a first visit", async ({
+	page,
+	start,
+}) => {
+	const workers = () =>
+		page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
+	const studio = await start();
+	await page.goto(studio.origin);
+	await expect(page.getByLabel("Claim token")).toBeVisible();
+	expect(await workers()).toBe(0);
+	await claimStudio(page, studio);
+	expect(await workers()).toBe(0);
+	await openFile(page, studio, "Tide study.webp");
+	await expect.poll(workers).toBe(1);
 });

@@ -8,13 +8,16 @@ function controlled(container: ServiceWorkerContainer) {
 	return container.controller?.scriptURL === new URL(script, location.origin).href;
 }
 
+let start: (() => Promise<boolean>) | undefined;
 let control: Promise<boolean> | undefined;
 
 /**
- * Register the worker that adds this tab's bearer to `/media/` requests, and answer it. Call once,
- * when the page starts.
+ * Answer the worker that adds this tab's bearer to `/media/` requests. Call once, when the page starts.
+ *
+ * It is registered when a page first shows a file. A browser holds back every request of a page whose
+ * worker is still starting, so a first visit that moves on to setup at once must not start one.
  */
-export function startMediaWorker(client: SessionClient, dev: boolean) {
+export function answerMediaWorker(client: SessionClient, dev: boolean) {
 	const container = navigator.serviceWorker;
 	if (!container) return;
 	container.addEventListener("message", async ({ source, data, ports: [port] }) => {
@@ -23,7 +26,7 @@ export function startMediaWorker(client: SessionClient, dev: boolean) {
 		port.postMessage(await client.mediaBearer(rejected).catch(() => null));
 	});
 	container.startMessages();
-	control = takeControl(container, dev).catch(() => false);
+	start = () => takeControl(container, dev).catch(() => false);
 }
 
 async function takeControl(container: ServiceWorkerContainer, dev: boolean) {
@@ -42,4 +45,7 @@ async function takeControl(container: ServiceWorkerContainer, dev: boolean) {
 }
 
 /** Whether `/media/` addresses work in this page. Set none before this answers. */
-export const mediaReady = () => control ?? Promise.resolve(false);
+export function mediaReady() {
+	control ??= start?.();
+	return control ?? Promise.resolve(false);
+}
