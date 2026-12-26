@@ -4,7 +4,7 @@ A local studio for image and video models. [README.md](README.md) covers running
 
 ## Released
 
-People keep their pictures, jobs and keys in Siluet. A change to what it stores comes with a conversion from every released version and a new schema name, as [docs/decisions.md](docs/decisions.md) says. Released versions also read the published catalog, so raise `catalogFormat` for a change that they could not read. Apart from that, write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
+People keep their pictures, jobs and keys in Siluet. A change to what it stores comes with a conversion from every released version and a new schema name, as [docs/decisions.md](docs/decisions.md) says. Released versions also read the published catalog, so raise `catalogFormat` for a change that they could not read, and release that version as soon as it is merged: the catalog is published every day. Apart from that, write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
 
 ## Rules
 
@@ -46,6 +46,7 @@ Paths are under `src/lib/`.
 - Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs a whole studio with a scripted provider and clock.
 - While working, run focused tests. Run the manual prek hooks, the build and the journeys once before you push.
 - Use signed-off Conventional Commits (`git commit -s`) and Conventional PR titles. Changes reach `main` through pull requests.
+- The last pull request before a tag sets the new version in `package.json` and in the README's `git clone` command.
 - Take workflow changes from the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/templates).
 - For interface work, use the pinned skills `impeccable` and `frontend-design`, and the Panda tokens and recipes in `panda.config.ts`.
 - Keep plans and notes out of the repository. Leave generated files to their tools, and preserve license notices.

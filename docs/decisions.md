@@ -19,6 +19,7 @@ What was decided, and why. [architecture.md](architecture.md) shows how the part
 - **No AI reads the documentation.** A parser covers nearly all of it, costs nothing to run every day and gives the same result each time.
 - **What is only inferred is a suggestion.** A guess from an example must not forbid a value or require one.
 - **A missing model goes only when every listing agrees.** One broken page should not take a model away.
+- **The catalog has a format number.** Released versions read the same catalog as the newest one. One that meets a higher number keeps the models it has and asks for an update.
 - **The catalog address is fixed in the code.** Nothing can point Siluet at another catalog.
 
 ## Files
