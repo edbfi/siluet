@@ -87,7 +87,7 @@ async function read(
 	};
 	for (const [at, html] of pages.entries()) if (html) files[`${docs}/reference/p${at}`] = html;
 	const get = async (url: string) => files[url] ?? Promise.reject(new Error("not found"));
-	const reading = await readDocPages(source, corrections, get, "2030-01-01T00:00:00Z");
+	const reading = await readDocPages(source, corrections, get, "2030-01-01T00:00:00Z", new Set());
 	const spec = (operation: string, id: string) =>
 		reading.drafts.find(({ key }) => key.operation === operation && key.id === id)?.spec;
 	return { ...reading, spec };

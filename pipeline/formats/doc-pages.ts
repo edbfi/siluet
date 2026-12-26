@@ -20,6 +20,7 @@ export async function readDocPages(
 	corrections: Corrections,
 	get: Get,
 	readAt: string,
+	described: Set<string>,
 ): Promise<Reading> {
 	const context = { source, corrections, readAt };
 	const notes: Note[] = [];
@@ -42,12 +43,20 @@ export async function readDocPages(
 		} catch (error) {
 			note("page", url, (error as Error).message, true);
 			unread.push(url);
+			continue;
+		}
+		const ids = page ? modelIds(page, outputs) : [];
+		const operations = page ? pageOperations(page, context, note) : [];
+		const isLeftOut = page?.routes.every((route) => isExcluded(route, corrections));
+		// Such as a page that says the site is being worked on.
+		if (described.has(url) && !isLeftOut && !(ids.length && operations.length)) {
+			note("page", url, "It described models before and now describes none.", true);
+			unread.push(url);
 		}
 		if (!page) continue;
 		if (page.unreadExamples)
 			note("example", url, `${page.unreadExamples} of its examples could not be read.`);
-		const ids = modelIds(page, outputs);
-		for (const { operation, route } of pageOperations(page, context, note)) {
+		for (const { operation, route } of operations) {
 			if (!ids.length) note("page", url, "It names no known model.");
 			const words = corrections.free?.[operation];
 			if (words && page.text.includes(words)) free.add(operation);
@@ -150,12 +159,15 @@ function shapeOf(value: Json): JsonSchema {
 	return { type, ...(kinds.size === 1 ? { items: shapeOf(value[0]) } : {}) };
 }
 
+const isExcluded = (route: string, { exclude = {} }: Corrections) =>
+	Object.hasOwn(exclude, `POST ${route}`);
+
 /** The operations a page describes, by the routes printed on it. */
 function pageOperations(page: Page, { source, corrections }: Context, note: AddNote) {
 	const found = new Map<string, string>();
 	const ownRoute = page.routes[0] ?? "";
 	for (const route of page.routes) {
-		if (Object.hasOwn(corrections.exclude ?? {}, `POST ${route}`)) continue;
+		if (isExcluded(route, corrections)) continue;
 		const operation = matchOperation(source.operations, route);
 		// Another address for the same plain request adds nothing.
 		const isAlias = route !== ownRoute && !ownRoute.includes("{") && !operation?.isTemplate;

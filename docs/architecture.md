@@ -28,7 +28,7 @@ Every day a GitHub workflow runs the pipeline:
 
 1. **Read.** It reads each provider's model list or reference pages, and the prices.
 2. **Correct.** `corrections.json`, beside each driver, holds reviewed fixes for what a provider leaves out or gets wrong.
-3. **Check.** It tests each model by itself and tries the provider's own examples on it. A model that cannot be read keeps its last good version. The run stops if many models disappear at once.
+3. **Check.** It tests each model by itself and tries the provider's own examples on it. A model that cannot be read keeps its last good version. So does a whole provider if its lists cannot be read or many of its models disappear at once, and the others are still published.
 4. **Publish.** Another job, which reads no provider pages, checks the result again and writes it to the `catalog` branch. Anything that needs a look goes into one GitHub issue.
 
 A price is data: a unit and a small rule that the app calculates from the request. If the pipeline does not understand all of a price, the model has only the provider's own words and Siluet shows no total. A price that disappears from the provider's pages stays, with the date it was read, and is reported.

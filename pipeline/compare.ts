@@ -19,7 +19,7 @@ export type Changes = {
 export function compare(
 	previous: ModelSpec[],
 	{ passed, failed, excluded }: Record<"passed" | "failed" | "excluded", Draft[]>,
-	{ listings, unread }: Pick<Reading, "listings" | "unread">,
+	{ listings, unread, isIncomplete }: Pick<Reading, "listings" | "unread" | "isIncomplete">,
 ) {
 	const notes: Note[] = [];
 	const changes: Changes = { added: [], changed: [], withdrawn: [], kept: [] };
@@ -27,7 +27,7 @@ export function compare(
 	const broken = new Set(failed.map(({ key }) => modelKey(key)));
 	const unwanted = new Set(excluded.map(({ key }) => modelKey(key)));
 	const models: ModelSpec[] = [];
-	const complete = !unread.length;
+	const complete = !unread.length && !isIncomplete;
 	for (const { key, spec: read, isPriceUnread } of passed) {
 		if (!read) continue;
 		const last = before.get(modelKey(key));

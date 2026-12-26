@@ -76,7 +76,7 @@ export type PriceCorrection = {
 
 /** Something a person may want to know about a build. */
 export type Note = {
-	about: "page" | "route" | "model" | "option" | "example" | "price";
+	about: "provider" | "page" | "route" | "model" | "option" | "example" | "price";
 	subject: string;
 	text: string;
 	/** Something broke or changed that a person must fix. The rest is known and only listed. */

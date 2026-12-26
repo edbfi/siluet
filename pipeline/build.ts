@@ -44,7 +44,8 @@ export async function buildProvider(
 	get: Get = politeGet(source.hosts),
 ): Promise<Built & { examples: { all: number; fit: number } }> {
 	const previous = await readPrevious(previousFolder, source.provider);
-	const reading = await read(source, corrections, get, readAt);
+	const described = new Set(previous.evidence.map(({ url }) => url));
+	const reading = await read(source, corrections, get, readAt, described);
 	const checked = check(reading, corrections);
 	// Several pages can describe one model. Without all of them, its last version is better.
 	const partial = new Set(
@@ -71,6 +72,53 @@ export async function buildProvider(
 		changes,
 		notes: [...checked.notes, ...notes],
 		examples: checked.examples,
+		...(license ? { license } : {}),
+	};
+}
+
+/**
+ * Builds every provider. One that fails keeps its last catalog, so it does not hold up the others. It
+ * throws if all of them fail, or if one that fails has no last catalog.
+ */
+export async function buildAll(
+	entries: Entry[],
+	previousFolder: string | undefined,
+	readAt: string,
+	get?: Get,
+) {
+	// Different hosts, so reading them together stays polite.
+	const results = await Promise.all(
+		entries.map((entry) =>
+			buildProvider(entry, previousFolder, readAt, get).catch((error: Error) => ({ entry, error })),
+		),
+	);
+	const errors = results.flatMap((result) => ("error" in result ? [result.error] : []));
+	if (errors.length === results.length)
+		throw new Error(`Every provider failed: ${errors.map(({ message }) => message).join("; ")}`);
+	return Promise.all(
+		results.map((result) =>
+			"error" in result ? keepLast(result.entry, previousFolder, result.error) : result,
+		),
+	);
+}
+
+async function keepLast(
+	{ source: { provider }, license }: Entry,
+	previousFolder: string | undefined,
+	error: Error,
+): ReturnType<typeof buildProvider> {
+	const { models, evidence } = await readPrevious(previousFolder, provider);
+	if (!models.length)
+		throw new Error(`${provider} has no earlier catalog, and its build failed: ${error.message}`);
+	const kept = models.map(({ provider, operation, id }) => ({ provider, operation, id }));
+	const text = `Its build failed, so its last catalog stays: ${error.message}`;
+	return {
+		provider,
+		models,
+		evidence,
+		changes: { added: [], changed: [], withdrawn: [], kept },
+		notes: [{ about: "provider", subject: provider, text, urgent: true }],
+		examples: { all: 0, fit: 0 },
 		...(license ? { license } : {}),
 	};
 }
@@ -105,10 +153,7 @@ if (import.meta.main) {
 	});
 	if (!values.out) throw new Error("Name the output folder with --out.");
 	const now = new Date().toISOString();
-	// Different hosts, so reading them together stays polite.
-	const built = await Promise.all(
-		(await loadProviders()).map((entry) => buildProvider(entry, values.previous, now)),
-	);
+	const built = await buildAll(await loadProviders(), values.previous, now);
 	await writeCatalog(values.out, built, now);
 	for (const result of built) console.log(JSON.stringify(summarize(result), null, 2));
 }

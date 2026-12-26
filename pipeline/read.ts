@@ -19,6 +19,8 @@ export type Reading = {
 	listings: Set<string>[];
 	/** Addresses of pages that could not be read. After one of them, a missing model proves nothing. */
 	unread: string[];
+	/** A listing has an entry without a readable ID, which could be any missing model. */
+	isIncomplete?: boolean;
 };
 
 export function read(
@@ -26,8 +28,10 @@ export function read(
 	corrections: Corrections,
 	get: Get,
 	readAt: string,
+	/** Addresses of pages that described models in the last catalog. */
+	described: Set<string>,
 ): Promise<Reading> {
 	return source.format === "json-catalog"
 		? readJsonCatalog(source, corrections, get, readAt)
-		: readDocPages(source, corrections, get, readAt);
+		: readDocPages(source, corrections, get, readAt, described);
 }

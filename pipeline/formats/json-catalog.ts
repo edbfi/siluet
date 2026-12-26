@@ -4,7 +4,7 @@ import type { ModelSpec } from "../../src/lib/core/model";
 import { sha256 } from "../fingerprint";
 import { readBilling } from "../prices/billing";
 import type { Draft, Reading } from "../read";
-import { cleanSchema, options } from "../schema";
+import { asObject, cleanSchema, options } from "../schema";
 import type { Corrections, Get, JsonCatalogSource, Note, Source } from "../source";
 
 const pageLimit = 60;
@@ -20,14 +20,22 @@ export async function readJsonCatalog(
 	const notes: Note[] = [];
 	const listed = new Map<string, { row: JsonObject; draft: Draft }>();
 	const leftOut = new Set<string>();
-	for (const row of rows) {
+	let isIncomplete = false;
+	for (const [at, entry] of rows.entries()) {
+		const row = asObject(entry);
 		const { model_id: id, category } = row;
-		if (typeof id !== "string" || typeof category !== "string")
-			throw new Error(`${source.url} has an entry without a model ID or category`);
-		const output = Object.hasOwn(source.categories, category)
-			? source.categories[category]
-			: undefined;
-		if (!output) {
+		if (typeof id !== "string" || !id) {
+			isIncomplete = true;
+			const text = `Entry ${at + 1} has no readable model ID.`;
+			notes.push({ about: "page", subject: source.url, text, urgent: true });
+			continue;
+		}
+		const isReadable = typeof category === "string" && category !== "";
+		const output =
+			isReadable && Object.hasOwn(source.categories, category)
+				? source.categories[category]
+				: undefined;
+		if (isReadable && !output) {
 			leftOut.add(category);
 			continue;
 		}
@@ -47,6 +55,7 @@ export async function readJsonCatalog(
 		drafts.push(draft);
 		listed.set(id, { row, draft });
 		try {
+			if (!output) throw new Error("Its entry has no readable category.");
 			const input = cleanSchema(row.input_schema, (path, text) =>
 				note("option", `${path.join(".")}: ${text}`),
 			);
@@ -89,18 +98,18 @@ export async function readJsonCatalog(
 			subject: source.url,
 			text: `Left out these categories: ${[...leftOut].sort().join(", ")}.`,
 		});
-	return { drafts, notes, listings: [new Set(listed.keys())], unread: [] };
+	return { drafts, notes, listings: [new Set(listed.keys())], unread: [], isIncomplete };
 }
 
-async function readRows(url: string, get: Get): Promise<JsonObject[]> {
-	const rows: JsonObject[] = [];
+async function readRows(url: string, get: Get): Promise<Json[]> {
+	const rows: Json[] = [];
 	const cursors = new Set<string>();
 	let address = new URL(url);
 	for (let page = 0; page < pageLimit; page++) {
 		const reply = JSON.parse(await get(address.href)) as Json;
 		const data = isObject(reply) ? reply.data : undefined;
 		if (!isObject(data) || !Array.isArray(data.items)) throw new Error(`${url} has no items`);
-		rows.push(...data.items.filter(isObject));
+		rows.push(...data.items);
 		const cursor = data.next_cursor;
 		if (typeof cursor !== "string" || !cursor) return rows;
 		if (cursors.has(cursor)) throw new Error(`${url} repeats a page`);

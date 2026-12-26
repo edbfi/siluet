@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject } from "../src/lib/core/json";
 import { drivers } from "../src/lib/providers";
-import { buildProvider, loadProviders, summarize } from "./build";
+import { buildAll, buildProvider, loadProviders, summarize } from "./build";
+import { FinalError } from "./get";
+import { receive } from "./publish/receive";
 import type { Corrections, Source } from "./source";
 import { writeCatalog } from "./write";
 
@@ -44,7 +46,7 @@ const row = (model_id: string, changes: JsonObject = {}): JsonObject => ({
 	...changes,
 });
 
-const build = (rows: JsonObject[], previous?: string) =>
+const build = (rows: (JsonObject | null)[], previous?: string) =>
 	buildProvider({ source, corrections }, previous, now, async (url) => {
 		const at = Number(new URL(url).searchParams.get("cursor") ?? 0);
 		const next_cursor = at + 2 < rows.length ? String(at + 2) : null;
@@ -199,11 +201,119 @@ test("withdraws a model that no listing has, but stops when many vanish", async 
 	expect(build(names("m", 14), large)).rejects.toThrow("6 of 20 models disappeared at once");
 });
 
+test("reports an entry that cannot be read, and withdraws nothing if its ID is missing", async () => {
+	const urgent = ({ notes }: Awaited<ReturnType<typeof build>>) =>
+		notes.filter(({ urgent }) => urgent).map(({ subject, text }) => `${subject}: ${text}`);
+	const named = await build([row("a", { title: "Changed" }), row("b", { category: null })], folder);
+	expect(named.models.map(({ title }) => title)).toEqual(["Changed", "B"]);
+	expect(named.changes.kept.map(({ id }) => id)).toEqual(["b"]);
+	expect(urgent(named)).toEqual(["b: Its entry has no readable category."]);
+
+	for (const entry of [row("b", { model_id: 7 }), null]) {
+		const nameless = await build([row("a", { title: "Changed" }), entry], folder);
+		expect(nameless.models.map(({ title }) => title)).toEqual(["Changed", "B"]);
+		expect(nameless.changes.withdrawn).toEqual([]);
+		expect(urgent(nameless)).toEqual([`${source.url}: Entry 2 has no readable model ID.`]);
+	}
+});
+
+test("a provider that fails keeps its last catalog, and the others are published", async () => {
+	const entry = (provider: string) => ({
+		source: { ...source, provider, url: `https://api.example.com/${provider}` },
+		corrections,
+	});
+	const entries = [entry("left"), entry("right")];
+	const [day1, day2] = ["2025-01-01T00:00:00.000Z", "2025-01-02T00:00:00.000Z"];
+	const buildBoth = (title: string, previous?: string, failing: string[] = []) =>
+		buildAll(entries, previous, title === "First" ? day1 : day2, async (url) => {
+			if (failing.some((name) => url.endsWith(name))) throw new Error("HTTP 404");
+			return JSON.stringify({ data: { items: [row("a", { title })] } });
+		});
+	const first = join(folder, "both");
+	const last = await buildBoth("First");
+	await writeCatalog(first, last, day1);
+
+	const next = await buildBoth("Second", first, ["left"]);
+	expect(next[0]).toMatchObject({ models: last[0]?.models, evidence: last[0]?.evidence });
+	expect(next[0]?.changes.kept.map(({ id }) => id)).toEqual(["a"]);
+	expect(next[0]?.notes).toEqual([
+		{
+			about: "provider",
+			subject: "left",
+			text: "Its build failed, so its last catalog stays: HTTP 404",
+			urgent: true,
+		},
+	]);
+	expect(next[1]?.models.map(({ title }) => title)).toEqual(["Second"]);
+	const second = join(folder, "both-next");
+	await writeCatalog(second, next, day2);
+	const { models } = await receive(second, [{ provider: "left" }, { provider: "right" }]);
+	expect(models.map(({ title }) => title)).toEqual(["First", "Second"]);
+
+	expect(buildBoth("Second", first, ["left", "right"])).rejects.toThrow("Every provider failed");
+	expect(buildBoth("First", undefined, ["left"])).rejects.toThrow("left has no earlier catalog");
+});
+
 test("refuses a last catalog that was altered", async () => {
 	const altered = join(folder, "altered");
 	await writeCatalog(altered, [await build([row("a")])], now);
 	await writeFile(join(altered, "demo/models.json"), "{}");
 	expect(build([row("a")], altered)).rejects.toThrow("does not match its index");
+});
+
+test("a reference page that no longer describes a request keeps its models", async () => {
+	const site = "https://docs.example.com";
+	const docs: Source = {
+		provider: "demo",
+		hosts: ["docs.example.com"],
+		format: "doc-pages",
+		index: `${site}/llms.txt`,
+		pages: ["/reference/"],
+		models: { url: `${site}/models.md`, headings: { image: "Image", video: "Video" } },
+		operations: { draw: { route: "POST /draw" }, film: { route: "POST /film" } },
+		referenceField: "order_id",
+		prices: { list: `${site}/prices`, guides: `${site}/guide/`, field: "tables" },
+	};
+	const page = (route: string) => {
+		const request = { route, body: { model: "one", prompt: "A cat" } };
+		const code = `curl https://api.example.com${route} -d '${JSON.stringify(request.body)}'`;
+		const api = `POST https://api.example.com${route}`;
+		const data = { api, title: route, fields: [], examples: { request: [{ code }] } };
+		return `<script type="application/json" id="docs-playground-data">${JSON.stringify(data)}</script>
+			<article class="docs-api-main">A request</article>`;
+	};
+	const buildDocs = (film: string, previous?: string, changes: Corrections = {}) => {
+		const files: Record<string, string> = {
+			[docs.index]: `[Draw](${site}/reference/draw) [Film](${site}/reference/film)`,
+			[`${site}/models.md`]: "## Image\n| `one` |\n## Video\n| `two` |\n",
+			[`${site}/prices`]: '{"data":[]}',
+			[`${site}/reference/draw`]: page("/draw"),
+			[`${site}/reference/film`]: film,
+		};
+		const get = async (url: string) =>
+			files[url] ?? Promise.reject(new FinalError("HTTP 404", 404));
+		return buildProvider({ source: docs, corrections: changes }, previous, now, get);
+	};
+	const first = join(folder, "docs");
+	await writeCatalog(first, [await buildDocs(page("/film"))], now);
+	const operations = ({ models }: { models: { operation: string }[] }) =>
+		models.map(({ operation }) => operation);
+
+	const away = await buildDocs("<html>Back soon</html>", first);
+	expect(operations(away)).toEqual(["draw", "film"]);
+	expect(away.changes).toMatchObject({ withdrawn: [], kept: [{ operation: "film" }] });
+	expect(away.notes.filter(({ urgent }) => urgent)).toEqual([
+		{
+			about: "page",
+			subject: `${site}/reference/film`,
+			text: "It described models before and now describes none.",
+			urgent: true,
+		},
+	]);
+	// A route that was left out on purpose is not a page that broke.
+	const excluded = await buildDocs(page("/film"), first, { exclude: { "POST /film": "Not used" } });
+	expect(operations(excluded)).toEqual(["draw"]);
+	expect(excluded.notes.filter(({ urgent }) => urgent)).toEqual([]);
 });
 
 test("every provider in the app's list has a source for the catalog", async () => {
