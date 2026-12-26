@@ -10,6 +10,8 @@ export type Draft = {
 	evidence: Evidence[];
 	/** Its price could not be read, so the last one is better than what the spec has. */
 	isPriceUnread?: true;
+	/** The provider says that it has no price, so the last one is out of date. */
+	hasNoPrice?: true;
 };
 
 export type Reading = {

@@ -1,4 +1,4 @@
-import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
+import type { Json, JsonObject } from "../../src/lib/core/json";
 import type { ModelSpec } from "../../src/lib/core/model";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import { FinalError } from "../get";
@@ -10,10 +10,11 @@ type Prices = {
 	notes: Note[];
 	/**
 	 * Adds the price of a model and reports where the list and its page differ. A price that does not
-	 * depend on the operation gives no total for an ID that has several. The result is false when the
-	 * price could not be read this time.
+	 * depend on the operation gives no total for an ID that has several. The result is `unread` when the
+	 * price could not be read this time, and `none` when the page says that there is no price and the
+	 * list does not have the model.
 	 */
-	apply(spec: ModelSpec, hasOneOperation: boolean, notes: Note[]): boolean;
+	apply(spec: ModelSpec, hasOneOperation: boolean, notes: Note[]): "read" | "unread" | "none";
 };
 
 /**
@@ -31,13 +32,16 @@ export async function readPrices(
 	const report = (subject: string, error: unknown) =>
 		notes.push({ about: "price", subject, text: (error as Error).message, urgent: true });
 	const examples = await readList(list, get).catch((error) => void report(list, error));
-	const found = new Map<string, Guide>();
+	const isListWhole = !!examples && !examples.delete(nameless);
+	if (examples && !isListWhole)
+		report(list, new Error("Some entries of the price list have no name."));
+	const found = new Map<string, Guide | null>();
 	const unread = new Set<string>();
 	let isRefused = false;
 	for (const id of ids) {
 		const name = id.toLowerCase();
-		// The page of a family holds several models.
-		if (found.has(name)) continue;
+		// The page of a family holds several models. One without a price here may have it on its own page.
+		if (found.get(name)) continue;
 		if (isRefused) {
 			unread.add(id);
 			continue;
@@ -50,9 +54,10 @@ export async function readPrices(
 			unread.add(id);
 			report(url, error);
 		});
-		if (!html) continue;
+		if (html === undefined) continue;
 		try {
-			for (const [model, guide] of readGuide(html, field)) found.set(model, guide);
+			for (const [model, guide] of readGuide(html, field))
+				if (guide || !found.has(model)) found.set(model, guide);
 		} catch (error) {
 			unread.add(id);
 			report(url, error);
@@ -61,7 +66,7 @@ export async function readPrices(
 	return {
 		notes,
 		apply(spec, hasOneOperation, into) {
-			const example = examples?.get(spec.id);
+			const example = examples?.get(spec.id.toLowerCase());
 			const guide = found.get(spec.id.toLowerCase());
 			const note = (text: string, urgent?: true) =>
 				into.push({ about: "price", subject: spec.id, text, ...(urgent && { urgent }) });
@@ -79,7 +84,10 @@ export async function readPrices(
 				}
 			}
 			if (example) compareOptions(example, spec, into);
-			return examples !== undefined && !(unread.has(spec.id) && !guide);
+			if (!examples || (!guide && unread.has(spec.id))) return "unread";
+			if (guide !== null || example) return "read";
+			// What could not be read may be what has its price.
+			return unread.size || !isListWhole ? "unread" : "none";
 		},
 	};
 }
@@ -100,10 +108,16 @@ function asOffered(value: Json, option: JsonSchema): Json {
 	);
 }
 
+/** Key of the entries whose name cannot be read. */
+const nameless = "";
+
 async function readList(url: string, get: Get) {
 	const { data } = asObject(JSON.parse(await get(url)));
-	if (!Array.isArray(data)) throw new Error("The public price list has a different layout.");
-	return new Map(data.filter(isObject).map((entry) => [String(entry.model_name), entry]));
+	const entries = Array.isArray(data) ? data.map(asObject) : [];
+	const name = ({ model_name }: JsonObject) =>
+		typeof model_name === "string" ? model_name.toLowerCase() : nameless;
+	if (!entries.some(name)) throw new Error("The public price list has a different layout.");
+	return new Map(entries.map((entry) => [name(entry), entry]));
 }
 
 /** Reports values that only one of the page and the price list offers. */

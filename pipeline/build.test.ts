@@ -282,7 +282,7 @@ test("refuses a last catalog that was altered", async () => {
 	expect(build([row("a")], altered)).rejects.toThrow("does not match its index");
 });
 
-test("a reference page that no longer describes a request keeps its models", async () => {
+test("a reference page that no longer describes a request keeps its models, not a withdrawn price", async () => {
 	const site = "https://docs.example.com";
 	const docs: Source = {
 		provider: "demo",
@@ -307,9 +307,10 @@ test("a reference page that no longer describes a request keeps its models", asy
 		const files: Record<string, string> = {
 			[docs.index]: `[Draw](${site}/reference/draw) [Film](${site}/reference/film)`,
 			[`${site}/models.md`]: "## Image\n| `one` |\n## Video\n| `two` |\n",
-			[`${site}/prices`]: '{"data":[]}',
+			[`${site}/prices`]: '{"data":[{"model_name":"other"}]}',
 			[`${site}/reference/draw`]: page("/draw"),
 			[`${site}/reference/film`]: film,
+			[`${site}/guide/one`]: `<script>self.__next_f.push([1,${JSON.stringify('"tables":{"one":null}')}])</script>`,
 		};
 		const get = async (url: string) =>
 			files[url] ?? Promise.reject(new FinalError("HTTP 404", 404));
@@ -335,6 +336,18 @@ test("a reference page that no longer describes a request keeps its models", asy
 	const excluded = await buildDocs(page("/film"), first, { exclude: { "POST /film": "Not used" } });
 	expect(operations(excluded)).toEqual(["draw"]);
 	expect(excluded.notes.filter(({ urgent }) => urgent)).toEqual([]);
+
+	const priced = join(folder, "docs-priced");
+	const last = await buildDocs(page("/film"));
+	const price = { currency: "USD", basis: "list", text: "$1", readAt: now } as const;
+	await writeCatalog(
+		priced,
+		[{ ...last, models: last.models.map((model) => ({ ...model, price })) }],
+		now,
+	);
+	const next = await buildDocs(page("/film"), priced);
+	expect(next.models.map(({ price }) => price)).toEqual([undefined, undefined]);
+	expect(next.notes.filter(({ urgent }) => urgent)).toEqual([]);
 });
 
 test("every provider in the app's list has a source for the catalog", async () => {

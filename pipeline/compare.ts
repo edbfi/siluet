@@ -28,19 +28,36 @@ export function compare(
 	const unwanted = new Set(excluded.map(({ key }) => modelKey(key)));
 	const models: ModelSpec[] = [];
 	const complete = !unread.length && !isIncomplete;
-	for (const { key, spec: read, isPriceUnread } of passed) {
+	const limit = Math.max(5, previous.length / 10);
+	const unpriced = passed.filter(
+		({ key, spec, hasNoPrice }) =>
+			hasNoPrice && spec && !spec.price && before.get(modelKey(key))?.price,
+	);
+	// So many at once are more likely misread, and then every last price stays.
+	const unpricedIds = new Set(unpriced.map(({ key }) => key.id));
+	const withdrawnPrices = new Set(unpricedIds.size > limit ? [] : unpriced);
+	for (const draft of passed) {
+		const { key, spec: read, isPriceUnread } = draft;
 		if (!read) continue;
 		const last = before.get(modelKey(key));
 		const lostPrice = read.price ? undefined : last?.price;
+		const isPriceGone = withdrawnPrices.has(draft);
+		if (isPriceGone)
+			notes.push({
+				about: "price",
+				subject: `${key.operation} ${key.id}`,
+				text: "The provider no longer gives it a price.",
+			});
 		// A price that could not be read was reported where that happened.
-		if (lostPrice && !isPriceUnread)
+		else if (lostPrice && !isPriceUnread)
 			notes.push({
 				about: "price",
 				subject: `${key.operation} ${key.id}`,
 				text: `Its price disappeared, so the one of ${lostPrice.readAt.slice(0, 10)} stays.`,
 				urgent: true,
 			});
-		const spec = (lostPrice || isPriceUnread) && last?.price ? withLastPrice(read, last) : read;
+		const keepsPrice = isPriceUnread || (lostPrice && !isPriceGone);
+		const spec = keepsPrice && last?.price ? withLastPrice(read, last) : read;
 		before.delete(modelKey(key));
 		if (last && lostMostOptions(last, spec)) {
 			notes.push({
@@ -49,7 +66,7 @@ export function compare(
 				text: "Most of its options disappeared, so the last version stays.",
 				urgent: true,
 			});
-			models.push(last);
+			models.push(isPriceGone ? { ...last, price: undefined } : last);
 			changes.kept.push(key);
 			continue;
 		}
@@ -72,7 +89,6 @@ export function compare(
 		models.push(isUnread ? last : { ...last, possiblyWithdrawn: true });
 		changes.kept.push(key);
 	}
-	const limit = Math.max(5, previous.length / 10);
 	if (changes.withdrawn.length > limit)
 		throw new Error(
 			`${changes.withdrawn.length} of ${previous.length} models disappeared at once. Check the source.`,

@@ -80,10 +80,11 @@ export async function readDocPages(
 	for (const draft of found.values()) {
 		const { key, spec } = draft;
 		if (!spec) continue;
-		const isRead = prices.apply(spec, operations.get(key.id)?.length === 1, notes);
+		const state = prices.apply(spec, operations.get(key.id)?.length === 1, notes);
 		const words = corrections.free?.[key.operation];
 		if (words && free.has(key.operation)) spec.price = freePrice(words, readAt);
-		else if (!isRead) draft.isPriceUnread = true;
+		else if (state === "unread") draft.isPriceUnread = true;
+		else if (state === "none") draft.hasNoPrice = true;
 		if (words && !free.has(key.operation))
 			notes.push({
 				about: "price",
