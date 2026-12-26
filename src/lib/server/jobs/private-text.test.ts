@@ -58,6 +58,14 @@ describe("text from a provider", () => {
 			"The style watercolour is not available for key [withheld].",
 		);
 	});
+	test("is dropped when the prompt holds the same words as a safe option", () => {
+		const twice = { speed: "turbo", prompt: "turbo" };
+		const text = "Disallowed prompt: turbo";
+		expect(withoutRequest(text, twice, { safe: ["turbo"], strict: true })).toBe(
+			"Disallowed prompt: [withheld]",
+		);
+		expect(withoutRequest(text, { speed: "turbo" }, { safe: ["turbo"], strict: true })).toBe(text);
+	});
 	test("is dropped without a request to compare it with", () => {
 		expect(withoutRequest("Anything", null)).toBeNull();
 	});

@@ -1188,9 +1188,11 @@ test("a reply that cannot be recorded yet holds up nothing else, and is recorded
 test("words from the prompt of an earlier job are held back from the jobs that build on it", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
+	const name = "t".repeat(400);
+	provider.answers.push(() => ({ outcome: "accepted", task: name }));
 	const parent = await first(test.send({ prompt: "Portrait of Siobhan in heavy rain" }));
 	await test.studio.settled();
-	provider.tasks.set("task-1", needsMask("task-1"));
+	provider.tasks.set(name, needsMask(name));
 	await test.after(2000);
 	const refuse = () => ({ outcome: "refused" as const, message: "Blocked: Siobhan in heavy rain" });
 	provider.answers.push(refuse, refuse);
@@ -1198,9 +1200,9 @@ test("words from the prompt of an earlier job are held back from the jobs that b
 	await test.attach(mask, image);
 	const jobs = [
 		// One names the task by hand, the other continues it.
-		await first(test.send({ task_id: "task-1" })),
+		await first(test.send({ task_id: name })),
 		await first(
-			test.send({ task_id: "task-1", mask_url: mask }, { operation: "mask", continues: parent }),
+			test.send({ task_id: name, mask_url: mask }, { operation: "mask", continues: parent }),
 		),
 	];
 	await test.studio.settled();

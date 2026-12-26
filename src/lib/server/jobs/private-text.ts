@@ -130,9 +130,13 @@ export function withoutRequest(
 	{ key = "", safe = [], strict = false }: { key?: string; safe?: Json[]; strict?: boolean } = {},
 ) {
 	if (!input) return null;
-	const secrets = textsIn(input)
-		.filter((value) => !safe.includes(value))
-		.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]);
+	const texts = textsIn(input);
+	for (const value of safe) {
+		// Only the option itself is safe. A prompt can hold the same words.
+		const at = texts.findIndex((text) => text === value);
+		if (at >= 0) texts.splice(at, 1);
+	}
+	const secrets = texts.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]);
 	const clean = redact(text.slice(0, 4000), [key, ...secrets]);
 	return secrets.some((secret) => quotes(clean, secret, strict)) ? null : clean;
 }

@@ -147,9 +147,8 @@ export function createWorker({
 			const input = source && (await requests.read(source));
 			if (!input) return null;
 			inputs.push(input);
-			const names = textsIn(input).filter((text) => text.length <= 200);
 			const earlier = await storage.use((db) =>
-				readJobs(db, sql`provider=${job.provider} AND task IN (${list([...names, ""])})`),
+				readJobs(db, sql`provider=${job.provider} AND task IN (${list([...textsIn(input), ""])})`),
 			);
 			for (const found of earlier) if (!jobs.has(found.id)) jobs.set(found.id, found);
 			// The owner may have removed the job that this one continues.
