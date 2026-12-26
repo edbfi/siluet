@@ -3,7 +3,7 @@ import { redact } from "./redact";
 
 test.each([
 	["see https://files.example.com/a.png?sig=1 now", "see [link] now"],
-	["Authorization: Bearer abc.def-123", "Authorization: Bearer [secret]"],
+	["Authorization: Bearer abc.def-123", "Authorization: [secret]"],
 	['{"api_key":"abc123"}', '{"api_key":"[secret]"}'],
 	["token=abc&next", "token=[secret]&next"],
 	["key sk-live-4f9a8b7c6d5e4f3a2b1c is wrong", "key [secret] is wrong"],
@@ -13,9 +13,10 @@ test.each([
 		"Model maker-dance-1-5-pro-251215 is not on the Basic plan.",
 	],
 	["bAsIc dXNlcjpwYXNz", "bAsIc [secret]"],
-	["authorization: bearer abc", "authorization: bearer [secret]"],
-	['"Authorization": "Basic abcd"', '"Authorization": "Basic [secret]"'],
-	["AUTHORIZATION=abcd", "AUTHORIZATION=[secret]"],
+	['Sent {\\"Authorization\\": \\"Bearer abc\\"}', 'Sent {\\"Authorization: [secret]'],
+	["authorization: ApiKey abc", "authorization: [secret]"],
+	['Authorization: Digest username="a", response="b"', "Authorization: [secret]"],
+	['sent Bearer "abc"', 'sent Bearer [secret]"'],
 	["sent BeArEr abc", "sent BeArEr [secret]"],
 	["wrote /home/ada/.cache/file.png", "wrote [path]"],
 	["mail ada@example.com or 10.0.0.12", "mail [email] or [address]"],

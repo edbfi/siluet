@@ -2,11 +2,9 @@ const limit = 500;
 
 const patterns: [RegExp, string][] = [
 	[/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, "[link]"],
-	[
-		/\b(authorization["']?\s*[:=]\s*["']?(?:(?:basic|bearer|digest|key|token)\s+)?)[^\s"',;&]+/gi,
-		"$1[secret]",
-	],
-	[/\b(bearer)\s+[\w.~+/=-]+/gi, "$1 [secret]"],
+	// Its value has many forms, some with several parts, so nothing after it is kept.
+	[/\b(authorization)[\\"']*\s*[:=].*/gi, "$1: [secret]"],
+	[/\b(bearer)\s+[\\"']*[\w.~+/=-]+/gi, "$1 [secret]"],
 	// "Basic" is also the name of plans, so what follows must look like a token.
 	[
 		/\b([Bb][Aa][Ss][Ii][Cc])\s+(?=[\w+/-]*(?:\d|=|[a-z][A-Z])|[\w+/-]{16})[\w+/=-]+/g,
