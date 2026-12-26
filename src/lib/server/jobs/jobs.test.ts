@@ -94,8 +94,10 @@ test("the same Send ID makes its jobs once, repeated or raced, and after they ar
 	expect(new Set(replies.map(({ jobs }) => jobs.join())).size).toBe(1);
 	await test.studio.settled();
 	expect(await press()).toEqual(replies[0] as never);
-	for (const [n, id] of (replies[0]?.jobs ?? []).entries()) {
-		provider.tasks.set(`task-${n + 1}`, { state: "failed" });
+	for (const id of replies[0]?.jobs ?? []) {
+		// Both were sent at once, so either can have the first task.
+		const { task = "" } = await test.job(id);
+		provider.tasks.set(task, { state: "failed" });
 		await test.after(2000);
 		await test.studio.jobs.act(id, "remove");
 	}
@@ -260,6 +262,7 @@ test("an uncertain job is found by its reference, where the model has a field fo
 	const lost = () => ({ outcome: "unknown", message: "" }) as const;
 	provider.answers.push(lost, lost);
 	const id = await first(test.send({ prompt: "Find me" }, { operation: "referenced" }));
+	await test.studio.settled();
 	const other = await first(test.send({ prompt: "No field" }));
 	await test.studio.settled();
 	expect(provider.submissions[0]?.reference).toEqual({ field: "client_id", value: id });
@@ -1102,11 +1105,11 @@ test("an error code that repeats the prompt is not stored", async () => {
 		() => ({ outcome: "refused", message: "Not allowed: red fox", code: "red_fox" }),
 		() => ({ outcome: "refused", message: "Not allowed: blue owl", code: "policy" }),
 	);
-	const ids = [
-		await first(test.send({ prompt: "Red fox" })),
-		await first(test.send({ prompt: "Blue owl" })),
-	];
-	await test.studio.settled();
+	const ids: string[] = [];
+	for (const prompt of ["Red fox", "Blue owl"]) {
+		ids.push(await first(test.send({ prompt })));
+		await test.studio.settled();
+	}
 	const messages = await Promise.all(ids.map(async (id) => (await test.job(id)).message));
 	expect(messages[0]).not.toMatch(/fox/i);
 	expect(messages[1]).toContain("(policy)");
