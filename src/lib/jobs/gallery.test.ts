@@ -13,7 +13,7 @@ const item = (id: string, savedAt: number): GalleryItem => ({
 });
 
 test("joins pages without repeating a file, and keeps files of one moment in their order", () => {
-	const later = { ...item("b", 2), preview: "/media/b/preview" };
+	const later = { ...item("b", 2), preview: "/media/b.preview" };
 	const joined = joinItems([item("a", 3), item("b", 2), item("c", 2)], [later, item("d", 1)]);
 	expect(joined.map(({ id }) => id)).toEqual(["a", "b", "c", "d"]);
 	expect(joined[1]).toBe(later);

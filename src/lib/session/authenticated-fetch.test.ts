@@ -8,6 +8,7 @@ import { authenticatedUpload } from "./upload";
 // Against a fake studio. Each case states the server's answers and what the tab and the request see.
 const origin = "http://127.0.0.1:4000";
 const installation = "7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f";
+const attachment = "/attachments/attachment%3A7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f";
 const page = { href: `${origin}/jobs`, pathname: "/jobs" };
 Object.assign(globalThis, {
 	location: {
@@ -213,9 +214,9 @@ test("XHR reports upload completion once per send, including after bearer renewa
 		},
 	);
 
-	const response = await h.xhr("/uploads/draft", {
+	const response = await h.xhr(attachment, {
 		method: "POST",
-		headers: { "x-revision": "3" },
+		headers: { "x-file-name": "image.png" },
 		body: file,
 		onStart: (again) => events.push(again ? "resend" : "send"),
 		onProgress: (loaded, total) => events.push(`${loaded}/${total}`),
@@ -224,7 +225,10 @@ test("XHR reports upload completion once per send, including after bearer renewa
 	});
 
 	expect(response.status).toBe(204);
-	expect(h.sent.map(({ headers }) => headers.get("x-revision"))).toEqual(["3", "3"]);
+	expect(h.sent.map(({ headers }) => headers.get("x-file-name"))).toEqual([
+		"image.png",
+		"image.png",
+	]);
 	expect(events).toEqual([
 		"send",
 		"2/5",
@@ -260,7 +264,7 @@ describe("a keyed tab", () => {
 				() => refused(),
 				() => ({ status: 200, body: {} }),
 			);
-			expect((await h.fetch("/jobs/new", { method: "POST" })).status).toBe(200);
+			expect((await h.fetch("/send", { method: "POST" })).status).toBe(200);
 			expect(h.sent.map((r) => r.headers.get("authorization"))).toEqual([
 				"Bearer bearer-s1",
 				"Bearer bearer-2",
@@ -270,7 +274,7 @@ describe("a keyed tab", () => {
 				() => refused(),
 				() => refused(),
 			);
-			await expect(h.fetch("/jobs/new", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
+			await expect(h.fetch("/send", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
 			expect(h.client.bound()?.sessionId).toBe("s1");
 		},
 	);
@@ -278,8 +282,8 @@ describe("a keyed tab", () => {
 	test.each(transports)("%s: a route's own 401 is final", async (transport) => {
 		const h = harness({ transport });
 		h.resumes.push(session("s1"));
-		h.routes.push(() => ({ status: 401, body: { error: "unauthorized" } }));
-		expect((await h.fetch("/jobs/new", { method: "POST" })).status).toBe(401);
+		h.routes.push(() => ({ status: 401, body: { message: "Not allowed." } }));
+		expect((await h.fetch("/send", { method: "POST" })).status).toBe(401);
 		expect(h.sent).toHaveLength(1);
 	});
 
@@ -291,7 +295,7 @@ describe("a keyed tab", () => {
 			await h.fetch("/jobs/__data.json");
 			h.resumes.push(session("s2"));
 			h.routes.push(() => refused());
-			await expect(h.fetch("/jobs/new", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
+			await expect(h.fetch("/send", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
 			expect(h.navigations).toEqual(["reload"]);
 			// The document is going: later requests wait for the unload instead of failing.
 			expect(await settled(h.fetch("/jobs/__data.json"))).toBe("pending");
@@ -365,7 +369,7 @@ describe("a keyed tab", () => {
 			h.resumes.push(session("s1"));
 			await h.fetch("/jobs/__data.json");
 			await expect(
-				h.fetch("/uploads/draft", { method: "DELETE", siluetSession: "s0" } as RequestInit),
+				h.fetch(attachment, { method: "DELETE", siluetSession: "s0" } as RequestInit),
 			).rejects.toBeInstanceOf(TypeError);
 			expect(h.sent).toHaveLength(1);
 		},
@@ -388,7 +392,7 @@ describe("a keyed tab", () => {
 			h.resumes.push(session("s1"), session("s1", "bearer-2"));
 			h.routes.push(() => refused());
 			const file = new File(["private bytes"], "local.jpg", { type: "image/jpeg" });
-			await h.fetch("/uploads/draft", {
+			await h.fetch(attachment, {
 				method: "POST",
 				headers: { "content-type": "application/octet-stream" },
 				body: file,
@@ -413,7 +417,9 @@ describe("a keyed tab", () => {
 			const abort = new AbortController();
 			const renounced = new AbortController();
 			renounced.abort();
-			await expect(h.fetch("/uploads/draft", { signal: renounced.signal })).rejects.toMatchObject({
+			await expect(
+				h.fetch(attachment, { method: "POST", signal: renounced.signal }),
+			).rejects.toMatchObject({
 				name: "AbortError",
 			});
 			expect(h.sent).toHaveLength(1);
@@ -424,7 +430,7 @@ describe("a keyed tab", () => {
 				return renewed.promise;
 			});
 			h.routes.push(() => refused());
-			const upload = h.fetch("/uploads/draft", { signal: abort.signal });
+			const upload = h.fetch(attachment, { method: "POST", signal: abort.signal });
 			await renewing.promise;
 			abort.abort();
 			renewed.resolve(session("s1", "bearer-2"));
@@ -448,7 +454,7 @@ describe("a keyed tab", () => {
 					return renewed.promise;
 				});
 				const abort = new AbortController();
-				const upload = h.fetch("/uploads/draft", { signal: abort.signal });
+				const upload = h.fetch(attachment, { method: "POST", signal: abort.signal });
 				await renewing.promise;
 				if (change === "leaving") h.client.open("/sign-in");
 				else {
@@ -484,13 +490,13 @@ describe("a keyed tab", () => {
 					}),
 			);
 			const abort = new AbortController();
-			const sent = h.fetch("/uploads/draft", { signal: abort.signal });
+			const sent = h.fetch(attachment, { method: "POST", signal: abort.signal });
 			abort.abort();
 			await expect(sent).rejects.toMatchObject({ name: "AbortError" });
 			h.routes.push(() => {
 				throw new TypeError("Network error");
 			});
-			await expect(h.fetch("/uploads/draft")).rejects.toBeInstanceOf(TypeError);
+			await expect(h.fetch(attachment, { method: "POST" })).rejects.toBeInstanceOf(TypeError);
 		},
 	);
 
@@ -611,7 +617,7 @@ describe("concurrent and repeated requests", () => {
 	test("a Request with a body is resent whole after a hook refusal", () =>
 		withBrowserRequests(async () => {
 			const h = refusedThenOk();
-			const request = new Request(`${origin}/jobs/new`, { method: "POST", body: "prompt" });
+			const request = new Request(`${origin}/send`, { method: "POST", body: "prompt" });
 			expect((await h.fetch(request)).status).toBe(200);
 			expect(await Promise.all(h.sent.map((sent) => sent.text()))).toEqual(["prompt", "prompt"]);
 			expect(h.sent[1].headers.get("authorization")).toBe("Bearer bearer-2");
@@ -620,7 +626,7 @@ describe("concurrent and repeated requests", () => {
 	test("a replacement body is sent and resent, even for a used Request", () =>
 		withBrowserRequests(async () => {
 			const h = refusedThenOk();
-			const request = new Request(`${origin}/jobs/new`, { method: "POST", body: "old" });
+			const request = new Request(`${origin}/send`, { method: "POST", body: "old" });
 			new Request(request);
 			const response = await h.fetch(request, { body: "replacement" });
 			expect(response.status).toBe(200);
@@ -634,14 +640,14 @@ describe("concurrent and repeated requests", () => {
 		withBrowserRequests(async () => {
 			const h = refusedThenOk();
 			const form = new FormData();
-			form.set("prompt", "a pier");
-			expect((await h.fetch("/jobs/new", { method: "POST", body: form })).status).toBe(200);
+			form.set("name", "savePrompts");
+			expect((await h.fetch("/settings/privacy", { method: "POST", body: form })).status).toBe(200);
 			for (const init of h.inits)
 				expect(new Headers(init?.headers).get("content-type")).toStartWith(
 					"multipart/form-data; boundary=",
 				);
 			const parsed = await Promise.all(h.sent.map((sent) => sent.formData()));
-			expect(parsed.map((data) => data.get("prompt"))).toEqual(["a pier", "a pier"]);
+			expect(parsed.map((data) => data.get("name"))).toEqual(["savePrompts", "savePrompts"]);
 		}));
 
 	test("a stream body is resent whole after a hook refusal", () =>
@@ -654,7 +660,7 @@ describe("concurrent and repeated requests", () => {
 				},
 			});
 			const init = { method: "POST", body, duplex: "half" } as RequestInit;
-			expect((await h.fetch(`${origin}/jobs/new`, init)).status).toBe(200);
+			expect((await h.fetch(`${origin}/send`, init)).status).toBe(200);
 			expect(await Promise.all(h.sent.map((sent) => sent.text()))).toEqual([
 				"streamed",
 				"streamed",
