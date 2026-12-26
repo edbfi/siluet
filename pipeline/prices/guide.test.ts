@@ -338,3 +338,15 @@ test("a reviewed condition holds until the settings of the table change", () => 
 		expect(price.rule).toBeUndefined();
 	}
 });
+
+test("a rate for one length does not hold for others", () => {
+	const settings = { duration: { affects, default: "5" }, resolution };
+	const total = (conditions: JsonObject) => {
+		const result_rates = { video: { unit_price: 0.1, conditions } };
+		const rows = [row("per_second", 0.1, { duration: "5", resolution: "720p" }, { result_rates })];
+		const price = read(rows, settings, only("duration", "resolution"));
+		return [5, 8].map((duration) => price.total({ duration }));
+	};
+	expect(total({ resolution: "720p" })).toEqual([0.5, 0.8]);
+	expect(total({ duration: "5" })).toEqual([0.5, undefined]);
+});

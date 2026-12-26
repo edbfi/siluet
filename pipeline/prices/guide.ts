@@ -188,7 +188,10 @@ function readRows(
 	const priced = Object.entries(guide.settings).flatMap(([name, { affects }]) =>
 		Array.isArray(affects) && affects.includes("pricing") ? [name] : [],
 	);
-	const names = new Set([...priced, ...rows.flatMap(({ settings }) => Object.keys(settings))]);
+	// A rate can hold only for certain settings. Those always choose the row.
+	const conditions = new Set(rows.flatMap(({ quote }) => conditionsOf(quote)));
+	const stated = rows.flatMap(({ settings }) => Object.keys(settings));
+	const names = new Set([...priced, ...stated, ...conditions]);
 	// Every quote has to state some value, also for a setting that the provider says costs nothing.
 	for (const name of names) {
 		const affects = guide.settings[name]?.affects;
@@ -201,6 +204,7 @@ function readRows(
 	if (charge === "per_image") names.delete("n");
 	if (paysForImages) names.delete("input_image_count");
 	for (const name of names) if (/^input_\w+_duration_seconds$/.test(name)) names.delete(name);
+	for (const name of conditions) names.add(name);
 
 	for (const kind of kinds) {
 		const name = `has_${kind}_input`;
@@ -405,6 +409,11 @@ function readRow({ settings, freeImages }: Guide, row: Row) {
 	const isRight = unit > 0 && Math.abs(sum - number(quote.estimated_price)) < 2e-6;
 	return isWhole && isRight ? { unit, image } : undefined;
 }
+
+const conditionsOf = (quote: JsonObject) =>
+	Object.values(asObject(quote.result_rates)).flatMap((rate) =>
+		Object.keys(asObject(asObject(rate).conditions)),
+	);
 
 /** Some results may have a rate of their own, and a request cannot tell which it will return. */
 function hasOneResultRate({ settings: own, quote }: Row, settings: Guide["settings"]) {
