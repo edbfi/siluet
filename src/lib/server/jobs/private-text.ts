@@ -41,9 +41,12 @@ function textsIn(value: Json): string[] {
 	return Object.values(value).flatMap(textsIn);
 }
 
+/** Lower-case words with one space between them. */
 const plain = (text: string) =>
 	text
 		.toLowerCase()
+		// Chinese and Japanese have no spaces between words, so each character counts as one.
+		.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, " $& ")
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim();
 /** This many characters in a row are a quote and not a coincidence. */
@@ -52,8 +55,9 @@ const quoteLength = 20;
 /** Whether some of a private text is in `text`, in whatever case or punctuation. */
 function quotes(text: string, secret: string) {
 	const [reply, original] = [plain(text), plain(secret)];
-	if (original.length <= quoteLength)
-		return original.length > 3 && ` ${reply} `.includes(` ${original} `);
+	// Only symbols, such as emoji.
+	if (!original) return secret.trim() !== "" && text.includes(secret.trim());
+	if (original.length <= quoteLength) return ` ${reply} `.includes(` ${original} `);
 	for (let at = 0; at + quoteLength <= reply.length; at++)
 		if (original.includes(reply.slice(at, at + quoteLength))) return true;
 	return false;

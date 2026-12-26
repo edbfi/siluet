@@ -21,6 +21,16 @@ describe("text from a provider", () => {
 	])("is dropped when it still quotes some of the request: %s", (text) => {
 		expect(read(text)).toBeNull();
 	});
+	test.each([
+		["fox", "Not allowed: FOX.", null],
+		["fox", "Foxes are fine", "Foxes are fine"],
+		["猫", "提示词包含猫，不允许", null],
+		["🦊", "Not allowed: 🦊🦊", null],
+		["fox 🦊", "Not allowed: fox", null],
+		[" ", "Not allowed.", "Not allowed."],
+	])("a short prompt %j in %j gives %j", (prompt, text, expected) => {
+		expect(withoutRequest(text, { prompt })).toBe(expected);
+	});
 	test("may name a safe option, and never the key", () => {
 		const text = "The style watercolour is not available for key abc-123.";
 		expect(read(text, { safe: ["watercolour"], key: "abc-123" })).toBe(
