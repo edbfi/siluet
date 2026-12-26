@@ -282,7 +282,7 @@ export class Workspace {
 		if (!last) return;
 		return {
 			count: failed.length,
-			isUnknown: failed.some((send) => send.isUnknown),
+			unknown: failed.filter((send) => send.isUnknown).length,
 			message: last.message ?? "",
 			retry: () => {
 				for (const { request } of failed) {

@@ -14,10 +14,18 @@ const failed = $derived(composer.failedSends);
 const missing = $derived(composer.missingFiles);
 const outcome = $derived.by(() => {
 	if (!failed) return "";
-	const { count, isUnknown } = failed;
-	if (isUnknown)
-		return `Nobody knows yet whether ${count === 1 ? "this" : `all ${count} sends`} arrived.`;
-	return count === 1 ? "Not sent." : `${count} sends did not go through.`;
+	const { count, unknown } = failed;
+	const refused = count - unknown;
+	return [
+		refused &&
+			(count === 1
+				? "Not sent."
+				: `${refused} ${refused === 1 ? "send" : "sends"} did not go through.`),
+		unknown &&
+			`Nobody knows yet whether ${count === 1 ? "this" : `${unknown} ${unknown === 1 ? "send" : "sends"}`} arrived.`,
+	]
+		.filter(Boolean)
+		.join(" ");
 });
 
 const sendShape = css.raw({

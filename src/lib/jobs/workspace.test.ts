@@ -82,7 +82,7 @@ test("a refused send stays until it is repeated with its own ID or dismissed", a
 	await flush();
 	expect(workspace.failedSends("image")).toMatchObject({
 		count: 2,
-		isUnknown: false,
+		unknown: 0,
 		message: "No key.",
 	});
 	expect(workspace.failedSends("video")).toBeUndefined();
@@ -93,13 +93,22 @@ test("a refused send stays until it is repeated with its own ID or dismissed", a
 	expect(workspace.failedSends("image")).toBeUndefined();
 });
 
+test("counts the sends that may have arrived apart from the refused ones", async () => {
+	const { workspace } = setUp([() => refused("No key."), ...Array(20).fill(lost)]);
+	workspace.send("image", press("a"), builtAt);
+	await flush();
+	workspace.send("image", press("b"), builtAt);
+	await flush();
+	expect(workspace.failedSends("image")).toMatchObject({ count: 2, unknown: 1 });
+});
+
 test("a studio that stays away ends in a failed send, not in silence", async () => {
 	const { workspace, sent } = setUp(Array(20).fill(lost));
 	workspace.send("image", press("a"), builtAt);
 	await flush();
 	expect(new Set(sent.map(({ sendId }) => sendId))).toEqual(new Set(["a"]));
 	expect(workspace.failedSends("image")).toMatchObject({
-		isUnknown: true,
+		unknown: 1,
 		message: expect.stringContaining("never sends a job twice"),
 	});
 	workspace.failedSends("image")?.dismiss();
