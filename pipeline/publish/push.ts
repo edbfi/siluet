@@ -6,7 +6,9 @@
  * The job that runs this can write to the repository. It takes the folder from a job that read
  * provider pages, so it treats every file in it as hostile.
  */
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	type CatalogIndex,
 	type Evidence,
@@ -24,18 +26,29 @@ type Options = {
 	providers: Provider[];
 	/** The commit that the build compared its result with. Empty for a first build. */
 	base: string;
+	/** The copy that comes with Siluet. A provider that is not published yet is compared with it. */
+	bundled?: string;
 	to?: string;
 	token?: string;
 };
 
-export async function publish({ folder, providers, base, to = remote, token }: Options) {
+const bundledCopy = fileURLToPath(new URL("../../catalog", import.meta.url));
+
+export async function publish({
+	folder,
+	providers,
+	base,
+	bundled = bundledCopy,
+	to = remote,
+	token,
+}: Options) {
 	const { files, models, builtAt } = await receive(folder, providers);
 	const { git, folder: work } = await openGit();
 	try {
 		const last = await readBranch(git, to);
 		if ((last?.commit ?? "") !== base) return "overtaken";
 		if (last && !hasChanged(last.files, files)) return "unchanged";
-		if (last) requireMost(last.files, models, providers);
+		await requireMost(last?.files, bundled, models, providers);
 
 		const entries: string[] = [];
 		for (const [path, content] of files) {
@@ -78,11 +91,16 @@ export async function publish({ folder, providers, base, to = remote, token }: O
 }
 
 /** Stops a build that lost most of a provider, whatever the build says about it. */
-function requireMost(last: Files, models: ModelSpec[], providers: Provider[]) {
+async function requireMost(
+	last: Files | undefined,
+	bundled: string,
+	models: ModelSpec[],
+	providers: Provider[],
+) {
 	const now = new Set(models.map(modelKey));
 	for (const { provider } of providers) {
-		const content = last.get(`${provider}/models.json`);
-		if (!content) continue;
+		const path = `${provider}/models.json`;
+		const content = last?.get(path) ?? (await readFile(join(bundled, path)));
 		const before = (parseJson(content) as ProviderCatalog).models;
 		const lost = before.filter((model) => !now.has(modelKey(model))).length;
 		if (lost > before.length / 2)

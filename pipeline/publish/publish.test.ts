@@ -30,6 +30,7 @@ beforeEach(async () => {
 	to = join(root, "remote.git");
 	({ git, folder: work } = await openGit());
 	await git(["init", "--quiet", "--bare", to]);
+	await writeFiles(join(root, "bundled"), sampleCatalog([], day1));
 });
 afterEach(async () => {
 	await rm(root, { recursive: true });
@@ -56,7 +57,8 @@ async function build(name: string, models: ModelSpec[], date: string) {
 	await writeCatalog(folder, [built(models, date)], date);
 	return folder;
 }
-const push = (folder: string, base = "") => publish({ folder, providers, base, to });
+const push = (folder: string, base = "") =>
+	publish({ folder, providers, base, bundled: join(root, "bundled"), to });
 const log = async () =>
 	String(await git(["--git-dir", to, "log", "--format=%an: %s", "catalog"]))
 		.trim()
@@ -182,6 +184,15 @@ test("refuses a catalog in which a provider lost more than half of its models", 
 	expect(push(await build("few", few, day2), base)).rejects.toThrow("lose 3 of its 4 models");
 	expect((await readBranch(git, to))?.commit).toBe(base ?? "");
 	expect(await push(await build("half", models.slice(0, 2), day2), base)).toBe("published");
+});
+
+test("compares a first catalog with the bundled copy", async () => {
+	const models = ["a", "b", "c", "d"].map((id) => sampleModel(id));
+	await writeFiles(join(root, "bundled"), sampleCatalog(models, day1));
+	const few = await build("few", models.slice(0, 1), day2);
+	expect(push(few)).rejects.toThrow("lose 3 of its 4 models");
+	expect(await readBranch(git, to)).toBeUndefined();
+	expect(await push(await build("all", models, day2))).toBe("published");
 });
 
 test("a push that fails for another reason is an error", async () => {
