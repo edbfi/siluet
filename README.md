@@ -52,7 +52,7 @@ Finished images and videos are in its `gallery` folder, under names with the dat
 
 To back up:
 
-1. Wait until no job is **Uploading**, **Waiting to send** or **Sending**, or cancel it. A restored studio may send such a job again, even if it was sent and charged since.
+1. Let jobs that are not sent yet finish, or cancel them. They are **Uploading**, **Waiting to send**, **Sending** or **Paused**. From a restored backup such a job can be sent again, even if it was sent and charged since.
 2. Stop Siluet with Ctrl+C.
 3. Copy the whole directory.
 
