@@ -116,6 +116,8 @@ test("finds media fields and their kind from the name, the format and the descri
 		media("sources", { type: "array", items: text("Each is an image URL or a code.") }),
 	).toEqual(["image"]);
 	expect(media("audio_setting", text("Optional setting."))).toBe("text");
+	const mode = text("What to do. `edit` needs a video URL.");
+	expect(media("video_mode", { ...mode, "x-suggestions": ["edit", "extend"] })).toBe("text");
 	expect(media("reference_link_urls", { type: "array", items: uri })).toBe("list");
 	expect(media("prompt", text("Refer to image URLs by number."))).toBe("text");
 

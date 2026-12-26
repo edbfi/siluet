@@ -31,6 +31,8 @@ const otherAddress = /\b(?:documents?|pdfs?|web ?pages?|websites?)\b/i;
  * `names` holds the field's own name, then the names of the lists and groups around it.
  */
 export function mediaField(names: string[], schema: JsonSchema, description?: string) {
+	// A field that offers values is a choice, such as a mode, whatever its text mentions.
+	if (schema["x-suggestions"]) return;
 	const [name = "", ...around] = names;
 	const words = wordsOf(name);
 	const about = firstSentence(description);
