@@ -338,6 +338,7 @@ export class Workspace {
 
 	/** Nothing is returned when the outcome is unknown. */
 	async #post(request: SendRequest) {
+		const before = this.uploads;
 		try {
 			const response = await this.#use.fetch("/send", {
 				method: "POST",
@@ -347,7 +348,8 @@ export class Workspace {
 			if (response.status >= 500) return;
 			if (!response.ok) return await readRefusal(response);
 			const { jobs, awaited = [] }: SendReply = await response.json();
-			for (const id of awaited) this.#uploadAgain(id);
+			// An upload that has changed since then may have arrived after the studio wrote this.
+			for (const id of awaited) if (this.uploads[id] === before[id]) this.#uploadAgain(id);
 			return jobs.length ? "accepted" : undefined;
 		} catch {
 			return;
