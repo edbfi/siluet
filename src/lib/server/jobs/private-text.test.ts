@@ -33,7 +33,7 @@ describe("text from a provider", () => {
 	])("a short prompt %j in %j gives %j", (prompt, text, expected) => {
 		expect(withoutRequest(text, { prompt })).toBe(expected);
 	});
-	test("is dropped for a single telling word when nothing may be kept", () => {
+	test("is dropped for a name or any two words in a row when nothing may be kept", () => {
 		const prompt = "A photo of Siobhan in the garden";
 		const text = "Sensitive word: Siobhan.";
 		expect(withoutRequest(text, { prompt })).toBe(text);
@@ -41,6 +41,9 @@ describe("text from a provider", () => {
 		for (const [words, reply] of [
 			["Portrait of Ana in a garden", "Blocked name: Ana."],
 			["Portrait of Will May in a garden", "Blocked name: Will May."],
+			["Portrait of May He in a\ngarden", "Blocked name: May He."],
+			["Portrait of An Do in a garden", "Blocked name: An Do."],
+			["Portrait of Max in a garden", "Blocked name: Max."],
 			["Rooms with PostImpressionistPrismaticPanels", "Not allowed: PostImpr…"],
 			["公园里的王芳在画画", "敏感词：王芳"],
 		])

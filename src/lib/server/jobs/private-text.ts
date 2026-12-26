@@ -58,16 +58,19 @@ const plain = (text: string) =>
 const weight = (word: string) =>
 	/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(word) ? 2 : word.length;
 
-/** Words that everyone uses, providers included, so on their own they repeat nothing. */
+/**
+ * Words that everyone uses, providers included, so on their own they repeat nothing. Those that are
+ * also names, such as "will", "may" and "max", are not among them.
+ */
 const ordinary = new Set(
 	`a about above after again all also an and any are as at be been before below between both but by can
 	cannot could did do does each either else for from get had has have he her here him his how if in into
-	is it its just least less like may me more most must my no not now of off on one only or other our out
+	is it its just least less like me more most must my no not now of off on one only or other our out
 	over own per same she should so some such than that the their them then there these they this those to
-	too two under until up us use used very via was we were what when where which while who why will with
+	too two under until up us use used very via was we were what when where which while who why with
 	within without would yes yet you your account api aspect audio bad blocked change check code contain
 	contains content credits description detected different duration error failed file files format found
-	generate generated generation http id image images input invalid key length limit max maximum message
+	generate generated generation http id image images input invalid key length limit maximum message
 	min minimum model models name names new number output photo picture please policy prompt provide
 	provided quality ratio reference request resolution result safety second seconds sensitive set setting
 	size style support supported system task text time timeout type unsupported upload url user valid value
@@ -98,8 +101,9 @@ function sharesText(reply: string, original: string) {
 }
 
 /**
- * Whether some of a private text is in `text`, in whatever case or punctuation. A `strict` check also
- * finds a single word that says something, such as a name, and one that was cut off.
+ * Whether some of a private text is in `text`, in whatever case or punctuation. A `strict` check
+ * rather finds too much: any two words in a row, a single word that says something, such as a name,
+ * and one that was cut off.
  */
 function quotes(text: string, secret: string, strict: boolean) {
 	const [reply, original] = [` ${plain(text)} `, plain(secret)];
@@ -107,10 +111,8 @@ function quotes(text: string, secret: string, strict: boolean) {
 	if (!original) return secret.trim() !== "" && text.includes(secret.trim());
 	const words = original.split(" ");
 	// Even ordinary words can make a name together.
-	const parts = [original, ...phrases(words, 6).map((phrase) => phrase.join(" "))];
+	const parts = [original, ...phrases(words, strict ? 1 : 6).map((phrase) => phrase.join(" "))];
 	if (strict) {
-		const short = phrases(words, 4).filter((phrase) => phrase.some(isTelling));
-		parts.push(...short.map((phrase) => phrase.join(" ")));
 		// Single characters are too common to say something without their neighbors.
 		parts.push(...words.filter((word) => word.length > 1 && isTelling(word)));
 		const cut = [...text.toLowerCase().matchAll(/([\p{L}\p{N}]{3,})(?:…|\.{3})/gu)];
