@@ -54,50 +54,67 @@ const plain = (text: string) =>
 		.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, " $& ")
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim();
-/** A phrase of two words or more, with this many letters, is a quote and not a coincidence. */
-const phraseLength = 6;
 /** One Chinese or Japanese character says as much as a few letters. */
 const weight = (word: string) =>
 	/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(word) ? 2 : word.length;
 
-/** The shortest telling phrase that starts at each word. */
-function phrases(words: string[]) {
+/** Words that everyone uses, providers included, so on their own they repeat nothing. */
+const ordinary = new Set(
+	`a about above after again all also an and any are as at be been before below between both but by can
+	cannot could did do does each either else for from get had has have he her here him his how if in into
+	is it its just least less like may me more most must my no not now of off on one only or other our out
+	over own per same she should so some such than that the their them then there these they this those to
+	too two under until up us use used very via was we were what when where which while who why will with
+	within without would yes yet you your account api aspect audio bad blocked change check code contain
+	contains content credits description detected different duration error failed file files format found
+	generate generated generation http id image images input invalid key length limit max maximum message
+	min minimum model models name names new number output photo picture please policy prompt provide
+	provided quality ratio reference request resolution result safety second seconds sensitive set setting
+	size style support supported system task text time timeout type unsupported upload url user valid value
+	video videos violation word words wrong`.split(/\s+/),
+);
+const isTelling = (word: string) =>
+	weight(word) >= 2 && !ordinary.has(word) && !/^\d{1,3}$/.test(word);
+
+/** The shortest phrase of two words or more that starts at each word and has this many letters. */
+function phrases(words: string[], letters: number) {
 	return words.flatMap((_, start) => {
-		let letters = 0;
+		let count = 0;
 		for (let end = start; end < words.length; end++) {
-			letters += weight(words[end] ?? "");
-			if (end > start && letters >= phraseLength) return words.slice(start, end + 1).join(" ");
+			count += weight(words[end] ?? "");
+			if (end === start || count < letters) continue;
+			const phrase = words.slice(start, end + 1);
+			return phrase.some(isTelling) ? phrase.join(" ") : [];
 		}
 		return [];
 	});
 }
 
-/** Words that providers use themselves, so one of them alone repeats nothing. */
-const ordinary = new Set(
-	`about above after again also been before below between both cannot could does each either else from
-	have here into just least less like more most must only other over same should some such than that
-	their them then there these they this those under until very were what when where which while will
-	with within without would your account aspect audio change check contain contains content credits
-	description detected different duration error failed file files format found generate generated
-	generation input image images invalid length limit maximum message minimum model models number
-	output photo picture please policy prompt provide provided quality ratio reference request
-	resolution result safety second seconds setting size style support supported system task text
-	time timeout type unsupported upload user valid value video videos violation words wrong`.split(
-		/\s+/,
-	),
-);
+/** This many characters in a row are a quote, also when they begin or end inside a word. */
+const quoteLength = 12;
+function sharesText(reply: string, original: string) {
+	for (let at = 0; at + quoteLength <= reply.length; at++)
+		if (original.includes(reply.slice(at, at + quoteLength))) return true;
+	return false;
+}
 
 /**
  * Whether some of a private text is in `text`, in whatever case or punctuation. A `strict` check also
- * finds a single telling word, such as a name.
+ * finds a single word that says something, such as a name, and one that was cut off.
  */
 function quotes(text: string, secret: string, strict: boolean) {
 	const [reply, original] = [` ${plain(text)} `, plain(secret)];
 	// Only symbols, such as emoji.
 	if (!original) return secret.trim() !== "" && text.includes(secret.trim());
 	const words = original.split(" ");
-	const telling = strict ? words.filter((word) => word.length >= 4 && !ordinary.has(word)) : [];
-	return [original, ...phrases(words), ...telling].some((part) => reply.includes(` ${part} `));
+	const parts = [original, ...phrases(words, strict ? 4 : 6)];
+	if (strict) {
+		// Single characters are too common to say something without their neighbors.
+		parts.push(...words.filter((word) => word.length > 1 && isTelling(word)));
+		const cut = [...text.toLowerCase().matchAll(/([\p{L}\p{N}]{3,})(?:…|\.{3})/gu)];
+		if (cut.some(([, start = ""]) => words.some((word) => word.startsWith(start)))) return true;
+	}
+	return parts.some((part) => reply.includes(` ${part} `)) || sharesText(reply.trim(), original);
 }
 
 /**

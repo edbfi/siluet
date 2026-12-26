@@ -19,6 +19,7 @@ describe("text from a provider", () => {
 		"Your prompt 'boat in the northern fo…' is not allowed",
 		"Unknown style: Watercolour!",
 		"Not allowed: small boat",
+		"Not allowed: orthern fog at daw",
 	])("is dropped when it still quotes some of the request: %s", (text) => {
 		expect(read(text)).toBeNull();
 	});
@@ -37,6 +38,12 @@ describe("text from a provider", () => {
 		const text = "Sensitive word: Siobhan.";
 		expect(withoutRequest(text, { prompt })).toBe(text);
 		expect(withoutRequest(text, { prompt }, { strict: true })).toBeNull();
+		for (const [words, reply] of [
+			["Portrait of Ana in a garden", "Blocked name: Ana."],
+			["Rooms with PostImpressionistPrismaticPanels", "Not allowed: PostImpr…"],
+			["公园里的王芳在画画", "敏感词：王芳"],
+		])
+			expect(withoutRequest(reply ?? "", { prompt: words ?? "" }, { strict: true })).toBeNull();
 		const general = "The photo violates the content policy.";
 		expect(withoutRequest(general, { prompt }, { strict: true })).toBe(general);
 	});
