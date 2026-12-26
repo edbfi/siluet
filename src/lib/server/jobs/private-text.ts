@@ -83,8 +83,7 @@ function phrases(words: string[], letters: number) {
 		for (let end = start; end < words.length; end++) {
 			count += weight(words[end] ?? "");
 			if (end === start || count < letters) continue;
-			const phrase = words.slice(start, end + 1);
-			return phrase.some(isTelling) ? phrase.join(" ") : [];
+			return [words.slice(start, end + 1)];
 		}
 		return [];
 	});
@@ -107,8 +106,11 @@ function quotes(text: string, secret: string, strict: boolean) {
 	// Only symbols, such as emoji.
 	if (!original) return secret.trim() !== "" && text.includes(secret.trim());
 	const words = original.split(" ");
-	const parts = [original, ...phrases(words, strict ? 4 : 6)];
+	// Even ordinary words can make a name together.
+	const parts = [original, ...phrases(words, 6).map((phrase) => phrase.join(" "))];
 	if (strict) {
+		const short = phrases(words, 4).filter((phrase) => phrase.some(isTelling));
+		parts.push(...short.map((phrase) => phrase.join(" ")));
 		// Single characters are too common to say something without their neighbors.
 		parts.push(...words.filter((word) => word.length > 1 && isTelling(word)));
 		const cut = [...text.toLowerCase().matchAll(/([\p{L}\p{N}]{3,})(?:…|\.{3})/gu)];

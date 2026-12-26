@@ -40,6 +40,7 @@ describe("text from a provider", () => {
 		expect(withoutRequest(text, { prompt }, { strict: true })).toBeNull();
 		for (const [words, reply] of [
 			["Portrait of Ana in a garden", "Blocked name: Ana."],
+			["Portrait of Will May in a garden", "Blocked name: Will May."],
 			["Rooms with PostImpressionistPrismaticPanels", "Not allowed: PostImpr…"],
 			["公园里的王芳在画画", "敏感词：王芳"],
 		])
