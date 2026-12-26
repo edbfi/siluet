@@ -13,7 +13,7 @@ import { drivers } from "../src/lib/providers";
 import { check } from "./check";
 import { compare } from "./compare";
 import { politeGet } from "./get";
-import { read } from "./read";
+import { type Draft, read } from "./read";
 import type { Corrections, Get, Source, SourceFile } from "./source";
 import { type Built, readPrevious, writeCatalog } from "./write";
 
@@ -46,7 +46,19 @@ export async function buildProvider(
 	const previous = await readPrevious(previousFolder, source.provider);
 	const reading = await read(source, corrections, get, readAt);
 	const checked = check(reading, corrections);
-	const { models, changes, notes } = compare(previous.models, checked, reading);
+	// Several pages can describe one model. Without all of them, its last version is better.
+	const partial = new Set(
+		previous.evidence.flatMap(({ model, url }) =>
+			reading.unread.includes(url) ? [modelKey(model)] : [],
+		),
+	);
+	const isPartial = ({ key }: Draft) => partial.has(modelKey(key));
+	const sorted = {
+		passed: checked.passed.filter((draft) => !isPartial(draft)),
+		failed: [...checked.failed, ...checked.passed.filter(isPartial)],
+		excluded: checked.excluded,
+	};
+	const { models, changes, notes } = compare(previous.models, sorted, reading);
 	const kept = new Set(changes.kept.map(modelKey));
 	const evidence: Evidence[] = [
 		...previous.evidence.filter(({ model }) => kept.has(modelKey(model))),

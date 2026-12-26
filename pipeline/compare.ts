@@ -19,7 +19,7 @@ export type Changes = {
 export function compare(
 	previous: ModelSpec[],
 	{ passed, failed, excluded }: Record<"passed" | "failed" | "excluded", Draft[]>,
-	{ listings, complete }: Pick<Reading, "listings" | "complete">,
+	{ listings, unread }: Pick<Reading, "listings" | "unread">,
 ) {
 	const notes: Note[] = [];
 	const changes: Changes = { added: [], changed: [], withdrawn: [], kept: [] };
@@ -27,10 +27,20 @@ export function compare(
 	const broken = new Set(failed.map(({ key }) => modelKey(key)));
 	const unwanted = new Set(excluded.map(({ key }) => modelKey(key)));
 	const models: ModelSpec[] = [];
+	const complete = !unread.length;
 	for (const { key, spec: read, isPriceUnread } of passed) {
 		if (!read) continue;
 		const last = before.get(modelKey(key));
-		const spec = isPriceUnread && last?.price ? withLastPrice(read, last) : read;
+		const lostPrice = read.price ? undefined : last?.price;
+		// A price that could not be read was reported where that happened.
+		if (lostPrice && !isPriceUnread)
+			notes.push({
+				about: "price",
+				subject: `${key.operation} ${key.id}`,
+				text: `Its price disappeared, so the one of ${lostPrice.readAt.slice(0, 10)} stays.`,
+				urgent: true,
+			});
+		const spec = (lostPrice || isPriceUnread) && last?.price ? withLastPrice(read, last) : read;
 		before.delete(modelKey(key));
 		if (last && lostMostOptions(last, spec)) {
 			notes.push({

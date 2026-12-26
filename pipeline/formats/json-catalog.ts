@@ -89,7 +89,7 @@ export async function readJsonCatalog(
 			subject: source.url,
 			text: `Left out these categories: ${[...leftOut].sort().join(", ")}.`,
 		});
-	return { drafts, notes, listings: [new Set(listed.keys())], complete: true };
+	return { drafts, notes, listings: [new Set(listed.keys())], unread: [] };
 }
 
 async function readRows(url: string, get: Get): Promise<JsonObject[]> {

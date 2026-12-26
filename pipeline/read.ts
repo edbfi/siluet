@@ -17,8 +17,8 @@ export type Reading = {
 	notes: Note[];
 	/** Model IDs in each place where the provider lists them, such as a model list and its pages. */
 	listings: Set<string>[];
-	/** False when a page could not be understood, so a missing model proves nothing. */
-	complete: boolean;
+	/** Addresses of pages that could not be read. After one of them, a missing model proves nothing. */
+	unread: string[];
 };
 
 export function read(

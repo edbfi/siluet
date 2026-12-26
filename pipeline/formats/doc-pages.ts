@@ -26,7 +26,7 @@ export async function readDocPages(
 	const outputs = await readModelList(source, get);
 
 	const documented = new Set<string>();
-	let complete = true;
+	const unread: string[] = [];
 	const found = new Map<string, Draft>();
 	const free = new Set<string>();
 	const addresses = links(await get(source.index))
@@ -36,13 +36,12 @@ export async function readDocPages(
 	for (const url of new Set(addresses)) {
 		const note: AddNote = (about, subject, text, urgent) =>
 			notes.push({ about, subject, text, ...(urgent && { urgent }) });
-		const html = await get(url);
 		let page: Page | undefined;
 		try {
-			page = readPage(url, html);
+			page = readPage(url, await get(url));
 		} catch (error) {
 			note("page", url, (error as Error).message, true);
-			complete = false;
+			unread.push(url);
 		}
 		if (!page) continue;
 		if (page.unreadExamples)
@@ -91,7 +90,7 @@ export async function readDocPages(
 		drafts: [...found.values()],
 		notes,
 		listings: [new Set(outputs.keys()), documented],
-		complete,
+		unread,
 	};
 }
 

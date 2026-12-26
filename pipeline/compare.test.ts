@@ -18,7 +18,7 @@ const none = { passed: [], failed: [], excluded: [] };
 
 test("marks a model that one of two listings still has", () => {
 	const listings = [new Set(["a"]), new Set<string>()];
-	const { models, changes } = compare([spec("a"), spec("b")], none, { listings, complete: true });
+	const { models, changes } = compare([spec("a"), spec("b")], none, { listings, unread: [] });
 	expect(models).toEqual([{ ...spec("a"), possiblyWithdrawn: true }]);
 	expect(changes.withdrawn.map(({ id }) => id)).toEqual(["b"]);
 });
@@ -30,14 +30,17 @@ test("withdraws an operation that its page dropped, and a model that was exclude
 	const { models, changes } = compare(
 		[spec("a"), spec("b")],
 		{ ...none, excluded },
-		{ listings, complete: true },
+		{ listings, unread: [] },
 	);
 	expect(models).toEqual([]);
 	expect(changes.withdrawn.map(({ id }) => id)).toEqual(["a", "b"]);
 });
 
 test("draws no conclusion from a build that missed a page", () => {
-	const { models, changes } = compare([spec("a")], none, { listings: [], complete: false });
+	const { models, changes } = compare([spec("a")], none, {
+		listings: [],
+		unread: ["https://example.com/a"],
+	});
 	expect(models).toEqual([spec("a")]);
 	expect(changes.withdrawn).toEqual([]);
 });
@@ -56,7 +59,7 @@ test("keeps the last price and its date while the price cannot be read", () => {
 		const read = { ...spec("a"), input, price: price(2, "2030-01-02") };
 		const key = { provider, operation, id };
 		const passed = [{ key, spec: read, evidence: [], isPriceUnread: true as const }];
-		return compare([last], { ...none, passed }, { listings: [new Set(["a"])], complete: true });
+		return compare([last], { ...none, passed }, { listings: [new Set(["a"])], unread: [] });
 	};
 	const same = next(last.input);
 	expect(same.models[0]?.price).toEqual(last.price);
@@ -66,6 +69,26 @@ test("keeps the last price and its date while the price cannot be read", () => {
 	const wider = next({ type: "object", properties: { hd: { type: "boolean" } } });
 	const { rule: _, ...rates } = last.price;
 	expect(wider.models[0]?.price).toEqual(rates);
+});
+
+test("keeps a price that the provider stops publishing, and says so", () => {
+	const rule = { kind: "number", value: 1 } as const;
+	const price = { currency: "USD", basis: "list", text: "$1", readAt: "2030-01-01", rule } as const;
+	const { provider, operation, id } = spec("a");
+	const passed = [{ key: { provider, operation, id }, spec: spec("a"), evidence: [] }];
+	const rest = { listings: [new Set(["a"])], unread: [] };
+	const { models, notes } = compare([{ ...spec("a"), price }], { ...none, passed }, rest);
+	expect(models[0]?.price).toEqual(price);
+	expect(notes).toEqual([
+		{
+			about: "price",
+			subject: "generate a",
+			text: "Its price disappeared, so the one of 2030-01-01 stays.",
+			urgent: true,
+		},
+	]);
+	// A model that never had one is no news.
+	expect(compare([spec("a")], { ...none, passed }, rest).notes).toEqual([]);
 });
 
 test("names a change to what a list holds", () => {
@@ -82,7 +105,7 @@ test("names a change to what a list holds", () => {
 	const { changes } = compare(
 		[holding()],
 		{ ...none, passed },
-		{ listings: [new Set(["a"])], complete: true },
+		{ listings: [new Set(["a"])], unread: [] },
 	);
 	expect(changes.changed.map(({ what }) => what)).toEqual([["Changed image_urls"]]);
 });

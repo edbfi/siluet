@@ -74,14 +74,18 @@ function page({ route, fields, examples = [], text = "" }: PageData) {
 		</div><div class="docs-field-body">In the reply</div></div></article></html>`;
 }
 
-async function read(pages: string[], corrections: Corrections = {}, listed = ["demo-1", "demo-2"]) {
+async function read(
+	pages: (string | undefined)[],
+	corrections: Corrections = {},
+	listed = ["demo-1", "demo-2"],
+) {
 	const files: Record<string, string> = {
 		[source.index]: pages.map((_, at) => `- [Page](${docs}/reference/p${at}.md)`).join("\n"),
 		[source.models.url]:
 			`## Image models (2)\n\n| ID |\n| --- |\n${listed.map((id) => `| \`${id}\` |`).join("\n")}\n
 ## Video models (1)\n\n| ID |\n| --- |\n| \`clip-1\` |\n`,
 	};
-	for (const [at, html] of pages.entries()) files[`${docs}/reference/p${at}`] = html;
+	for (const [at, html] of pages.entries()) if (html) files[`${docs}/reference/p${at}`] = html;
 	const get = async (url: string) => files[url] ?? Promise.reject(new Error("not found"));
 	const reading = await readDocPages(source, corrections, get, "2030-01-01T00:00:00Z");
 	const spec = (operation: string, id: string) =>
@@ -296,7 +300,7 @@ test("applies corrections and reports what only one listing has", async () => {
 		model("<code>demo-1</code> or <code>demo-9</code>"),
 		{ name: "seed", type: "integer" },
 	];
-	const { spec, notes, listings, complete } = await read(
+	const { spec, notes, listings, unread } = await read(
 		[
 			page({ route: "/v1/studio/imagine", fields: imagine }),
 			page({
@@ -322,7 +326,7 @@ test("applies corrections and reports what only one listing has", async () => {
 		["demo-1", "demo-2", "clip-1"],
 		["demo-1", "demo-9"],
 	]);
-	expect(complete).toBe(true);
+	expect(unread).toEqual([]);
 });
 
 test("an operation is free only while its page says so", async () => {
@@ -346,14 +350,15 @@ test("an operation is free only while its page says so", async () => {
 	});
 });
 
-test("keeps going past a page with another layout", async () => {
+test("keeps going past a page with another layout, and one that does not answer", async () => {
 	const broken =
 		'<script type="application/json" id="docs-playground-data">{"api":"POST /x"}</script>';
 	const good = page({ route: "/v1/images", fields: [model("<code>demo-1</code>")] });
-	const { drafts, notes, complete } = await read([broken, good]);
+	const { drafts, notes, unread } = await read([broken, undefined, good]);
 	expect(drafts).toHaveLength(1);
-	expect(complete).toBe(false);
-	expect(notes.filter(({ about }) => about === "page")).toHaveLength(1);
+	expect(unread).toEqual([`${docs}/reference/p0`, `${docs}/reference/p1`]);
+	const reported = notes.filter(({ about, urgent }) => about === "page" && urgent);
+	expect(reported.map(({ subject }) => subject)).toEqual(unread);
 });
 
 test("accepts only plain actions in a route", () => {
