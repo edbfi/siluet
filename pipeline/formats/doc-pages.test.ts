@@ -175,6 +175,14 @@ test("gives each model of a page its own choices", async () => {
 	expect(choices("demo-2")).toEqual([["2K", "4K"], "4K", ["png", "gif"]]);
 });
 
+test("does not offer what comes with a fixed value as another choice", async () => {
+	const html = "Fixed to <code>720p</code> (<code>24 fps</code>, <code>mp4</code>).";
+	const fields = [model("<code>demo-1</code>"), { name: "resolution", html }];
+	const { spec } = await read([page({ route: "/v1/images", fields })]);
+	const { resolution } = spec("image.generate", "demo-1")?.input.properties ?? {};
+	expect(resolution?.["x-suggestions"]).toEqual(["720p"]);
+});
+
 test("describes list entries from prose without requiring anything", async () => {
 	const { spec } = await read([
 		page({

@@ -148,11 +148,12 @@ function findValues(text: string): string[] {
 const onlyValue =
 	/(?:fixed(?: at| to| as)?|only|must be|always(?: uses?)?|supports?|supported(?: values?)?:?|set|use) `([^`]+)`/i;
 
-/** Drops notes about defaults and exceptions, and turns "(or `b`)" into one more value. */
+/** Drops notes about defaults, exceptions and a fixed value, and turns "(or `b`)" into one more value. */
 function withoutAsides(sentence: string) {
 	return sentence
 		.replace(/ \(or ((?:`[^`]+`[, ]*)+)\)/g, ", $1")
 		.replace(/ \(default[^)]*\)/g, "")
+		.replace(/(\bfixed (?:at|to|as) `[^`]+`) \([^)]*\)/gi, "$1")
 		.replace(/\([^)]*\)/g, (aside) => (refusal.test(aside) || alias.test(aside) ? "" : aside))
 		.replace(new RegExp(`between ${code} and ${code}`, "g"), "")
 		.trim();
