@@ -76,12 +76,22 @@ function readPageData(html: string, name: string) {
 	throw new Error("The page's price table is cut off.");
 }
 
-/** Everything a quote may state. Any other field could change the price. */
-const known = [
-	...["model", "model_name", "charge_type", "unit_price", "estimated_price", "display_price"],
-	...["estimated_price_type", "price_basis", "unit", "max_results", "result_rates"],
-	...["input_image_unit_price", "free_input_image_count", "input_unit_price"],
-];
+/** Everything a quote may state besides `result_rates`. Anything else could change the price. */
+const known: Record<string, "string" | "number"> = {
+	model: "string",
+	model_name: "string",
+	charge_type: "string",
+	display_price: "string",
+	estimated_price_type: "string",
+	price_basis: "string",
+	unit: "string",
+	unit_price: "number",
+	estimated_price: "number",
+	max_results: "number",
+	input_unit_price: "number",
+	input_image_unit_price: "number",
+	free_input_image_count: "number",
+};
 const kinds = ["video", "audio", "unclear"] as const;
 
 /**
@@ -365,7 +375,8 @@ function isIrrelevant(name: string, { settings }: Guide, rows: Row[], names: Set
 }
 
 /** The amounts of a row, or nothing when it says more than its settings or does not add up. */
-function readRow({ settings, freeImages }: Guide, { key, settings: own, quote }: Row) {
+function readRow({ settings, freeImages }: Guide, row: Row) {
+	const { key, settings: own, quote } = row;
 	const number = (value: Json | undefined) => (typeof value === "number" ? value : 0);
 	const unit = number(quote.unit_price);
 	const image = number(quote.input_image_unit_price);
@@ -373,8 +384,11 @@ function readRow({ settings, freeImages }: Guide, { key, settings: own, quote }:
 		(key === "default" ||
 			key.split("|").every((part) => Object.hasOwn(own, part.split("=")[0] ?? ""))) &&
 		(quote.free_input_image_count ?? freeImages) === freeImages &&
-		Object.keys(quote).every((name) => known.includes(name)) &&
-		hasOneResultRate(quote) &&
+		Object.entries(quote).every(
+			([name, value]) =>
+				name === "result_rates" || (Object.hasOwn(known, name) && known[name] === typeof value),
+		) &&
+		hasOneResultRate(row, settings) &&
 		quote.estimated_price_type === "normal";
 	const length = Number(asText("duration", own.duration ?? settings.duration?.default ?? 1));
 	const paid = Math.max(0, number(own.input_image_count) - freeImages);
@@ -384,10 +398,19 @@ function readRow({ settings, freeImages }: Guide, { key, settings: own, quote }:
 }
 
 /** Some results may have a rate of their own, and a request cannot tell which it will return. */
-function hasOneResultRate({ result_rates: rates, unit_price }: JsonObject) {
-	if (rates === undefined) return true;
-	const [name, ...others] = Object.keys(asObject(rates));
-	return !others.length && asObject(asObject(rates)[name ?? ""]).unit_price === unit_price;
+function hasOneResultRate({ settings: own, quote }: Row, settings: Guide["settings"]) {
+	if (quote.result_rates === undefined) return true;
+	const [rate, ...others] = Object.values(asObject(quote.result_rates));
+	const { unit_price, conditions = {}, ...unknown } = asObject(rate);
+	return (
+		!others.length &&
+		!Object.keys(unknown).length &&
+		unit_price === quote.unit_price &&
+		isObject(conditions) &&
+		Object.entries(conditions).every(
+			([name, value]) => (own[name] ?? settings[name]?.default) === value,
+		)
+	);
 }
 
 /** A table inside a table for each setting. Rows with the same settings must have the same amounts. */

@@ -138,6 +138,16 @@ test("gives no total when a rate of the page could apply and is not in the sum",
 	expect(results({ default: { unit_price: 0.05 } })).toBe(0.05);
 	expect(results({ default: { unit_price: 0.05 }, large: { unit_price: 0.2 } })).toBeUndefined();
 	expect(results({ default: { unit_price: 0.2 } })).toBeUndefined();
+	expect(results({ default: { unit_price: 0.05, minimum_charge: 1 } })).toBeUndefined();
+	expect(results({ default: { unit_price: 0.05, conditions: {} } })).toBe(0.05);
+	// A condition that the row does not meet leaves other results without a known rate.
+	const small = { default: { unit_price: 0.05, conditions: { resolution: "720p" } } };
+	expect(results(small)).toBeUndefined();
+	const rows = [row("per_image", 0.05, { resolution: "720p" }, { result_rates: small })];
+	expect(read(rows, { resolution }, only("resolution")).total({})).toBe(0.05);
+
+	const nested = [row("per_image", 0.05, {}, { input_image_unit_price: { large: 0.01 } })];
+	expect(read(nested, {}, only("image_urls")).total({ image_urls: [clip] })).toBeUndefined();
 
 	const images = [row("per_image", 0.05, {}, { input_image_unit_price: 0.01 })];
 	expect(read(images, {}, only("n")).problem).toContain("no option is known to hold them");
