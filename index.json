@@ -1,13 +1,13 @@
 {
 	"format": 1,
-	"builtAt": "2026-12-26T12:14:57.380Z",
+	"builtAt": "2026-12-27T11:26:48.705Z",
 	"files": {
 		"poyo/models.json": {
-			"sha256": "e4ad4dabbdea2bde44f6287581ac81b8a968a817aff51d447736a9b70bd27576",
-			"bytes": 900821
+			"sha256": "c9401095ace543963be83cbae296da33ada9e1bc89eb159a5cf7a57b7e8d2fce",
+			"bytes": 902854
 		},
 		"poyo/evidence.json": {
-			"sha256": "e98ba8109e1ad46ff1ab31c8c2977216f1070bb569936b56d172742f12b46310",
+			"sha256": "f703d5fdef98e3b43d575d1eed8ef31d0fcd508ef8339cb971c49c2f9f1f1419",
 			"bytes": 545865
 		},
 		"poyo/LICENSE": {
@@ -15,16 +15,16 @@
 			"bytes": 1064
 		},
 		"toapis/models.json": {
-			"sha256": "f6c5f6815e915f3edc524695dce5d35111b1b66a8cb7daadae8965c088f09069",
+			"sha256": "02958d4582587d901f8f08d0e2963a3bd8cbbec7ec4c754adf729cfb503ca932",
 			"bytes": 706592
 		},
 		"toapis/evidence.json": {
-			"sha256": "c1bf9910515abf545ae2bebac8402cdb5fa5a988f5bc8ada0c0f45780a44432f",
+			"sha256": "2e06e34b662f5eb3854cf42e17cf2cc3764888a8010f74631b2e94ddd4b39342",
 			"bytes": 766134
 		},
-		"changes/2026-12-26.json": {
-			"sha256": "767526dfccac1545975173e2e683ae2a88c3fc0a898dcb0071450bd8b6cb3545",
-			"bytes": 12139
+		"changes/2026-12-27.json": {
+			"sha256": "17c2e3dc141952aa1ef274d3bcfa6fc208a73df8feb3dfb65a00699e0c9eef81",
+			"bytes": 16326
 		}
 	}
 }

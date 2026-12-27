@@ -2,7 +2,178 @@
 	{
 		"provider": "poyo",
 		"added": [],
-		"changed": [],
+		"changed": [
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-3"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4.5"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4.5-edit"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-lite"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-lite-edit"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-2.7-image"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-2.7-image-pro"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4-edit"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-edit"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "poyo-ai/video-translator"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-avatar-2.0/pro"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-avatar-2.0/standard"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "poyo-ai/video-background-removal"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "poyo-ai/video-upscaler"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "veo3.1-extend"
+				},
+				"what": [
+					"Changed the price"
+				]
+			}
+		],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
@@ -58,13 +229,61 @@
 			},
 			{
 				"about": "price",
+				"subject": "seedream-4.5",
+				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "seedream-4.5-edit",
+				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "seedream-5.0-lite",
+				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "seedream-5.0-lite-edit",
+				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "wan-2.7-image",
+				"text": "The price text changed since it was reviewed. It is now c54f6c8d2504b26c. [c54f6c8d2504b26c]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "wan-2.7-image-pro",
+				"text": "The price text changed since it was reviewed. It is now 1444e50367bd5960. [1444e50367bd5960]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "seedream-4-edit",
+				"text": "The price text changed since it was reviewed. It is now d48054df1acc247d. [d48054df1acc247d]",
+				"urgent": true
+			},
+			{
+				"about": "price",
 				"subject": "hailuo-02-pro",
 				"text": "The price does not say whether duration changes it. [8ca2963a160fa8f8]"
 			},
 			{
 				"about": "price",
+				"subject": "seedream-4",
+				"text": "The price text changed since it was reviewed. It is now d48054df1acc247d. [d48054df1acc247d]",
+				"urgent": true
+			},
+			{
+				"about": "price",
 				"subject": "poyo-ai/video-translator",
-				"text": "The price does not say whether video_urls changes it. [74e67f87130a7821]"
+				"text": "Not understood: a price for each \"started_minute\". [1e3deeafdb757c18]"
 			},
 			{
 				"about": "price",
@@ -74,12 +293,12 @@
 			{
 				"about": "price",
 				"subject": "kling-avatar-2.0/pro",
-				"text": "The price does not say whether audio_url changes it. [e6ba5f0c597d52a4]"
+				"text": "Not understood: \"14 credits per second of driving audio, rounded up to the next whole second\". [6c26d2bea560dd80]"
 			},
 			{
 				"about": "price",
 				"subject": "kling-avatar-2.0/standard",
-				"text": "The price does not say whether audio_url changes it. [e6ba5f0c597d52a4]"
+				"text": "Not understood: \"7 credits per second of driving audio, rounded up to the next whole second\". [de69cab147a028be]"
 			},
 			{
 				"about": "price",
@@ -89,17 +308,17 @@
 			{
 				"about": "price",
 				"subject": "poyo-ai/video-background-removal",
-				"text": "The price does not say whether video_url changes it. [daff306f6b6166fa]"
+				"text": "Not understood: \"0.7 credits per second of input video, billed on the exact duration\". [51cd01fcb7201bbd]"
 			},
 			{
 				"about": "price",
 				"subject": "poyo-ai/video-upscaler",
-				"text": "The price does not say whether video_url changes it. [daff306f6b6166fa]"
+				"text": "Not understood: a price for each \"output_megapixel\". [f4e6918cf8ffdeba]"
 			},
 			{
 				"about": "price",
 				"subject": "veo3.1-extend",
-				"text": "The price does not say whether video_url changes it. [ca3d20f14c2f299c]"
+				"text": "Not understood: \"Length of the extension in whole seconds (1-7)\". [123b4a9fd68768f6]"
 			},
 			{
 				"about": "price",
@@ -126,18 +345,7 @@
 	{
 		"provider": "toapis",
 		"added": [],
-		"changed": [
-			{
-				"model": {
-					"provider": "toapis",
-					"operation": "image.generate",
-					"id": "minimax-h3-image"
-				},
-				"what": [
-					"Changed the price"
-				]
-			}
-		],
+		"changed": [],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
@@ -410,11 +618,6 @@
 				"about": "model",
 				"subject": "seedance-2-mini-global",
 				"text": "It is listed but no page describes it."
-			},
-			{
-				"about": "price",
-				"subject": "image.generate minimax-h3-image",
-				"text": "The provider no longer gives it a price."
 			}
 		]
 	}
