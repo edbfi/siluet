@@ -62,6 +62,7 @@ repos:
       - id: just-check
         name: Check just recipes and formatting
         language: system
+        # uv rejects --managed-python with a preference. Active environments override even only-managed.
         env:
           UV_MANAGED_PYTHON: "0"
           UV_NO_MANAGED_PYTHON: "0"
