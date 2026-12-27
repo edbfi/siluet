@@ -78,6 +78,8 @@ When you use a provider, it receives your key, your prompts and the files you at
 
 ## Development
 
+The Git hooks require prek 0.5.0 or later and `uv` on your `PATH`.
+
 ```sh
 bun run dev                                   # http://127.0.0.1:5173, with its own data directory
 prek run --all-files --hook-stage manual      # formatting, lint, types and unit tests
