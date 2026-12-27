@@ -164,6 +164,7 @@ test.describe("without a service worker", () => {
 		).toBeVisible();
 		expect(await stored()).toEqual([]);
 		await page.getByRole("button", { name: "Send unchanged: beschädigt.webp" }).click();
+		await expect(page.getByText("Sent unchanged", { exact: true })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Send unchanged: beschädigt.webp" })).toHaveCount(
 			0,
 		);
