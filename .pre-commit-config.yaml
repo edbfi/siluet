@@ -62,8 +62,15 @@ repos:
       - id: just-check
         name: Check just recipes and formatting
         language: system
+        # uv rejects --managed-python with a preference. Active environments override even only-managed.
+        env:
+          UV_MANAGED_PYTHON: "0"
+          UV_NO_MANAGED_PYTHON: "0"
+          UV_PYTHON_PREFERENCE: only-managed
+          VIRTUAL_ENV: ""
+          CONDA_PREFIX: ""
         entry: >-
-          uv run --isolated --managed-python --no-project --python 3.15 --with just-bin==1.59.0
+          uv run --isolated --no-project --python 3.15 --with just-bin==1.59.0
           sh -ec 'just --list >/dev/null; just --fmt --check'
         files: ^justfile$
         pass_filenames: false
