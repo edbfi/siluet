@@ -374,26 +374,6 @@ test("models and prices from different pages fail apart", async () => {
 	);
 });
 
-test("asks for the price of a withdrawn operation only while it may still exist", async () => {
-	const asked: string[][] = [];
-	const prices: PriceReader = async (_, keys) => {
-		asked.push(keys.map(({ operation, id }) => `${operation} ${id}`).sort());
-		return { notes: [], priceOf: () => ({ state: "read" }) };
-	};
-	const last = join(folder, "operations");
-	const built = await build([row("a"), row("b")]);
-	const other = built.models.map((model) => ({ ...model, operation: "extend" }));
-	await writeCatalog(last, [{ ...built, models: [...built.models, ...other] }], now);
-	const next = (rows: (JsonObject | null)[]) =>
-		buildProvider({ source: { ...source, prices }, corrections }, [last], now, async () =>
-			JSON.stringify({ data: { items: rows } }),
-		);
-	await next([row("a")]);
-	await next([row("a"), null]);
-	const all = ["extend a", "extend b", "generate a", "generate b"];
-	expect(asked).toEqual([all.filter((name) => name !== "extend a"), all]);
-});
-
 test("a price reader hears from a page whose options cannot be used", async () => {
 	const wasFree: PriceReader = async ({ readAt }) => ({
 		notes: [],

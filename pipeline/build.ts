@@ -66,11 +66,9 @@ export async function buildProvider(
 		report("models", error);
 		return { drafts: [], notes: [], listings: [], unread: [provider] };
 	});
-	const drafted = new Set(reading.drafts.map(({ key }) => key.id));
-	const isWhole = !reading.unread.length && !reading.isIncomplete;
-	// An operation that a complete reading no longer has is gone, so no price can be for it.
-	const last = previous.models.filter(({ id }) => !(isWhole && drafted.has(id)));
-	const known = [...reading.drafts.map(({ key }) => key), ...last.map(keyOf)];
+	// An operation that seems gone still counts, since it may stay in the catalog. A price that does not
+	// say which operation it is for then gives no total, at worst for one build too long.
+	const known = [...reading.drafts.map(({ key }) => key), ...previous.models.map(keyOf)];
 	const keys = [...new Map(known.map((key) => [modelKey(key), key])).values()];
 	let isPriceRead = true;
 	const book = await source.prices(context, keys).catch((error: Error): PriceBook => {
