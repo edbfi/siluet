@@ -63,11 +63,12 @@ async function readPrices(
 	}
 	return {
 		notes,
-		priceOf(spec, data): Priced {
+		priceOf(spec, draft): Priced {
 			const into: Note[] = [];
 			const words = corrections.free?.[spec.operation];
-			if (words && !data) return { state: "unread" };
-			if (words && data?.isFree) return { state: "read", price: freePrice(words, readAt) };
+			if (words && !draft) return { state: "unread" };
+			if (words && draft?.priceData?.isFree)
+				return { state: "read", price: freePrice(words, readAt) };
 			if (words)
 				into.push({
 					about: "price",
@@ -95,13 +96,12 @@ async function readPrices(
 				}
 			}
 			if (example) compareOptions(example, spec, into);
-			// Its last price may be that it was free, which no longer holds.
-			if (words) return { state: found ? "read" : "none", price: found, notes: into };
+			const priced = { price: found, notes: into, ...(words && { isNotFree: true as const }) };
 			const isUnread = !examples || (!guide && unread.has(spec.id));
-			if (isUnread) return { state: "unread", notes: into };
-			if (guide !== null || example) return { state: "read", price: found, notes: into };
+			if (isUnread) return { state: "unread", ...priced };
+			if (guide !== null || example) return { state: "read", ...priced };
 			// What could not be read may be what has its price.
-			return { state: unread.size || !isListWhole ? "unread" : "none", notes: into };
+			return { state: unread.size || !isListWhole ? "unread" : "none", ...priced };
 		},
 	};
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ModelSpec } from "../src/lib/core/model";
+import { type ModelSpec, modelKey } from "../src/lib/core/model";
 import type { Price } from "../src/lib/core/price";
 import type { JsonSchema } from "../src/lib/core/schema";
 import { applyPrices } from "./price";
@@ -23,8 +23,15 @@ const price = (value: number, day = "01"): Price => ({
 	readAt: `2030-01-${day}T00:00:00.000Z`,
 	rule: { kind: "number", value },
 });
-const apply = (models: ModelSpec[], previous: ModelSpec[], priced: Priced) =>
-	applyPrices(models, previous, { notes: [], priceOf: () => priced }, new Map());
+const apply = (models: ModelSpec[], previous: ModelSpec[], priced: Priced, isRead = true) =>
+	applyPrices(
+		models,
+		previous,
+		{ notes: [], priceOf: () => ({ ...priced }) },
+		new Map(
+			isRead ? models.map((spec) => [modelKey(spec), { key: spec, spec, evidence: [] }]) : [],
+		),
+	);
 
 test("takes the new price, also for a model that was kept", () => {
 	const last = spec("a", { price: price(1) });
@@ -103,4 +110,28 @@ test("asks for a look when a total is lost, but not when there was none", () => 
 	expect(lost.models[0]?.price).toEqual(rates);
 	expect(lost.notes).toMatchObject([{ text: "Not understood.", urgent: true }]);
 	expect(apply([spec("a")], [spec("a", { price: rates })], priced).notes).toEqual(notes);
+});
+
+test("a model that is no longer free loses its zero, but not a price that it had since", () => {
+	const next = (last: number, priced: Partial<Priced> = {}) =>
+		apply([spec("a")], [spec("a", { price: price(last) })], {
+			...{ state: "unread", isNotFree: true },
+			...priced,
+		}).models[0]?.price?.text;
+	expect(next(0)).toBeUndefined();
+	expect(next(0, { price: price(2, "02") })).toBe("$2");
+	expect(next(1)).toBe("$1");
+});
+
+test("gives no new total to a model whose page could not be read", () => {
+	const { rule: _, ...rates } = price(1);
+	const priced: Priced = { state: "read", price: price(2, "02") };
+	const next = (last: Price, isRead: boolean) => {
+		const model = spec("a", { price: last });
+		return apply([model], [model], priced, isRead).models[0]?.price;
+	};
+	expect(next(rates, false)).toMatchObject({ text: "$2" });
+	expect(next(rates, false)?.rule).toBeUndefined();
+	expect(next(rates, true)).toEqual(price(2, "02"));
+	expect(next(price(1), false)).toEqual(price(2, "02"));
 });

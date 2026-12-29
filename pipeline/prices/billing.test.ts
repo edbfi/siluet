@@ -216,3 +216,20 @@ test("a review holds while a text only repeats another amount of the same rate",
 	for (const text of ["n * 6", "n * 5 + 1", "min(n, 5) * 5", "5 * n * credits_per_unit"])
 		expect(read(billing(5, text), schema, reviewed(print)).problem).toContain("changed since");
 });
+
+test("a review ends when a number changes that is no rate, or whose rate the text names", () => {
+	const schema = only("duration");
+	const billing = (length: number, text: string): JsonObject => ({
+		...{ unit: "second", formula: text, display: `at least ${length} credits` },
+		parameters: { default_duration: length, credits_per_second: 10 },
+	});
+	const print = (value: JsonObject) => /\[(\w+)\]/.exec(read(value, schema).problem ?? "")?.[1];
+	const formula = "duration * credits_per_second";
+	expect(print(billing(5, formula))).toBeDefined();
+	expect(print(billing(8, formula))).not.toBe(print(billing(5, formula)));
+	const doubled = (rate: number) => ({
+		...billing(5, `${rate} * ${formula}`),
+		parameters: { credits_per_second: rate },
+	});
+	expect(print(doubled(20))).not.toBe(print(doubled(10)));
+});

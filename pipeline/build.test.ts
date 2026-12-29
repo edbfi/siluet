@@ -234,6 +234,16 @@ test("withdraws a model that no listing has, but stops when many vanish", async 
 	);
 	const totals = raised.models.map(({ price }) => price?.text.includes("3 per request"));
 	expect(totals.filter(Boolean)).toHaveLength(14);
+	const description = "HD costs 5 extra credits.";
+	const unclear = await build(
+		names("m", 14).map((it) => ({ ...it, description })),
+		large,
+	);
+	expect(unclear.models.filter(({ price }) => price?.rule)).toHaveLength(6);
+	// Nothing is said about models that are not in the catalog.
+	const renamed = await build(names("x", 20), large);
+	const ids = new Set(renamed.evidence.map(({ model }) => model.id));
+	expect([...ids].filter((id) => !id.startsWith("m-"))).toEqual([]);
 	expect(many.notes.map(({ text }) => text)).toContainEqual(
 		expect.stringContaining("6 of 20 models disappeared at once"),
 	);

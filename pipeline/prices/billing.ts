@@ -22,10 +22,12 @@ type Model = { id: string; description?: string; input: JsonSchema; rawInput: Js
 /** Prices that a model list states in the `billing` of each entry, beside the options they are for. */
 export const billing = (): PriceReader => async (context) => ({
 	notes: [],
-	priceOf({ id, description, input }, data) {
-		// The entry could not be read, and nothing else has its price.
-		if (!data) return { state: "unread" };
-		const { billing, input: rawInput = null } = data;
+	priceOf({ id, input }, draft) {
+		// An entry that could not be read, or whose options are not those of the model, says nothing.
+		if (!draft?.priceData || JSON.stringify(draft.spec?.input) !== JSON.stringify(input))
+			return { state: "unread" };
+		const { billing, input: rawInput = null } = draft.priceData;
+		const description = draft.spec?.description;
 		const note = (text: string, urgent?: true) => [
 			{ about: "price" as const, subject: id, text, ...(urgent && { urgent }) },
 		];
@@ -111,10 +113,11 @@ export function readBilling(
  * `n * 5` beside a rate of 5 that the text does not name. Any other number may be a limit or a length.
  */
 function withoutAmounts(text: string, billing: JsonObject) {
+	// Lengths and counts can stand among the rates.
 	const rates = leaves(billing).filter(
-		([[name = ""], rate]) =>
-			typeof rate === "number" && rate && !/^(?:output_images$|default_)/.test(name),
+		([path, rate]) => typeof rate === "number" && rate && /credit|price/.test(path.join(".")),
 	);
+	const nameOf = ([first = "", second = ""]: string[]) => (first === "parameters" ? second : first);
 	const replace = (pattern: RegExp, known: typeof rates) => (from: string) =>
 		from.replace(pattern, (amount) => {
 			const names = known
@@ -122,7 +125,7 @@ function withoutAmounts(text: string, billing: JsonObject) {
 				.map(([path]) => path.join("."));
 			return names.length ? `<${names.sort().join("|")}>` : amount;
 		});
-	const unnamed = rates.filter(([[name = ""]]) => !text.includes(name));
+	const unnamed = rates.filter(([path]) => !text.includes(nameOf(path)));
 	const credits = replace(/(?<![\w.])\d+(?:\.\d+)?(?= credits?\b)/g, rates);
 	const factors = replace(
 		/(?<=\* )\d+(?:\.\d+)?(?![\w.])|(?<![\w.])\d+(?:\.\d+)?(?= \*)/g,

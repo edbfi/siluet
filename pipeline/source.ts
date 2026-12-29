@@ -45,8 +45,11 @@ export type PriceBook = {
 	notes: Note[];
 	/** Model IDs on the price page, if it is one of the places where the provider lists its models. */
 	listing?: Set<string>;
-	/** `priceData` is missing if the model could not be read this time. */
-	priceOf(spec: ModelSpec, priceData?: JsonObject): Priced;
+	/**
+	 * The price of a model as the catalog will have it. `draft` is what was read of it this time, if it
+	 * could be read. Its options differ from those of the model if the last version was kept.
+	 */
+	priceOf(spec: ModelSpec, draft?: Draft): Priced;
 };
 
 export type Priced = {
@@ -55,7 +58,10 @@ export type Priced = {
 	 * provider says that there is no price, so the last one is out of date.
 	 */
 	state: "read" | "unread" | "none";
+	/** With `unread`, it is used only for a model without a last price. */
 	price?: Price;
+	/** The provider no longer says that it is free, so a last price of zero is out of date. */
+	isNotFree?: true;
 	notes?: Note[];
 };
 

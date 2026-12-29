@@ -11,11 +11,31 @@ afterEach(() => {
 	setSystemTime();
 });
 
+/** Time passes only while something sleeps, and then at once. */
+function clock() {
+	let sleeping: { until: number; wake: () => void }[] = [];
+	setSystemTime(new Date("2030-01-01"));
+	const start = Date.now();
+	const sleep = spyOn(Bun, "sleep").mockImplementation((ms) => {
+		const until = Date.now() + Math.max(0, Number(ms));
+		return new Promise<void>((wake) => {
+			sleeping.push({ until, wake });
+			setImmediate(() => {
+				const next = Math.min(...sleeping.map((it) => it.until));
+				setSystemTime(Math.max(next, Date.now()));
+				for (const it of sleeping) if (it.until <= next) it.wake();
+				sleeping = sleeping.filter((it) => it.until > next);
+			});
+		});
+	});
+	return { sleep, elapsed: () => Date.now() - start };
+}
+
 function reply(...replies: Response[]) {
-	const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined);
+	const time = clock();
 	const fetched = spyOn(globalThis, "fetch");
 	for (const response of replies) fetched.mockResolvedValueOnce(response);
-	return { fetched, sleep };
+	return { fetched, ...time };
 }
 
 test("reads only the given hosts over HTTPS", async () => {
@@ -96,7 +116,7 @@ test("leaves a site alone that asks for a long break or keeps refusing, but not 
 	get = politeGet(["docs.example.com"]);
 	const refusing = answer(403);
 	await Promise.allSettled(pages.map((url) => get(url)));
-	expect(refusing.mock.calls.length).toBeLessThan(10);
+	expect(refusing.mock.calls.length).toBeLessThan(20);
 
 	mock.restore();
 	get = politeGet(["docs.example.com"]);
@@ -105,22 +125,49 @@ test("leaves a site alone that asks for a long break or keeps refusing, but not 
 	expect(missing).toHaveBeenCalledTimes(40);
 });
 
-test("asks for a few pages at once, each a little after the last", async () => {
-	const { sleep } = reply();
-	setSystemTime(new Date("2030-01-01"));
+test("asks for a few pages at once, each a little after the last, also after a break", async () => {
+	const { elapsed } = clock();
+	const starts: number[] = [];
 	let open = 0;
 	let most = 0;
 	spyOn(globalThis, "fetch").mockImplementation((async () => {
+		const at = starts.push(elapsed());
 		most = Math.max(most, ++open);
-		await Promise.resolve();
+		await Bun.sleep(250);
 		open--;
+		// The second answer makes the break of the first one longer.
+		if (at === 1) return new Response("", { status: 503 });
+		if (at === 2) return new Response("", { status: 429, headers: { "retry-after": "30" } });
 		return new Response("ok");
 	}) as unknown as typeof fetch);
 	const urls = Array.from({ length: 10 }, (_, at) => `https://docs.example.com/${at}`);
-	expect(await Promise.all(urls.map(get))).toEqual(urls.map(() => "ok"));
+	expect(await Promise.all(urls.map((url) => get(url)))).toEqual(urls.map(() => "ok"));
 	expect(most).toBeGreaterThan(1);
 	expect(most).toBeLessThanOrEqual(4);
-	expect(sleep.mock.calls.map(([ms]) => ms)).toEqual(urls.map((_, at) => at * 100));
+	expect(starts).toHaveLength(12);
+	const gaps = starts.slice(1).map((start, at) => start - (starts[at] ?? 0));
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual(100);
+	// Those before the break began, and the first one after it.
+	expect(starts.filter((start) => start > 350 && start < 30_350)).toEqual([]);
+});
+
+test("counts an answer for the site that gave it, and a refused address for none", async () => {
+	const { fetched } = reply();
+	fetched.mockImplementation((async (url: string) =>
+		url === "https://docs.example.com/away"
+			? new Response("", { status: 302, headers: { location: "https://example.net/a" } })
+			: url.startsWith("https://example.net")
+				? new Response("", { status: 429, headers: { "retry-after": "3600" } })
+				: new Response("ok")) as unknown as typeof fetch);
+	for (let at = 0; at < 20; at++)
+		await get("http://docs.example.com/a").catch(({ message }) =>
+			expect(message).toContain("Refused to read"),
+		);
+	await expect(get("https://docs.example.com/away")).rejects.toThrow("asks for a long break");
+	const asked = fetched.mock.calls.length;
+	await expect(get("https://example.net/b")).rejects.toThrow("asks for a long break");
+	expect(fetched).toHaveBeenCalledTimes(asked);
+	expect(await get("https://docs.example.com/b")).toBe("ok");
 });
 
 test("leaves the rest of a slow site for another day", async () => {

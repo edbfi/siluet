@@ -68,9 +68,10 @@ async function read(
 	const prices = await priceGuides(addresses)(context, ids.map(spec));
 	const notes = [...prices.notes];
 	const models = ids.map((id) => {
-		const { state, price, notes: own = [] } = prices.priceOf(spec(id), { isFree });
+		const draft = { key: spec(id), spec: spec(id), evidence: [], priceData: { isFree } };
+		const { state, price, notes: own = [], isNotFree } = prices.priceOf(spec(id), draft);
 		notes.push(...own);
-		return { state, total: total(price, { duration: 8 }), price };
+		return { state, total: total(price, { duration: 8 }), price, isNotFree };
 	});
 	return { asked, models, urgent: notes.filter(({ urgent }) => urgent).map(({ text }) => text) };
 }
@@ -142,9 +143,7 @@ test("an operation is free only while its page says so", async () => {
 	const free = await read(files, ["one"], corrections, true);
 	expect(free.models[0]).toMatchObject({ total: 0, price: { basis: "exact", text: words } });
 	const paid = await read(files, ["one"], corrections, false);
-	// Not "unread", which would keep the last price of zero.
-	expect(paid.models[0]).toMatchObject({ state: "none", price: undefined });
-	expect((await read({}, ["one"], corrections, false)).models[0]?.state).toBe("none");
+	expect(paid.models[0]).toMatchObject({ price: undefined, isNotFree: true });
 	expect(paid.urgent).toEqual([`Its page does not say "${words}"`]);
 });
 
@@ -163,7 +162,8 @@ test("a page that cannot be read or a list that fails leaves the others alone", 
 	]);
 	expect(urgent).toEqual(["The page has no price table, or several."]);
 	const offline = await read({ [`${addresses.guides}one`]: page({ one: table }) }, ["one"]);
-	expect(offline.models[0]?.state).toBe("unread");
+	// A new model may have no other price.
+	expect(offline.models[0]).toMatchObject({ state: "unread", total: 0.8 });
 });
 
 test("gives no total when the list quotes another price for the same settings", async () => {

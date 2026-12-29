@@ -92,15 +92,12 @@ export async function buildProvider(
 	});
 
 	const kept = new Set(merged.kept.map(modelKey));
-	const fresh = sorted.passed.filter(({ key }) => !kept.has(modelKey(key)));
-	// A model that was kept with the same options can still take its new price.
-	const inputs = new Map(merged.models.map((spec) => [modelKey(spec), JSON.stringify(spec.input)]));
-	const priceData = new Map(
-		sorted.passed
-			.filter(({ key, spec }) => inputs.get(modelKey(key)) === JSON.stringify(spec?.input))
-			.map(({ key, priceData }) => [modelKey(key), priceData]),
+	const present = new Set(merged.models.map(modelKey));
+	const fresh = sorted.passed.filter(
+		({ key }) => present.has(modelKey(key)) && !kept.has(modelKey(key)),
 	);
-	const priced = applyPrices(merged.models, previous.models, book, priceData);
+	const drafts = new Map(sorted.passed.map((draft) => [modelKey(draft.key), draft]));
+	const priced = applyPrices(merged.models, previous.models, book, drafts);
 	return {
 		provider,
 		models: priced.models,
