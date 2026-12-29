@@ -5,6 +5,7 @@ import { openCatalog, type Refreshed } from "./catalog/catalog";
 import { fileLimit } from "./catalog/check";
 import { createDiagnostics } from "./diagnostics";
 import { createDisk } from "./disk";
+import { createEnhancer } from "./enhancer";
 import { createGallery } from "./gallery";
 import { createAttachments } from "./jobs/attachments";
 import { createJobs } from "./jobs/jobs";
@@ -139,6 +140,7 @@ export async function openStudio({
 				installation: storage.id,
 			}),
 			providerKeys,
+			enhancer: createEnhancer(storage, { network, signal, now }),
 			preferences: {
 				read: preferences.read,
 				set: (name: PreferenceName, value: boolean) =>

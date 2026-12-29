@@ -3,6 +3,7 @@ import { chmod, mkdtemp, readdir, rm, symlink, unlink, writeFile } from "node:fs
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { schemaId } from "./schema";
 import { databaseFile, keyFile, lockFile, markerFile, openStorage } from "./storage";
 
 let directory: string;
@@ -29,6 +30,39 @@ test("an empty directory becomes a studio and opens again with the same ID", asy
 	expect(again.id).toBe(id);
 	expect(await again.use((db) => db.all(sql`SELECT id FROM installation`))).toEqual([{ id }]);
 	await again.close();
+});
+
+test("a 0.1.0 studio keeps its owner and keys through conversion, even if interrupted", async () => {
+	const id = await setUp();
+	const storage = await openStorage(directory);
+	const sealed = storage.secrets?.seal("provider-key", ["one", 1], "the key");
+	await storage.transaction(async (tx) => {
+		await tx.run(sql`INSERT INTO provider_key VALUES ('one', 1, ${sealed}, NULL)`);
+		await tx.run(sql`DROP TABLE enhancement`);
+		await tx.run(sql`DROP TABLE enhancer`);
+	});
+	await storage.close();
+	const marker = join(directory, markerFile);
+	const previous = `siluet d41cfdef2499ddfd ${id}\n`;
+	await writeFile(marker, previous);
+
+	const upgraded = await openStorage(directory);
+	expect(await Bun.file(marker).text()).toBe(`siluet ${schemaId} ${id}\n`);
+	await upgraded.use(async (db) => {
+		expect(await db.get(sql`SELECT username FROM owner`)).toEqual({ username: "ada" });
+		const row = await db.get<{ sealed: string }>(sql`SELECT sealed FROM provider_key`);
+		expect(upgraded.secrets?.open("provider-key", ["one", 1], row?.sealed ?? "")).toBe("the key");
+		expect(await db.all(sql`SELECT * FROM enhancer`)).toEqual([]);
+		expect(await db.all(sql`SELECT * FROM enhancement`)).toEqual([]);
+	});
+	await upgraded.close();
+
+	// The transaction committed but the marker rename never happened.
+	await writeFile(marker, previous);
+	const resumed = await openStorage(directory, "recovery");
+	expect(resumed.id).toBe(id);
+	expect(await Bun.file(marker).text()).toBe(`siluet ${schemaId} ${id}\n`);
+	await resumed.close();
 });
 
 test("a directory with anything unknown in it is refused and left untouched", async () => {

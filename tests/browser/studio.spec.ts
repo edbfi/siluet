@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { TOTP } from "otpauth";
 import type { SendRequest } from "../../src/lib/jobs/types";
-import { fixtureKeys } from "../fixtures/driver";
+import { fixtureHost, fixtureKeys } from "../fixtures/driver";
 import type { BuiltStudio } from "./built-studio";
 import { openFile, password, test } from "./studio-test";
 
@@ -41,6 +41,77 @@ async function watch(page: Page) {
 }
 /** The provider takes no more requests for now, so whatever is sent next has to wait. */
 const holdOff = { outcome: "refused", message: "Slow down.", retryAfterMs: 60_000 } as const;
+
+test("the enhancer formats a draft before taking instructions and never sends it", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	const draft = "Harbor, dawn";
+	const formatted = "A harbor at dawn.";
+	const edited = "A fishing harbor at dawn.";
+	const instruction = "Make it misty.";
+	const refined = "A misty fishing harbor at dawn.";
+	outside.replies.push(formatted, refined);
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("Harbor");
+	await page.getByRole("button", { name: "Prompt enhancer" }).click();
+	await page.getByRole("link", { name: "Set up in Settings" }).click();
+	await page.getByLabel("API base URL", { exact: true }).fill(`https://${fixtureHost}/v1`);
+	await page.getByLabel("Model ID", { exact: true }).fill("fixture-text");
+	await page.getByLabel("API key", { exact: true }).fill("fixture-text-key");
+	await page.getByRole("button", { name: "Save and return" }).click();
+
+	await expect(prompt(page)).toHaveValue("Harbor");
+	const instructions = page.getByRole("button", { name: "Add instructions" });
+	await expect(instructions).toHaveCount(0);
+	const settings = await page.context().newPage();
+	await settings.goto(`${studio.origin}/settings/enhancer`);
+	await settings.getByLabel("Model ID", { exact: true }).fill("other-editor");
+	await settings.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(settings.getByText("Saved.", { exact: true })).toBeVisible();
+	await settings.close();
+	await page.getByRole("button", { name: "Format prompt" }).click();
+	await expect(page.getByRole("link", { name: /Text via other-editor/ })).toBeVisible();
+	await expect(prompt(page)).toHaveValue("Harbor");
+	await prompt(page).fill(draft);
+	expect(outside.completions).toHaveLength(0);
+	await page.route(
+		"**/enhance",
+		async (route) => {
+			await prompt(page).fill("Newer draft");
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	await page.getByRole("button", { name: "Format prompt" }).click();
+	const suggestion = page.getByRole("textbox", { name: "Formatted prompt" });
+	await expect(suggestion).toHaveValue(formatted);
+	await expect(prompt(page)).toHaveValue("Newer draft");
+	await expect(page.getByRole("button", { name: "Use this prompt" })).toHaveCount(0);
+	await prompt(page).fill(draft);
+	expect(outside.completions).toHaveLength(1);
+	expect(outside.completions[0]).toContain(draft);
+	await suggestion.fill(edited);
+	await instructions.click();
+	await page.getByRole("textbox", { name: "Instructions" }).fill(instruction);
+	expect(outside.completions).toHaveLength(1);
+	await page.getByRole("button", { name: "Refine prompt" }).click();
+	await expect(suggestion).toHaveValue(refined);
+	expect(outside.completions[1]).toContain(edited);
+	expect(outside.completions[1]).toContain(instruction);
+	await expect(prompt(page)).toHaveValue(draft);
+	await page.getByRole("button", { name: "Use this prompt" }).click();
+	await expect(prompt(page)).toHaveValue(refined);
+	await page.getByRole("button", { name: "Undo" }).click();
+	await expect(prompt(page)).toHaveValue(draft);
+	expect(outside.completions).toHaveLength(2);
+	expect(outside.submissions).toHaveLength(0);
+	await send(page).click();
+	await expect.poll(() => outside.submissions.map(({ input }) => input.prompt)).toEqual([draft]);
+});
 
 test("five quick sends each take the draft as it is, share one upload and show up at once", async ({
 	page,
@@ -466,4 +537,61 @@ test("an open file stays open while a job changes in the background", async ({
 	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
 	await expect(page.getByRole("dialog")).toBeVisible();
 	await expect(page.getByRole("dialog").getByAltText("Tide study.webp")).toBeVisible();
+});
+
+test("the mobile enhancer reviews video text and only uses selected suggestions", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	const formatted = "[Core Task]\nA view of the ocean.\n\n[Plot Outline]\n1. Waves roll in.";
+	const critique = {
+		critique: "The ending feels abrupt.",
+		ideas: ["Warm the light.", "Change the shore.", "Hold for a beat."],
+	};
+	outside.replies.push(formatted, JSON.stringify(critique), `${formatted} Hold for a beat.`);
+	await connect(page, studio);
+	await page.goto(`${studio.origin}/settings/privacy`);
+	const creative = page.getByRole("switch", { name: "Creative suggestions" });
+	await creative.click();
+	await expect(creative).toBeChecked();
+	await visit(page, "Video Studio");
+	await choose(page, "reel", "Reel 2 (Generate)");
+	await page.setViewportSize({ width: 375, height: 720 });
+	await prompt(page).fill("Waves");
+	await page.getByRole("button", { name: "Prompt enhancer" }).click();
+	const dialog = page.getByRole("dialog", { name: "Prompt enhancer" });
+	await dialog.getByRole("link", { name: "Set up in Settings" }).click();
+	const help = page.getByRole("button", { name: "Help with text model" });
+	await help.press("Enter");
+	await expect(page.getByRole("link", { name: "Explore NanoGPT" })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.getByLabel("API base URL", { exact: true }).fill(`https://${fixtureHost}/v1`);
+	await page.getByLabel("Model ID", { exact: true }).fill("fixture-text");
+	await page.getByLabel("API key", { exact: true }).fill("fixture-text-key");
+	await page.getByRole("switch", { name: "Show instructions before formatting" }).click();
+	await page.getByRole("button", { name: "Save and return" }).click();
+	const instructions = dialog.getByRole("textbox", { name: "Instructions" });
+	await instructions.fill("Keep the motion slow.");
+	await instructions.press("ControlOrMeta+Enter");
+	await expect(dialog).toBeVisible();
+	expect(outside.completions).toHaveLength(0);
+	await dialog.getByRole("button", { name: "Format with instructions" }).click();
+	const result = dialog.getByRole("textbox", { name: "Formatted prompt" });
+	await expect(result).toHaveValue(formatted);
+	expect(outside.completions[0]).toContain("Keep the motion slow.");
+	await dialog.getByRole("button", { name: "Suggest edits" }).click();
+	await dialog.getByRole("checkbox", { name: /Hold for a beat/ }).check();
+	await dialog.getByRole("button", { name: "Refine with selection" }).click();
+	await expect(result).toHaveValue(`${formatted} Hold for a beat.`);
+	expect(outside.completions[2]).not.toContain("Warm the light.");
+	expect(outside.completions[2]).toContain("Hold for a beat.");
+	await page.keyboard.press("Escape");
+	await expect(dialog).not.toBeVisible();
+	await prompt(page).fill("Different scene");
+	await page.getByRole("button", { name: "Prompt enhancer" }).click();
+	await expect(dialog.getByRole("button", { name: "Use this prompt" })).toHaveCount(0);
+	await dialog.getByRole("button", { name: "Review again" }).click();
+	await expect(dialog.getByText("Different scene")).toBeVisible();
+	expect(outside.submissions).toHaveLength(0);
 });

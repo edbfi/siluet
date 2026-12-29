@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import Hint from "#lib/components/settings/Hint.svelte";
 import { setting, switchControl } from "#lib/components/settings/settings-styles.ts";
 import type { PreferenceName } from "#lib/server/preferences.ts";
 import { enhance } from "$app/forms";
@@ -7,9 +8,11 @@ import { enhance } from "$app/forms";
 let {
 	name,
 	label,
+	hint,
 	enabled,
 	children,
-}: { name: PreferenceName; label: string; enabled: boolean; children: Snippet } = $props();
+}: { name: PreferenceName; label: string; hint: string; enabled: boolean; children: Snippet } =
+	$props();
 let form: HTMLFormElement;
 let input: HTMLInputElement;
 let pending = $state(false);
@@ -37,7 +40,10 @@ const id = $props.id();
 >
 	<input type="hidden" name="name" value={name}>
 	<div class={setting.text}>
-		<div class={setting.title}><h2 id={`${id}-label`}>{label}</h2></div>
+		<div class={setting.title}>
+			<h2 id={`${id}-label`}>{label}</h2>
+			<Hint {label}>{hint}</Hint>
+		</div>
 		<p class={setting.para} id={`${id}-help`}>{@render children()}</p>
 		<p class={setting.para} role="status">{message}</p>
 		<p class={setting.alert} role="alert">{problem}</p>

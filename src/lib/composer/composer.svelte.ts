@@ -1,4 +1,5 @@
 import { createContext } from "svelte";
+import type { EnhancerConfig } from "#lib/core/enhancer.ts";
 import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
 import type { Estimate } from "#lib/core/price.ts";
@@ -80,6 +81,7 @@ export type Validator = (schema: JsonSchema, value: Json) => Issue[];
 type EarlierJob = { task: string; title: string; model: ModelKey };
 
 export type ComposerProps = {
+	enhancer?: EnhancerConfig & { creativeSuggestions: boolean };
 	/** The models of one studio. */
 	models: ModelSpec[];
 	providers: Provider[];
@@ -130,6 +132,7 @@ export class Composer {
 		this.#props = props;
 	}
 
+	readonly enhancer = $derived.by(() => this.#props.enhancer);
 	readonly draft = $derived.by(() => this.#props.draft ?? emptyDraft);
 	readonly spec = $derived.by(() => {
 		const { model } = this.draft;

@@ -346,6 +346,7 @@ test("a hundred wrong codes in a row leave only recovery on this computer", asyn
 test("recovery sets the password, turns off the authenticator and ends every session", async () => {
 	const enabled = await enable((await claim()).digest);
 	await storage.use((db) => db.run(sql`INSERT INTO provider_key VALUES ('one', 3, 'sealed', 5)`));
+	await storage.use((db) => db.run(sql`INSERT INTO enhancer VALUES (1, 7, 'sealed')`));
 	await storage.close();
 	const next = "another sensible passphrase";
 	const recovering = await openStorage(directory, "recovery");
@@ -357,7 +358,9 @@ test("recovery sets the password, turns off the authenticator and ends every ses
 	await expect(access.signIn("ada", password, "a")).rejects.toThrow("password");
 	expect((await access.signIn("ada", next, "a")).kind).toBe("session");
 	const keys = () => storage.use((db) => db.all(sql`SELECT revision, sealed FROM provider_key`));
+	const enhancer = () => storage.use((db) => db.get(sql`SELECT revision, sealed FROM enhancer`));
 	expect(await keys()).toEqual([{ revision: 3, sealed: "sealed" }]);
+	expect(await enhancer()).toEqual({ revision: 7, sealed: "sealed" });
 
 	// Without its key file, the studio also forgets what that key protected.
 	await storage.close();
@@ -367,5 +370,6 @@ test("recovery sets the password, turns off the authenticator and ends every ses
 	await keyless.close();
 	await open();
 	expect(await keys()).toEqual([{ revision: 4, sealed: null }]);
+	expect(await enhancer()).toEqual({ revision: 8, sealed: null });
 	expect((await access.signIn("ada", next, "a")).kind).toBe("session");
 });

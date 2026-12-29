@@ -12,6 +12,7 @@ import { unlistedIn } from "./values.ts";
 
 let {
 	models,
+	enhancer,
 	providers,
 	draft = $bindable(emptyDraft),
 	uploads,
@@ -29,6 +30,9 @@ let {
 const id = $props.id();
 const composer = setComposer(
 	new Composer({
+		get enhancer() {
+			return enhancer;
+		},
 		get models() {
 			return models;
 		},
@@ -72,7 +76,11 @@ const setInMore = $derived(
 function sendByKey(event: KeyboardEvent) {
 	if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
 	const target = event.target as Element;
-	if (!(root.contains(target) || target === document.body) || target.closest("dialog")) return;
+	if (
+		!(root.contains(target) || target === document.body) ||
+		target.closest("dialog, [data-enhancer]")
+	)
+		return;
 	event.preventDefault();
 	if (!event.repeat && !event.isComposing) composer.send();
 }
@@ -84,6 +92,7 @@ function paste(event: ClipboardEvent) {
 	// Copied document text can bring a picture of itself. The text is what was meant.
 	if (!files.length || event.clipboardData?.types.includes("text/plain")) return;
 	event.preventDefault();
+	if (event.target instanceof Element && event.target.closest("[data-enhancer]")) return;
 	composer.addFiles(files);
 }
 </script>
@@ -101,6 +110,7 @@ function paste(event: ClipboardEvent) {
 	ondrop={(event) => {
 		if (!hasFiles(event)) return;
 		event.preventDefault();
+		if (event.target instanceof Element && event.target.closest("[data-enhancer]")) return;
 		composer.addFiles([...(event.dataTransfer?.files ?? [])]);
 	}}
 	onpaste={paste}

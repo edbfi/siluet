@@ -11,6 +11,7 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/jobs/[id]",
 	"/settings/appearance",
 	"/settings/diagnostics",
+	"/settings/enhancer",
 	"/settings/privacy",
 	"/settings/providers",
 	"/settings/security",
@@ -69,7 +70,7 @@ const streamedRoutes: ReadonlySet<string> = new Set(["/attachments/[id]"]);
 export function isTooLarge({ request, route }: RequestEvent) {
 	if (!request.body || (route.id !== null && streamedRoutes.has(route.id))) return false;
 	const length = request.headers.get("content-length");
-	return !length || !(Number(length) <= defaultBodyBytes);
+	return !length || !(Number(length) <= (route.id === "/enhance" ? 192 * 1024 : defaultBodyBytes));
 }
 
 type Resolve = (event: RequestEvent, options?: ResolveOptions) => Response | Promise<Response>;

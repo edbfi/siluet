@@ -1,13 +1,14 @@
 import { Database } from "bun:sqlite";
 import { constants } from "node:fs";
-import { lstat, open, readdir, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { requireSupportedPlatform } from "../platform";
+import { syncDirectory } from "./directory-sync";
 import { DirectoryError, preparePrivateDirectory } from "./private-directory";
-import { schema, schemaId } from "./schema";
+import { enhancerTables, schema, schemaId } from "./schema";
 import { createKey, createSecrets, readKey, type Secrets } from "./secrets";
 
 export const markerFile = "installation.id";
@@ -16,7 +17,8 @@ export const keyFile = "studio.key";
 export const lockFile = "studio.lock";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const markerText = (id: string) => `siluet ${schemaId} ${id}\n`;
+const schema010 = "d41cfdef2499ddfd";
+const markerText = (id: string, version = schemaId) => `siluet ${version} ${id}\n`;
 
 const unrecognized = (directory: string) =>
 	new DirectoryError(
@@ -43,8 +45,9 @@ async function readMarker(directory: string) {
 		const { bytesRead } = await file.read(bytes);
 		const text = bytes.toString("utf8", 0, bytesRead);
 		const id = text.trimEnd().split(" ")[2] ?? "";
-		if (!uuid.test(id) || text !== markerText(id)) throw unrecognized(directory);
-		return id;
+		const upgrade = text === markerText(id, schema010);
+		if (!uuid.test(id) || (!upgrade && text !== markerText(id))) throw unrecognized(directory);
+		return { id, upgrade };
 	} catch {
 		throw unrecognized(directory);
 	} finally {
@@ -78,7 +81,7 @@ export async function openStorage(path: string, mode: "studio" | "recovery" = "s
 	const marked = await readMarker(directory);
 	if (!marked && recovery)
 		throw new DirectoryError(`There is no Siluet studio in ${directory}. Check SILUET_DATA_DIR.`);
-	const id = marked ?? crypto.randomUUID();
+	const id = marked?.id ?? crypto.randomUUID();
 	if (!marked)
 		await writeFile(join(directory, markerFile), markerText(id), {
 			flag: "wx",
@@ -120,6 +123,17 @@ export async function openStorage(path: string, mode: "studio" | "recovery" = "s
 			throw new DirectoryError(
 				`${keyPath} is missing. Restore it from your backup, or run bun run owner:recover to replace it and the secrets it protects.`,
 			);
+
+		if (marked?.upgrade) {
+			// Commit before replacing the marker. If interrupted, the same CREATEs can run again.
+			await db.transaction(async (tx) => {
+				for (const statement of enhancerTables) await tx.run(sql.raw(statement));
+			});
+			const partial = join(directory, `${markerFile}.${crypto.randomUUID()}`);
+			await writeFile(partial, markerText(id), { flag: "wx", mode: 0o600, flush: true });
+			await rename(partial, join(directory, markerFile));
+			await syncDirectory(directory);
+		}
 
 		// One connection, so work that arrives during a transaction waits for it to end.
 		let tail: Promise<unknown> = Promise.resolve();

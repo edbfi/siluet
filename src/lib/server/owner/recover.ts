@@ -12,8 +12,10 @@ export async function recoverOwner(
 		for (const table of ["recovery_code", "session", "auth_attempt"])
 			await tx.run(sql`DELETE FROM ${sql.identifier(table)}`);
 		// Without the key file, the provider keys it protected cannot be read again.
-		if (!storage.secrets)
+		if (!storage.secrets) {
 			await tx.run(sql`UPDATE provider_key SET revision=revision+1, sealed=NULL, checked_at=NULL`);
+			await tx.run(sql`UPDATE enhancer SET revision=revision+1, sealed=NULL`);
+		}
 	});
 	if (!storage.secrets) await storage.replaceKey();
 }

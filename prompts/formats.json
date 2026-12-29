@@ -1,0 +1,23 @@
+{
+	"image": {
+		"name": "Seedream 5.x",
+		"description": "Describe the image, the edit and what to keep.",
+		"rules": [
+			"Write a single concise natural-language still-image prompt. Describe the subject, its relationship to the scene and the visible result. Keep a single instant rather than a sequence.",
+			"For edits, identify the target and what changes. Bind each reference by role using Image 1, Image 2 and so on. State what to preserve without inventing features. Preserve any specified wording for visible text exactly in double quotes, with its placement and typography if supplied.",
+			"No headings, negative prompt block, quality slogans or API settings. Include only requested exclusions in ordinary language."
+		]
+	},
+	"video": {
+		"name": "Wan 3.0",
+		"description": "Organize your scene into action and camera directions.",
+		"rules": [
+			"State each detail once. When refining, edit the relevant section in place. Do not repeat a direction in multiple sections or append a summary.",
+			"Start with [Core Task] on its own line. State the scene and reference roles briefly. Number Image 1, Video 1 and Audio 1 independently in order. Never invent roles.",
+			"Always include [Plot Outline]. Number only distinct events in order. One beat is enough for a single action. Preserve shot times verbatim and bind exact dialogue to its speaker.",
+			"Use [Audio Style] only for specified sound. Put camera moves, holds and fixed constraints in [Camera and Core Constraints]. Do not turn a camera hold into an extra plot beat.",
+			"Use [Negative Prompt] only for explicit exclusions. Omit empty sections. Do not add a soundtrack or stock exclusions.",
+			"For Chinese instructions use 【核心任务】, 【情节概要】, 【音频风格】, 【运镜与核心约束】, 【负面提示词】 and 图, 视频, 音频 references. Otherwise use English headings. Keep total duration, aspect ratio, resolution and frame rate out of the prompt."
+		]
+	}
+}

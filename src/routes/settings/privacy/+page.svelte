@@ -12,6 +12,7 @@ let { data }: PageProps = $props();
 		<PreferenceSwitch
 			name="savePrompts"
 			label="Save prompts"
+			hint="Turn this off to delete saved prompts and options from this studio."
 			enabled={data.preferences.savePrompts}
 		>
 			Keep each job's prompt and options on this computer, so you can run it again.
@@ -19,10 +20,19 @@ let { data }: PageProps = $props();
 		<PreferenceSwitch
 			name="cleanImages"
 			label="Remove metadata from images"
+			hint="Only the upload changes. Your original files stay as they are."
 			enabled={data.preferences.cleanImages}
 		>
 			Remove location, camera and author details from images before they are uploaded. Video and
 			audio files are sent as they are.
+		</PreferenceSwitch>
+		<PreferenceSwitch
+			name="creativeSuggestions"
+			label="Creative suggestions"
+			hint="Get three ideas for tone, scene and pacing or composition."
+			enabled={data.preferences.creativeSuggestions}
+		>
+			Ask your text model for ideas when reviewing a formatted prompt.
 		</PreferenceSwitch>
 	</div>
 	<p class={setting.band}>

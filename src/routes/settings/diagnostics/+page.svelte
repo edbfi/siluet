@@ -1,5 +1,6 @@
 <script lang="ts">
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
+import Hint from "#lib/components/settings/Hint.svelte";
 import {
 	badges,
 	events,
@@ -43,7 +44,13 @@ function link(name: string, value: string | number) {
 	<div class={setting.rows}>
 		<div class={setting.row}>
 			<div class={setting.text}>
-				<div class={setting.title}><h2>Diagnostic events</h2></div>
+				<div class={setting.title}>
+					<h2>Diagnostic events</h2>
+					<Hint label="diagnostic events"
+						>Filter by level or provider to find a failed request. Clearing events removes them
+						all.</Hint
+					>
+				</div>
 				<p class={setting.para}>
 					Siluet notes failed requests on this computer for 30 days, without keys, prompts, links or
 					file names. It never sends them anywhere.

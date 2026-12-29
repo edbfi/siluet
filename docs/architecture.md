@@ -11,6 +11,12 @@ Siluet is one SvelteKit app that runs on the owner's computer. The browser shows
 - **Drivers.** One for each provider. A driver turns Siluet's requests into the provider's own and its replies into one common shape.
 - **Pipeline.** A program that runs on GitHub, not in the app. It reads the providers' public pages and builds the catalog.
 
+## Prompt review
+
+The enhancer has its own sealed connection. Its revision identifies the destination the owner saw. A separate, authenticated `POST /enhance` carries a fresh request ID, revision, text, media counts and output kind. The server chooses a template from [the prompt formats](../prompts/formats.json). It checks the revision and the creative suggestions preference, then records the ID and rate start together before making one bounded request. A lost reply leaves the ID spent. No prompt or reply enters the database.
+
+Suggestions live in the composer. Applying one edits the prompt field through the same path as typing. It creates no job and leaves the other fields alone.
+
 ## From Send to Gallery
 
 1. Send copies the draft and gives the copy a Send ID. The page repeats a lost request with the same ID, and the server answers it with the jobs it already made.

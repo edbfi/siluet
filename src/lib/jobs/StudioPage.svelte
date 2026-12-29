@@ -2,6 +2,7 @@
 import { onMount, untrack } from "svelte";
 import { activityPoller } from "#lib/activity/poller.ts";
 import Composer from "#lib/composer/Composer.svelte";
+import type { ComposerProps } from "#lib/composer/composer.svelte.ts";
 import type { Provider } from "#lib/composer/models.ts";
 import { estimate } from "#lib/core/estimate.ts";
 import type { ModelSpec, OutputKind } from "#lib/core/model.ts";
@@ -19,6 +20,7 @@ let {
 	title,
 	output,
 	models,
+	enhancer,
 	providers,
 	builtAt,
 	version,
@@ -27,6 +29,7 @@ let {
 	title: string;
 	output: OutputKind;
 	models: ModelSpec[];
+	enhancer: ComposerProps["enhancer"];
 	providers: Provider[];
 	builtAt: string;
 	/** Of the models and their prices. */
@@ -179,6 +182,7 @@ const notice = css({
 	{#key restored}
 		<Composer
 			{models}
+			{enhancer}
 			{providers}
 			bind:draft={() => workspace.draft(output), (draft) => workspace.setDraft(output, draft)}
 			uploads={workspace.uploads}
