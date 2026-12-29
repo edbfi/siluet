@@ -109,10 +109,10 @@ export async function readOpenApi(
 					examples: isGenerated || !Object.keys(example).length ? [] : [example],
 					source: { url, readAt, hash: sha256(text) },
 				};
-				const found = tiers?.get(id);
-				if (!tiers || found instanceof Error) draft.isPriceUnread = true;
-				else addPrice(spec, found);
-				if (found instanceof Error) note("price", id, found.message, true);
+				const priced = tiers?.get(id);
+				if (!tiers || priced instanceof Error) draft.isPriceUnread = true;
+				else addPrice(spec, priced);
+				if (priced instanceof Error) note("price", id, priced.message, true);
 				draft.evidence = evidenceOf(spec);
 				draft.spec = spec;
 			} catch (error) {
