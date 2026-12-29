@@ -20,12 +20,15 @@ export type Built = {
 	license?: string;
 };
 
-/** The last good catalog of a provider, or an empty one in a first build. */
-export async function readPrevious(folder: string | undefined, provider: string) {
-	const empty = { models: [] as ModelSpec[], evidence: [] as Evidence[] };
-	if (!folder) return empty;
+type Previous = { models: ModelSpec[]; evidence: Evidence[] };
+
+/** The last good catalog of a provider: from the first folder that has one, or empty. */
+export async function readPrevious(folders: string[], provider: string): Promise<Previous> {
+	const [folder, ...others] = folders;
+	if (!folder) return { models: [], evidence: [] };
 	const index = JSON.parse(await readFile(join(folder, "index.json"), "utf8")) as CatalogIndex;
-	if (index.format !== catalogFormat || !index.files[`${provider}/models.json`]) return empty;
+	if (index.format !== catalogFormat || !index.files[`${provider}/models.json`])
+		return readPrevious(others, provider);
 	const load = async (path: string): Promise<unknown> => {
 		const text = await readFile(join(folder, path), "utf8");
 		if (sha256(text) !== index.files[path]?.sha256)
@@ -33,7 +36,9 @@ export async function readPrevious(folder: string | undefined, provider: string)
 		return JSON.parse(text);
 	};
 	const { models } = (await load(`${provider}/models.json`)) as ProviderCatalog;
-	return { models, evidence: (await load(`${provider}/evidence.json`)) as Evidence[] };
+	const path = `${provider}/evidence.json`;
+	// The copy that comes with Siluet has no evidence.
+	return { models, evidence: index.files[path] ? ((await load(path)) as Evidence[]) : [] };
 }
 
 /** Writes a complete catalog into a folder. The index comes last, so it never names a missing file. */

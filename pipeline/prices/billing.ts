@@ -4,7 +4,7 @@ import type { Price, PriceRule } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import { fingerprint } from "../fingerprint";
 import { mediaPaths, options } from "../schema";
-import type { Corrections } from "../source";
+import type { Corrections, PriceReader } from "../source";
 import {
 	acceptsFlags,
 	findOption,
@@ -18,6 +18,29 @@ import {
 } from "./formula";
 
 type Model = { id: string; description?: string; input: JsonSchema; rawInput: Json };
+
+/** Prices that a model list states in the `billing` of each entry, beside the options they are for. */
+export const billing = (): PriceReader => async (context) => ({
+	notes: [],
+	priceOf({ id, input }, draft) {
+		// An entry that could not be read, or whose options are not those of the model, says nothing.
+		if (!draft?.priceData || JSON.stringify(draft.spec?.input) !== JSON.stringify(input))
+			return { state: "unread" };
+		const { billing, input: rawInput = null } = draft.priceData;
+		const description = draft.spec?.description;
+		const note = (text: string, urgent?: true) => [
+			{ about: "price" as const, subject: id, text, ...(urgent && { urgent }) },
+		];
+		if (!isObject(billing)) return { state: "read", notes: note("The catalog gives no price.") };
+		const { price, problem, needsReview } = readBilling(
+			billing,
+			{ id, description, input, rawInput },
+			context.corrections,
+			context.readAt,
+		);
+		return { state: "read", price, notes: problem ? note(problem, needsReview) : [] };
+	},
+});
 
 /** Keys of the price data that hold no rate. */
 const words = ["type", "unit", "formula", "parameters", "settlement", "display"];
@@ -44,9 +67,11 @@ export function readBilling(
 	const terms = { ...corrections.priceTerms, ...reviewed?.terms };
 	// A reading holds for these words, rates and options. Other amounts for the same rates may follow.
 	const basis = [
-		...clauses.filter(({ name }) => !name).map(({ text }) => text),
+		...clauses.filter(({ name }) => !name).map(({ text }) => withoutAmounts(text, billing)),
 		...leaves(billing).map(([path, rate]) =>
-			typeof rate === "number" ? path.join(".") : `${path.join(".")}=${rate}`,
+			typeof rate === "number"
+				? path.join(".")
+				: `${path.join(".")}=${withoutAmounts(String(rate), billing)}`,
 		),
 		...drivers.map(({ path }) => path.join(".")),
 		...usedValues(formula, terms, model.input),
@@ -81,6 +106,32 @@ export function readBilling(
 		const problem = `${(error as Error).message} [${print}]`;
 		return { price, problem, ...(needsReview && { needsReview }) };
 	}
+}
+
+/**
+ * Writes the name of a rate where a text repeats its amount: a number of credits, or a factor such as in
+ * `n * 5` beside a rate of 5 that the text does not name. Any other number may be a limit or a length.
+ */
+function withoutAmounts(text: string, billing: JsonObject) {
+	// Lengths and counts can stand among the rates.
+	const rates = leaves(billing).filter(
+		([path, rate]) => typeof rate === "number" && rate && /credit|price/.test(path.join(".")),
+	);
+	const nameOf = ([first = "", second = ""]: string[]) => (first === "parameters" ? second : first);
+	const replace = (pattern: RegExp, known: typeof rates) => (from: string) =>
+		from.replace(pattern, (amount) => {
+			const names = known
+				.filter(([, rate]) => rate === Number(amount))
+				.map(([path]) => path.join("."));
+			return names.length ? `<${names.sort().join("|")}>` : amount;
+		});
+	const unnamed = rates.filter(([path]) => !text.includes(nameOf(path)));
+	const credits = replace(/(?<![\w.])\d+(?:\.\d+)?(?= credits?\b)/g, rates);
+	const factors = replace(
+		/(?<=\* )\d+(?:\.\d+)?(?![\w.])|(?<![\w.])\d+(?:\.\d+)?(?= \*)/g,
+		unnamed,
+	);
+	return factors(credits(text));
 }
 
 const mainFormula = (billing: JsonObject) =>

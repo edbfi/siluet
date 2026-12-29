@@ -3,8 +3,7 @@ import type { JsonSchema } from "../src/lib/core/schema";
 import { validate } from "../src/lib/core/validate";
 import { readFiles } from "../src/lib/server/catalog/check";
 import { sha256 } from "./fingerprint";
-import type { Reading } from "./read";
-import type { Corrections, Note } from "./source";
+import type { Corrections, Note, Reading } from "./source";
 
 const specLimit = 400_000;
 

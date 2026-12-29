@@ -64,7 +64,7 @@ export async function receive(folder: string, providers: Provider[]) {
 		return list;
 	};
 	for (const { provider } of providers) rows(`${provider}/evidence.json`, isEvidence);
-	return { files, models, builtAt, findings: rows(changes, isFindings) as Findings[] };
+	return { files, models, builtAt, findings: rows(changes, isFindingsOf(providers)) as Findings[] };
 }
 
 function requireSame(names: string[], expected: string[]) {
@@ -78,9 +78,9 @@ const hasTexts = (value: unknown, ...names: string[]) =>
 const isKey = (value: unknown) => hasTexts(value, "provider", "operation", "id");
 const isEvidence = (row: unknown) =>
 	isObject(row) && isKey(row.model) && hasTexts(row, "url", "readAt", "hash", "quote");
-const isFindings = (row: unknown) =>
+const isFindingsOf = (providers: Provider[]) => (row: unknown) =>
 	isObject(row) &&
-	hasTexts(row, "provider") &&
+	providers.some(({ provider }) => provider === row.provider) &&
 	Array.isArray(row.kept) &&
 	row.kept.every(isKey) &&
 	Array.isArray(row.notes) &&

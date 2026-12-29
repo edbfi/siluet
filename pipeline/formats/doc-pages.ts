@@ -1,28 +1,47 @@
 import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { ModelKey, ModelSpec, OutputKind } from "../../src/lib/core/model";
-import type { Price } from "../../src/lib/core/price";
 import type { JsonSchema, SchemaType } from "../../src/lib/core/schema";
 import { validate } from "../../src/lib/core/validate";
-import { readPrices } from "../prices/price-list";
-import type { Draft, Reading } from "../read";
 import { cleanSchema, mergeSchemas, onlyInExample } from "../schema";
-import type { Corrections, DocPagesSource, Get, Note, Source } from "../source";
+import type {
+	Context,
+	Corrections,
+	Draft,
+	Get,
+	ModelReader,
+	Note,
+	Reading,
+	Source,
+} from "../source";
 import { type Field, type Page, readPage } from "./doc-page";
 import { links, tableCodes } from "./markdown";
 import { codes, describedKeys, markedDefault, offeredValues, onlyMark, textFor } from "./prose";
 
-type Context = { source: Source & DocPagesSource; corrections: Corrections; readAt: string };
+/** An index of HTML reference pages, each with one request description. */
+type DocPages = {
+	index: string;
+	/** Part of the address of every page to read. */
+	pages: readonly string[];
+	/** Markdown page with a table of model IDs under a heading for each kind of output. */
+	models: { url: string; headings: Record<OutputKind, string> };
+	referenceField: string;
+};
 type AddNote = (about: Note["about"], subject: string, text: string, urgent?: true) => void;
 
-/** Reads every reference page in the provider's index and builds one model per operation and ID. */
-export async function readDocPages(
-	source: Source & DocPagesSource,
-	corrections: Corrections,
-	get: Get,
-	readAt: string,
-	described: Set<string>,
+/**
+ * Reads every reference page in the provider's index and builds one model per operation and ID. The
+ * price reader hears whether the page of a free operation still says so.
+ */
+export const docPages =
+	(source: DocPages): ModelReader =>
+	(context) =>
+		readDocPages(source, context);
+
+async function readDocPages(
+	source: DocPages,
+	context: Parameters<ModelReader>[0],
 ): Promise<Reading> {
-	const context = { source, corrections, readAt };
+	const { provider, corrections, get, described } = context;
 	const notes: Note[] = [];
 	const outputs = await readModelList(source, get);
 
@@ -34,12 +53,15 @@ export async function readDocPages(
 		.map(({ url }) => url.replace(/\.md$/, ""))
 		.filter((url) => source.pages.some((part) => url.includes(part)));
 	if (!addresses.length) throw new Error(`${source.index} lists no pages`);
-	for (const url of new Set(addresses)) {
+	const texts = [...new Set(addresses)].map((url) => ({ url, text: get(url) }));
+	// A later page can fail while an earlier one is still awaited.
+	await Promise.allSettled(texts.map(({ text }) => text));
+	for (const { url, text } of texts) {
 		const note: AddNote = (about, subject, text, urgent) =>
 			notes.push({ about, subject, text, ...(urgent && { urgent }) });
 		let page: Page | undefined;
 		try {
-			page = readPage(url, await get(url));
+			page = readPage(url, await text);
 		} catch (error) {
 			note("page", url, (error as Error).message, true);
 			unread.push(url);
@@ -62,8 +84,8 @@ export async function readDocPages(
 			if (words && page.text.includes(words)) free.add(operation);
 			for (const id of ids) {
 				documented.add(id);
-				const key = { provider: source.provider, operation, id };
-				const draft = readModel(page, key, route, ids, outputs, context, note);
+				const key = { provider, operation, id };
+				const draft = readModel(page, key, route, ids, outputs, source, context, note);
 				const name = `${operation} ${id}`;
 				const known = found.get(name);
 				found.set(name, known ? merge(known, draft, note) : draft);
@@ -74,25 +96,7 @@ export async function readDocPages(
 		for (const draft of found.values())
 			if (draft.key.operation === operation)
 				copyFields(draft, found.get(`${from} ${draft.key.id}`), fields);
-	const operations = Map.groupBy(found.values(), ({ key }) => key.id);
-	const prices = await readPrices(source.prices, operations.keys(), corrections, get, readAt);
-	notes.push(...prices.notes);
-	for (const draft of found.values()) {
-		const { key, spec } = draft;
-		if (!spec) continue;
-		const state = prices.apply(spec, operations.get(key.id)?.length === 1, notes);
-		const words = corrections.free?.[key.operation];
-		if (words && free.has(key.operation)) spec.price = freePrice(words, readAt);
-		else if (state === "unread") draft.isPriceUnread = true;
-		else if (state === "none") draft.hasNoPrice = true;
-		if (words && !free.has(key.operation))
-			notes.push({
-				about: "price",
-				subject: `${key.operation} ${key.id}`,
-				text: `Its page does not say "${words}"`,
-				urgent: true,
-			});
-	}
+	for (const draft of found.values()) draft.priceData = { isFree: free.has(draft.key.operation) };
 	for (const id of outputs.keys())
 		if (!documented.has(id))
 			notes.push({ about: "model", subject: id, text: "It is listed but no page describes it." });
@@ -104,15 +108,7 @@ export async function readDocPages(
 	};
 }
 
-const freePrice = (text: string, readAt: string): Price => ({
-	currency: "USD",
-	basis: "exact",
-	rule: { kind: "number", value: 0 },
-	text,
-	readAt,
-});
-
-async function readModelList({ models }: DocPagesSource, get: Get) {
+async function readModelList({ models }: DocPages, get: Get) {
 	const page = await get(models.url);
 	const outputs = new Map<string, OutputKind>();
 	for (const output of ["image", "video"] as const) {
@@ -164,12 +160,12 @@ export const isExcluded = (route: string, { exclude = {} }: Corrections) =>
 	Object.hasOwn(exclude, `POST ${route}`);
 
 /** The operations a page describes, by the routes printed on it. */
-function pageOperations(page: Page, { source, corrections }: Context, note: AddNote) {
+function pageOperations(page: Page, { operations, corrections }: Context, note: AddNote) {
 	const found = new Map<string, string>();
 	const ownRoute = page.routes[0] ?? "";
 	for (const route of page.routes) {
 		if (isExcluded(route, corrections)) continue;
-		const operation = matchOperation(source.operations, route);
+		const operation = matchOperation(operations, route);
 		// Another address for the same plain request adds nothing.
 		const isAlias = route !== ownRoute && !ownRoute.includes("{") && !operation?.isTemplate;
 		if (operation && !isAlias) found.set(operation.name, route);
@@ -200,7 +196,8 @@ function readModel(
 	route: string,
 	ids: string[],
 	outputs: Map<string, OutputKind>,
-	{ source, readAt }: Context,
+	{ referenceField }: DocPages,
+	{ operations, readAt }: Context,
 	note: AddNote,
 ): Draft {
 	const from = { url: page.url, readAt, hash: page.hash };
@@ -248,13 +245,12 @@ function readModel(
 			...key,
 			title: page.title,
 			...(page.summary ? { description: page.summary } : {}),
-			output: matchOperation(source.operations, route)?.output ?? outputs.get(key.id) ?? "image",
+			output: matchOperation(operations, route)?.output ?? outputs.get(key.id) ?? "image",
 			input,
 			examples: bodies,
 			source: from,
 		};
-		if (input.properties?.[source.referenceField]) spec.referenceField = source.referenceField;
-		if (!outputs.has(key.id)) spec.possiblyWithdrawn = true;
+		if (input.properties?.[referenceField]) spec.referenceField = referenceField;
 		draft.spec = spec;
 	} catch (error) {
 		note("model", `${key.operation} ${key.id}`, (error as Error).message, true);

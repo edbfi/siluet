@@ -6,11 +6,12 @@
  * The folder is missing if the run stopped before it had a catalog.
  */
 import { loadProviders } from "../build";
+import type { Note } from "../source";
 import { type Findings, receive, trusted } from "./receive";
 
 export const title = "The model catalog needs a look";
 const author = "github-actions[bot]";
-const lineLimit = 300;
+const lineLimit = 600;
 /** GitHub accepts 65,536 characters. */
 const bodyLimit = 60_000;
 
@@ -25,9 +26,7 @@ export function composeIssue({ url, failed, findings }: Run) {
 		),
 		...section(
 			`${provider}: what broke or changed`,
-			notes
-				.filter(({ urgent }) => urgent)
-				.map(({ about, subject, text }) => `${about}: ${subject}: ${text}`),
+			together(notes.filter(({ urgent }) => urgent)),
 		),
 	]);
 	if (!failed && !parts.length) return undefined;
@@ -36,6 +35,18 @@ export function composeIssue({ url, failed, findings }: Run) {
 		: `[The last run](${url}) worked, but some of the providers' data needs a look.`;
 	const body = [start, ...parts].join("\n\n");
 	return body.length > bodyLimit ? `${start}\n\nThe list is too long to show here.` : body;
+}
+
+/**
+ * One line for all that has the same problem, since a new page layout can break every model. The names
+ * come last, where a line that is too long is cut.
+ */
+function together(notes: Note[]) {
+	const groups = Map.groupBy(notes, ({ about, text }) => `${about}: ${text}`);
+	return [...groups].map(([problem, group]) => {
+		const names = [...new Set(group.map(({ subject }) => subject))];
+		return `${problem} (${names.length > 1 ? `${names.length}: ` : ""}${names.join(", ")})`;
+	});
 }
 
 /**

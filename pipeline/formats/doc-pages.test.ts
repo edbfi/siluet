@@ -1,25 +1,21 @@
 import { expect, test } from "bun:test";
 import type { Json, JsonObject } from "../../src/lib/core/json";
-import type { Corrections, DocPagesSource, Source } from "../source";
-import { matchOperation, readDocPages } from "./doc-pages";
+import type { Corrections, Source } from "../source";
+import { docPages, matchOperation } from "./doc-pages";
 
 const docs = "https://docs.example.com";
-const source: Source & DocPagesSource = {
-	provider: "demo",
-	hosts: ["docs.example.com"],
-	format: "doc-pages",
+const source = {
 	index: `${docs}/llms.txt`,
 	pages: ["/reference/"],
 	models: { url: `${docs}/models.md`, headings: { image: "Image models", video: "Video models" } },
-	operations: {
-		"image.generate": { route: "POST /v1/images", output: "image" },
-		"video.generate": { route: "POST /v1/videos", output: "video" },
-		"video.extend": { route: "POST /v1/videos/{video_id}/extend", output: "video" },
-		"video.extend-url": { route: "POST /v1/videos/extend", output: "video" },
-		"studio.{action}": { route: "POST /v1/studio/{action}", output: "image" },
-	},
 	referenceField: "order_id",
-	prices: { list: `${docs}/prices`, guides: `${docs}/guide/`, field: "tables" },
+};
+const operations: Source["operations"] = {
+	"image.generate": { route: "POST /v1/images", output: "image" },
+	"video.generate": { route: "POST /v1/videos", output: "video" },
+	"video.extend": { route: "POST /v1/videos/{video_id}/extend", output: "video" },
+	"video.extend-url": { route: "POST /v1/videos/extend", output: "video" },
+	"studio.{action}": { route: "POST /v1/studio/{action}", output: "image" },
 };
 
 type Field = {
@@ -87,7 +83,9 @@ async function read(
 	};
 	for (const [at, html] of pages.entries()) if (html) files[`${docs}/reference/p${at}`] = html;
 	const get = async (url: string) => files[url] ?? Promise.reject(new Error("not found"));
-	const reading = await readDocPages(source, corrections, get, "2030-01-01T00:00:00Z", new Set());
+	const readAt = "2030-01-01T00:00:00Z";
+	const context = { provider: "demo", operations, corrections, get, readAt };
+	const reading = await docPages(source)({ ...context, described: new Set() });
 	const spec = (operation: string, id: string) =>
 		reading.drafts.find(({ key }) => key.operation === operation && key.id === id)?.spec;
 	return { ...reading, spec };
@@ -324,7 +322,6 @@ test("applies corrections and reports what only one listing has", async () => {
 	expect(spec("studio.video", "demo-1")).toMatchObject({
 		input: { properties: { prompt: {}, seed: { type: "integer" } } },
 	});
-	expect(spec("studio.imagine", "demo-9")?.possiblyWithdrawn).toBe(true);
 	expect(notes).toContainEqual({
 		about: "model",
 		subject: "demo-2",
@@ -337,25 +334,15 @@ test("applies corrections and reports what only one listing has", async () => {
 	expect(unread).toEqual([]);
 });
 
-test("an operation is free only while its page says so", async () => {
+test("tells the price reader whether the page of a free operation still says so", async () => {
 	const words = "This does not charge again.";
 	const about = (text: string) =>
 		page({ route: "/v1/studio/finish", text, fields: [model("<code>demo-1</code>")] });
 	const corrections: Corrections = { free: { "studio.finish": words } };
 	const free = await read([about(`<p>${words}</p>`)], corrections);
-	expect(free.spec("studio.finish", "demo-1")?.price).toMatchObject({
-		basis: "exact",
-		text: words,
-		rule: { kind: "number", value: 0 },
-	});
+	expect(free.drafts[0]?.priceData).toEqual({ isFree: true });
 	const paid = await read([about("<p>This is charged.</p>")], corrections);
-	expect(paid.spec("studio.finish", "demo-1")?.price?.rule).toBeUndefined();
-	expect(paid.notes).toContainEqual({
-		about: "price",
-		subject: "studio.finish demo-1",
-		text: `Its page does not say "${words}"`,
-		urgent: true,
-	});
+	expect(paid.drafts[0]?.priceData).toEqual({ isFree: false });
 });
 
 test("keeps going past a page with another layout, and one that does not answer", async () => {
@@ -370,7 +357,7 @@ test("keeps going past a page with another layout, and one that does not answer"
 });
 
 test("accepts only plain actions in a route", () => {
-	const name = (route: string) => matchOperation(source.operations, route)?.name;
+	const name = (route: string) => matchOperation(operations, route)?.name;
 	expect(name("/v1/studio/high-variation")).toBe("studio.high-variation");
 	for (const route of [
 		"/v1/studio/",

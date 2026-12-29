@@ -5,19 +5,24 @@ import { join } from "node:path";
 import type { JsonObject } from "../src/lib/core/json";
 import { drivers } from "../src/lib/providers";
 import { buildAll, buildProvider, loadProviders, summarize } from "./build";
+import { docPages } from "./formats/doc-pages";
+import { jsonCatalog } from "./formats/json-catalog";
 import { FinalError } from "./get";
+import { billing } from "./prices/billing";
+import { priceGuides } from "./prices/price-guides";
 import { receive } from "./publish/receive";
-import type { Corrections, Source } from "./source";
+import type { Corrections, PriceReader, Source } from "./source";
 import { writeCatalog } from "./write";
 
+const url = "https://api.example.com/models";
+const catalogAt = (url: string) =>
+	jsonCatalog({ url, operation: "generate", categories: { image: "image", video: "video" } });
 const source: Source = {
 	provider: "demo",
 	hosts: ["api.example.com"],
-	format: "json-catalog",
-	url: "https://api.example.com/models",
-	operation: "generate",
+	models: catalogAt(url),
+	prices: billing(),
 	operations: { generate: { route: "POST /submit" } },
-	categories: { image: "image", video: "video" },
 };
 const corrections: Corrections = {
 	exclude: { describe: "It returns text." },
@@ -47,7 +52,7 @@ const row = (model_id: string, changes: JsonObject = {}): JsonObject => ({
 });
 
 const build = (rows: (JsonObject | null)[], previous?: string) =>
-	buildProvider({ source, corrections }, previous, now, async (url) => {
+	buildProvider({ source, corrections }, previous ? [previous] : [], now, async (url) => {
 		const at = Number(new URL(url).searchParams.get("cursor") ?? 0);
 		const next_cursor = at + 2 < rows.length ? String(at + 2) : null;
 		return JSON.stringify({ data: { items: rows.slice(at, at + 2), next_cursor } });
@@ -95,14 +100,14 @@ test("publishes good models and reports the rest", async () => {
 		title: "A",
 		examples: [{ prompt: "A cat" }],
 		price: { currency: "credits", rule: { kind: "number", value: 2 }, readAt: now },
-		source: { url: source.url, readAt: now },
+		source: { url: url, readAt: now },
 	});
 	expect(model?.input.properties).toMatchObject({ prompt: { examples: ["A cat"] } });
 	expect(model?.input.properties?.size?.default).toBeUndefined();
 	expect(model?.input.properties?.tag?.pattern).toBeUndefined();
 
 	const notes = result.notes.map(({ subject, text }) => `${subject}: ${text}`);
-	expect(notes).toContain(`${source.url}: Left out these categories: audio.`);
+	expect(notes).toContain(`${url}: Left out these categories: audio.`);
 	expect(notes).toContain("broken: The request refers to another schema");
 	expect(notes).toContain("hostile: The request has an unusable option name");
 	expect(notes).toContain("generate a: Example 2: prompt must be text.");
@@ -175,7 +180,7 @@ test("keeps the last good version of a model that the app could not read", async
 	const items = [changed, row("b", { title: "New" })];
 	// A number this large is read as infinite and written as null.
 	const reply = JSON.stringify({ data: { items } }).replace('"maximum":7', '"maximum":1e999');
-	const next = await buildProvider({ source, corrections }, folder, now, async () => reply);
+	const next = await buildProvider({ source, corrections }, [folder], now, async () => reply);
 	expect(next.models.map(({ title }) => title)).toEqual(["A", "New"]);
 	expect(next.changes.kept.map(({ id }) => id)).toEqual(["a"]);
 	expect(next.notes).toContainEqual({
@@ -219,7 +224,29 @@ test("withdraws a model that no listing has, but stops when many vanish", async 
 	const large = join(folder, "large");
 	await writeCatalog(large, [await build(names("m", 20))], now);
 	expect((await build(names("m", 15), large)).changes.withdrawn).toHaveLength(5);
-	expect(build(names("m", 14), large)).rejects.toThrow("6 of 20 models disappeared at once");
+	const many = await build(names("m", 14), large);
+	expect(many.models).toHaveLength(20);
+	// Their prices can still be read.
+	const billing = { credits: 3, unit: "request" };
+	const raised = await build(
+		names("m", 14).map((it) => ({ ...it, billing })),
+		large,
+	);
+	const totals = raised.models.map(({ price }) => price?.text.includes("3 per request"));
+	expect(totals.filter(Boolean)).toHaveLength(14);
+	const description = "HD costs 5 extra credits.";
+	const unclear = await build(
+		names("m", 14).map((it) => ({ ...it, description })),
+		large,
+	);
+	expect(unclear.models.filter(({ price }) => price?.rule)).toHaveLength(6);
+	// Nothing is said about models that are not in the catalog.
+	const renamed = await build(names("x", 20), large);
+	const ids = new Set(renamed.evidence.map(({ model }) => model.id));
+	expect([...ids].filter((id) => !id.startsWith("m-"))).toEqual([]);
+	expect(many.notes.map(({ text }) => text)).toContainEqual(
+		expect.stringContaining("6 of 20 models disappeared at once"),
+	);
 });
 
 test("reports an entry that cannot be read, and withdraws nothing if its ID is missing", async () => {
@@ -234,19 +261,19 @@ test("reports an entry that cannot be read, and withdraws nothing if its ID is m
 		const nameless = await build([row("a", { title: "Changed" }), entry], folder);
 		expect(nameless.models.map(({ title }) => title)).toEqual(["Changed", "B"]);
 		expect(nameless.changes.withdrawn).toEqual([]);
-		expect(urgent(nameless)).toEqual([`${source.url}: Entry 2 has no readable model ID.`]);
+		expect(urgent(nameless)).toEqual([`${url}: Entry 2 has no readable model ID.`]);
 	}
 });
 
 test("a provider that fails keeps its last catalog, and the others are published", async () => {
 	const entry = (provider: string) => ({
-		source: { ...source, provider, url: `https://api.example.com/${provider}` },
+		source: { ...source, provider, models: catalogAt(`https://api.example.com/${provider}`) },
 		corrections,
 	});
 	const entries = [entry("left"), entry("right")];
 	const [day1, day2] = ["2025-01-01T00:00:00.000Z", "2025-01-02T00:00:00.000Z"];
 	const buildBoth = (title: string, previous?: string, failing: string[] = []) =>
-		buildAll(entries, previous, title === "First" ? day1 : day2, async (url) => {
+		buildAll(entries, previous ? [previous] : [], title === "First" ? day1 : day2, async (url) => {
 			if (failing.some((name) => url.endsWith(name))) throw new Error("HTTP 404");
 			return JSON.stringify({ data: { items: [row("a", { title })] } });
 		});
@@ -261,7 +288,7 @@ test("a provider that fails keeps its last catalog, and the others are published
 		{
 			about: "provider",
 			subject: "left",
-			text: "Its build failed, so its last catalog stays: HTTP 404",
+			text: "Its models stay as they were: HTTP 404",
 			urgent: true,
 		},
 	]);
@@ -271,8 +298,138 @@ test("a provider that fails keeps its last catalog, and the others are published
 	const { models } = await receive(second, [{ provider: "left" }, { provider: "right" }]);
 	expect(models.map(({ title }) => title)).toEqual(["First", "Second"]);
 
-	expect(buildBoth("Second", first, ["left", "right"])).rejects.toThrow("Every provider failed");
-	expect(buildBoth("First", undefined, ["left"])).rejects.toThrow("left has no earlier catalog");
+	const neither = await buildBoth("Second", first, ["left", "right"]);
+	expect(neither.map(({ models }) => models)).toEqual(last.map(({ models }) => models));
+	expect(buildBoth("First", undefined, ["left"])).rejects.toThrow(
+		"left failed and cannot keep a last catalog: HTTP 404",
+	);
+});
+
+/** A price page of its own with one price for each model ID. */
+const pricePage =
+	(prices: Record<string, number> | Error): PriceReader =>
+	async ({ readAt }) => {
+		if (prices instanceof Error) throw prices;
+		return {
+			notes: [],
+			listing: new Set(Object.keys(prices)),
+			priceOf({ id }) {
+				const value = prices[id];
+				if (value === undefined) return { state: "read" };
+				const rule = { kind: "number", value } as const;
+				return {
+					state: "read",
+					price: { currency: "USD", basis: "list", text: `$${value}`, rule, readAt },
+				};
+			},
+		};
+	};
+
+test("models and prices from different pages fail apart", async () => {
+	const buildApart = (
+		rows: JsonObject[] | Error,
+		prices: Record<string, number> | Error,
+		previous: string[],
+	) =>
+		buildAll(
+			[{ source: { ...source, prices: pricePage(prices) }, corrections }],
+			previous,
+			now,
+			async () => {
+				if (rows instanceof Error) throw rows;
+				return JSON.stringify({ data: { items: rows } });
+			},
+		);
+	const shown = ([built]: Awaited<ReturnType<typeof buildApart>>) =>
+		built?.models.map(({ id, title, price, possiblyWithdrawn }) =>
+			[id, title, price?.text, ...(possiblyWithdrawn ? ["?"] : [])].join(" "),
+		);
+	const urgent = ([built]: Awaited<ReturnType<typeof buildApart>>) =>
+		built?.notes.filter(({ urgent }) => urgent).map(({ text }) => text);
+	const last = join(folder, "apart");
+	await writeCatalog(last, await buildApart([row("a"), row("b")], { a: 1, b: 1 }, []), now);
+
+	const noModels = await buildApart(new Error("New layout"), { a: 2, b: 3 }, [last]);
+	expect(shown(noModels)).toEqual(["a A $2", "b B $3"]);
+	expect(urgent(noModels)).toEqual(["Its models stay as they were: New layout"]);
+	expect(noModels[0]?.notes).toHaveLength(1);
+	expect(noModels[0]?.changes.changed.map(({ what }) => what)).toEqual([
+		["Changed the price"],
+		["Changed the price"],
+	]);
+
+	// Without the price page, nobody knows whether it still lists the missing model.
+	const noPrices = await buildApart([row("a", { title: "New" })], new Error("New layout"), [last]);
+	expect(shown(noPrices)).toEqual(["a New $1", "b B $1"]);
+	expect(urgent(noPrices)).toEqual(["Its prices stay as they were: New layout"]);
+
+	expect(shown(await buildApart([row("a")], { a: 1, b: 1 }, [last]))).toEqual([
+		"a A $1",
+		"b B $1 ?",
+	]);
+	const gone = await buildApart([row("a")], { a: 1, new: 5 }, [last]);
+	expect(shown(gone)).toEqual(["a A $1"]);
+	expect(gone[0]?.notes.map(({ text }) => text)).toContain(
+		"It has a price but no readable page describes it.",
+	);
+});
+
+test("a price reader hears of an operation that seems gone, since it may stay", async () => {
+	const last = join(folder, "operations");
+	const built = await build([row("a")]);
+	const extend = built.models.map((model) => ({ ...model, operation: "extend" }));
+	await writeCatalog(last, [{ ...built, models: [...built.models, ...extend] }], now);
+	let asked: string[] = [];
+	const prices: PriceReader = async (_, keys) => {
+		asked = keys.map(({ operation }) => operation);
+		return { notes: [], priceOf: () => ({ state: "read" }) };
+	};
+	const reply = JSON.stringify({ data: { items: [row("a")] } });
+	const entry = { source: { ...source, prices }, corrections };
+	await buildProvider(entry, [last], now, async () => reply);
+	expect(asked).toEqual(["generate", "extend"]);
+});
+
+test("a price reader hears from a page whose options cannot be used", async () => {
+	const wasFree: PriceReader = async ({ readAt }) => ({
+		notes: [],
+		priceOf: (_, draft) =>
+			draft?.priceData?.isFree === false
+				? { state: "unread", isNotFree: true }
+				: {
+						state: "read",
+						price: {
+							...{ currency: "USD", basis: "exact", text: "Free", readAt },
+							rule: { kind: "number", value: 0 },
+						},
+					},
+	});
+	const models: Source["models"] = async (context) => {
+		const reading = await source.models(context);
+		for (const draft of reading.drafts) draft.priceData = { isFree: !!draft.spec };
+		return reading;
+	};
+	const next = (input: JsonObject, previous: string[]) =>
+		buildProvider(
+			{ source: { ...source, models, prices: wasFree }, corrections },
+			previous,
+			now,
+			async () => JSON.stringify({ data: { items: [row("a", input)] } }),
+		);
+	const last = join(folder, "free");
+	await writeCatalog(last, [await next({}, [])], now);
+	const { models: kept, changes } = await next({ input_schema: null }, [last]);
+	expect(changes.kept).toHaveLength(1);
+	expect(kept[0]?.price).toBeUndefined();
+});
+
+test("a provider that is not published yet starts from the bundled copy", async () => {
+	const other = join(folder, "other");
+	await writeCatalog(other, [{ ...(await build([row("a")])), provider: "else" }], now);
+	const next = await buildProvider({ source, corrections }, [other, folder], now, async () => {
+		throw new Error("HTTP 503");
+	});
+	expect(next.models.map(({ id }) => id)).toEqual(["a", "b"]);
 });
 
 test("refuses a last catalog that was altered", async () => {
@@ -287,13 +444,14 @@ test("a reference page that no longer describes a request keeps its models, not 
 	const docs: Source = {
 		provider: "demo",
 		hosts: ["docs.example.com"],
-		format: "doc-pages",
-		index: `${site}/llms.txt`,
-		pages: ["/reference/"],
-		models: { url: `${site}/models.md`, headings: { image: "Image", video: "Video" } },
+		models: docPages({
+			index: `${site}/llms.txt`,
+			pages: ["/reference/"],
+			models: { url: `${site}/models.md`, headings: { image: "Image", video: "Video" } },
+			referenceField: "order_id",
+		}),
+		prices: priceGuides({ list: `${site}/prices`, guides: `${site}/guide/`, field: "tables" }),
 		operations: { draw: { route: "POST /draw" }, film: { route: "POST /film" } },
-		referenceField: "order_id",
-		prices: { list: `${site}/prices`, guides: `${site}/guide/`, field: "tables" },
 	};
 	const page = (route: string) => {
 		const request = { route, body: { model: "one", prompt: "A cat" } };
@@ -305,7 +463,7 @@ test("a reference page that no longer describes a request keeps its models, not 
 	};
 	const buildDocs = (film: string, previous?: string, changes: Corrections = {}) => {
 		const files: Record<string, string> = {
-			[docs.index]: `[Draw](${site}/reference/draw) [Film](${site}/reference/film)`,
+			[`${site}/llms.txt`]: `[Draw](${site}/reference/draw) [Film](${site}/reference/film)`,
 			[`${site}/models.md`]: "## Image\n| `one` |\n## Video\n| `two` |\n",
 			[`${site}/prices`]: '{"data":[{"model_name":"other"}]}',
 			[`${site}/reference/draw`]: page("/draw"),
@@ -314,7 +472,12 @@ test("a reference page that no longer describes a request keeps its models, not 
 		};
 		const get = async (url: string) =>
 			files[url] ?? Promise.reject(new FinalError("HTTP 404", 404));
-		return buildProvider({ source: docs, corrections: changes }, previous, now, get);
+		return buildProvider(
+			{ source: docs, corrections: changes },
+			previous ? [previous] : [],
+			now,
+			get,
+		);
 	};
 	const first = join(folder, "docs");
 	await writeCatalog(first, [await buildDocs(page("/film"))], now);
@@ -332,6 +495,10 @@ test("a reference page that no longer describes a request keeps its models, not 
 			urgent: true,
 		},
 	]);
+	// The bundled copy has no evidence.
+	const bare = join(folder, "docs-bare");
+	await writeCatalog(bare, [{ ...(await buildDocs(page("/film"))), evidence: [] }], now);
+	expect(operations(await buildDocs("<html>Back soon</html>", bare))).toEqual(["draw", "film"]);
 	// A route that was left out on purpose is not a page that broke.
 	const excluded = await buildDocs(page("/film"), first, { exclude: { "POST /film": "Not used" } });
 	expect(operations(excluded)).toEqual(["draw"]);

@@ -2,28 +2,35 @@ import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { OutputKind } from "../../src/lib/core/model";
 import { sha256 } from "../fingerprint";
 import { FinalError } from "../get";
-import { readTiers, type Tiers, tierPrice } from "../prices/tiers";
-import type { Draft, Reading } from "../read";
 import { asObject, cleanSchema } from "../schema";
-import type { Corrections, Get, Note, OpenApiSource, Source } from "../source";
+import type { Context, Draft, ModelReader, Note, Reading } from "../source";
 import { isExcluded, matchOperation } from "./doc-pages";
 import { evidenceOf } from "./evidence";
 import { links } from "./markdown";
 
-/** After this time the rest is left for another day, so a slow site does not hold up the others. */
-const patienceMs = 8 * 60_000;
-
 /** Stands for any text or address in an example that was generated from the schema. */
 const placeholder = "example_value";
 
-/** Reads the description beside every page in the provider's index, and one page with all prices. */
-export async function readOpenApi(
-	source: Source & OpenApiSource,
-	corrections: Corrections,
-	get: Get,
-	readAt: string,
-	described: Set<string>,
+/** An index of reference pages, each with an OpenAPI description of one model's requests beside it. */
+type OpenApiPages = {
+	/** Markdown page that links to the reference page of every model on offer. */
+	index: string;
+	/** Start of the address of a model's reference page, which ends with its name and `.md`. */
+	pages: string;
+	/** Start of the address of the description with the same name, which ends with `.json`. */
+	specs: string;
+};
+
+export const openApi =
+	(source: OpenApiPages): ModelReader =>
+	(context) =>
+		readDescriptions(source, context);
+
+async function readDescriptions(
+	source: OpenApiPages,
+	context: Parameters<ModelReader>[0],
 ): Promise<Reading> {
+	const { provider, get, readAt, described } = context;
 	const notes: Note[] = [];
 	const note = (about: Note["about"], subject: string, text: string, urgent?: true) =>
 		notes.push({ about, subject, text, ...(urgent && { urgent }) });
@@ -40,12 +47,7 @@ export async function readOpenApi(
 		unread.push(url);
 		note("page", url, text, true);
 	};
-	const tiers = await get(source.prices)
-		.then(readTiers)
-		.catch((error: Error) => {
-			unread.push(source.prices);
-			note("price", source.prices, error.message, true);
-		});
+	const texts = await Promise.all(addresses.map((url) => get(url).catch((error: Error) => error)));
 
 	const drafts: Draft[] = [];
 	const documented = new Set<string>();
@@ -53,27 +55,18 @@ export async function readOpenApi(
 	const undescribed: string[] = [];
 	const otherRoutes = new Map<string, number>();
 	let generated = 0;
-	const deadline = Date.now() + patienceMs;
 	for (const [at, url] of addresses.entries()) {
-		if (Date.now() > deadline) {
-			const rest = addresses.slice(at);
-			unread.push(...rest);
-			note("page", source.specs, `It took too long, so ${rest.length} were not read.`, true);
-			break;
-		}
-		let text: string;
-		try {
-			text = await get(url);
-		} catch (error) {
+		const text = texts[at];
+		if (typeof text !== "string") {
 			// Such as a page with code samples, which describes no model.
-			if (error instanceof FinalError && error.status === 404 && !described.has(url))
+			if (text instanceof FinalError && text.status === 404 && !described.has(url))
 				undescribed.push(url);
-			else miss(url, (error as Error).message);
+			else miss(url, text?.message ?? "");
 			continue;
 		}
 		let found: ReturnType<typeof readRequests>;
 		try {
-			found = readRequests(text, source, corrections);
+			found = readRequests(text, context);
 		} catch (error) {
 			miss(url, (error as Error).message);
 			continue;
@@ -87,7 +80,7 @@ export async function readOpenApi(
 			miss(url, "It described a model before and now describes none.");
 		for (const { operation, output, id, body } of requests) {
 			documented.add(id);
-			const key = { provider: source.provider, operation, id };
+			const key = { provider, operation, id };
 			const draft: Draft = { key, evidence: [], spec: undefined };
 			drafts.push(draft);
 			try {
@@ -109,10 +102,6 @@ export async function readOpenApi(
 					examples: isGenerated || !Object.keys(example).length ? [] : [example],
 					source: { url, readAt, hash: sha256(text) },
 				};
-				const priced = tiers?.get(id);
-				if (!tiers || priced instanceof Error) draft.isPriceUnread = true;
-				else addPrice(spec, priced);
-				if (priced instanceof Error) note("price", id, priced.message, true);
 				draft.evidence = evidenceOf(spec);
 				draft.spec = spec;
 			} catch (error) {
@@ -121,39 +110,19 @@ export async function readOpenApi(
 		}
 	}
 
-	function addPrice(spec: NonNullable<Draft["spec"]>, found: Tiers | undefined) {
-		if (!found) {
-			// The page says nothing about the model, which is not the same as having no price.
-			spec.possiblyWithdrawn = true;
-			note("price", spec.id, "The price page does not list it.");
-			return;
-		}
-		const { price, problem, needsReview } = tierPrice(found, spec, corrections, readAt);
-		spec.price = price;
-		if (problem) note("price", spec.id, problem, needsReview);
-	}
-
 	for (const [route, count] of otherRoutes)
 		note("route", `POST ${route}`, `Linked pages left out for this unknown route: ${count}.`);
 	if (undescribed.length)
 		note("page", source.index, `Links pages without a description: ${undescribed.join(", ")}`);
 	if (generated)
 		note("example", source.specs, `Examples left out for their placeholder values: ${generated}.`);
-	for (const id of tiers?.keys() ?? [])
-		if (!documented.has(id) && !leftOut.has(id))
-			note("model", id, "It has a price but no readable page describes it.");
-	return {
-		drafts,
-		notes,
-		listings: [documented, ...(tiers ? [new Set(tiers.keys())] : [])],
-		unread,
-	};
+	return { drafts, notes, listings: [documented], unread, leftOut };
 }
 
 type Request = { operation: string; output?: OutputKind; id: string; body: JsonObject };
 
 /** The requests that the driver can send, and the routes of the others. */
-function readRequests(text: string, { operations }: Source, corrections: Corrections) {
+function readRequests(text: string, { operations, corrections }: Context) {
 	const { info, paths } = asObject(JSON.parse(text));
 	const posts = Object.entries(asObject(paths)).flatMap(([route, path]) =>
 		isObject(path) && isObject(path.post) ? [{ route, post: path.post }] : [],

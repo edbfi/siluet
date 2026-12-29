@@ -164,7 +164,7 @@ function isSchema(value: unknown, depth = 0): boolean {
 	);
 }
 
-const isPrice = (value: unknown) =>
+export const isPrice = (value: unknown) =>
 	isObject(value) &&
 	isOneOf("credits", "USD")(value.currency) &&
 	isOneOf("exact", "maximum", "list")(value.basis) &&

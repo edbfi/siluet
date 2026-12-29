@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildAll, loadProviders, summarize } from "../build";
 import { writeCatalog } from "../write";
-import { openGit, type Published, readBranch, remote } from "./branch";
+import { bundledCopy, openGit, type Published, readBranch, remote } from "./branch";
 
 async function readPublished() {
 	const { git, folder } = await openGit();
@@ -30,7 +30,11 @@ async function build(out: string, published: Published | undefined) {
 			await writeFile(file, content);
 		}
 		const now = new Date().toISOString();
-		const built = await buildAll(await loadProviders(), previous, now);
+		const built = await buildAll(
+			await loadProviders(),
+			previous ? [previous, bundledCopy] : [bundledCopy],
+			now,
+		);
 		await writeCatalog(out, built, now);
 		for (const result of built) console.error(JSON.stringify(summarize(result), null, 2));
 	} finally {

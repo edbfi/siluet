@@ -84,7 +84,17 @@ test("publishes a first catalog, then only real changes", async () => {
 
 	const more = await build("more", [sampleModel("one"), sampleModel("two")], day2);
 	expect(await push(more, base)).toBe("published");
+	// The app shows the dates, so they are brought up to date once a week.
+	const day9 = "2025-01-09T00:00:00.000Z";
+	const same = [sampleModel("one"), sampleModel("two")];
+	const tip = (await readBranch(git, to))?.commit;
+	const nothingRead = await build("nothing-read", same, day2);
+	await writeCatalog(nothingRead, [built(same, day2)], day9);
+	await rm(join(nothingRead, "changes/2025-01-02.json"));
+	expect(await push(nothingRead, tip)).toBe("unchanged");
+	expect(await push(await build("later", same, day9), tip)).toBe("published");
 	expect(await log()).toEqual([
+		"github-actions[bot]: chore(catalog): publish the build of 2025-01-09",
 		"github-actions[bot]: chore(catalog): publish the build of 2025-01-02",
 		"github-actions[bot]: chore(catalog): publish the build of 2025-01-01",
 	]);
@@ -97,7 +107,7 @@ test("publishes a first catalog, then only real changes", async () => {
 		folder,
 		Object.fromEntries([...(next?.files ?? [])].map(([path, content]) => [path, String(content)])),
 	);
-	expect((await readPrevious(folder, "poyo")).models.map(({ id }) => id)).toEqual(["one", "two"]);
+	expect((await readPrevious([folder], "poyo")).models.map(({ id }) => id)).toEqual(["one", "two"]);
 });
 
 test("publishes the bundled catalog with the real licenses, and the app reads it", async () => {

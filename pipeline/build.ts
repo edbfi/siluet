@@ -7,14 +7,13 @@
  */
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import type { Evidence } from "../src/lib/core/model";
 import { modelKey } from "../src/lib/core/model";
 import { drivers } from "../src/lib/providers";
 import { check } from "./check";
-import { compare } from "./compare";
+import { changesOf, keyOf, merge } from "./compare";
 import { politeGet } from "./get";
-import { type Draft, read } from "./read";
-import type { Corrections, Get, Source, SourceFile } from "./source";
+import { applyPrices } from "./price";
+import type { Context, Corrections, Draft, Get, Note, PriceBook, Reading, Source } from "./source";
 import { type Built, readPrevious, writeCatalog } from "./write";
 
 /** `license` is the text of the license that must accompany the provider's data. */
@@ -25,7 +24,7 @@ export function loadProviders(): Promise<Entry[]> {
 	return Promise.all(
 		drivers.map(async ({ id, operations }) => {
 			const folder = `../src/lib/providers/${id}`;
-			const { source }: { source: SourceFile } = await import(`${folder}/source`);
+			const { source }: { source: Omit<Source, "operations"> } = await import(`${folder}/source`);
 			const text = (name: string) =>
 				readFile(new URL(`${folder}/${name}`, import.meta.url), "utf8");
 			return {
@@ -37,15 +36,47 @@ export function loadProviders(): Promise<Entry[]> {
 	);
 }
 
+/**
+ * Builds one provider: reads its models, then its prices, and combines both with the last catalog.
+ * Models and prices that cannot be read keep their last version, each without the other.
+ */
 export async function buildProvider(
 	{ source, corrections, license }: Entry,
-	previousFolder: string | undefined,
+	/** Folders with an earlier catalog. The first that has the provider counts. */
+	previousFolders: string[],
 	readAt: string,
 	get: Get = politeGet(source.hosts),
 ): Promise<Built & { examples: { all: number; fit: number } }> {
-	const previous = await readPrevious(previousFolder, source.provider);
-	const described = new Set(previous.evidence.map(({ url }) => url));
-	const reading = await read(source, corrections, get, readAt, described);
+	const { provider, operations } = source;
+	const context: Context = { provider, operations, corrections, get, readAt };
+	const previous = await readPrevious(previousFolders, provider);
+	const notes: Note[] = [];
+	const report = (what: string, error: Error) => {
+		const text = `Its ${what} stay as they were: ${error.message}`;
+		notes.push({ about: "provider", subject: provider, text, urgent: true });
+	};
+
+	// The bundled copy has no evidence, only the main page of each model.
+	const described = new Set([
+		...previous.evidence.map(({ url }) => url),
+		...previous.models.map(({ source }) => source.url),
+	]);
+	const reading = await source.models({ ...context, described }).catch((error: Error): Reading => {
+		if (!previous.models.length) throw error;
+		report("models", error);
+		return { drafts: [], notes: [], listings: [], unread: [provider] };
+	});
+	// An operation that seems gone still counts, since it may stay in the catalog. A price that does not
+	// say which operation it is for then gives no total, at worst for one build too long.
+	const known = [...reading.drafts.map(({ key }) => key), ...previous.models.map(keyOf)];
+	const keys = [...new Map(known.map((key) => [modelKey(key), key])).values()];
+	let isPriceRead = true;
+	const book = await source.prices(context, keys).catch((error: Error): PriceBook => {
+		isPriceRead = false;
+		report("prices", error);
+		return { notes: [], priceOf: () => ({ state: "unread" }) };
+	});
+
 	const checked = await check(reading, corrections);
 	// Several pages can describe one model. Without all of them, its last version is better.
 	const partial = new Set(
@@ -59,68 +90,81 @@ export async function buildProvider(
 		failed: [...checked.failed, ...checked.passed.filter(isPartial)],
 		excluded: checked.excluded,
 	};
-	const { models, changes, notes } = compare(previous.models, sorted, reading);
-	const kept = new Set(changes.kept.map(modelKey));
-	const evidence: Evidence[] = [
-		...previous.evidence.filter(({ model }) => kept.has(modelKey(model))),
-		...checked.passed.flatMap(({ key, evidence }) => (kept.has(modelKey(key)) ? [] : evidence)),
-	];
+	const merged = merge(previous.models, sorted, {
+		listings: [...reading.listings, ...(book.listing ? [book.listing] : [])],
+		// The price page may be the one that still lists a model.
+		unread: isPriceRead ? reading.unread : [...reading.unread, "prices"],
+		isIncomplete: reading.isIncomplete,
+	});
+
+	const kept = new Set(merged.kept.map(modelKey));
+	const present = new Set(merged.models.map(modelKey));
+	const fresh = sorted.passed.filter(
+		({ key }) => present.has(modelKey(key)) && !kept.has(modelKey(key)),
+	);
+	// A page whose options cannot be used may still say that the model is no longer free.
+	const broken = checked.failed.map((draft) => ({ ...draft, spec: undefined }));
+	const drafts = new Map(
+		[...broken, ...sorted.passed].map((draft) => [modelKey(draft.key), draft]),
+	);
+	const priced = applyPrices(merged.models, previous.models, book, drafts);
 	return {
-		provider: source.provider,
-		models,
-		evidence,
-		changes,
-		notes: [...checked.notes, ...notes],
+		provider,
+		models: priced.models,
+		evidence: [
+			...previous.evidence.filter(({ model }) => kept.has(modelKey(model))),
+			...fresh.flatMap(({ evidence }) => evidence),
+		],
+		changes: {
+			added: merged.added,
+			changed: changesOf(previous.models, priced.models),
+			withdrawn: merged.withdrawn,
+			kept: merged.kept,
+		},
+		notes: [
+			...notes,
+			...checked.notes,
+			...undescribed(reading, book),
+			...book.notes,
+			...merged.notes,
+			...priced.notes,
+		],
 		examples: checked.examples,
 		...(license ? { license } : {}),
 	};
 }
 
-/**
- * Builds every provider. One that fails keeps its last catalog, so it does not hold up the others. It
- * throws if all of them fail, or if one that fails has no last catalog.
- */
-export async function buildAll(
-	entries: Entry[],
-	previousFolder: string | undefined,
-	readAt: string,
-	get?: Get,
-) {
-	// Different hosts, so reading them together stays polite.
-	const results = await Promise.all(
-		entries.map((entry) =>
-			buildProvider(entry, previousFolder, readAt, get).catch((error: Error) => ({ entry, error })),
-		),
-	);
-	const errors = results.flatMap((result) => ("error" in result ? [result.error] : []));
-	if (errors.length === results.length)
-		throw new Error(`Every provider failed: ${errors.map(({ message }) => message).join("; ")}`);
-	return Promise.all(
-		results.map((result) =>
-			"error" in result ? keepLast(result.entry, previousFolder, result.error) : result,
-		),
-	);
+/** Models that only the price page still names. */
+function undescribed({ listings, leftOut }: Reading, { listing }: PriceBook): Note[] {
+	if (!listings.length) return [];
+	return [...(listing ?? [])]
+		.filter((id) => !leftOut?.has(id) && !listings.some((ids) => ids.has(id)))
+		.map((subject) => {
+			const text = "It has a price but no readable page describes it.";
+			return { about: "model", subject, text };
+		});
 }
 
-async function keepLast(
-	{ source: { provider }, license }: Entry,
-	previousFolder: string | undefined,
-	error: Error,
-): ReturnType<typeof buildProvider> {
-	const { models, evidence } = await readPrevious(previousFolder, provider);
-	if (!models.length)
-		throw new Error(`${provider} has no earlier catalog, and its build failed: ${error.message}`);
-	const kept = models.map(({ provider, operation, id }) => ({ provider, operation, id }));
-	const text = `Its build failed, so its last catalog stays: ${error.message}`;
-	return {
-		provider,
-		models,
-		evidence,
-		changes: { added: [], changed: [], withdrawn: [], kept },
-		notes: [{ about: "provider", subject: provider, text, urgent: true }],
-		examples: { all: 0, fit: 0 },
-		...(license ? { license } : {}),
-	};
+/**
+ * Builds every provider. Whatever goes wrong with one, it keeps its last catalog and does not hold up
+ * the others. Only one without a last catalog stops the build.
+ */
+export function buildAll(entries: Entry[], previousFolders: string[], readAt: string, get?: Get) {
+	// Different hosts, so reading them together stays polite.
+	return Promise.all(
+		entries.map((entry) =>
+			buildProvider(entry, previousFolders, readAt, get)
+				.catch((error: Error) => {
+					const fail = () => Promise.reject(error);
+					const source = { ...entry.source, models: fail, prices: fail };
+					return buildProvider({ ...entry, source }, previousFolders, readAt, get);
+				})
+				.catch(({ message }: Error) => {
+					const { provider } = entry.source;
+					throw new Error(`${provider} failed and cannot keep a last catalog: ${message}`);
+				}),
+		),
+	);
 }
 
 export function summarize({
@@ -153,7 +197,8 @@ if (import.meta.main) {
 	});
 	if (!values.out) throw new Error("Name the output folder with --out.");
 	const now = new Date().toISOString();
-	const built = await buildAll(await loadProviders(), values.previous, now);
+	const previous = values.previous ? [values.previous] : [];
+	const built = await buildAll(await loadProviders(), previous, now);
 	await writeCatalog(values.out, built, now);
 	for (const result of built) console.log(JSON.stringify(summarize(result), null, 2));
 }

@@ -17,6 +17,9 @@ What was decided, and why. [architecture.md](architecture.md) shows how the part
 - **Models are data.** They change often, so a new model needs no new code.
 - **Provider, operation and model ID name a model.** One ID can do several things, each with its own options.
 - **No AI reads the documentation.** A parser covers nearly all of it, costs nothing to run every day and gives the same result each time.
+- **Models and prices are read apart.** They often stand on different pages, and a new layout of one should not freeze the other.
+- **Pages are read with plain requests, under an honest name.** Every provider's prices are in its replies, so a browser would only be slower and break more often. A site that refuses is left alone.
+- **Only CI reads the providers.** One polite build a day serves every Siluet.
 - **What is only inferred is a suggestion.** A guess from an example must not forbid a value or require one.
 - **A missing model goes only when every listing agrees.** One broken page should not take a model away.
 - **The catalog has a format number.** Released versions read the same catalog as the newest one. One that meets a higher number keeps the models it has and asks for an update.
