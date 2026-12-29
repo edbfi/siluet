@@ -1,1 +1,12 @@
-{}
+{
+	"prices": [
+		{
+			"models": {
+				"pixverse/pixverse-v5.6-i2v": "a2e549c381fcdaed",
+				"pixverse/pixverse-v5.6-t2v": "a2e549c381fcdaed"
+			},
+			"note": "The page shows the rate of the shortest video, and longer ones cost more for each second.",
+			"formula": "unknown"
+		}
+	]
+}
