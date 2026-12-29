@@ -1,0 +1,314 @@
+{
+	"operation": "video.generate",
+	"task": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+	"accepted": {
+		"plain": {
+			"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (the submission schema of every model, ID from the status example)",
+			"status": 200,
+			"body": {
+				"code": "success",
+				"message": "",
+				"data": {
+					"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5"
+				}
+			}
+		}
+	},
+	"refused": {
+		"invalid parameter": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 400,
+			"body": {
+				"code": "failure",
+				"message": "The prompt could not be read.",
+				"fail_code": "InvalidParameter.Prompt"
+			}
+		},
+		"no balance": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 403,
+			"body": {
+				"code": "failure",
+				"message": "Insufficient balance",
+				"fail_code": "InsufficientBalance"
+			}
+		},
+		"nested error": {
+			"source": "recorded 2026-12-29 without a key (at /v1/models, message shortened)",
+			"status": 401,
+			"body": {
+				"error": {
+					"code": "",
+					"message": "Unauthorized access",
+					"type": "new_api_error"
+				}
+			}
+		},
+		"numeric code": {
+			"source": "recorded 2026-12-29 without a key",
+			"status": 401,
+			"body": {
+				"request_uuid": "00000000-0000-4000-8000-000000000001",
+				"code": 401,
+				"message": "missing authorization header"
+			}
+		}
+	},
+	"uncertain": {
+		"submission failed": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 400,
+			"body": {
+				"code": "failure",
+				"message": "Submission failed",
+				"fail_code": "TaskSubmitFailed"
+			}
+		},
+		"internal error": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 500,
+			"body": {
+				"code": "failure",
+				"message": "Internal service error",
+				"fail_code": "InternalServiceError"
+			}
+		},
+		"internal error with HTTP 400": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 400,
+			"body": {
+				"code": "failure",
+				"message": "Internal service error",
+				"fail_code": "InternalServiceError"
+			}
+		},
+		"output refused": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 400,
+			"body": {
+				"code": "failure",
+				"message": "Output video contains sensitive content",
+				"fail_code": "OutputVideoSensitiveContentDetected"
+			}
+		},
+		"output refused for a reason": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 400,
+			"body": {
+				"code": "failure",
+				"message": "Output image may contain a forged ID",
+				"fail_code": "OutputImageSensitiveContentDetected.DeepFake"
+			}
+		},
+		"failure with HTTP 200": {
+			"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording and place assumed)",
+			"status": 200,
+			"body": {
+				"code": "failure",
+				"message": "Invalid parameter",
+				"fail_code": "InvalidParameter"
+			}
+		},
+		"no task": {
+			"source": "constructed",
+			"status": 200,
+			"body": {
+				"code": "success",
+				"message": "",
+				"data": {}
+			}
+		},
+		"success with an error status": {
+			"source": "constructed",
+			"status": 400,
+			"body": {
+				"code": "success",
+				"message": "",
+				"data": null
+			}
+		}
+	},
+	"throttled": {
+		"source": "https://docs.siray.ai/api-reference/fail-code.md (code and fields only, wording, place and header assumed)",
+		"status": 429,
+		"body": {
+			"code": "failure",
+			"message": "Service is overloaded",
+			"fail_code": "ServerOverloaded"
+		},
+		"headers": {
+			"Retry-After": "7"
+		}
+	},
+	"unauthorized": {
+		"source": "recorded 2026-12-29 without a key",
+		"status": 401,
+		"body": {
+			"request_uuid": "00000000-0000-4000-8000-000000000001",
+			"code": 401,
+			"message": "missing authorization header"
+		}
+	},
+	"queued": {
+		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (state from its list, values assumed)",
+		"status": 200,
+		"body": {
+			"code": "success",
+			"message": "",
+			"data": {
+				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"status": "QUEUED",
+				"progress": "0%"
+			}
+		}
+	},
+	"running": {
+		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (state from its list, values assumed)",
+		"status": 200,
+		"body": {
+			"code": "success",
+			"message": "",
+			"data": {
+				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"status": "IN_PROGRESS",
+				"progress": "50%",
+				"submit_time": 1763274672,
+				"start_time": 1763274702
+			}
+		}
+	},
+	"finished": {
+		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json",
+		"status": 200,
+		"body": {
+			"code": "success",
+			"message": "",
+			"data": {
+				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"status": "SUCCESS",
+				"progress": "100%",
+				"outputs": ["https://api.siray.ai/redirect/example-output"],
+				"start_time": 1763274702,
+				"finish_time": 1763274838,
+				"submit_time": 1763274672,
+				"fail_code": "",
+				"fail_reason": ""
+			}
+		}
+	},
+	"failed": {
+		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (state from its list, values assumed)",
+		"status": 200,
+		"body": {
+			"code": "success",
+			"message": "",
+			"data": {
+				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"status": "FAILURE",
+				"progress": "100%",
+				"fail_code": "InputTextSensitiveContentDetected",
+				"fail_reason": "Input text triggered content safety filtering"
+			}
+		}
+	},
+	"missing": {
+		"source": "https://github.com/QuantumNous/new-api (the gateway behind Siray.ai, assumed)",
+		"status": 400,
+		"body": {
+			"code": "task_not_exist",
+			"message": "task_not_exist",
+			"data": null
+		}
+	},
+	"uploaded": [
+		{
+			"source": "https://github.com/siray-ai/siray-python (fields only, values assumed)",
+			"status": 200,
+			"body": {
+				"data": {
+					"credentials": {
+						"access_key_id": "example-id",
+						"access_key_secret": "example-secret",
+						"security_token": "example-token"
+					},
+					"bucket_name": "example-bucket",
+					"upload_path": "/uploads/example/",
+					"upload_endpoint": "https://storage.example",
+					"access_endpoint": "https://files.example"
+				}
+			}
+		},
+		{
+			"source": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html (the reply is empty, assumed)",
+			"status": 200,
+			"body": null
+		}
+	],
+	"uploadRefused": {
+		"source": "assumed",
+		"status": 400,
+		"body": {
+			"code": 400,
+			"message": "The request is not valid"
+		}
+	},
+	"keyAccepted": {
+		"source": "https://docs.siray.ai/api-reference/openapi-spec/account-balance.json",
+		"status": 200,
+		"body": {
+			"request_uuid": "f1c2d3e4-5a6b-7c8d-9e0f-1a2b3c4d5e6f",
+			"code": 200,
+			"message": "OK",
+			"data": {
+				"user_id": "user-3f8a2c1d",
+				"user_name": "alice",
+				"email": "alice@example.com",
+				"balance": 123.45,
+				"coupon_balance": 1.25,
+				"available_balance": 121.1,
+				"frozen_balance": 3.6
+			}
+		}
+	},
+	"expected": {
+		"files": [
+			{
+				"url": "https://api.siray.ai/redirect/example-output"
+			}
+		],
+		"charge": {
+			"state": "unavailable"
+		}
+	},
+	"layers": {
+		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (addresses in outputs assumed to match outputs_metadata)",
+		"status": 200,
+		"body": {
+			"code": "success",
+			"message": "",
+			"data": {
+				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"status": "SUCCESS",
+				"progress": "100%",
+				"outputs": [
+					"https://api.siray.ai/redirect/example-background",
+					"https://api.siray.ai/redirect/example-layer"
+				],
+				"outputs_metadata": [
+					{
+						"url": "https://api.siray.ai/redirect/example-background",
+						"size": "1024x1024",
+						"output_format": "jpeg",
+						"z_index": 0
+					},
+					{
+						"url": "https://api.siray.ai/redirect/example-layer",
+						"size": "951x918",
+						"output_format": "png",
+						"z_index": 1
+					}
+				]
+			}
+		}
+	}
+}
