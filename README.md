@@ -79,6 +79,8 @@ Each request to the text model sends the prompt, any instructions and counts of 
 
 **Creative suggestions** in **Settings → Privacy** adds **Suggest edits** when you review a prompt. Choose any suggestions you want to apply, then review the revision. With a text model connected, this setting also adds **Refine from result** on completed jobs and **Review prompt** on failed jobs that have a saved prompt. Your providers’ rules still apply.
 
+**Go back to my draft** restores one draft, including its files and prompt review. If you open another job before editing the current copy, Siluet discards that copy and its unapplied suggestions. A text request already sent may still be billed.
+
 ## API providers
 
 When you use a provider, it receives your key, your prompts and the files you attach. Each has its own terms.

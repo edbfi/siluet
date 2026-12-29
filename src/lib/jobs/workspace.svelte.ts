@@ -153,14 +153,15 @@ export class Workspace {
 	fill({ name, output, model, input, continues }: Filling) {
 		const current = this.draft(output);
 		const filled = this.#filled[output];
-		// Keep the review object with its draft. An in-flight reply still writes to that object.
+		// Reviewing a copy leaves the draft unchanged until the owner applies an edit.
 		const review = this.reviews[output];
-		const isCopy = filled?.values === current.values && !current.json?.error && !hasReview(review);
+		const isCopy = filled?.values === current.values && !current.json?.error;
 		const previous = filled && isCopy ? filled.previous : current;
 		const previousReview = filled && isCopy ? filled.previousReview : review;
-		if (!isCopy) filled?.previousReview.pending?.abort();
-		this.reviews[output] = emptyReview();
 		const replaced = isCopy ? current : filled?.previous;
+		const replacedReview = isCopy ? review : filled?.previousReview;
+		replacedReview?.pending?.abort();
+		this.reviews[output] = emptyReview();
 		const attachments = new Map<string, Attachment>();
 		const used = new Set(attachmentIds(input));
 		for (const id of used) {
