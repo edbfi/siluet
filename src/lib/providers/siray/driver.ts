@@ -59,7 +59,7 @@ function address(operation: string) {
 function readError({ ok, status, body }: Reply) {
 	const error = isObject(body?.error) ? body.error : undefined;
 	const numbers = [error?.code, body?.code, body?.fail_code]
-		.filter((code) => /^\d{3}$/.test(String(code)))
+		.filter((code) => typeof code === "number" || /^\d{3}$/.test(String(code)))
 		.map(Number);
 	return {
 		numbers,
@@ -92,10 +92,10 @@ const progressOf = (value: unknown) =>
 
 /** The documentation puts the ID in `data`, and the official SDKs read it beside that. */
 function taskIn(body: Reply["body"]) {
-	const { code = "success", id } = body ?? {};
+	const { code = "success", error, fail_code, id } = body ?? {};
 	const named = (isObject(body?.data) ? body.data.task_id : undefined) ?? body?.task_id;
 	// Beside an error, a plain `id` can name the request instead.
-	return named ?? (code === "success" ? id : undefined);
+	return named ?? (code === "success" && !error && !fail_code ? id : undefined);
 }
 
 export const siray: Driver = {
