@@ -49,6 +49,7 @@ export async function readOpenApi(
 
 	const drafts: Draft[] = [];
 	const documented = new Set<string>();
+	const leftOut = new Set<string>();
 	const undescribed: string[] = [];
 	const otherRoutes = new Map<string, number>();
 	let generated = 0;
@@ -79,7 +80,10 @@ export async function readOpenApi(
 			continue;
 		}
 		const { info, requests, others } = found;
-		for (const route of others) otherRoutes.set(route, (otherRoutes.get(route) ?? 0) + 1);
+		for (const { route, id } of others) {
+			otherRoutes.set(route, (otherRoutes.get(route) ?? 0) + 1);
+			if (id) leftOut.add(id);
+		}
 		if (described.has(url) && others.length && !requests.length)
 			miss(url, "It described a model before and now describes none.");
 		for (const { operation, output, id, body } of requests) {
@@ -135,7 +139,8 @@ export async function readOpenApi(
 	if (generated)
 		note("example", source.specs, `Examples left out for their placeholder values: ${generated}.`);
 	for (const id of tiers?.keys() ?? [])
-		if (!documented.has(id)) note("model", id, "It has a price but no readable page describes it.");
+		if (!documented.has(id) && !leftOut.has(id))
+			note("model", id, "It has a price but no readable page describes it.");
 	return {
 		drafts,
 		notes,
@@ -154,19 +159,20 @@ function readRequests(text: string, { operations }: Source, corrections: Correct
 	);
 	if (!posts.length) throw new Error("It describes no request.");
 	const requests: Request[] = [];
-	const others: string[] = [];
+	const others: { route: string; id?: string }[] = [];
 	for (const { route, post } of posts) {
 		if (isExcluded(route, corrections)) continue;
-		const operation = matchOperation(operations, route);
-		if (!operation) {
-			others.push(route);
-			continue;
-		}
 		const body = asObject(asObject(asObject(post.requestBody).content)["application/json"]);
 		const { model } = asObject(asObject(body.schema).properties);
 		const ids = asObject(model).enum;
-		const id = Array.isArray(ids) && ids.length === 1 ? ids[0] : undefined;
-		if (typeof id !== "string" || !id) throw new Error("It does not name one model.");
+		const only = Array.isArray(ids) && ids.length === 1 ? ids[0] : undefined;
+		const id = typeof only === "string" && only ? only : undefined;
+		const operation = matchOperation(operations, route);
+		if (!operation) {
+			others.push({ route, id });
+			continue;
+		}
+		if (!id) throw new Error("It does not name one model.");
 		requests.push({ operation: operation.name, output: operation.output, id, body });
 	}
 	return { info: asObject(info), requests, others };
