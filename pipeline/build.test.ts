@@ -374,6 +374,22 @@ test("models and prices from different pages fail apart", async () => {
 	);
 });
 
+test("a price reader hears of an operation that seems gone, since it may stay", async () => {
+	const last = join(folder, "operations");
+	const built = await build([row("a")]);
+	const extend = built.models.map((model) => ({ ...model, operation: "extend" }));
+	await writeCatalog(last, [{ ...built, models: [...built.models, ...extend] }], now);
+	let asked: string[] = [];
+	const prices: PriceReader = async (_, keys) => {
+		asked = keys.map(({ operation }) => operation);
+		return { notes: [], priceOf: () => ({ state: "read" }) };
+	};
+	const reply = JSON.stringify({ data: { items: [row("a")] } });
+	const entry = { source: { ...source, prices }, corrections };
+	await buildProvider(entry, [last], now, async () => reply);
+	expect(asked).toEqual(["generate", "extend"]);
+});
+
 test("a price reader hears from a page whose options cannot be used", async () => {
 	const wasFree: PriceReader = async ({ readAt }) => ({
 		notes: [],
