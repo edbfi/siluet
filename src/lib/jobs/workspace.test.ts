@@ -295,6 +295,9 @@ test("an upload cut off by a change of session under the same login is repeated"
 
 test("a change of login empties everything and stops what is under way", async () => {
 	const { workspace, sent, uploads } = setUp([lost]);
+	const pending = new AbortController();
+	workspace.reviews.video.pending = pending;
+	workspace.reviews.image.candidate = "Private draft";
 	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });
 	workspace.attach(file);
 	workspace.send("video", press("a"), builtAt);
@@ -302,6 +305,8 @@ test("a change of login empties everything and stops what is under way", async (
 	await flush();
 	expect(sent).toHaveLength(1);
 	expect(uploads[0]?.signal.aborted).toBe(true);
+	expect(pending.signal.aborted).toBe(true);
+	expect(workspace.reviews.image.candidate).toBeUndefined();
 	expect(workspace.draft("video").values).toEqual({});
 	expect(workspace.holdsWork).toBe(false);
 });

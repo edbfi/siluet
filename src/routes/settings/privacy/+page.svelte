@@ -32,7 +32,7 @@ let { data }: PageProps = $props();
 			hint="Get three ideas for tone, scene and pacing or composition."
 			enabled={data.preferences.creativeSuggestions}
 		>
-			Ask your text model for ideas when reviewing a formatted prompt.
+			Ask your text model for ideas and reopen prompts from completed or failed jobs for review.
 		</PreferenceSwitch>
 	</div>
 	<p class={setting.band}>

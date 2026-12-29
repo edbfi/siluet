@@ -11,7 +11,9 @@ let { data }: PageProps = $props();
 const connected = $derived(Boolean(data.config.base));
 let base = $derived(data.config.base);
 let early = $derived(data.config.early);
-const changed = $derived(connected && base.trim() !== data.config.base);
+const changed = $derived(
+	connected && URL.parse(base.trim())?.href.replace(/\/+$/, "") !== data.config.base,
+);
 let key: HTMLInputElement;
 let pending = $state(false);
 let removing = $state(false);

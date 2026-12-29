@@ -69,6 +69,7 @@ test("the enhancer formats a draft before taking instructions and never sends it
 	await expect(instructions).toHaveCount(0);
 	const settings = await page.context().newPage();
 	await settings.goto(`${studio.origin}/settings/enhancer`);
+	await settings.getByLabel("API base URL", { exact: true }).fill(`https://${fixtureHost}/v1/`);
 	await settings.getByLabel("Model ID", { exact: true }).fill("other-editor");
 	await settings.getByRole("button", { name: "Save", exact: true }).click();
 	await expect(settings.getByText("Saved.", { exact: true })).toBeVisible();
@@ -97,9 +98,22 @@ test("the enhancer formats a draft before taking instructions and never sends it
 	await suggestion.fill(edited);
 	await instructions.click();
 	await page.getByRole("textbox", { name: "Instructions" }).fill(instruction);
+	await page.getByRole("link", { name: /Text via other-editor/ }).click();
+	await page.getByRole("link", { name: "Back to draft" }).click();
+	await expect(suggestion).toHaveValue(edited);
 	expect(outside.completions).toHaveLength(1);
+	const jobs = page.getByLabel("Jobs per Send");
+	await page.route(
+		"**/enhance",
+		async (route) => {
+			await jobs.focus();
+			await route.continue();
+		},
+		{ times: 1 },
+	);
 	await page.getByRole("button", { name: "Refine prompt" }).click();
 	await expect(suggestion).toHaveValue(refined);
+	await expect(jobs).toBeFocused();
 	expect(outside.completions[1]).toContain(edited);
 	expect(outside.completions[1]).toContain(instruction);
 	await expect(prompt(page)).toHaveValue(draft);
@@ -566,6 +580,8 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	await help.press("Enter");
 	await expect(page.getByRole("link", { name: "Explore NanoGPT" })).toBeVisible();
 	await page.keyboard.press("Escape");
+	await expect(help).toHaveAttribute("aria-expanded", "false");
+	await expect(help).toBeFocused();
 	await page.getByLabel("API base URL", { exact: true }).fill(`https://${fixtureHost}/v1`);
 	await page.getByLabel("Model ID", { exact: true }).fill("fixture-text");
 	await page.getByLabel("API key", { exact: true }).fill("fixture-text-key");
@@ -593,5 +609,13 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	await expect(dialog.getByRole("button", { name: "Use this prompt" })).toHaveCount(0);
 	await dialog.getByRole("button", { name: "Review again" }).click();
 	await expect(dialog.getByText("Different scene")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.setViewportSize({ width: 1200, height: 800 });
+	await visit(page, "Jobs");
+	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
+	await page.getByRole("button", { name: "Refine from result" }).click();
+	await expect(page.getByText(/The text model can’t see your result/)).toBeVisible();
+	await expect(prompt(page)).toHaveValue("Tide over black sand");
+	expect(outside.completions).toHaveLength(3);
 	expect(outside.submissions).toHaveLength(0);
 });

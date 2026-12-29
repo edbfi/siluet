@@ -77,7 +77,7 @@ Open **Prompt enhancer** below the main prompt in either studio. **Format prompt
 
 Each request to the text model sends the prompt, any instructions and counts of local references. Files stay here. **Use this prompt** updates your draft. Only **Send** starts generation.
 
-**Creative suggestions** in **Settings → Privacy** adds **Suggest edits** when you review a prompt. Choose any suggestions you want to apply, then review the revision. Your providers’ rules still apply.
+**Creative suggestions** in **Settings → Privacy** adds **Suggest edits** when you review a prompt. Choose any suggestions you want to apply, then review the revision. With a text model connected, this setting also adds **Refine from result** on completed jobs and **Review prompt** on failed jobs that have a saved prompt. Your providers’ rules still apply.
 
 ## API providers
 

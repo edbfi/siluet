@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount, type Snippet, tick } from "svelte";
+import { onDestroy, onMount, type Snippet, tick, untrack } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import Icon from "#lib/components/Icon.svelte";
 import {
@@ -11,6 +11,7 @@ import {
 } from "#lib/core/enhancer.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { modelsKey } from "#lib/jobs/live.svelte.ts";
+import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
 import { caution, controlBase, label, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -38,29 +39,23 @@ let {
 } = $props();
 
 const composer = getComposer();
+const workspace = getWorkspace();
+const review = workspace.reviews[untrack(() => output)];
+let mounted = true;
 const mobile = new MediaQuery("(max-width: 700px)");
 const format = $derived(formats[output]);
 const settings = $derived(`/settings/enhancer?return=/${output}`);
 const files = $derived(attachmentIds(composer.request));
 const references = $derived(files.map((file) => composer.attachment(file)?.kind));
 const identity = $derived(JSON.stringify([prompt, files, config.revision]));
-let source = $state("");
 let open = $state(false);
 let dialog = $state<HTMLDialogElement>();
-let candidate = $state<string>();
-let revision = $state(0);
 let compare = $state(false);
-let notes = $state(false);
-let instructions = $state("");
-let error = $state("");
-let pending = $state.raw<AbortController>();
 let undo = $state<{ before: string; after: string }>();
-let critique = $state<Extract<EnhanceResult, { critique: string }>>();
-let selected = $state<string[]>([]);
 let followUp = $state("");
-const stale = $derived(!!source && source !== identity);
-const asking = $derived(candidate === undefined);
-const text = $derived(candidate ?? prompt);
+const stale = $derived(!!review.source && review.source !== identity);
+const asking = $derived(review.candidate === undefined);
+const text = $derived(review.candidate ?? prompt);
 const problem = $derived(
 	composer.jsonError
 		? "Fix the JSON in Request details first."
@@ -70,7 +65,7 @@ const problem = $derived(
 				? "Shorten the prompt before sending it to the text model."
 				: "",
 );
-const busy = $derived(!!pending);
+const busy = $derived(!!review.pending);
 const trigger = $derived(`${id}-enhancer`);
 
 function focus(target: string) {
@@ -92,19 +87,14 @@ $effect(() => {
 $effect(() => {
 	if (undo && undo.after !== prompt) undo = undefined;
 });
-onDestroy(() => pending?.abort());
+onDestroy(() => {
+	mounted = false;
+});
 
 function reset() {
+	workspace.clearReview(output);
 	followUp = "";
-	candidate = undefined;
-	revision = 0;
-	source = "";
 	compare = false;
-	notes = false;
-	instructions = "";
-	error = "";
-	critique = undefined;
-	selected = [];
 }
 
 function dismiss() {
@@ -114,24 +104,24 @@ function dismiss() {
 }
 
 function apply() {
-	if (!candidate?.trim() || stale || composer.jsonError || busy) return;
-	undo = { before: prompt, after: candidate };
-	onchange(candidate);
+	if (!review.candidate?.trim() || stale || composer.jsonError || busy) return;
+	undo = { before: prompt, after: review.candidate };
+	onchange(review.candidate);
 	dismiss();
 }
 
 function cancel() {
-	pending?.abort();
-	pending = undefined;
-	error = "Stopped waiting. The provider may still process the request.";
+	review.pending?.abort();
+	review.pending = undefined;
+	review.error = "Stopped waiting. The provider may still process the request.";
 }
 
 async function request(action: EnhanceInput["action"], directions = "") {
 	if (busy || problem || stale) return;
 	const started = identity;
-	error = "";
+	review.error = "";
 	const controller = new AbortController();
-	pending = controller;
+	review.pending = controller;
 	const count = (kind: string) => references.filter((k) => k === kind).length;
 	const input: EnhanceInput = {
 		requestId: crypto.randomUUID(),
@@ -153,34 +143,41 @@ async function request(action: EnhanceInput["action"], directions = "") {
 		});
 		if (controller.signal.aborted) return;
 		if (response.status === 413) {
-			error = "Shorten the prompt or instructions before sending.";
+			review.error = "Shorten the prompt or instructions before sending.";
 			return;
 		}
 		if (!response.ok && response.status !== 400) throw new Error();
 		const result: EnhanceResult = await response.json();
 		if (controller.signal.aborted) return;
 		if ("error" in result) {
-			error = result.error;
-			if (result.changed) await invalidate(modelsKey, true);
+			review.error = result.error;
+			if (mounted && result.changed) await invalidate(modelsKey, true);
 		} else if ("critique" in result) {
-			critique = result;
-			selected = [];
+			review.critique = result;
+			review.selected = [];
 		} else {
-			source = started;
-			candidate = result.prompt;
+			review.source = started;
+			review.candidate = result.prompt;
 			if (directions.trim()) followUp = "";
-			if (action === "refine") revision++;
+			if (action === "refine") review.revision++;
 			compare = false;
-			notes = false;
-			critique = undefined;
-			instructions = "";
-			if (started === identity) focus(mobile.current ? `${id}-formatted` : `${id}-result`);
+			review.notes = false;
+			review.critique = undefined;
+			review.instructions = "";
+			const active = document.activeElement;
+			if (
+				mounted &&
+				open &&
+				started === identity &&
+				(active === document.body || active?.closest("[data-enhancer]"))
+			)
+				focus(mobile.current ? `${id}-formatted` : `${id}-result`);
 		}
 	} catch {
 		if (!controller.signal.aborted)
-			error = "No reply arrived. Check your text provider before requesting another.";
+			review.error = "No reply arrived. Check your text provider before requesting another.";
 	} finally {
-		if (pending === controller) pending = undefined;
+		if (review.pending === controller) review.pending = undefined;
 	}
 }
 
@@ -252,7 +249,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 		id={`${id}-instructions`}
 		class={editor}
 		rows="2"
-		bind:value={instructions}
+		bind:value={review.instructions}
 		maxlength={instructionLimit}
 		disabled={busy}
 		placeholder={output === "video"
@@ -325,9 +322,9 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 						class={[primary, css({ justifySelf: "end" })]}
 						type="button"
 						disabled={!!problem || stale}
-						onclick={() => request("format", instructions)}
+						onclick={() => request("format", review.instructions)}
 					>
-						{instructions.trim() ? "Format with instructions" : "Format prompt"}
+						{review.instructions.trim() ? "Format with instructions" : "Format prompt"}
 					</button>
 				{/if}
 			{/if}
@@ -345,7 +342,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 				aria-pressed={!compare}
 				onclick={() => (compare = false)}
 			>
-				{revision ? `Revision ${revision}` : "Formatted"}
+				{review.revision ? `Revision ${review.revision}` : "Formatted"}
 			</button>
 			<button class={action} type="button" aria-pressed={compare} onclick={() => (compare = true)}>
 				Changes
@@ -375,8 +372,8 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 				aria-label="Formatted prompt"
 				class={[editor, css({ minHeight: "7.5rem" })]}
 				rows="6"
-				readonly={busy || !!critique}
-				bind:value={candidate}
+				readonly={busy || (config.creativeSuggestions && !!review.critique)}
+				bind:value={review.candidate}
 			></textarea>
 		{/if}
 	</div>
@@ -384,10 +381,10 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 
 {#snippet reviewActions()}
 	{#if !busy && !stale}
-		{#if config.creativeSuggestions && followUp && !notes && !critique}
+		{#if config.creativeSuggestions && followUp && !review.notes && !review.critique}
 			<p class={note}>Add instructions to describe what you’d like to change.</p>
 		{/if}
-		{#if notes}
+		{#if review.notes}
 			<div class={stack}>
 				{@render directions()}
 				{@render destination()}
@@ -396,8 +393,8 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 						class={action}
 						type="button"
 						onclick={() => {
-							notes = false;
-							instructions = "";
+							review.notes = false;
+							review.instructions = "";
 						}}
 					>
 						Cancel
@@ -405,18 +402,18 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 					<button
 						class={primary}
 						type="button"
-						disabled={!instructions.trim() || !!problem}
-						onclick={() => request("refine", instructions)}
+						disabled={!review.instructions.trim() || !!problem}
+						onclick={() => request("refine", review.instructions)}
 					>
 						Refine prompt
 					</button>
 				</div>
 			</div>
-		{:else if critique && config.creativeSuggestions}
+		{:else if review.critique && config.creativeSuggestions}
 			<div class={[fold, stack]}>
 				<strong>Suggested edits</strong>
-				<p class={bodyText}>{critique.critique}</p>
-				{#each critique.ideas as idea, i}
+				<p class={bodyText}>{review.critique.critique}</p>
+				{#each review.critique.ideas as idea, i}
 					<label
 						class={css({
 							display: "flex",
@@ -425,20 +422,20 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 							overflowWrap: "anywhere",
 						})}
 					>
-						<input type="checkbox" value={idea} bind:group={selected}>
+						<input type="checkbox" value={idea} bind:group={review.selected}>
 						{i + 1}. {idea}
 					</label>
 				{/each}
 				{@render destination()}
 				<div class={row}>
-					<button class={action} type="button" onclick={() => (critique = undefined)}>
+					<button class={action} type="button" onclick={() => (review.critique = undefined)}>
 						Dismiss
 					</button>
 					<button
 						class={primary}
 						type="button"
-						disabled={!selected.length || !!problem}
-						onclick={() => request("refine", selected.join("\n"))}
+						disabled={!review.selected.length || !!problem}
+						onclick={() => request("refine", review.selected.join("\n"))}
 					>
 						Refine with selection
 					</button>
@@ -450,7 +447,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 					type="button"
 					class={action}
 					onclick={() => {
-						notes = true;
+						review.notes = true;
 						focus(`${id}-instructions`);
 					}}
 				>
@@ -492,8 +489,8 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 				Your draft or connection changed. You can still copy this reply.
 				<button type="button" class={textAction} onclick={reset}>Review again</button>
 			</p>
-		{:else if error}
-			<p class={caution}>{error}</p>
+		{:else if review.error}
+			<p class={caution}>{review.error}</p>
 		{:else if config.base && problem}
 			<p class={note}>{problem}</p>
 		{/if}
@@ -543,7 +540,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 					>
 				{:else if !open && busy}
 					<span class={note}>Waiting for reply…</span>
-				{:else if !open && error}
+				{:else if !open && review.error}
 					<span class={note}>Request failed</span>
 				{:else if !open && !asking}
 					<span class={note}>{stale ? "Earlier reply" : "Review ready"}</span>

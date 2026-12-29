@@ -3,6 +3,7 @@ import type { Attachment, Upload } from "#lib/composer/attachments.ts";
 import { newAttachmentId } from "#lib/composer/attachments.ts";
 import { type Draft, emptyDraft, type Sending } from "#lib/composer/composer.svelte.ts";
 import { attachmentIds, replaceFiles, type Values } from "#lib/composer/values.ts";
+import type { EnhanceResult } from "#lib/core/enhancer.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import type { Filling } from "./reuse.ts";
 import {
@@ -49,6 +50,20 @@ type Filled = {
 	missingFiles: number;
 };
 
+function emptyReview() {
+	return {
+		source: "",
+		candidate: undefined as string | undefined,
+		revision: 0,
+		notes: false,
+		instructions: "",
+		error: "",
+		pending: undefined as AbortController | undefined,
+		critique: undefined as Extract<EnhanceResult, { critique: string }> | undefined,
+		selected: [] as string[],
+	};
+}
+
 const noAnswer = "Siluet did not answer.";
 /** Repeating a Send ID never makes a second job, so this is safe however the first try ended. */
 const sendRetriesMs = [500, 1000, 2000, 4000, 8000, 15_000];
@@ -62,6 +77,7 @@ export class Workspace {
 	readonly #use: Dependencies;
 	#drafts = $state.raw<Partial<Record<OutputKind, Draft>>>({});
 	#filled = $state.raw<Partial<Record<OutputKind, Filled>>>({});
+	readonly reviews = $state({ image: emptyReview(), video: emptyReview() });
 	#sends = $state.raw<Send[]>([]);
 	uploads = $state.raw<Record<string, Upload>>({});
 	/** Rises when jobs were accepted. */
@@ -87,6 +103,9 @@ export class Workspace {
 			...Object.values(this.#filled).flatMap((filled) => filled?.previous ?? []),
 		];
 		return (
+			Object.values(this.reviews).some(
+				(review) => review.pending || review.candidate !== undefined || review.instructions,
+			) ||
 			this.#transfers.size > 0 ||
 			this.#sends.length > 0 ||
 			drafts.some(
@@ -95,7 +114,15 @@ export class Workspace {
 		);
 	}
 
+	clearReview(output: OutputKind) {
+		const review = this.reviews[output];
+		review.pending?.abort();
+		Object.assign(review, emptyReview());
+	}
+
 	reset() {
+		this.clearReview("image");
+		this.clearReview("video");
 		this.#login++;
 		for (const transfer of this.#transfers.values()) transfer.abort();
 		for (const held of [this.#files, this.#transfers, this.#sent, this.#detached]) held.clear();
