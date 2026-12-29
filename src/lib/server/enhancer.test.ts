@@ -89,16 +89,21 @@ test("the sealed connection binds the key to one base and guards changes from ot
 test("one explicit action spends at most once across a race, lost reply and restart", async () => {
 	await using opened = await testStudio(scriptedProvider());
 	const { enhancer } = opened.studio;
+	const request = input();
 	let calls = 0;
 	using _endpoint = publish("/api/v1/chat/completions", () => {
 		calls++;
-		return new Response("No answer.", { status: 500 });
+		return new Response(request.prompt, { status: 500, headers: { "x-request-id": settings.key } });
 	});
 	expect(await enhancer.save(settings)).toBeNull();
-	const request = input();
 	const results = await Promise.all([enhancer.request(request), enhancer.request(request)]);
 	for (const result of results) expect(result).toHaveProperty("error");
 	expect(calls).toBe(1);
+	const { events } = await opened.studio.diagnostics.list({});
+	const failure = events.find((event) => event.type === "enhancer.request");
+	expect(failure?.detail).toEqual({ status: 500, ms: expect.any(Number) });
+	for (const value of [settings.key, settings.model, "text.example.com", request.prompt])
+		expect(JSON.stringify(failure)).not.toContain(value);
 	await using reopened = await opened.crash();
 	expect(await reopened.studio.enhancer.request(request)).toHaveProperty("error");
 	expect(calls).toBe(1);

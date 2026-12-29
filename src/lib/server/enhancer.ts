@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { EnhanceInput, EnhanceResult, EnhancerConfig } from "../core/enhancer";
 import { complete, includesTextEndpoint } from "../providers/text";
+import type { Diagnostics } from "./diagnostics";
 import type { Network } from "./net/network";
 import { createProviderFetch } from "./net/provider-fetch";
 import { isPublicHost } from "./net/public-address";
@@ -34,16 +35,29 @@ function canonicalBase(value: string) {
 export function createEnhancer(
 	storage: Storage,
 	{
+		diagnostics,
 		network,
 		signal,
 		now = Date.now,
-	}: { network?: Network; signal?: AbortSignal; now?: () => number },
+	}: { diagnostics?: Diagnostics; network?: Network; signal?: AbortSignal; now?: () => number },
 ) {
 	const fetch = createProviderFetch({
 		network,
 		signal,
 		maxBytes: 512 * 1024,
 		bounds: { connectMs: 30_000, stallMs: 30_000, replyMs: 90_000 },
+		// The connection is private, and even a request ID can echo the prompt or key.
+		onExchange({ failure, status, ms }) {
+			if (!failure && (status ?? 0) < 400) return;
+			diagnostics?.record({
+				level: "warning",
+				type: "enhancer.request",
+				message: failure
+					? `The text request failed (${failure}).`
+					: `The text provider returned HTTP ${status}.`,
+				detail: { status, ms },
+			});
+		},
 	});
 
 	async function connection(db: Pick<Connection, "get">) {

@@ -140,7 +140,7 @@ export async function openStudio({
 				installation: storage.id,
 			}),
 			providerKeys,
-			enhancer: createEnhancer(storage, { network, signal, now }),
+			enhancer: createEnhancer(storage, { diagnostics, network, signal, now }),
 			preferences: {
 				read: preferences.read,
 				set: (name: PreferenceName, value: boolean) =>
