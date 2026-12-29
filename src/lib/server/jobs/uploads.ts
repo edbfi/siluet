@@ -80,6 +80,8 @@ export function createUploads({
 		);
 		if (!start.taken) throw new Later(start.retryAt);
 		const id = keyOf(driver.id, file.sha256);
+		// Its own name could say something private.
+		const name = `${crypto.randomUUID()}.${extensionOf(file.type)}`;
 		const began = performance.now();
 		try {
 			const { url, expiresAt } = await upload(
@@ -91,12 +93,17 @@ export function createUploads({
 						network,
 						signal,
 						onSent: progress.start(id, file.size),
-						onExchange: (exchange) => diagnostics.recordExchange(driver, exchange, job),
+						// Where the name is part of the file's public address, a report must not hold it.
+						onExchange: ({ path, ...exchange }) =>
+							diagnostics.recordExchange(
+								driver,
+								{ ...exchange, path: path.replace(name, "{file}") },
+								job,
+							),
 					}),
 				},
 				{
-					// Its own name could say something private.
-					name: `${crypto.randomUUID()}.${extensionOf(file.type)}`,
+					name,
 					type: file.type,
 					size: file.size,
 					stream: () => source.stream(),

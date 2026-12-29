@@ -43,6 +43,8 @@ test("refuses only when the status and every code agree", async () => {
 	const doubtful: [number, JsonObject][] = [
 		[429, { code: "InternalServiceError", message }],
 		[429, { error: { code: 500, message } }],
+		[429, { error: { code: "500", message } }],
+		[200, { code: "failure", message, id: "req_1" }],
 		[503, { error: { code: "model_not_found", message }, fail_code: "TaskSubmitFailed" }],
 		[503, { error: { code: "model_not_found", message }, code: 500 }],
 		[400, { code: 500, message }],
@@ -72,9 +74,12 @@ test("saves a layered image and its layers, and each file once", async () => {
 	const urls = (state: Awaited<ReturnType<typeof status>>) =>
 		state.state === "finished" && state.files.map(({ url }) => url);
 	expect(urls(await status(replies.layers))).toEqual([whole, ...layers]);
-	const data = { ...replies.layers.body.data, outputs: [whole, ...layers] };
+	const outputs_metadata = [...replies.layers.body.data.outputs_metadata, { size: "1024x1024" }];
+	const data = { ...replies.layers.body.data, outputs: [whole, ...layers], outputs_metadata };
 	const repeated = { ...replies.layers, body: { code: "success", data } };
-	expect(urls(await status(repeated))).toEqual([whole, ...layers]);
+	const state = await status(repeated);
+	expect(urls(state)).toEqual([whole, ...layers]);
+	expect(state).not.toHaveProperty("notice", expect.any(String));
 });
 
 test("asks again for a finished task that does not list its files yet", async () => {

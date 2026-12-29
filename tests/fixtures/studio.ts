@@ -85,7 +85,7 @@ export function scriptedProvider({ find = false } = {}) {
 		answers: [] as ((context: DriverContext) => Submitted | Promise<Submitted>)[],
 		tasks: new Map<string, TaskState | Error>(),
 		found: null as string | null,
-		onUpload: async (_context: DriverContext): Promise<{ expiresAt?: Date }> => ({}),
+		onUpload: async (_context: DriverContext, _name: string): Promise<{ expiresAt?: Date }> => ({}),
 	};
 	const driver: Driver = {
 		id: "acme",
@@ -115,7 +115,7 @@ export function scriptedProvider({ find = false } = {}) {
 			return state;
 		},
 		async upload(context, { name, type, stream }) {
-			const more = await script.onUpload(context);
+			const more = await script.onUpload(context, name);
 			const bytes = await new Response(stream()).bytes();
 			script.uploads.push({ name, type, key: context.key, bytes });
 			return { url: `https://acme.example.com/up/${script.uploads.length}`, ...more };

@@ -485,12 +485,18 @@ test("a failed upload is tried again, then waits for the owner", async () => {
 	await using test = await testStudio(provider);
 	const id = attachmentId();
 	await test.attach(id, image);
-	provider.onUpload = async () => {
+	provider.onUpload = async ({ fetch, signal }, name) => {
+		await fetch(`https://files.example.com/public/${name}`, { method: "PUT", signal }).catch(
+			() => {},
+		);
 		throw new ProviderError("unavailable", "The provider gave no usable answer.");
 	};
 	const job = await first(test.send({ prompt: "Edit", image_urls: [id] }));
 	await test.studio.settled();
 	expect(await test.job(job)).toMatchObject({ state: "uploading", actions: ["cancel"] });
+	const noted = JSON.stringify(await test.studio.diagnostics.list({}));
+	expect(noted).toContain("files.example.com/public/{file}");
+	expect(noted).not.toContain(".png");
 	for (let i = 0; i < 5; i++) await test.after(60_000);
 	expect(await test.job(job)).toMatchObject({ paused: true, actions: ["resume", "cancel"] });
 	provider.onUpload = async () => ({});

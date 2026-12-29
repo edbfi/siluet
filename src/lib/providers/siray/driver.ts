@@ -58,7 +58,9 @@ function address(operation: string) {
 /** Errors come as `{ error: { code, message } }` or `{ code, message }`, with a number or a name. */
 function readError({ ok, status, body }: Reply) {
 	const error = isObject(body?.error) ? body.error : undefined;
-	const numbers = [error?.code, body?.code].filter((code) => typeof code === "number");
+	const numbers = [error?.code, body?.code, body?.fail_code]
+		.filter((code) => /^\d{3}$/.test(String(code)))
+		.map(Number);
 	return {
 		numbers,
 		status: ok ? numbers[0] : status,
@@ -89,14 +91,19 @@ const progressOf = (value: unknown) =>
 		: undefined;
 
 /** The documentation puts the ID in `data`, and the official SDKs read it beside that. */
-const taskIn = (body: Reply["body"]) =>
-	(isObject(body?.data) ? body.data.task_id : undefined) ?? body?.task_id ?? body?.id;
+function taskIn(body: Reply["body"]) {
+	const { code = "success", id } = body ?? {};
+	const named = (isObject(body?.data) ? body.data.task_id : undefined) ?? body?.task_id;
+	// Beside an error, a plain `id` can name the request instead.
+	return named ?? (code === "success" ? id : undefined);
+}
 
 export const siray: Driver = {
 	id: "siray",
 	name: "Siray.ai",
 	limits: {
-		// https://docs.siray.ai/resources/faq.md: 60 videos and 500 images a minute. This meets both.
+		// https://docs.siray.ai/resources/faq.md: 60 videos and 500 images a minute. This meets both
+		// for up to 8 images a request. Siray.ai refuses what is beyond that, and Siluet waits.
 		submit: { count: 10, perMs: 10_000 },
 		// No number is documented for status checks or uploads. These are careful choices.
 		status: { count: 5, perMs: 1000 },
@@ -136,7 +143,10 @@ export const siray: Driver = {
 				outcome: "refused",
 				message: message ?? "The provider refused the request.",
 				code: codes[0] ?? String(status),
-				retryAfterMs: status === 429 ? (reply.retryAfterMs ?? defaultWaitMs) : undefined,
+				retryAfterMs:
+					status === 429 && numbers.every((it) => it === 429)
+						? (reply.retryAfterMs ?? defaultWaitMs)
+						: undefined,
 			};
 		return { outcome: "unknown", message: message ?? "The provider's reply could not be read." };
 	},
@@ -162,7 +172,8 @@ export const siray: Driver = {
 			throw new ProviderError("unavailable", "The provider's list of files could not be read.");
 		// A layered image has its layers here, and the whole image in `outputs`.
 		const layers = Array.isArray(task.outputs_metadata) ? task.outputs_metadata : [];
-		const urls = new Set([...task.outputs, ...layers.filter(isObject).map(({ url }) => url)]);
+		const links = layers.filter(isObject).flatMap(({ url }) => url ?? []);
+		const urls = new Set([...task.outputs, ...links]);
 		const entries = [...urls].map((url) => ({ url }));
 		return { ...about, state, charge: { state: "unavailable" }, ...readResults(entries) };
 	},
