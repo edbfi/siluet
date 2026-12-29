@@ -120,6 +120,25 @@ test("leaves a site alone that asks for a long break or keeps refusing, but not 
 
 	mock.restore();
 	get = politeGet(["docs.example.com"]);
+	const { fetched: moved } = reply();
+	moved.mockImplementation((async (url: string) =>
+		url.endsWith("/")
+			? new Response("", { status: 403 })
+			: new Response("", {
+					status: 301,
+					headers: { location: `${url}/` },
+				})) as unknown as typeof fetch);
+	for (const url of pages) await get(url).catch(() => {});
+	expect(moved.mock.calls.length).toBeLessThan(30);
+
+	mock.restore();
+	get = politeGet(["docs.example.com"]);
+	const resting = answer(403, { "retry-after": "3600" });
+	await Promise.allSettled(pages.map((url) => get(url)));
+	expect(resting.mock.calls.length).toBeLessThanOrEqual(4);
+
+	mock.restore();
+	get = politeGet(["docs.example.com"]);
 	const missing = answer(404);
 	await Promise.allSettled(pages.map((url) => get(url)));
 	expect(missing).toHaveBeenCalledTimes(40);

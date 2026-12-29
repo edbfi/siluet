@@ -12,7 +12,7 @@ export function applyPrices(
 	models: ModelSpec[],
 	previous: ModelSpec[],
 	book: PriceBook,
-	/** The models that could be read this time, by model key. */
+	/** What was read of each model this time, by model key. Without a `spec` it was not usable. */
 	drafts: Map<string, Draft>,
 ) {
 	const notes: Note[] = [];
@@ -23,7 +23,7 @@ export function applyPrices(
 		const priced = priceOf(book, spec, draft);
 		const { price } = priced;
 		// Only the last build saw the page that says whether a total is certain.
-		if (!draft && last && !last.price?.rule && price) priced.price = withoutTotal(price);
+		if (!draft?.spec && last && !last.price?.rule && price) priced.price = withoutTotal(price);
 		const isOver = priced.isNotFree && isZero(last?.price);
 		return { spec, last, lastPrice: isOver ? undefined : last?.price, priced };
 	});
@@ -41,13 +41,14 @@ export function applyPrices(
 					...(urgent && { urgent }),
 				});
 			// The owner sees a total disappear, so a person should know why.
-			const lostTotal = !!last?.price?.rule && !!price && !price.rule;
+			const isNew = !!price && !(state === "unread" && lastPrice);
+			const lostTotal = isNew && !!last?.price?.rule && !price.rule;
 			notes.push(
 				...own.map((it) =>
 					lostTotal && it.about === "price" ? { ...it, urgent: true as const } : it,
 				),
 			);
-			if (price && !(state === "unread" && lastPrice)) return { ...spec, price };
+			if (isNew) return { ...spec, price };
 			if (!last || !lastPrice) return withPrice(spec, undefined);
 			if (state === "none" && !isMisread) {
 				note("The provider no longer gives it a price.");

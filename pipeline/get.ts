@@ -91,7 +91,8 @@ async function ask(url: string, site: Site, attempt: number): Promise<string | U
 		await takeTurn(site);
 		const answer = await request(url).catch((error: Error) => error);
 		if (!(answer instanceof Error)) {
-			site.failures = 0;
+			// A redirect may still lead to a refusal.
+			if (typeof answer === "string") site.failures = 0;
 			return answer;
 		}
 		const isFinal = answer instanceof FinalError;
@@ -107,7 +108,7 @@ async function ask(url: string, site: Site, attempt: number): Promise<string | U
 			site.closed ??= new FinalError("The site failed too often, so the rest was not read.");
 		if (!isFinal)
 			site.resume = Math.max(site.resume, Date.now() + Math.max(asked, attempt * 5_000));
-		throw answer;
+		throw site.closed ?? answer;
 	} finally {
 		const following = site.waiting.shift();
 		if (following) following();
@@ -146,7 +147,8 @@ async function read(response: Response) {
 	if (!ok) {
 		await response.body?.cancel();
 		const message = `${url} answered with HTTP ${status}`;
-		if (status >= 500 || status === 408 || status === 429)
+		const isBreak = status === 403 && headers.has("retry-after");
+		if (status >= 500 || status === 408 || status === 429 || isBreak)
 			throw new BusyError(message, breakOf(headers.get("retry-after")));
 		throw new FinalError(message, status);
 	}

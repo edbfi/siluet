@@ -110,6 +110,9 @@ test("asks for a look when a total is lost, but not when there was none", () => 
 	expect(lost.models[0]?.price).toEqual(rates);
 	expect(lost.notes).toMatchObject([{ text: "Not understood.", urgent: true }]);
 	expect(apply([spec("a")], [spec("a", { price: rates })], priced).notes).toEqual(notes);
+	// The last total stays, so it is not lost.
+	const kept = apply([spec("a")], [spec("a", { price: price(1) })], { ...priced, state: "unread" });
+	expect(kept.notes).toEqual(notes);
 });
 
 test("a model that is no longer free loses its zero, but not a price that it had since", () => {

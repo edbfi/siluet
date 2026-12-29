@@ -96,7 +96,11 @@ export async function buildProvider(
 	const fresh = sorted.passed.filter(
 		({ key }) => present.has(modelKey(key)) && !kept.has(modelKey(key)),
 	);
-	const drafts = new Map(sorted.passed.map((draft) => [modelKey(draft.key), draft]));
+	// A page whose options cannot be used may still say that the model is no longer free.
+	const broken = checked.failed.map((draft) => ({ ...draft, spec: undefined }));
+	const drafts = new Map(
+		[...broken, ...sorted.passed].map((draft) => [modelKey(draft.key), draft]),
+	);
 	const priced = applyPrices(merged.models, previous.models, book, drafts);
 	return {
 		provider,

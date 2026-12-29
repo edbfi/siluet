@@ -46,8 +46,8 @@ export type PriceBook = {
 	/** Model IDs on the price page, if it is one of the places where the provider lists its models. */
 	listing?: Set<string>;
 	/**
-	 * The price of a model as the catalog will have it. `draft` is what was read of it this time, if it
-	 * could be read. Its options differ from those of the model if the last version was kept.
+	 * The price of a model as the catalog will have it. `draft` is what was read of it this time. If the
+	 * last version was kept, its options differ from those of the model, or it has no `spec`.
 	 */
 	priceOf(spec: ModelSpec, draft?: Draft): Priced;
 };

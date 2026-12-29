@@ -378,6 +378,39 @@ test("models and prices from different pages fail apart", async () => {
 	);
 });
 
+test("a price reader hears from a page whose options cannot be used", async () => {
+	const wasFree: PriceReader = async ({ readAt }) => ({
+		notes: [],
+		priceOf: (_, draft) =>
+			draft?.priceData?.isFree === false
+				? { state: "unread", isNotFree: true }
+				: {
+						state: "read",
+						price: {
+							...{ currency: "USD", basis: "exact", text: "Free", readAt },
+							rule: { kind: "number", value: 0 },
+						},
+					},
+	});
+	const models: Source["models"] = async (context) => {
+		const reading = await source.models(context);
+		for (const draft of reading.drafts) draft.priceData = { isFree: !!draft.spec };
+		return reading;
+	};
+	const next = (input: JsonObject, previous: string[]) =>
+		buildProvider(
+			{ source: { ...source, models, prices: wasFree }, corrections },
+			previous,
+			now,
+			async () => JSON.stringify({ data: { items: [row("a", input)] } }),
+		);
+	const last = join(folder, "free");
+	await writeCatalog(last, [await next({}, [])], now);
+	const { models: kept, changes } = await next({ input_schema: null }, [last]);
+	expect(changes.kept).toHaveLength(1);
+	expect(kept[0]?.price).toBeUndefined();
+});
+
 test("a provider that is not published yet starts from the bundled copy", async () => {
 	const other = join(folder, "other");
 	await writeCatalog(other, [{ ...(await build([row("a")])), provider: "else" }], now);
