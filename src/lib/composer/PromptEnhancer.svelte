@@ -93,12 +93,12 @@ onDestroy(() => {
 
 function reset() {
 	workspace.clearReview(output);
-	followUp = "";
 	compare = false;
 }
 
 function dismiss() {
 	reset();
+	followUp = "";
 	open = false;
 	focus(id);
 }

@@ -13,6 +13,18 @@ async function connect(page: Page, studio: BuiltStudio) {
 	await page.getByRole("button", { name: "Connect" }).click();
 	await expect(page.getByText("Connected", { exact: true })).toBeVisible();
 }
+async function enterTextConnection(page: Page) {
+	await page.getByLabel("API base URL", { exact: true }).fill(`https://${fixtureHost}/v1`);
+	await page.getByLabel("Model ID", { exact: true }).fill("fixture-text");
+	await page.getByLabel("API key", { exact: true }).fill("fixture-text-key");
+}
+async function enableSuggestions(page: Page, studio: BuiltStudio) {
+	await page.goto(`${studio.origin}/settings/privacy`);
+	const creative = page.getByRole("switch", { name: "Creative suggestions" });
+	await creative.click();
+	await expect(creative).toBeChecked();
+	await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+}
 async function choose(page: Page, search: string, name: string) {
 	await page.getByRole("combobox", { name: "Model" }).fill(search);
 	await page.getByRole("option", { name }).click();
@@ -59,9 +71,7 @@ test("the enhancer formats a draft before taking instructions and never sends it
 	await prompt(page).fill("Harbor");
 	await page.getByRole("button", { name: "Prompt enhancer" }).click();
 	await page.getByRole("link", { name: "Set up in Settings" }).click();
-	await page.getByLabel("API base URL", { exact: true }).fill(`https://${fixtureHost}/v1`);
-	await page.getByLabel("Model ID", { exact: true }).fill("fixture-text");
-	await page.getByLabel("API key", { exact: true }).fill("fixture-text-key");
+	await enterTextConnection(page);
 	await page.getByRole("button", { name: "Save and return" }).click();
 
 	await expect(prompt(page)).toHaveValue("Harbor");
@@ -565,10 +575,7 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	};
 	outside.replies.push(formatted, JSON.stringify(critique), `${formatted} Hold for a beat.`);
 	await connect(page, studio);
-	await page.goto(`${studio.origin}/settings/privacy`);
-	const creative = page.getByRole("switch", { name: "Creative suggestions" });
-	await creative.click();
-	await expect(creative).toBeChecked();
+	await enableSuggestions(page, studio);
 	await visit(page, "Video Studio");
 	await choose(page, "reel", "Reel 2 (Generate)");
 	await page.setViewportSize({ width: 375, height: 720 });
@@ -582,9 +589,7 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	await page.keyboard.press("Escape");
 	await expect(help).toHaveAttribute("aria-expanded", "false");
 	await expect(help).toBeFocused();
-	await page.getByLabel("API base URL", { exact: true }).fill(`https://${fixtureHost}/v1`);
-	await page.getByLabel("Model ID", { exact: true }).fill("fixture-text");
-	await page.getByLabel("API key", { exact: true }).fill("fixture-text-key");
+	await enterTextConnection(page);
 	await page.getByRole("switch", { name: "Show instructions before formatting" }).click();
 	await page.getByRole("button", { name: "Save and return" }).click();
 	const instructions = dialog.getByRole("textbox", { name: "Instructions" });
@@ -609,13 +614,49 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	await expect(dialog.getByRole("button", { name: "Use this prompt" })).toHaveCount(0);
 	await dialog.getByRole("button", { name: "Review again" }).click();
 	await expect(dialog.getByText("Different scene")).toBeVisible();
-	await page.keyboard.press("Escape");
-	await page.setViewportSize({ width: 1200, height: 800 });
-	await visit(page, "Jobs");
+	expect(outside.completions).toHaveLength(3);
+	expect(outside.submissions).toHaveLength(0);
+});
+
+test("a reply arriving on Jobs stays with the draft during a job follow-up", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	await connect(page, studio);
+	await enableSuggestions(page, studio);
+	await page.goto(`${studio.origin}/settings/enhancer`);
+	await enterTextConnection(page);
+	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("Harbor");
+	await page.getByRole("button", { name: "Prompt enhancer" }).click();
+	outside.replies.push("A quiet harbor.");
+	await page.route(
+		"**/enhance",
+		async (route) => {
+			await visit(page, "Jobs");
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	const reply = page.waitForResponse("**/enhance");
+	await page.getByRole("button", { name: "Format prompt" }).click();
+	await (await reply).finished();
+
 	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
 	await page.getByRole("button", { name: "Refine from result" }).click();
 	await expect(page.getByText(/The text model can’t see your result/)).toBeVisible();
 	await expect(prompt(page)).toHaveValue("Tide over black sand");
-	expect(outside.completions).toHaveLength(3);
+	await expect(page.getByRole("button", { name: "Format prompt" })).toBeEnabled();
+	await page.getByRole("button", { name: "Go back to my draft" }).click();
+	await expect(prompt(page)).toHaveValue("Harbor");
+	await page.getByRole("button", { name: /Prompt enhancer/ }).click();
+	await expect(page.getByRole("textbox", { name: "Formatted prompt" })).toHaveValue(
+		"A quiet harbor.",
+	);
+	expect(outside.completions).toHaveLength(1);
 	expect(outside.submissions).toHaveLength(0);
 });

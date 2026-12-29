@@ -238,11 +238,15 @@ test("Run again twice keeps the user's own draft, until they edit the filled one
 			input: { prompt },
 		});
 	workspace.setDraft("image", { values: { prompt: "mine" }, attachments: [file] });
+	const review = workspace.reviews.image;
 	fill("first job");
+	review.candidate = "My formatted prompt";
 	workspace.setDraft("image", { ...workspace.draft("image"), jobs: "3" });
 	fill("second job");
+	expect(workspace.reviews.image.candidate).toBeUndefined();
 	expect(released).toEqual([]);
 	workspace.restore("image");
+	expect(workspace.reviews.image.candidate).toBe("My formatted prompt");
 	expect(workspace.draft("image")).toEqual({ values: { prompt: "mine" }, attachments: [file] });
 
 	const json = { text: "{", error: "This is not complete JSON." };
