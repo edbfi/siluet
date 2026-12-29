@@ -4,8 +4,9 @@ import type { ModelSpec } from "../../src/lib/core/model";
 import { sha256 } from "../fingerprint";
 import { readBilling } from "../prices/billing";
 import type { Draft, Reading } from "../read";
-import { asObject, cleanSchema, options } from "../schema";
+import { asObject, cleanSchema } from "../schema";
 import type { Corrections, Get, JsonCatalogSource, Note, Source } from "../source";
+import { evidenceOf } from "./evidence";
 
 const pageLimit = 60;
 
@@ -48,10 +49,9 @@ export async function readJsonCatalog(
 			note("model", "The catalog describes it twice, in different ways.", true);
 			continue;
 		}
-		const evidence: Draft["evidence"] = [];
 		const from = { url: source.url, readAt, hash: sha256(JSON.stringify(row)) };
 		const key = { provider: source.provider, operation: source.operation, id };
-		const draft: Draft = { key, evidence, spec: undefined };
+		const draft: Draft = { key, evidence: [], spec: undefined };
 		drafts.push(draft);
 		listed.set(id, { row, draft });
 		try {
@@ -79,14 +79,7 @@ export async function readJsonCatalog(
 				spec.price = price;
 				if (problem) note("price", problem, needsReview);
 			} else note("price", "The catalog gives no price.");
-			evidence.push({ model: key, path: [], ...from, quote: spec.title });
-			for (const [path, option] of options(input))
-				evidence.push({
-					model: key,
-					path,
-					...from,
-					quote: (option.description ?? JSON.stringify(option)).slice(0, 200),
-				});
+			draft.evidence = evidenceOf(spec);
 			draft.spec = spec;
 		} catch (error) {
 			note("model", (error as Error).message, true);
