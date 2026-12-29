@@ -38,7 +38,7 @@ export function messagesFor(input: EnhanceInput) {
 export function parseAnswer(input: EnhanceInput, content: string): EnhanceResult {
 	const text = content
 		.trim()
-		.replace(/^```(?:text|json)?\s*\n([\s\S]*?)\n```$/i, "$1")
+		.replace(/^```[^\s`]*[ \t]*\r?\n([\s\S]*?)\n```$/, "$1")
 		.trim();
 	const error = "The text model returned an unusable reply. Your draft is unchanged.";
 	if (!text || text.length > promptLimit) return { error };

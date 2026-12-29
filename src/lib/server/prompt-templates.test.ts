@@ -62,7 +62,7 @@ test("suggestions require a critique and three complete edits", () => {
 		JSON.stringify({ ...reply, critique: " " }),
 	])
 		expect(parseAnswer(suggestion, body)).toHaveProperty("error");
-	expect(parseAnswer(request, "\x60\x60\x60text\nA harbor.\n\x60\x60\x60")).toEqual({
+	expect(parseAnswer(request, "\x60\x60\x60markdown\nA harbor.\n\x60\x60\x60")).toEqual({
 		prompt: "A harbor.",
 	});
 });
