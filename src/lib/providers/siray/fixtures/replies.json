@@ -12,6 +12,14 @@
 					"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5"
 				}
 			}
+		},
+		"beside data": {
+			"source": "https://github.com/siray-ai/siray-node/blob/main/src/task-utils.ts (fields only, reply assumed)",
+			"status": 200,
+			"body": {
+				"id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5"
+			}
 		}
 	},
 	"refused": {

@@ -88,6 +88,10 @@ const progressOf = (value: unknown) =>
 		? percentage(Number(value.slice(0, -1)))
 		: undefined;
 
+/** The documentation puts the ID in `data`, and the official SDKs read it beside that. */
+const taskIn = (body: Reply["body"]) =>
+	(isObject(body?.data) ? body.data.task_id : undefined) ?? body?.task_id ?? body?.id;
+
 export const siray: Driver = {
 	id: "siray",
 	name: "Siray.ai",
@@ -119,9 +123,9 @@ export const siray: Driver = {
 		} catch {
 			return { outcome: "unknown", message: "No complete reply arrived." };
 		}
-		const task = isObject(reply.body?.data) ? reply.body.data.task_id : undefined;
-		if (reply.ok && reply.body?.code === "success" && isId(task))
-			return { outcome: "accepted", task };
+		const task = taskIn(reply.body);
+		const { code = "success" } = reply.body ?? {};
+		if (reply.ok && code === "success" && isId(task)) return { outcome: "accepted", task };
 		const { bodyStatus, status, codes, message } = readError(reply);
 		const contradicted = codes.some((code) => code === "success" || maybeStarted.test(code));
 		if (reply.body && task == null && isRefusal(reply, bodyStatus) && !contradicted)
