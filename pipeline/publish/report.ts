@@ -10,7 +10,7 @@ import type { Note } from "../source";
 import { type Findings, receive, trusted } from "./receive";
 
 /** The prefix and the label set it apart from what people report. */
-export const title = "[CI] The model catalog needs a look";
+export const title = "[CI] Model or price data needs review";
 const labels = ["ci"];
 const author = "github-actions[bot]";
 const lineLimit = 600;
