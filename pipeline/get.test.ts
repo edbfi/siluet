@@ -1,7 +1,11 @@
-import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { politeGet } from "./get";
+import type { Get } from "./source";
 
-const get = politeGet(["docs.example.com"]);
+let get: Get;
+beforeEach(() => {
+	get = politeGet(["docs.example.com", "example.net"]);
+});
 afterEach(() => {
 	mock.restore();
 	setSystemTime();
@@ -62,18 +66,43 @@ test("stops at an oversized reply", async () => {
 	expect(get("https://docs.example.com/a")).rejects.toThrow("too large");
 });
 
-test("takes the break that a busy site asks for, unless it is long", async () => {
+test("takes the break that a busy site asks for", async () => {
 	const busy = (after: string) =>
 		new Response("", { status: 429, headers: { "retry-after": after } });
 	const { sleep } = reply(busy("20"), new Response("ok"));
-	const fresh = politeGet(["docs.example.com"]);
-	expect(await fresh("https://docs.example.com/a")).toBe("ok");
+	expect(await get("https://docs.example.com/a")).toBe("ok");
 	expect(sleep.mock.calls.at(-1)?.[0]).toBeGreaterThan(19_000);
+});
+
+/** Every page of the first site gives this answer, and those of the other are fine. */
+function answer(status: number, headers = {}) {
+	const { fetched } = reply();
+	fetched.mockImplementation((async (url: string) =>
+		url.startsWith("https://docs.")
+			? new Response("", { status, headers })
+			: new Response("ok")) as unknown as typeof fetch);
+	return fetched;
+}
+const pages = Array.from({ length: 40 }, (_, at) => `https://docs.example.com/${at}`);
+
+test("leaves a site alone that asks for a long break or keeps refusing, but not the others", async () => {
+	const busy = answer(429, { "retry-after": "3600" });
+	const results = await Promise.allSettled(pages.map((url) => get(url)));
+	expect(results.every(({ status }) => status === "rejected")).toBe(true);
+	expect(busy.mock.calls.length).toBeLessThanOrEqual(4);
+	expect(await get("https://example.net/a")).toBe("ok");
+
 	mock.restore();
-	const { fetched } = reply(busy("3600"));
-	const refused = politeGet(["docs.example.com"])("https://docs.example.com/a");
-	await expect(refused).rejects.toThrow("asks for a break");
-	expect(fetched).toHaveBeenCalledTimes(1);
+	get = politeGet(["docs.example.com"]);
+	const refusing = answer(403);
+	await Promise.allSettled(pages.map((url) => get(url)));
+	expect(refusing.mock.calls.length).toBeLessThan(10);
+
+	mock.restore();
+	get = politeGet(["docs.example.com"]);
+	const missing = answer(404);
+	await Promise.allSettled(pages.map((url) => get(url)));
+	expect(missing).toHaveBeenCalledTimes(40);
 });
 
 test("asks for a few pages at once, each a little after the last", async () => {
@@ -87,9 +116,8 @@ test("asks for a few pages at once, each a little after the last", async () => {
 		open--;
 		return new Response("ok");
 	}) as unknown as typeof fetch);
-	const fresh = politeGet(["docs.example.com"]);
 	const urls = Array.from({ length: 10 }, (_, at) => `https://docs.example.com/${at}`);
-	expect(await Promise.all(urls.map(fresh))).toEqual(urls.map(() => "ok"));
+	expect(await Promise.all(urls.map(get))).toEqual(urls.map(() => "ok"));
 	expect(most).toBeGreaterThan(1);
 	expect(most).toBeLessThanOrEqual(4);
 	expect(sleep.mock.calls.map(([ms]) => ms)).toEqual(urls.map((_, at) => at * 100));
@@ -98,9 +126,11 @@ test("asks for a few pages at once, each a little after the last", async () => {
 test("leaves the rest of a slow site for another day", async () => {
 	const { fetched } = reply(new Response("ok"));
 	const start = Date.now();
-	const fresh = politeGet(["docs.example.com"]);
-	expect(await fresh("https://docs.example.com/a")).toBe("ok");
+	expect(await get("https://docs.example.com/a")).toBe("ok");
 	setSystemTime(start + 9 * 60_000);
-	await expect(fresh("https://docs.example.com/b")).rejects.toThrow("took too long");
+	await expect(get("https://docs.example.com/b")).rejects.toThrow("took too long");
 	expect(fetched).toHaveBeenCalledTimes(1);
+	// Another site has time of its own.
+	fetched.mockResolvedValueOnce(new Response("prices"));
+	expect(await get("https://example.net/prices")).toBe("prices");
 });

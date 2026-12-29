@@ -226,6 +226,14 @@ test("withdraws a model that no listing has, but stops when many vanish", async 
 	expect((await build(names("m", 15), large)).changes.withdrawn).toHaveLength(5);
 	const many = await build(names("m", 14), large);
 	expect(many.models).toHaveLength(20);
+	// Their prices can still be read.
+	const billing = { credits: 3, unit: "request" };
+	const raised = await build(
+		names("m", 14).map((it) => ({ ...it, billing })),
+		large,
+	);
+	const totals = raised.models.map(({ price }) => price?.text.includes("3 per request"));
+	expect(totals.filter(Boolean)).toHaveLength(14);
 	expect(many.notes.map(({ text }) => text)).toContainEqual(
 		expect.stringContaining("6 of 20 models disappeared at once"),
 	);
@@ -282,7 +290,9 @@ test("a provider that fails keeps its last catalog, and the others are published
 
 	const neither = await buildBoth("Second", first, ["left", "right"]);
 	expect(neither.map(({ models }) => models)).toEqual(last.map(({ models }) => models));
-	expect(buildBoth("First", undefined, ["left"])).rejects.toThrow("left has no earlier catalog");
+	expect(buildBoth("First", undefined, ["left"])).rejects.toThrow(
+		"left failed and has no last catalog to keep: HTTP 404",
+	);
 });
 
 /** A price page of its own with one price for each model ID. */
@@ -334,6 +344,7 @@ test("models and prices from different pages fail apart", async () => {
 	expect(urgent(noModels)).toEqual([
 		"Its models could not be read, so the last ones stay: New layout",
 	]);
+	expect(noModels[0]?.notes).toHaveLength(1);
 	expect(noModels[0]?.changes.changed.map(({ what }) => what)).toEqual([
 		["Changed the price"],
 		["Changed the price"],

@@ -49,7 +49,7 @@
 		{
 			"models": {
 				"gpt-image-2.5-fixed": "c4288276da7edb45",
-				"gpt-image-2.6-fixed": "859581d743de5311"
+				"gpt-image-2.6-fixed": "dfa68c50c85664eb"
 			},
 			"note": "Only the resolution sets the price."
 		},
@@ -141,7 +141,7 @@
 		},
 		{
 			"models": {
-				"kling-4.0-image": "c9db2431ee7c15a3"
+				"kling-4.0-image": "e6a4bb0a7711eaaf"
 			},
 			"note": "A series defaults to four images.",
 			"terms": {
@@ -405,8 +405,8 @@
 		},
 		{
 			"models": {
-				"ltx-2.5-fast": "fe36985d4ca78185",
-				"ltx-2.5-pro": "ab20502a1ce7cd90"
+				"ltx-2.5-fast": "d3710dc583dce6c5",
+				"ltx-2.5-pro": "225cca09736e57dc"
 			},
 			"note": "Audio is billed by its own length.",
 			"formula": "present(audio_url) ? ceil(seconds(audio_url)) * audio_credits_per_second : duration * resolution_credits_per_second[resolution]"

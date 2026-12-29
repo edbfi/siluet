@@ -12,7 +12,6 @@ import { type Findings, receive, trusted } from "./receive";
 export const title = "The model catalog needs a look";
 const author = "github-actions[bot]";
 const lineLimit = 600;
-const shownSubjects = 8;
 /** GitHub accepts 65,536 characters. */
 const bodyLimit = 60_000;
 
@@ -38,15 +37,15 @@ export function composeIssue({ url, failed, findings }: Run) {
 	return body.length > bodyLimit ? `${start}\n\nThe list is too long to show here.` : body;
 }
 
-/** One line for all that has the same problem, since a new page layout can break every model. */
+/**
+ * One line for all that has the same problem, since a new page layout can break every model. The names
+ * come last, where a line that is too long is cut.
+ */
 function together(notes: Note[]) {
-	const groups = Map.groupBy(notes, ({ about, text }) => JSON.stringify([about, text]));
-	return [...groups.values()].map((group) => {
-		const [{ about, text } = { about: "", text: "" }] = group;
-		const subjects = [...new Set(group.map(({ subject }) => subject))];
-		const more = subjects.length - shownSubjects;
-		const names = subjects.slice(0, shownSubjects).join(", ");
-		return `${about}: ${names}${more > 0 ? ` and ${more} more` : ""}: ${text}`;
+	const groups = Map.groupBy(notes, ({ about, text }) => `${about}: ${text}`);
+	return [...groups].map(([problem, group]) => {
+		const names = [...new Set(group.map(({ subject }) => subject))];
+		return `${problem} (${names.length > 1 ? `${names.length}: ` : ""}${names.join(", ")})`;
 	});
 }
 

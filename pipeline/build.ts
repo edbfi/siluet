@@ -58,8 +58,7 @@ export async function buildProvider(
 
 	const described = new Set(previous.evidence.map(({ url }) => url));
 	const reading = await source.models({ ...context, described }).catch((error: Error): Reading => {
-		if (!previous.models.length)
-			throw new Error(`${provider} has no earlier catalog, and its build failed: ${error.message}`);
+		if (!previous.models.length) throw error;
 		report("models", error);
 		return { drafts: [], notes: [], listings: [], unread: [provider] };
 	});
@@ -94,7 +93,13 @@ export async function buildProvider(
 
 	const kept = new Set(merged.kept.map(modelKey));
 	const fresh = sorted.passed.filter(({ key }) => !kept.has(modelKey(key)));
-	const priceData = new Map(fresh.map((draft) => [modelKey(draft.key), draft.priceData]));
+	// A model that was kept with the same options can still take its new price.
+	const inputs = new Map(merged.models.map((spec) => [modelKey(spec), JSON.stringify(spec.input)]));
+	const priceData = new Map(
+		sorted.passed
+			.filter(({ key, spec }) => inputs.get(modelKey(key)) === JSON.stringify(spec?.input))
+			.map(({ key, priceData }) => [modelKey(key), priceData]),
+	);
 	const priced = applyPrices(merged.models, previous.models, book, priceData);
 	return {
 		provider,
@@ -124,6 +129,7 @@ export async function buildProvider(
 
 /** Models that only the price page still names. */
 function undescribed({ listings, leftOut }: Reading, { listing }: PriceBook): Note[] {
+	if (!listings.length) return [];
 	return [...(listing ?? [])]
 		.filter((id) => !leftOut?.has(id) && !listings.some((ids) => ids.has(id)))
 		.map((subject) => {
@@ -140,11 +146,16 @@ export function buildAll(entries: Entry[], previousFolders: string[], readAt: st
 	// Different hosts, so reading them together stays polite.
 	return Promise.all(
 		entries.map((entry) =>
-			buildProvider(entry, previousFolders, readAt, get).catch((error: Error) => {
-				const fail = () => Promise.reject(error);
-				const source = { ...entry.source, models: fail, prices: fail };
-				return buildProvider({ ...entry, source }, previousFolders, readAt, get);
-			}),
+			buildProvider(entry, previousFolders, readAt, get)
+				.catch((error: Error) => {
+					const fail = () => Promise.reject(error);
+					const source = { ...entry.source, models: fail, prices: fail };
+					return buildProvider({ ...entry, source }, previousFolders, readAt, get);
+				})
+				.catch(({ message }: Error) => {
+					const { provider } = entry.source;
+					throw new Error(`${provider} failed and has no last catalog to keep: ${message}`);
+				}),
 		),
 	);
 }

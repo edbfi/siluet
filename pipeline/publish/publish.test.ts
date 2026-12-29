@@ -86,8 +86,13 @@ test("publishes a first catalog, then only real changes", async () => {
 	expect(await push(more, base)).toBe("published");
 	// The app shows the dates, so they are brought up to date once a week.
 	const day9 = "2025-01-09T00:00:00.000Z";
-	const later = await build("later", [sampleModel("one"), sampleModel("two")], day9);
-	expect(await push(later, (await readBranch(git, to))?.commit)).toBe("published");
+	const same = [sampleModel("one"), sampleModel("two")];
+	const tip = (await readBranch(git, to))?.commit;
+	const nothingRead = await build("nothing-read", same, day2);
+	await writeCatalog(nothingRead, [built(same, day2)], day9);
+	await rm(join(nothingRead, "changes/2025-01-02.json"));
+	expect(await push(nothingRead, tip)).toBe("unchanged");
+	expect(await push(await build("later", same, day9), tip)).toBe("published");
 	expect(await log()).toEqual([
 		"github-actions[bot]: chore(catalog): publish the build of 2025-01-09",
 		"github-actions[bot]: chore(catalog): publish the build of 2025-01-02",

@@ -16,9 +16,6 @@ type PriceGuides = {
 	field: string;
 };
 
-/** After as many pages in a row that fail, the site is left alone until the next build. */
-const patience = 3;
-
 /**
  * Reads a guide page with a complete price table for each model, and a list with one example price
  * for each, which must agree with the table. A price that does not depend on the operation gives no
@@ -44,25 +41,18 @@ async function readPrices(
 		report(list, new Error("Some entries of the price list have no name."));
 	const tables = new Map<string, Guide | null>();
 	const unread = new Set<string>();
-	let failures = 0;
 	for (const id of operations.keys()) {
 		const name = id.toLowerCase();
 		// The page of a family holds several models. One without a price here may have it on its own page.
 		if (tables.get(name)) continue;
-		if (failures === patience) {
-			unread.add(id);
-			continue;
-		}
 		const url = guides + name.replaceAll(".", "-");
 		const html = await get(url).catch((error: Error) => error);
 		if (html instanceof Error) {
 			if (html instanceof FinalError && html.status === 404) continue;
-			failures++;
 			unread.add(id);
 			report(url, html);
 			continue;
 		}
-		failures = 0;
 		try {
 			for (const [model, guide] of readGuide(html, field))
 				if (guide || !tables.has(model)) tables.set(model, guide);
@@ -105,6 +95,8 @@ async function readPrices(
 				}
 			}
 			if (example) compareOptions(example, spec, into);
+			// Its last price may be that it was free, which no longer holds.
+			if (words) return { state: found ? "read" : "none", price: found, notes: into };
 			const isUnread = !examples || (!guide && unread.has(spec.id));
 			if (isUnread) return { state: "unread", notes: into };
 			if (guide !== null || example) return { state: "read", price: found, notes: into };

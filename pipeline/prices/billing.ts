@@ -65,7 +65,7 @@ export function readBilling(
 	const terms = { ...corrections.priceTerms, ...reviewed?.terms };
 	// A reading holds for these words, rates and options. Other amounts for the same rates may follow.
 	const basis = [
-		...clauses.filter(({ name }) => !name).map(({ text }) => withoutAmounts(text, billing, true)),
+		...clauses.filter(({ name }) => !name).map(({ text }) => withoutAmounts(text, billing)),
 		...leaves(billing).map(([path, rate]) =>
 			typeof rate === "number"
 				? path.join(".")
@@ -107,20 +107,28 @@ export function readBilling(
 }
 
 /**
- * Writes the name of a rate where a text repeats its amount, such as `n * 5` beside a rate of 5. Other
- * numbers stay, since they may be a limit or a length. In prose only a number of credits is an amount.
+ * Writes the name of a rate where a text repeats its amount: a number of credits, or a factor such as in
+ * `n * 5` beside a rate of 5 that the text does not name. Any other number may be a limit or a length.
  */
-function withoutAmounts(text: string, billing: JsonObject, isProse = false) {
-	const rates = leaves(billing).filter(([, rate]) => typeof rate === "number" && rate !== 0);
-	const amounts = isProse
-		? /(?<![\w.])\d+(?:\.\d+)?(?= credits?\b)/g
-		: /(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g;
-	return text.replace(amounts, (amount) => {
-		const names = rates
-			.filter(([, rate]) => rate === Number(amount))
-			.map(([path]) => path.join("."));
-		return names.length ? `<${names.sort().join("|")}>` : amount;
-	});
+function withoutAmounts(text: string, billing: JsonObject) {
+	const rates = leaves(billing).filter(
+		([[name = ""], rate]) =>
+			typeof rate === "number" && rate && !/^(?:output_images$|default_)/.test(name),
+	);
+	const replace = (pattern: RegExp, known: typeof rates) => (from: string) =>
+		from.replace(pattern, (amount) => {
+			const names = known
+				.filter(([, rate]) => rate === Number(amount))
+				.map(([path]) => path.join("."));
+			return names.length ? `<${names.sort().join("|")}>` : amount;
+		});
+	const unnamed = rates.filter(([[name = ""]]) => !text.includes(name));
+	const credits = replace(/(?<![\w.])\d+(?:\.\d+)?(?= credits?\b)/g, rates);
+	const factors = replace(
+		/(?<=\* )\d+(?:\.\d+)?(?![\w.])|(?<![\w.])\d+(?:\.\d+)?(?= \*)/g,
+		unnamed,
+	);
+	return factors(credits(text));
 }
 
 const mainFormula = (billing: JsonObject) =>

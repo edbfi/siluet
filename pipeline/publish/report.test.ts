@@ -18,7 +18,7 @@ test("shows provider text only inside a code block that it cannot leave", () => 
 	});
 	expect(body?.split("\n").slice(-3)).toEqual([
 		"```text",
-		"price: one: a ''' @owner [x](https://bad.example) #1  'b' <img src=x>",
+		"price: a ''' @owner [x](https://bad.example) #1  'b' <img src=x> (one)",
 		"```",
 	]);
 	expect(body?.match(/```/g)).toHaveLength(4);
@@ -39,7 +39,7 @@ test("names what has the same problem on one line", () => {
 		failed: false,
 		findings: [{ provider: "demo", kept: [], notes }],
 	});
-	expect(body).toContain("price: m0, m1, m2, m3, m4, m5, m6, m7 and 2 more: Not understood.");
+	expect(body).toContain("price: Not understood. (10: m0, m1, m2, m3, m4, m5, m6, m7, m8, m9)");
 });
 
 test("leaves known gaps out", () => {

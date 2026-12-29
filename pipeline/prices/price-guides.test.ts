@@ -122,22 +122,17 @@ test("believes that a model has no price only when its page and the list agree",
 		expect(await state({ [`${addresses.guides}family`]: answer }, ["family"])).toBe("unread");
 });
 
-test("goes on after a page that fails, but not after three in a row", async () => {
-	const refused = new FinalError("HTTP 403", 403);
-	const files = {
-		[addresses.list]: list({ model_name: "other" }),
-		[`${addresses.guides}one`]: refused,
-		[`${addresses.guides}two`]: page({ two: table }),
-		[`${addresses.guides}three`]: refused,
-		[`${addresses.guides}four`]: refused,
-		[`${addresses.guides}five`]: refused,
-		[`${addresses.guides}six`]: page({ six: table }),
-	};
-	const ids = ["one", "two", "three", "four", "five", "six"];
-	const { asked, models, urgent } = await read(files, ids);
-	expect(asked).not.toContain(`${addresses.guides}six`);
-	expect(models.map(({ state }) => state === "read")).toEqual(ids.map((id) => id === "two"));
-	expect(urgent).toEqual(["HTTP 403", "HTTP 403", "HTTP 403", "HTTP 403"]);
+test("goes on after a page that fails, and says which prices are not current", async () => {
+	const { models, urgent } = await read(
+		{
+			[addresses.list]: list({ model_name: "other" }),
+			[`${addresses.guides}one`]: new FinalError("HTTP 403", 403),
+			[`${addresses.guides}two`]: page({ two: table }),
+		},
+		["one", "two"],
+	);
+	expect(models.map(({ state }) => state)).toEqual(["unread", "read"]);
+	expect(urgent).toEqual(["HTTP 403"]);
 });
 
 test("an operation is free only while its page says so", async () => {
@@ -147,7 +142,9 @@ test("an operation is free only while its page says so", async () => {
 	const free = await read(files, ["one"], corrections, true);
 	expect(free.models[0]).toMatchObject({ total: 0, price: { basis: "exact", text: words } });
 	const paid = await read(files, ["one"], corrections, false);
-	expect(paid.models[0]?.price).toBeUndefined();
+	// Not "unread", which would keep the last price of zero.
+	expect(paid.models[0]).toMatchObject({ state: "none", price: undefined });
+	expect((await read({}, ["one"], corrections, false)).models[0]?.state).toBe("none");
 	expect(paid.urgent).toEqual([`Its page does not say "${words}"`]);
 });
 

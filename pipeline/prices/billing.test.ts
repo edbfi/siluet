@@ -212,6 +212,7 @@ test("a review holds while a text only repeats another amount of the same rate",
 	const print = /now (\w+)\./.exec(read(billing(5), schema, reviewed("")).problem ?? "")?.[1] ?? "";
 	expect(read(billing(5), schema, reviewed(print)).total({ n: 2 })).toBe(10);
 	expect(read(billing(4.2), schema, reviewed(print)).total({ n: 2 })).toBe(8.4);
-	for (const text of ["n * 6", "n * 5 + 1", "n * 5 * 5"])
+	// The last ones repeat an amount as a limit, and beside the name of its rate.
+	for (const text of ["n * 6", "n * 5 + 1", "min(n, 5) * 5", "5 * n * credits_per_unit"])
 		expect(read(billing(5, text), schema, reviewed(print)).problem).toContain("changed since");
 });
