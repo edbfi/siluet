@@ -9,7 +9,9 @@ import { loadProviders } from "../build";
 import type { Note } from "../source";
 import { type Findings, receive, trusted } from "./receive";
 
-export const title = "The model catalog needs a look";
+/** The prefix and the label set it apart from what people report. */
+export const title = "[CI] The model catalog needs a look";
+const labels = ["ci"];
 const author = "github-actions[bot]";
 const lineLimit = 600;
 /** GitHub accepts 65,536 characters. */
@@ -96,7 +98,7 @@ export async function updateIssue(issues: string, token: string, body: string | 
 		if (found?.state === "open")
 			await call(`${issues}/${found.number}`, "PATCH", { state: "closed" });
 	} else if (found) await call(`${issues}/${found.number}`, "PATCH", { state: "open", body });
-	else await call(issues, "POST", { title, body });
+	else await call(issues, "POST", { title, body, labels });
 }
 
 if (import.meta.main) {
