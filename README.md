@@ -69,6 +69,18 @@ Each browser holds its own sign-in key for the exact address you use. It cannot 
   - A copy of your browser profile works until you sign out, sign in again or the session ends.
   - An app that used Siluet's address while Siluet was stopped, and that you opened in this browser, may act as you later. If that happened, close its tabs and delete the browser's data for the address before you start Siluet again.
 
+## Prompt enhancer
+
+In **Settings → Prompt enhancer**, enter your text provider’s public HTTPS base URL, model ID and API key. Use a provider that supports OpenAI chat completions. Saving makes no call. Check prices and data retention with your provider.
+
+Open **Prompt enhancer** below the main prompt in either studio. **Format prompt** uses the Seedream 5.x format for images and the Wan 3.0 format for video. You can try these formats with other models too. Review the suggestion, edit it yourself or choose **Add instructions** to refine it. To give directions on the first pass, turn on **Show instructions before formatting** in Settings.
+
+Each request to the text model sends the prompt, any instructions and counts of local references. Files stay here. **Use this prompt** updates your draft. Only **Send** starts generation.
+
+**Creative suggestions** in **Settings → Privacy** adds **Suggest edits** when you review a prompt. Choose any suggestions you want to apply, then review the revision. With a text model connected, this setting also adds **Refine from result** on completed jobs and **Review prompt** on failed jobs that have a saved prompt. Your providers’ rules still apply.
+
+**Go back to my draft** restores one draft, including its files and prompt review. If you open another job before editing the current copy, Siluet discards that copy and its unapplied suggestions. A text request already sent may still be billed.
+
 ## API providers
 
 When you use a provider, it receives your key, your prompts and the files you attach. Each has its own terms.

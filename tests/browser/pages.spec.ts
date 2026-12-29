@@ -15,6 +15,7 @@ test("every page opens under the studio's own policy, and none can be framed", a
 		["/jobs", "Jobs"],
 		["/gallery", "Gallery"],
 		["/settings/providers", "Settings"],
+		["/settings/enhancer", "Settings"],
 		["/settings/privacy", "Settings"],
 		["/settings/security", "Settings"],
 		["/settings/appearance", "Settings"],

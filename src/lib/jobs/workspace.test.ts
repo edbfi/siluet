@@ -238,11 +238,19 @@ test("Run again twice keeps the user's own draft, until they edit the filled one
 			input: { prompt },
 		});
 	workspace.setDraft("image", { values: { prompt: "mine" }, attachments: [file] });
+	const review = workspace.reviews.image;
 	fill("first job");
+	review.candidate = "My formatted prompt";
+	const pending = new AbortController();
+	workspace.reviews.image.instructions = "Add mist.";
+	workspace.reviews.image.pending = pending;
 	workspace.setDraft("image", { ...workspace.draft("image"), jobs: "3" });
 	fill("second job");
 	expect(released).toEqual([]);
+	expect(pending.signal.aborted).toBe(true);
+	expect(workspace.reviews.image.candidate).toBeUndefined();
 	workspace.restore("image");
+	expect(workspace.reviews.image.candidate).toBe("My formatted prompt");
 	expect(workspace.draft("image")).toEqual({ values: { prompt: "mine" }, attachments: [file] });
 
 	const json = { text: "{", error: "This is not complete JSON." };
@@ -260,6 +268,19 @@ test("Run again twice keeps the user's own draft, until they edit the filled one
 	expect(released).toEqual([file.id]);
 	workspace.restore("image");
 	expect(workspace.draft("image").values).toEqual({ prompt: "edited" });
+});
+
+test("a set-aside text request stops when its draft is dismissed or the login ends", () => {
+	for (const action of ["dismiss", "reset"]) {
+		const { workspace } = setUp();
+		const pending = new AbortController();
+		workspace.reviews.image.pending = pending;
+		workspace.fill({ name: "Sketch 1", output: "image", model: press("a").model, input: {} });
+		expect(pending.signal.aborted).toBe(false);
+		if (action === "dismiss") workspace.dismissFilled("image");
+		else workspace.reset();
+		expect(pending.signal.aborted).toBe(true);
+	}
 });
 
 test("closing the tab loses written drafts, files and sends without an answer", async () => {
@@ -295,6 +316,9 @@ test("an upload cut off by a change of session under the same login is repeated"
 
 test("a change of login empties everything and stops what is under way", async () => {
 	const { workspace, sent, uploads } = setUp([lost]);
+	const pending = new AbortController();
+	workspace.reviews.video.pending = pending;
+	workspace.reviews.image.candidate = "Private draft";
 	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });
 	workspace.attach(file);
 	workspace.send("video", press("a"), builtAt);
@@ -302,6 +326,8 @@ test("a change of login empties everything and stops what is under way", async (
 	await flush();
 	expect(sent).toHaveLength(1);
 	expect(uploads[0]?.signal.aborted).toBe(true);
+	expect(pending.signal.aborted).toBe(true);
+	expect(workspace.reviews.image.candidate).toBeUndefined();
 	expect(workspace.draft("video").values).toEqual({});
 	expect(workspace.holdsWork).toBe(false);
 });

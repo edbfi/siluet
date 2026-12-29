@@ -5,6 +5,8 @@ import { type FixtureSubmission, fixtureHost } from "../fixtures/driver";
 export function openOutside() {
 	const submissions: FixtureSubmission[] = [];
 	const uploads: Uint8Array[] = [];
+	const completions: string[] = [];
+	const replies: string[] = [];
 	/** What the next submissions are answered, in turn. After that each is accepted as `task-N`. */
 	const answers: (Submitted | "lost")[] = [];
 	/** What the provider says of a task. Until a test says otherwise, it is running. */
@@ -13,6 +15,11 @@ export function openOutside() {
 	const account = { credits: 1250 as number | null };
 
 	async function provider(request: Request, path: string) {
+		if (path === "/v1/chat/completions" && request.method === "POST") {
+			completions.push(await request.text());
+			const content = replies.shift();
+			return Response.json({ choices: [{ message: { role: "assistant", content } }] });
+		}
 		if (path === "/submit") {
 			submissions.push((await request.json()) as FixtureSubmission);
 			const answer = answers.shift() ?? {
@@ -47,6 +54,8 @@ export function openOutside() {
 		port: server.port,
 		submissions,
 		uploads,
+		completions,
+		replies,
 		answers,
 		tasks,
 		/** What the owner has left at the provider. With null, it does not say. */

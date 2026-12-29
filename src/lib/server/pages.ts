@@ -12,14 +12,17 @@ const withoutRule = ({ rule: _, ...price }: Price): Price => ({
 });
 
 export async function loadStudioPage(
-	{ catalog, drivers, providerKeys, jobs }: Studio,
+	{ catalog, drivers, providerKeys, jobs, enhancer, preferences }: Studio,
 	output: OutputKind,
 ) {
 	const statuses = await providerKeys.statuses();
+	const connection = await enhancer.read();
+	const { creativeSuggestions } = await preferences.read();
 	const { models, builtAt, needsUpdate } = catalog;
 	const unreliable = await jobs.unreliablePrices(builtAt);
 	return {
 		builtAt,
+		enhancer: { ...connection, creativeSuggestions },
 		version: catalogVersion(builtAt, unreliable),
 		needsUpdate,
 		models: models
@@ -41,9 +44,16 @@ export async function loadStudioPage(
 	};
 }
 
-export async function loadJobPage({ jobs, catalog, drivers }: Studio, id: string) {
+export async function loadJobPage(
+	{ jobs, catalog, drivers, enhancer, preferences }: Studio,
+	id: string,
+) {
 	const job = await jobs.detail(id);
 	if (!job) return null;
 	const driver = drivers.find(({ id }) => id === job.model.provider);
-	return { job, ...reuse(job, catalog.models, driver?.reservedFields ?? []) };
+	const reviewPrompt =
+		!!job.input?.prompt &&
+		(await preferences.read()).creativeSuggestions &&
+		!!(await enhancer.read()).base;
+	return { job, reviewPrompt, ...reuse(job, catalog.models, driver?.reservedFields ?? []) };
 }

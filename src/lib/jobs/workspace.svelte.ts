@@ -3,6 +3,7 @@ import type { Attachment, Upload } from "#lib/composer/attachments.ts";
 import { newAttachmentId } from "#lib/composer/attachments.ts";
 import { type Draft, emptyDraft, type Sending } from "#lib/composer/composer.svelte.ts";
 import { attachmentIds, replaceFiles, type Values } from "#lib/composer/values.ts";
+import type { EnhanceResult } from "#lib/core/enhancer.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import type { Filling } from "./reuse.ts";
 import {
@@ -44,10 +45,29 @@ type Filled = {
 	name: string;
 	continues: boolean;
 	previous: Draft;
+	previousReview: ReturnType<typeof emptyReview>;
 	/** What it was filled with. The draft holds the same values until the user edits them. */
 	values: Values;
 	missingFiles: number;
 };
+
+function emptyReview() {
+	return {
+		source: "",
+		candidate: undefined as string | undefined,
+		revision: 0,
+		notes: false,
+		instructions: "",
+		error: "",
+		pending: undefined as AbortController | undefined,
+		critique: undefined as Extract<EnhanceResult, { critique: string }> | undefined,
+		selected: [] as string[],
+	};
+}
+
+function hasReview(review: ReturnType<typeof emptyReview>) {
+	return !!review.pending || review.candidate !== undefined || !!review.instructions;
+}
 
 const noAnswer = "Siluet did not answer.";
 /** Repeating a Send ID never makes a second job, so this is safe however the first try ended. */
@@ -62,6 +82,7 @@ export class Workspace {
 	readonly #use: Dependencies;
 	#drafts = $state.raw<Partial<Record<OutputKind, Draft>>>({});
 	#filled = $state.raw<Partial<Record<OutputKind, Filled>>>({});
+	readonly reviews = $state({ image: emptyReview(), video: emptyReview() });
 	#sends = $state.raw<Send[]>([]);
 	uploads = $state.raw<Record<string, Upload>>({});
 	/** Rises when jobs were accepted. */
@@ -87,6 +108,8 @@ export class Workspace {
 			...Object.values(this.#filled).flatMap((filled) => filled?.previous ?? []),
 		];
 		return (
+			Object.values(this.reviews).some(hasReview) ||
+			Object.values(this.#filled).some((filled) => filled && hasReview(filled.previousReview)) ||
 			this.#transfers.size > 0 ||
 			this.#sends.length > 0 ||
 			drafts.some(
@@ -95,7 +118,16 @@ export class Workspace {
 		);
 	}
 
+	clearReview(output: OutputKind) {
+		const review = this.reviews[output];
+		review.pending?.abort();
+		Object.assign(review, emptyReview());
+	}
+
 	reset() {
+		this.clearReview("image");
+		this.clearReview("video");
+		for (const filled of Object.values(this.#filled)) filled?.previousReview.pending?.abort();
 		this.#login++;
 		for (const transfer of this.#transfers.values()) transfer.abort();
 		for (const held of [this.#files, this.#transfers, this.#sent, this.#detached]) held.clear();
@@ -121,10 +153,15 @@ export class Workspace {
 	fill({ name, output, model, input, continues }: Filling) {
 		const current = this.draft(output);
 		const filled = this.#filled[output];
-		// The user's own draft is the one before, until they edit what an earlier job filled in.
+		// Reviewing a copy leaves the draft unchanged until the owner applies an edit.
+		const review = this.reviews[output];
 		const isCopy = filled?.values === current.values && !current.json?.error;
 		const previous = filled && isCopy ? filled.previous : current;
+		const previousReview = filled && isCopy ? filled.previousReview : review;
 		const replaced = isCopy ? current : filled?.previous;
+		const replacedReview = isCopy ? review : filled?.previousReview;
+		replacedReview?.pending?.abort();
+		this.reviews[output] = emptyReview();
 		const attachments = new Map<string, Attachment>();
 		const used = new Set(attachmentIds(input));
 		for (const id of used) {
@@ -146,6 +183,7 @@ export class Workspace {
 				name,
 				continues: !!continues,
 				previous,
+				previousReview,
 				values,
 				missingFiles: used.size - attachments.size,
 			},
@@ -159,6 +197,8 @@ export class Workspace {
 		const filled = this.#filled[output];
 		if (!filled) return;
 		const { attachments } = this.draft(output);
+		this.clearReview(output);
+		this.reviews[output] = filled.previousReview;
 		this.setDraft(output, filled.previous);
 		this.#filled = { ...this.#filled, [output]: undefined };
 		for (const { id } of attachments) this.detach(id);
@@ -168,6 +208,7 @@ export class Workspace {
 	dismissFilled(output: OutputKind) {
 		const filled = this.#filled[output];
 		if (!filled) return;
+		filled.previousReview.pending?.abort();
 		this.#filled = { ...this.#filled, [output]: undefined };
 		for (const { id } of filled.previous.attachments) this.detach(id);
 	}

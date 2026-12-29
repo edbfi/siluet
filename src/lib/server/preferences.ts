@@ -7,6 +7,8 @@ const defaults = {
 	savePrompts: true,
 	/** Remove metadata from images before they are uploaded. */
 	cleanImages: true,
+	/** Offer suggestions when reviewing a formatted prompt. */
+	creativeSuggestions: false,
 };
 type Preferences = typeof defaults;
 export type PreferenceName = keyof Preferences;
@@ -29,6 +31,7 @@ export function createPreferences(storage: Storage) {
 			storage.use(async (db) => ({
 				savePrompts: await readPreference(db, "savePrompts"),
 				cleanImages: await readPreference(db, "cleanImages"),
+				creativeSuggestions: await readPreference(db, "creativeSuggestions"),
 			})),
 		/** "Save prompts" has files to look after, so `studio.preferences` sends it through them. */
 		set: (name: PreferenceName, value: boolean) =>

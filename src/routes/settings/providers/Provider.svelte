@@ -1,6 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
+import Hint from "#lib/components/settings/Hint.svelte";
 import {
 	badges,
 	secondaryAction,
@@ -102,7 +103,12 @@ const run =
 		{#if showsBalance}
 			<div class={setting.row}>
 				<div class={setting.text}>
-					<div class={setting.title}><h3>Balance</h3></div>
+					<div class={setting.title}>
+						<h3>Balance</h3>
+						<Hint label={`${provider.name} balance`}
+							>Refresh to see what {provider.name} reports for this key.</Hint
+						>
+					</div>
 					<p class={setting.para} aria-live="polite">
 						{#if balance}
 							{amountText(balance.amount, balance.currency)}
@@ -126,7 +132,13 @@ const run =
 		{/if}
 		<div class={setting.row} data-stack>
 			<div class={setting.text}>
-				<div class={setting.title}><h3 id={`${id}-key`}>API key</h3></div>
+				<div class={setting.title}>
+					<h3 id={`${id}-key`}>API key</h3>
+					<Hint label={`${provider.name} credentials`}
+						>Use a key from {provider.name} for image and video jobs. Set up text separately in
+						Prompt enhancer.</Hint
+					>
+				</div>
 				<p class={setting.para} id={`${id}-help`}>
 					Siluet checks the key with {provider.name} and stores it encrypted on this computer.
 				</p>
@@ -153,7 +165,12 @@ const run =
 		{#if provider.state !== "disconnected"}
 			<div class={setting.row}>
 				<div class={setting.text}>
-					<div class={setting.title}><h3>Remove key</h3></div>
+					<div class={setting.title}>
+						<h3>Remove key</h3>
+						<Hint label={`removing the ${provider.name} key`}
+							>To revoke the key everywhere, delete it at {provider.name} too.</Hint
+						>
+					</div>
 					<p class={setting.para}>Siluet deletes the key from this computer.</p>
 				</div>
 				<form method="POST" action="?/remove" {@attach enhance(run("remove"))}>

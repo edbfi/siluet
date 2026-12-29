@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onDestroy, onMount } from "svelte";
-import { settingsPanel } from "#lib/components/settings/settings-styles.ts";
+import Hint from "#lib/components/settings/Hint.svelte";
+import { setting, settingsPanel } from "#lib/components/settings/settings-styles.ts";
 import { sessionClient } from "#lib/session/session-client.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
@@ -92,16 +93,22 @@ const choices = [
 <svelte:head><title>Security · Settings · Siluet</title></svelte:head>
 <div class={settingsPanel}>
 	<section class={panel} aria-labelledby="security-title">
-		<h2
-			id="security-title"
-			tabindex="-1"
-			{@attach (node) => {
-				// Only after an action's result: a navigation keeps the focus SvelteKit gave it.
-				if (result?.kind === "changed") node.focus();
-			}}
-		>
-			Security
-		</h2>
+		<div class={setting.title}>
+			<h2
+				id="security-title"
+				tabindex="-1"
+				{@attach (node) => {
+					// Only after an action's result: a navigation keeps the focus SvelteKit gave it.
+					if (result?.kind === "changed") node.focus();
+				}}
+			>
+				Security
+			</h2>
+			<Hint label="two-step sign-in"
+				>Keep your recovery codes somewhere safe. Each works once if you lose access to your
+				authenticator.</Hint
+			>
+		</div>
 		{#if result?.kind === "error"}
 			<p role="alert" tabindex="-1" {@attach (node) => node.focus()}>{result.message}</p>
 		{/if}

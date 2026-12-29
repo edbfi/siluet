@@ -31,10 +31,10 @@ let use = $state("0");
 afterNavigate(() => (use = "0"));
 
 /** Opens the studio with the request filled in. Only Send there sends it. */
-function open(filling: Filling | undefined) {
+function open(filling: Filling | undefined, review = false) {
 	if (!filling) return;
 	workspace.fill(filling);
-	void goto(`/${filling.output}`);
+	void goto(`/${filling.output}${review ? `?enhancer=${job.state}` : ""}`);
 }
 
 const section = css({
@@ -183,6 +183,11 @@ const shown = (value: unknown) =>
 			>
 				Run again
 			</button>
+			{#if data.reviewPrompt && prompt && (job.state === "done" || job.state === "failed")}
+				<button type="button" class={textAction} onclick={() => open(data.again, true)}>
+					{job.state === "done" ? "Refine from result" : "Review prompt"}
+				</button>
+			{/if}
 			{#if data.uses.length}
 				<label class={label} for="use">Use in…</label>
 				<div class={css({ display: "flex", gap: "0.5rem" })}>
