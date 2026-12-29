@@ -58,10 +58,10 @@ function address(operation: string) {
 /** Errors come as `{ error: { code, message } }` or `{ code, message }`, with a number or a name. */
 function readError({ ok, status, body }: Reply) {
 	const error = isObject(body?.error) ? body.error : undefined;
-	const bodyStatus = typeof body?.code === "number" ? body.code : undefined;
+	const numbers = [error?.code, body?.code].filter((code) => typeof code === "number");
 	return {
-		bodyStatus,
-		status: ok ? bodyStatus : status,
+		numbers,
+		status: ok ? numbers[0] : status,
 		codes: [body?.fail_code, error?.code, body?.code].flatMap((code) => nonEmpty(code) ?? []),
 		message: nonEmpty(error?.message) ?? nonEmpty(body?.fail_reason) ?? nonEmpty(body?.message),
 	};
@@ -124,14 +124,14 @@ export const siray: Driver = {
 			return { outcome: "unknown", message: "No complete reply arrived." };
 		}
 		const task = taskIn(reply.body);
-		const { code = "success" } = reply.body ?? {};
-		if (reply.ok && code === "success" && isId(task)) return { outcome: "accepted", task };
-		const { bodyStatus, status, codes, message } = readError(reply);
+		// Following a task costs nothing, so its ID counts whatever else the reply says.
+		if (reply.ok && isId(task)) return { outcome: "accepted", task };
+		const { numbers, status, codes, message } = readError(reply);
 		const contradicted = codes.some((code) => code === "success" || maybeStarted.test(code));
 		// The gateway found nobody to pass the request to.
-		const isUnrouted = reply.status === 503 && codes.includes("model_not_found");
-		const refused = (isRefusal(reply, bodyStatus) && !contradicted) || isUnrouted;
-		if (reply.body && task == null && refused)
+		const isUnrouted = reply.status === 503 && !numbers.length && codes.includes("model_not_found");
+		const agree = (numbers.length ? numbers : [undefined]).every((it) => isRefusal(reply, it));
+		if (reply.body && task == null && !contradicted && (agree || isUnrouted))
 			return {
 				outcome: "refused",
 				message: message ?? "The provider refused the request.",
@@ -158,10 +158,12 @@ export const siray: Driver = {
 		if (state === "failed")
 			return { ...about, state, charge: { state: "settled", amount: 0, currency: "USD" } };
 		if (state !== "finished") return { ...about, state, charge: { state: "pending" } };
-		if (task.outputs != null && !Array.isArray(task.outputs))
+		if (!Array.isArray(task.outputs))
 			throw new ProviderError("unavailable", "The provider's list of files could not be read.");
-		// `outputs_metadata` only describes the same files.
-		const entries = (task.outputs ?? []).map((url) => ({ url }));
+		// A layered image has its layers here, and the whole image in `outputs`.
+		const layers = Array.isArray(task.outputs_metadata) ? task.outputs_metadata : [];
+		const urls = new Set([...task.outputs, ...layers.filter(isObject).map(({ url }) => url)]);
+		const entries = [...urls].map((url) => ({ url }));
 		return { ...about, state, charge: { state: "unavailable" }, ...readResults(entries) };
 	},
 

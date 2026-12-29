@@ -41,9 +41,10 @@ test("refuses only when the status and every code agree", async () => {
 		retryAfterMs: undefined,
 	});
 	const doubtful: [number, JsonObject][] = [
-		[400, { code: "InvalidParameter", message, fail_code: "TaskSubmitFailed" }],
-		[400, { error: { code: "OutputImageSensitiveContentDetected", message } }],
 		[429, { code: "InternalServiceError", message }],
+		[429, { error: { code: 500, message } }],
+		[503, { error: { code: "model_not_found", message }, fail_code: "TaskSubmitFailed" }],
+		[503, { error: { code: "model_not_found", message }, code: 500 }],
 		[400, { code: 500, message }],
 		[500, { code: 400, message }],
 		[200, { code: 200, message }],
@@ -64,13 +65,22 @@ test("reads the progress of a task", async () => {
 		expect(await read(unusable)).toBeUndefined();
 });
 
-test("lists each file of a layered image once", async () => {
-	expect(await status(replies.layers)).toMatchObject({
-		files: [
-			{ url: "https://api.siray.ai/redirect/example-background" },
-			{ url: "https://api.siray.ai/redirect/example-layer" },
-		],
-	});
+test("saves a layered image and its layers, and each file once", async () => {
+	const [whole, ...layers] = ["output", "background", "layer"].map(
+		(name) => `https://api.siray.ai/redirect/example-${name}`,
+	);
+	const urls = (state: Awaited<ReturnType<typeof status>>) =>
+		state.state === "finished" && state.files.map(({ url }) => url);
+	expect(urls(await status(replies.layers))).toEqual([whole, ...layers]);
+	const data = { ...replies.layers.body.data, outputs: [whole, ...layers] };
+	const repeated = { ...replies.layers, body: { code: "success", data } };
+	expect(urls(await status(repeated))).toEqual([whole, ...layers]);
+});
+
+test("asks again for a finished task that does not list its files yet", async () => {
+	const { outputs: _, ...data } = replies.finished.body.data;
+	const early = { ...replies.finished, body: { code: "success", data } };
+	await expect(status(early)).rejects.toMatchObject({ reason: "unavailable" });
 });
 
 test("gives the code of a failure without a reason", async () => {

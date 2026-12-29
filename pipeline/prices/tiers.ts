@@ -26,17 +26,25 @@ type Row = {
 const columns = ["Tier", "Unit", "Standard price", "Our price", "Discount", "Add-on"];
 const headings = /^(?:how it is billed|billing conversion examples:)$/i;
 
-/** Gets the tiers out of a price page, by model ID. Throws when the page has a different layout. */
-export function readTiers(html: string): Map<string, Tiers> {
+/**
+ * Gets the tiers out of a price page, by model ID, or what is wrong with those of one model. Throws when
+ * the page itself has a different layout.
+ */
+export function readTiers(html: string): Map<string, Tiers | Error> {
 	const page = parseHtml(html);
-	const found = new Map<string, Tiers>();
+	const found = new Map<string, Tiers | Error>();
 	for (const table of findAll(page, ({ tag }) => tag === "table")) {
 		const models = findAll(table, ({ attributes }) => attributes["data-model"] !== undefined);
+		const names = namesOf(table);
 		for (const model of models) {
 			const id = model.attributes["data-model"] ?? "";
 			if (!id || found.has(id))
 				throw new Error("The price page names a model twice or not at all.");
-			found.set(id, readModel(id, model, namesOf(table)));
+			try {
+				found.set(id, readModel(id, model, names));
+			} catch (error) {
+				found.set(id, error as Error);
+			}
 		}
 	}
 	const counts = findAll(page, ({ tag }) => tag === "h2").map((heading) =>
@@ -45,6 +53,8 @@ export function readTiers(html: string): Map<string, Tiers> {
 	const stated = counts.reduce((sum, count) => sum + count, 0);
 	if (!found.size || stated !== found.size)
 		throw new Error(`The price page counts ${stated} models, but ${found.size} could be read.`);
+	const [first] = found.values();
+	if (first instanceof Error && [...found.values()].every((it) => it instanceof Error)) throw first;
 	return found;
 }
 
@@ -104,8 +114,11 @@ function readRows(table: HtmlNode, different: Error): Row[] {
 const isRow = ({ tag }: HtmlNode) => tag === "tr";
 const cellsOf = (row: HtmlNode) => findAll(row, ({ tag }) => tag === "td" || tag === "th");
 const namesOf = (table: HtmlNode) =>
-	findAll(table, ({ tag }) => tag === "thead").flatMap((head) =>
-		cellsOf(head).map((cell) => linesOf(cell).join(" ")),
+	// Tables further inside have headings of their own.
+	table.children.flatMap((head) =>
+		typeof head !== "string" && head.tag === "thead"
+			? cellsOf(head).map((cell) => linesOf(cell).join(" "))
+			: [],
 	);
 
 /** The texts of the elements in an element, without tables and what only decorates the page. */
@@ -205,6 +218,8 @@ function readRule({ text, rows }: Tiers, schema: JsonSchema): PriceRule {
 	const clips = paysForClips ? pathsOf(schema, /(?:^|_)videos?$/) : [];
 	if (paysForImages && !images.length)
 		throw new Error("It charges for images, but no option is known to hold them.");
+	if (paysForClips && !clips.length)
+		throw new Error("It charges for input video, but no option is known to hold it.");
 	const counted = isPerSecond ? "duration" : "n";
 	// The page does not say whether input images are charged again for each result.
 	const isCounted = isPerSecond || (!paysForImages && !!schema.properties?.n);
@@ -273,8 +288,10 @@ function limitOthers(
 		else if (imageName.test(name)) conditions.push(atMost(Math.max(1, minItems), [[name]]));
 		else if (schema.required?.includes(name) || decisive.test(name))
 			throw new Error(`The page does not say whether ${name} changes the price.`);
-		// A rule reads a zero as unknown.
-		else if (usual !== undefined && usual !== 0)
+		// The amount is for one result.
+		else if (name === "n") only.push([name, option, 1]);
+		// A rule reads zero and less as unknown.
+		else if (typeof usual === "string" || typeof usual === "boolean" || Number(usual) > 0)
 			conditions.push({ on: { kind: "field", path: [name] }, equals: usual });
 		else unset.push([name]);
 	}

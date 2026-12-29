@@ -10,8 +10,8 @@ import { isExcluded, matchOperation } from "./doc-pages";
 import { evidenceOf } from "./evidence";
 import { links } from "./markdown";
 
-/** Pages in a row without an answer before the rest is left for another day. Each can take minutes. */
-const patience = 3;
+/** After this time the rest is left for another day, so a slow site does not hold up the others. */
+const patienceMs = 8 * 60_000;
 
 /** Stands for any text or address in an example that was generated from the schema. */
 const placeholder = "example_value";
@@ -53,24 +53,23 @@ export async function readOpenApi(
 	const undescribed: string[] = [];
 	const otherRoutes = new Map<string, number>();
 	let generated = 0;
-	let unanswered = 0;
+	const deadline = Date.now() + patienceMs;
 	for (const [at, url] of addresses.entries()) {
+		if (Date.now() > deadline) {
+			const rest = addresses.slice(at);
+			unread.push(...rest);
+			note("page", source.specs, `It took too long, so ${rest.length} were not read.`, true);
+			break;
+		}
 		let text: string;
 		try {
 			text = await get(url);
-			unanswered = 0;
 		} catch (error) {
-			const isFinal = error instanceof FinalError;
-			unanswered = isFinal ? 0 : unanswered + 1;
 			// Such as a page with code samples, which describes no model.
-			if (isFinal && error.status === 404 && !described.has(url)) undescribed.push(url);
+			if (error instanceof FinalError && error.status === 404 && !described.has(url))
+				undescribed.push(url);
 			else miss(url, (error as Error).message);
-			if (unanswered < patience) continue;
-			const rest = addresses.slice(at + 1);
-			unread.push(...rest);
-			if (rest.length)
-				note("page", source.specs, `No answer, so ${rest.length} more were not read.`, true);
-			break;
+			continue;
 		}
 		let found: ReturnType<typeof readRequests>;
 		try {
@@ -110,8 +109,10 @@ export async function readOpenApi(
 					examples: isGenerated || !Object.keys(example).length ? [] : [example],
 					source: { url, readAt, hash: sha256(text) },
 				};
-				if (tiers) addPrice(spec, tiers.get(id));
-				else draft.isPriceUnread = true;
+				const found = tiers?.get(id);
+				if (!tiers || found instanceof Error) draft.isPriceUnread = true;
+				else addPrice(spec, found);
+				if (found instanceof Error) note("price", id, found.message, true);
 				draft.evidence = evidenceOf(spec);
 				draft.spec = spec;
 			} catch (error) {

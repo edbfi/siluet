@@ -301,7 +301,7 @@
 		}
 	},
 	"layers": {
-		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (addresses in outputs assumed to match outputs_metadata)",
+		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json",
 		"status": 200,
 		"body": {
 			"code": "success",
@@ -310,10 +310,7 @@
 				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
 				"status": "SUCCESS",
 				"progress": "100%",
-				"outputs": [
-					"https://api.siray.ai/redirect/example-background",
-					"https://api.siray.ai/redirect/example-layer"
-				],
+				"outputs": ["https://api.siray.ai/redirect/example-output"],
 				"outputs_metadata": [
 					{
 						"url": "https://api.siray.ai/redirect/example-background",

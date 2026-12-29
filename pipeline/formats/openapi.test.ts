@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import type { JsonObject } from "../../src/lib/core/json";
 import { check } from "../check";
 import { compare } from "../compare";
@@ -29,7 +29,10 @@ beforeEach(() => {
 	spyOn(prices, "readTiers").mockImplementation(
 		(page) =>
 			new Map(
-				Object.entries(JSON.parse(page)).map(([id, text]) => [id, { text: [`${text}`], rows: [] }]),
+				Object.entries(JSON.parse(page)).map(([id, text]) => [
+					id,
+					text === "broken" ? new Error("Its row is broken.") : { text: [`${text}`], rows: [] },
+				]),
 			),
 	);
 	spyOn(prices, "tierPrice").mockImplementation(({ text: [text = ""] }) => ({
@@ -37,7 +40,10 @@ beforeEach(() => {
 		...(text === "odd" ? { problem: "Its tiers are unclear.", needsReview: true } : {}),
 	}));
 });
-afterEach(() => mock.restore());
+afterEach(() => {
+	mock.restore();
+	setSystemTime();
+});
 
 type Description = { route?: string; example?: JsonObject; schema?: JsonObject };
 
@@ -71,6 +77,8 @@ const describeModel = (id: string, { route, example = {}, schema = {} }: Descrip
 	});
 
 type Site = {
+	/** How long each answer takes. */
+	delayMs?: number;
 	/** Descriptions by page name. An error is thrown instead of an answer. */
 	specs: Record<string, string | Error>;
 	linked?: string[];
@@ -96,6 +104,7 @@ async function read({ specs, linked = Object.keys(specs), described = [], ...sit
 	};
 	const get = async (url: string) => {
 		asked.push(url);
+		if (site.delayMs) setSystemTime(Date.now() + site.delayMs);
 		const file = files[url] ?? new FinalError("HTTP 404", 404);
 		if (file instanceof Error) throw file;
 		return file;
@@ -236,32 +245,34 @@ test("keeps the last version of what cannot be read, and reads the others", asyn
 	expect(await rebuild(names, { specs })).toEqual({ models: all, flagged: [], withdrawn: [] });
 });
 
-test("stops asking a site that does not answer", async () => {
+test("leaves the rest of a slow site for another day", async () => {
 	const names = ["a", "b", "c", "d", "e"];
-	const silent = new Error("no answer");
-	const { asked, unread } = await read({
-		specs: Object.fromEntries(names.map((name) => [name, silent])),
+	const { ids, unread } = await read({
+		specs: Object.fromEntries(names.map((name) => [name, describeModel(`maker/${name}`)])),
+		delayMs: 3 * 60_000,
 	});
-	expect(asked.filter((url) => url.startsWith(source.specs))).toHaveLength(3);
-	expect(unread).toEqual(names.map(address));
+	expect(ids).toEqual(["maker/a", "maker/b", "maker/c"]);
+	expect(unread).toEqual(["d", "e"].map(address));
 });
 
 test("fails without a readable index", async () => {
 	await expect(read({ specs: {} })).rejects.toThrow("lists no pages");
 });
 
-test("keeps every last price while the price page cannot be read", async () => {
-	const { drafts, notes } = await read({
-		specs: { ink: describeModel("maker/ink"), oil: describeModel("maker/oil") },
-		prices: new Error("no answer"),
+test("keeps the last price of what cannot be read, on the page or in one row", async () => {
+	const specs = { ink: describeModel("maker/ink"), oil: describeModel("maker/oil") };
+	const prices = async (site: Site["prices"]) => {
+		const { drafts, notes } = await read({ specs, prices: site });
+		return { found: drafts.map((it) => it.isPriceUnread ?? it.spec?.price?.text), notes };
+	};
+	expect(await prices(new Error("no answer"))).toEqual({
+		found: [true, true],
+		notes: [{ about: "price", subject: source.prices, text: "no answer", urgent: true }],
 	});
-	expect(drafts.map(({ spec, isPriceUnread }) => [spec?.price, isPriceUnread])).toEqual([
-		[undefined, true],
-		[undefined, true],
-	]);
-	expect(notes).toEqual([
-		{ about: "price", subject: source.prices, text: "no answer", urgent: true },
-	]);
+	expect(await prices({ "maker/ink": "broken", "maker/oil": "$1" })).toEqual({
+		found: [true, "$1"],
+		notes: [{ about: "price", subject: "maker/ink", text: "Its row is broken.", urgent: true }],
+	});
 });
 
 test("reports a price that needs a look, and a model on only one of the two pages", async () => {

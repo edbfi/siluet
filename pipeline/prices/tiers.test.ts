@@ -59,7 +59,7 @@ const usual = "Prices assume the default request.";
 
 function read(entry: Entry, properties: JsonSchema["properties"], more: JsonSchema = {}) {
 	const tiers = readTiers(page([model(entry)])).get("demo");
-	if (!tiers) throw new Error("The model is missing.");
+	if (!tiers || tiers instanceof Error) throw tiers ?? new Error("The model is missing.");
 	const schema: JsonSchema = {
 		type: "object",
 		properties: { prompt: { type: "string" }, ...properties },
@@ -158,6 +158,8 @@ test("input video costs its own rate, up to the stated length", () => {
 
 	const silent = read({ rows: [["720P", "$0.10"]], prose: billed }, input);
 	expect(silent.problem).toContain("do not agree");
+	const hidden = read({ rows }, { duration: length, size: choice("720p") });
+	expect(hidden.problem).toContain("no option is known to hold it");
 });
 
 test("some input images are included", () => {
@@ -207,6 +209,7 @@ test("an option that the page does not mention keeps the total unknown", () => {
 			audio_enable: { type: "boolean" },
 			fps: { type: "integer", enum: [30, 24] },
 			boost: { type: "integer", default: 1 },
+			depth: { type: "integer", default: -1 },
 			range: choice("sdr", "hdr"),
 			images: files,
 			video: { type: "string" },
@@ -219,6 +222,7 @@ test("an option that the page does not mention keeps the total unknown", () => {
 	expect(cost({ audio_enable: true })).toBeUndefined();
 	expect(cost({ fps: 30 })).toBeUndefined();
 	expect(cost({ boost: 2 })).toBeUndefined();
+	expect(cost({ depth: 2 })).toBeUndefined();
 	expect(cost({ range: "hdr" })).toBeUndefined();
 	expect(cost({ images: ["a", "b"] })).toBeUndefined();
 	expect(cost({ video: "a" })).toBeUndefined();
@@ -282,15 +286,22 @@ test("a page with another layout is refused", () => {
 	const row: Row = ["720P", "$0.10"];
 	const whole = model({ rows: [row, ["4K", "$0.40"]] });
 	expect(readTiers(page([whole])).size).toBe(1);
-	const broken = [
-		"<p>Prices moved.</p>",
-		page([whole], 2),
-		page([whole, whole]),
-		page([whole.replace("2 prices", "3 prices")]),
-		page([whole.replace("<th>Add-on</th>", "<th>Extra</th>")]),
-		page([whole.replace(/<table>.*<\/table>/, "")]),
-		page([whole.replaceAll("$", "€")]),
-		page([whole]).replace("<th>Our price</th>", "<th>Price</th>"),
+	for (const html of ["<p>Prices moved.</p>", page([whole], 2), page([whole, whole])])
+		expect(() => readTiers(html)).toThrow("price page");
+
+	const other = model({ id: "other", rows: [row] });
+	const changed = [
+		whole.replace("2 prices", "3 prices"),
+		whole.replace("<th>Add-on</th>", "<th>Extra</th>"),
+		whole.replace(/<table>.*<\/table>/, ""),
+		whole.replaceAll("$", "€"),
 	];
-	for (const html of broken) expect(() => readTiers(html)).toThrow(/price page|layout/);
+	for (const model of changed) {
+		const tiers = readTiers(page([model, other]));
+		expect(tiers.get("demo")).toBeInstanceOf(Error);
+		expect(tiers.get("other")).toMatchObject({ rows: [{ price: "$0.10" }] });
+	}
+	const renamed = page([whole]).replace("<th>Our price</th>", "<th>Price</th>");
+	const bare = page([whole]).replace(/<thead>.*?<\/thead>/, "");
+	for (const html of [renamed, bare]) expect(() => readTiers(html)).toThrow("different layout");
 });
