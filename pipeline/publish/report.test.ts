@@ -97,7 +97,7 @@ test("opens one issue, updates it in place and closes it", async () => {
 	issues = [ours("open")];
 	await update();
 	expect(changes).toEqual([
-		`POST /issues {"title":"${title}","body":"Look"}`,
+		`POST /issues {"title":"${title}","body":"Look","labels":["ci"]}`,
 		'PATCH /issues/7 {"state":"open","body":"Again"}',
 		'PATCH /issues/7 {"state":"closed"}',
 	]);
