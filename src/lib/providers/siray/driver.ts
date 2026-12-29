@@ -162,7 +162,9 @@ export const siray: Driver = {
 			throw new ProviderError("unavailable", "The provider's reply does not describe the task.");
 		const about: Pick<TaskState, "progress" | "message"> = {
 			progress: progressOf(task.progress),
-			message: nonEmpty(task.fail_reason) ?? nonEmpty(task.fail_code),
+			// A finished task has a link of its result in `fail_reason`.
+			message:
+				state === "finished" ? undefined : (nonEmpty(task.fail_reason) ?? nonEmpty(task.fail_code)),
 		};
 		// A task never says what it cost. https://siray.ai/pricing says that a failed one is free.
 		if (state === "failed")

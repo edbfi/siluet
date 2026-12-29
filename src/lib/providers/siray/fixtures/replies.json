@@ -2,6 +2,18 @@
 	"operation": "video.generate",
 	"task": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
 	"accepted": {
+		"recorded": {
+			"source": "recorded 2026-12-29 (IDs and addresses replaced)",
+			"status": 200,
+			"body": {
+				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"data": {
+					"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5"
+				},
+				"code": 0,
+				"message": "Success"
+			}
+		},
 		"plain": {
 			"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (the submission schema of every model, ID from the status example)",
 			"status": 200,
@@ -182,36 +194,42 @@
 		}
 	},
 	"running": {
-		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json (state from its list, values assumed)",
+		"source": "recorded 2026-12-29 (IDs and addresses replaced)",
 		"status": 200,
 		"body": {
 			"code": "success",
 			"message": "",
 			"data": {
 				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"action": "imageGenerate",
 				"status": "IN_PROGRESS",
-				"progress": "50%",
-				"submit_time": 1763274672,
-				"start_time": 1763274702
+				"fail_reason": "",
+				"outputs": [],
+				"submit_time": 1798548765,
+				"start_time": 1798548766,
+				"finish_time": 0,
+				"progress": "48%",
+				"data": null
 			}
 		}
 	},
 	"finished": {
-		"source": "https://docs.siray.ai/api-reference/openapi-spec/task-status.json",
+		"source": "recorded 2026-12-29 (IDs and addresses replaced)",
 		"status": 200,
 		"body": {
 			"code": "success",
 			"message": "",
 			"data": {
 				"task_id": "video_69196fafcc9c8190acccf32e9b560c3f0da8a6d1948cfaa5",
+				"action": "imageGenerate",
 				"status": "SUCCESS",
-				"progress": "100%",
+				"fail_reason": "https://api.siray.ai/redirect/example-output",
 				"outputs": ["https://api.siray.ai/redirect/example-output"],
-				"start_time": 1763274702,
-				"finish_time": 1763274838,
-				"submit_time": 1763274672,
-				"fail_code": "",
-				"fail_reason": ""
+				"submit_time": 1798548765,
+				"start_time": 0,
+				"finish_time": 1798548770,
+				"progress": "100%",
+				"data": null
 			}
 		}
 	},
