@@ -291,7 +291,11 @@ function limitOthers(
 		// The amount is for one result.
 		else if (name === "n") only.push([name, option, 1]);
 		// A rule reads zero and less as unknown.
-		else if (typeof usual === "string" || typeof usual === "boolean" || Number(usual) > 0)
+		else if (
+			typeof usual === "string" ||
+			typeof usual === "boolean" ||
+			(typeof usual === "number" && usual > 0)
+		)
 			conditions.push({ on: { kind: "field", path: [name] }, equals: usual });
 		else unset.push([name]);
 	}
