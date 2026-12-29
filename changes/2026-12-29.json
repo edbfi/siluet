@@ -1,20 +1,112 @@
 [
 	{
 		"provider": "poyo",
-		"added": [],
-		"changed": [],
+		"added": [
+			{
+				"provider": "poyo",
+				"operation": "generate",
+				"id": "magi-2.5"
+			}
+		],
+		"changed": [
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4-edit"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4.5"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4.5-edit"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-lite"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-lite-edit"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-2.7-image"
+				},
+				"what": [
+					"Changed the price"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-2.7-image-pro"
+				},
+				"what": [
+					"Changed the price"
+				]
+			}
+		],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
 			{
+				"about": "page",
+				"subject": "https://api.poyo.ai/v1/catalog/models",
+				"text": "Left out these categories: 3d, audio, audio2audio, chat, moderation, text2audio."
+			},
+			{
 				"about": "price",
 				"subject": "flux-dev",
-				"text": "Not understood: a price for each \"output_megapixel\". [e69d8065b8c1f5a8]"
+				"text": "Not understood: a price for each \"output_megapixel\". [21ec2251f56d665b]"
 			},
 			{
 				"about": "price",
 				"subject": "flux-schnell",
-				"text": "Not understood: a price for each \"output_megapixel\". [3dcaedf7cb1bbaed]"
+				"text": "Not understood: a price for each \"output_megapixel\". [d3e84dc0738710eb]"
 			},
 			{
 				"about": "price",
@@ -38,6 +130,36 @@
 			},
 			{
 				"about": "price",
+				"subject": "hailuo-02-pro",
+				"text": "The price does not say whether duration changes it. [8ca2963a160fa8f8]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-2.6-motion-control",
+				"text": "The price does not say whether video_urls changes it. [6f8fcbc245a8cae5]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-3.0-motion-control",
+				"text": "The price does not say whether video_urls changes it. [d36ca2c8239be4ee]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-avatar-2.0/pro",
+				"text": "Not understood: \"14 credits per second of driving audio, rounded up to the next whole second\". [05b8e146e32beb2f]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-avatar-2.0/standard",
+				"text": "Not understood: \"7 credits per second of driving audio, rounded up to the next whole second\". [05b8e146e32beb2f]"
+			},
+			{
+				"about": "price",
+				"subject": "magi-2.5",
+				"text": "Not understood: \"4 to 30 whole seconds, default 5, for generation and extension\". [a8d9f6851df4b7f9]"
+			},
+			{
+				"about": "price",
 				"subject": "mai-image-2.6",
 				"text": "Not understood: a price of the type \"token\". [389a7e11ef794b80]"
 			},
@@ -58,101 +180,28 @@
 			},
 			{
 				"about": "price",
-				"subject": "seedream-4.5",
-				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "seedream-4.5-edit",
-				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "seedream-5.0-lite",
-				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "seedream-5.0-lite-edit",
-				"text": "The price text changed since it was reviewed. It is now e4310b66ed5ed77d. [e4310b66ed5ed77d]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "wan-2.7-image",
-				"text": "The price text changed since it was reviewed. It is now c54f6c8d2504b26c. [c54f6c8d2504b26c]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "wan-2.7-image-pro",
-				"text": "The price text changed since it was reviewed. It is now 1444e50367bd5960. [1444e50367bd5960]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "seedream-4-edit",
-				"text": "The price text changed since it was reviewed. It is now d48054df1acc247d. [d48054df1acc247d]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "hailuo-02-pro",
-				"text": "The price does not say whether duration changes it. [8ca2963a160fa8f8]"
-			},
-			{
-				"about": "price",
-				"subject": "seedream-4",
-				"text": "The price text changed since it was reviewed. It is now d48054df1acc247d. [d48054df1acc247d]",
-				"urgent": true
-			},
-			{
-				"about": "price",
-				"subject": "poyo-ai/video-translator",
-				"text": "Not understood: a price for each \"started_minute\". [1e3deeafdb757c18]"
-			},
-			{
-				"about": "price",
-				"subject": "kling-3.0-motion-control",
-				"text": "The price does not say whether video_urls changes it. [d36ca2c8239be4ee]"
-			},
-			{
-				"about": "price",
-				"subject": "kling-avatar-2.0/pro",
-				"text": "Not understood: \"14 credits per second of driving audio, rounded up to the next whole second\". [6c26d2bea560dd80]"
-			},
-			{
-				"about": "price",
-				"subject": "kling-avatar-2.0/standard",
-				"text": "Not understood: \"7 credits per second of driving audio, rounded up to the next whole second\". [de69cab147a028be]"
-			},
-			{
-				"about": "price",
 				"subject": "omnihuman-2.0",
 				"text": "Not understood: \"Generated video duration returned by the service, including fractional seconds\". [6799993912531596]"
 			},
 			{
 				"about": "price",
 				"subject": "poyo-ai/video-background-removal",
-				"text": "Not understood: \"0.7 credits per second of input video, billed on the exact duration\". [51cd01fcb7201bbd]"
+				"text": "Not understood: \"0.7 credits per second of input video, billed on the exact duration\". [c2e2e3a938d2d1fa]"
+			},
+			{
+				"about": "price",
+				"subject": "poyo-ai/video-translator",
+				"text": "Not understood: a price for each \"started_minute\". [def16fdd33df1cbc]"
 			},
 			{
 				"about": "price",
 				"subject": "poyo-ai/video-upscaler",
-				"text": "Not understood: a price for each \"output_megapixel\". [f4e6918cf8ffdeba]"
+				"text": "Not understood: a price for each \"output_megapixel\". [c5cf05efb3469b48]"
 			},
 			{
 				"about": "price",
 				"subject": "veo3.1-extend",
 				"text": "Not understood: \"Length of the extension in whole seconds (1-7)\". [123b4a9fd68768f6]"
-			},
-			{
-				"about": "price",
-				"subject": "kling-2.6-motion-control",
-				"text": "The price does not say whether video_urls changes it. [6f8fcbc245a8cae5]"
 			},
 			{
 				"about": "price",
@@ -163,56 +212,21 @@
 				"about": "price",
 				"subject": "wan-animate-replace",
 				"text": "The price does not say whether video_url changes it. [e859d0c7737efaee]"
-			},
-			{
-				"about": "page",
-				"subject": "https://api.poyo.ai/v1/catalog/models",
-				"text": "Left out these categories: 3d, audio, audio2audio, chat, moderation, text2audio."
 			}
 		]
 	},
 	{
 		"provider": "toapis",
-		"added": [
-			{
-				"provider": "toapis",
-				"operation": "video.generate",
-				"id": "magi-2.5"
-			}
-		],
+		"added": [],
 		"changed": [
 			{
 				"model": {
 					"provider": "toapis",
 					"operation": "video.generate",
-					"id": "happywan"
+					"id": "magi-2.5"
 				},
 				"what": [
-					"Changed ratio"
-				]
-			},
-			{
-				"model": {
-					"provider": "toapis",
-					"operation": "video.generate",
-					"id": "happywan-prime"
-				},
-				"what": [
-					"Changed ratio"
-				]
-			},
-			{
-				"model": {
-					"provider": "toapis",
-					"operation": "video.generate",
-					"id": "magi-2"
-				},
-				"what": [
-					"Added disable_nsfw",
-					"Changed resolution",
-					"Changed last_frame_url",
-					"Changed the price",
-					"Changed the title or description"
+					"Changed the price"
 				]
 			}
 		],
@@ -275,191 +289,6 @@
 				"text": "images appears only in an example."
 			},
 			{
-				"about": "price",
-				"subject": "gemini-nano-banana-3-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [5fec2e6b97d558b9]"
-			},
-			{
-				"about": "price",
-				"subject": "gemini-nano-banana-2.1-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
-			},
-			{
-				"about": "price",
-				"subject": "gemini-3-pro-image-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
-			},
-			{
-				"about": "price",
-				"subject": "gemini-3.1-flash-image-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [f04e6d38c087a98a]"
-			},
-			{
-				"about": "option",
-				"subject": "gemini-3.1-flash-image-official",
-				"text": "Only the price list offers resolution 512."
-			},
-			{
-				"about": "price",
-				"subject": "gpt-image-2-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [11ce60e2f69a37b4]"
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.5-flare",
-				"text": "Only the price list offers background auto, opaque."
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.5-sunburst",
-				"text": "Only the price list offers background auto, opaque."
-			},
-			{
-				"about": "price",
-				"subject": "gpt-image-2.5-sunburst-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
-			},
-			{
-				"about": "price",
-				"subject": "gpt-image-2.5-flare-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.6-flare",
-				"text": "Only the price list offers background auto, opaque."
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.6-flare",
-				"text": "Only the price list offers quality low, medium."
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.6-sunburst",
-				"text": "Only the price list offers background auto, opaque."
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.6-sunburst",
-				"text": "Only the price list offers quality low, medium."
-			},
-			{
-				"about": "price",
-				"subject": "gpt-image-2.6-sunburst-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.6-sunburst-official",
-				"text": "Only the price list offers size WxH."
-			},
-			{
-				"about": "price",
-				"subject": "gpt-image-2.6-flare-official",
-				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
-			},
-			{
-				"about": "option",
-				"subject": "gpt-image-2.6-flare-official",
-				"text": "Only the price list offers size WxH."
-			},
-			{
-				"about": "price",
-				"subject": "seedance-2",
-				"text": "video.generate: It is billed by tokens, which are counted later. [ae896db50c1a4c89]"
-			},
-			{
-				"about": "price",
-				"subject": "seedance-2-fast",
-				"text": "video.generate: It is billed by tokens, which are counted later. [1c085384d815e1e3]"
-			},
-			{
-				"about": "price",
-				"subject": "seedance-2-mini",
-				"text": "video.generate: It is billed by tokens, which are counted later. [7a53fc237d41322b]"
-			},
-			{
-				"about": "price",
-				"subject": "seedance-2-5",
-				"text": "video.generate: It is billed by tokens, which are counted later. [351992b3b2e20969]"
-			},
-			{
-				"about": "price",
-				"subject": "seedance-2-5-flash",
-				"text": "video.generate: It is billed by tokens, which are counted later. [a2c082e23136128c]"
-			},
-			{
-				"about": "price",
-				"subject": "seedance-2-6",
-				"text": "video.generate: It is billed by tokens, which are counted later. [2a03450ddb256c47]"
-			},
-			{
-				"about": "price",
-				"subject": "seedance-2-6-flash",
-				"text": "video.generate: It is billed by tokens, which are counted later. [7f44fa9ae6c02265]"
-			},
-			{
-				"about": "option",
-				"subject": "seedance-2.5-ext",
-				"text": "Only the price list offers resolution 480p, 1080p, 4K."
-			},
-			{
-				"about": "option",
-				"subject": "happywan-prime",
-				"text": "Only the price list offers ratio DCI."
-			},
-			{
-				"about": "option",
-				"subject": "gemini-omni-1.1-flash-preview-vip",
-				"text": "Only the price list offers duration vidref."
-			},
-			{
-				"about": "price",
-				"subject": "grok-video-1.0",
-				"text": "video.generate: The page does not say which operation its prices are for."
-			},
-			{
-				"about": "price",
-				"subject": "grok-video-1.0",
-				"text": "video.remix: No option of the model states the length. [2be6245091a5b534]"
-			},
-			{
-				"about": "option",
-				"subject": "grok-video-1.0",
-				"text": "Only the price list offers aspect_ratio 1:1, 4:3, 3:4, 3:2, 2:3."
-			},
-			{
-				"about": "price",
-				"subject": "grok-video-1.0",
-				"text": "video.extend: No option of the model states the length. [2be6245091a5b534]"
-			},
-			{
-				"about": "price",
-				"subject": "grok-video-1.0",
-				"text": "video.extend-url: No option of the model states the length. [2be6245091a5b534]"
-			},
-			{
-				"about": "price",
-				"subject": "grok-imagine-video-official",
-				"text": "video.generate: The page does not say which operation its prices are for."
-			},
-			{
-				"about": "option",
-				"subject": "grok-imagine-video-official",
-				"text": "Only the price list offers resolution 1080p."
-			},
-			{
-				"about": "price",
-				"subject": "grok-imagine-video-official",
-				"text": "video.extend: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
-			},
-			{
-				"about": "price",
-				"subject": "grok-imagine-video-official",
-				"text": "video.extend-url: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
-			},
-			{
 				"about": "model",
 				"subject": "gemini-3.1-flash-lite-image-official",
 				"text": "It is listed but no page describes it."
@@ -488,1207 +317,226 @@
 				"about": "model",
 				"subject": "seedance-2-mini-global",
 				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "price",
+				"subject": "gemini-3-pro-image-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
+			},
+			{
+				"about": "price",
+				"subject": "gemini-3.1-flash-image-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [f04e6d38c087a98a]"
+			},
+			{
+				"about": "option",
+				"subject": "gemini-3.1-flash-image-official",
+				"text": "Only the price list offers resolution 512."
+			},
+			{
+				"about": "price",
+				"subject": "gemini-nano-banana-2.1-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
+			},
+			{
+				"about": "price",
+				"subject": "gemini-nano-banana-3-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [5fec2e6b97d558b9]"
+			},
+			{
+				"about": "option",
+				"subject": "gemini-omni-1.1-flash-preview-vip",
+				"text": "Only the price list offers duration vidref."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11ce60e2f69a37b4]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-flare",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.5-flare-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-sunburst",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.5-sunburst-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare",
+				"text": "Only the price list offers quality low, medium."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "Only the price list offers size WxH."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst",
+				"text": "Only the price list offers quality low, medium."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "Only the price list offers size WxH."
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.extend: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.extend-url: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.generate: The page does not say which operation its prices are for."
+			},
+			{
+				"about": "option",
+				"subject": "grok-imagine-video-official",
+				"text": "Only the price list offers resolution 1080p."
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.extend: No option of the model states the length. [2be6245091a5b534]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.generate: The page does not say which operation its prices are for."
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.remix: No option of the model states the length. [2be6245091a5b534]"
+			},
+			{
+				"about": "option",
+				"subject": "grok-video-1.0",
+				"text": "Only the price list offers aspect_ratio 1:1, 4:3, 3:4, 3:2, 2:3."
+			},
+			{
+				"about": "option",
+				"subject": "happywan-prime",
+				"text": "Only the price list offers ratio DCI."
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2",
+				"text": "video.generate: It is billed by tokens, which are counted later. [ae896db50c1a4c89]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-5",
+				"text": "video.generate: It is billed by tokens, which are counted later. [351992b3b2e20969]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-5-flash",
+				"text": "video.generate: It is billed by tokens, which are counted later. [a2c082e23136128c]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-6",
+				"text": "video.generate: It is billed by tokens, which are counted later. [2a03450ddb256c47]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-6-flash",
+				"text": "video.generate: It is billed by tokens, which are counted later. [7f44fa9ae6c02265]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-fast",
+				"text": "video.generate: It is billed by tokens, which are counted later. [1c085384d815e1e3]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-mini",
+				"text": "video.generate: It is billed by tokens, which are counted later. [7a53fc237d41322b]"
+			},
+			{
+				"about": "option",
+				"subject": "seedance-2.5-ext",
+				"text": "Only the price list offers resolution 480p, 1080p, 4K."
 			}
 		]
 	},
 	{
 		"provider": "siray",
-		"added": [
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-video-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-video-edit-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-video-extend"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-video-extend-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-image-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-image-to-video-spicy-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-reference-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-reference-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-reference-to-video-spicy-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-text-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-prime-text-to-video-spicy-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-video-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-video-edit-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-video-extend"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-video-extend-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-image-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-image-to-video-spicy-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-reference-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-reference-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-reference-to-video-spicy-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-text-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/happywan-text-to-video-spicy-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3-edit-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3-pro-edit-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3-pro-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/wan-2.7-image-pro-i2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/wan-2.7-image-pro-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/wan-2.7-image-i2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/wan-2.7-image-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-2.7-i2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-2.7-i2v-uncensored"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-2.7-ref2v-uncensored"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-2.7-t2v-uncensored"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-i2v-prime-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-i2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-ref2v-prime-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-ref2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-t2v-prime-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-3.0-t2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/z-image-spicy-pro-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/z-image-turbo-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-1.1-pro-ultra-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-1.1-pro-ultra-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-1.1-pro-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-1.1-pro-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "black-forest-labs/flux-3-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "black-forest-labs/flux-3-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "black-forest-labs/flux-3-v2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-kontext-i2i-max"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-kontext-i2i-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-kontext-t2i-max"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "black-forest-labs/flux-kontext-t2i-pro"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.0-lite-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.0-lite-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.0-pro-fast-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.0-pro-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.0-pro-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.5-pro-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.5-pro-se2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-1.5-pro-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-fast-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-fast-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-i2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-ref2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.0-t2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-flash-i2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-flash-ref2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-flash-t2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-i2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-i2v-variant"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-ref2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-ref2v-variant"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-t2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.5-t2v-variant"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-flash-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-flash-image-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-flash-reference-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-flash-reference-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-flash-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-flash-text-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-image-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-reference-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-reference-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "bytedance/seedance-2.6-text-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.0-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.0-ref2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.0-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.5-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.5-i2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.5-ref2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.5-ref2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.5-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-4.5-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-5.0-flash-layerize-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-5.0-flash-i2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-5.0-flash-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-5.0-pro-i2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-5.0-pro-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-5.5-i2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "bytedance/seedream-5.5-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/google-omni-1.1-flash-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/google-omni-1.1-flash-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/google-omni-1.1-flash-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/google-omni-1.2-flash-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/google-omni-1.2-flash-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/google-omni-1.2-flash-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-2-lite-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-2-lite-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-2-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-2-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-2.1-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-2.1-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-pro-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-pro-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "google/nano-banana-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/veo-3.1-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "google/veo-3.1-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-2.6-motion-control"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-2.6-pro-motion-control"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-3-motion-control"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-3.0-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-3.0-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-flash-video-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-flash-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-flash-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-flash-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-video-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.0-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.5-preview-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "kuaishou/kling-4.5-preview-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "kuaishou/kling-image-4.0-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "kuaishou/kling-image-4.0-image-set"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "kuaishou/kling-image-4.0-long-image"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "kuaishou/kling-image-4.0-text-to-image"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "lightricks/ltx-2.3-22b-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "lightricks/ltx-2.3-22b-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "meta/muse-video-2-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "meta/muse-video-2-reference-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "meta/muse-video-2-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "midjourney/midjourney-niji-6-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "midjourney/midjourney-niji-7-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "midjourney/midjourney-v6-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "midjourney/midjourney-v6.1-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "midjourney/midjourney-v7-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "midjourney/midjourney-v8.2-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "minimax/minimax-h3-image-edit-enhanced"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "minimax/minimax-h3-image-edit-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "minimax/minimax-h3-image-t2i-enhanced"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "minimax/minimax-h3-image-t2i-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-max-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-max-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-max-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-i2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-ref2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "minimax/minimax-h3-t2v-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "moss/moss-image-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.5-flare-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.5-flare-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.5-sunburst-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.5-sunburst-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.6-flare-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.6-flare-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.6-sunburst-edit"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "openai/gpt-image-2.6-sunburst-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-c1-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-c1-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-v5.6-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-v5.6-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-v6-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-v6-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-v7-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-v7-reference-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "pixverse/pixverse-v7-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "sand-ai/magi-2-image-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "sand-ai/magi-2-reference-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "sand-ai/magi-2-text-to-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "tencent/hunyuan-image-3-instruct-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "tencent/hunyuan-image-3-instruct-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-adjust-image"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "topaz/topaz-deblur-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-denoise-image"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "topaz/topaz-denoise-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "topaz/topaz-interpolate-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-restore-image"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "topaz/topaz-sdr-to-hdr-video"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-sharpen-image"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-upscale-image-creative"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-upscale-image-generative"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-upscale-image-precision"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "topaz/topaz-upscale-image-transparent"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "topaz/topaz-upscale-video-creative"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "topaz/topaz-upscale-video-generative"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "topaz/topaz-upscale-video-precision"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q2-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q2-pro-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q2-pro-se2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q2-pro-fast-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q3-image-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q3-reference-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q3-start-end-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q3-text-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q3-pro-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q3-pro-t2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q4-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "vidu/vidu-q4-ref2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "x-ai/grok-imagine-image-2-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "x-ai/grok-imagine-image-2-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "x-ai/grok-imagine-image-i2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "x-ai/grok-imagine-image-t2i"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "x-ai/grok-imagine-video-extension"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "x-ai/grok-imagine-video-i2v"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "x-ai/grok-imagine-video-t2v"
-			}
-		],
+		"added": [],
 		"changed": [],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
+			{
+				"about": "route",
+				"subject": "POST /v1/chat/completions",
+				"text": "Linked pages left out for this unknown route: 40."
+			},
+			{
+				"about": "route",
+				"subject": "POST /v1/audio/generations",
+				"text": "Linked pages left out for this unknown route: 1."
+			},
+			{
+				"about": "route",
+				"subject": "POST /v1/3d/generations",
+				"text": "Linked pages left out for this unknown route: 3."
+			},
+			{
+				"about": "page",
+				"subject": "https://docs.siray.ai/_llms/api-reference.txt",
+				"text": "Links pages without a description: https://docs.siray.ai/api-reference/openapi-spec/example-usage-image.json, https://docs.siray.ai/api-reference/openapi-spec/example-usage-genai-embedding.json"
+			},
+			{
+				"about": "example",
+				"subject": "https://docs.siray.ai/api-reference/openapi-spec/",
+				"text": "Examples left out for their placeholder values: 238."
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-prime-reference-to-video-spicy-pro",
+				"text": "It charges for input video, but no option is known to hold it. [950393c1cf4157b0]"
+			},
 			{
 				"about": "price",
 				"subject": "alibaba/happywan-prime-video-edit",
@@ -1701,8 +549,8 @@
 			},
 			{
 				"about": "price",
-				"subject": "alibaba/happywan-prime-reference-to-video-spicy-pro",
-				"text": "It charges for input video, but no option is known to hold it. [950393c1cf4157b0]"
+				"subject": "alibaba/happywan-reference-to-video-spicy-pro",
+				"text": "It charges for input video, but no option is known to hold it. [df8cfd151e3f2c6a]"
 			},
 			{
 				"about": "price",
@@ -1713,11 +561,6 @@
 				"about": "price",
 				"subject": "alibaba/happywan-video-edit-spicy",
 				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
-			},
-			{
-				"about": "price",
-				"subject": "alibaba/happywan-reference-to-video-spicy-pro",
-				"text": "It charges for input video, but no option is known to hold it. [df8cfd151e3f2c6a]"
 			},
 			{
 				"about": "price",
@@ -2068,31 +911,6 @@
 				"about": "price",
 				"subject": "topaz/topaz-upscale-video-precision",
 				"text": "No option of the model states the length. [a7f4a0b33386c512]"
-			},
-			{
-				"about": "route",
-				"subject": "POST /v1/chat/completions",
-				"text": "Linked pages left out for this unknown route: 40."
-			},
-			{
-				"about": "route",
-				"subject": "POST /v1/audio/generations",
-				"text": "Linked pages left out for this unknown route: 1."
-			},
-			{
-				"about": "route",
-				"subject": "POST /v1/3d/generations",
-				"text": "Linked pages left out for this unknown route: 3."
-			},
-			{
-				"about": "page",
-				"subject": "https://docs.siray.ai/_llms/api-reference.txt",
-				"text": "Links pages without a description: https://docs.siray.ai/api-reference/openapi-spec/example-usage-image.json, https://docs.siray.ai/api-reference/openapi-spec/example-usage-genai-embedding.json"
-			},
-			{
-				"about": "example",
-				"subject": "https://docs.siray.ai/api-reference/openapi-spec/",
-				"text": "Examples left out for their placeholder values: 238."
 			}
 		]
 	}
