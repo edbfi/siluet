@@ -9,7 +9,7 @@ const redirects = 3;
 const patienceMs = 6 * 60_000;
 /** A site that asks for a longer break is left for another day too. */
 const longestBreakMs = 60_000;
-/** So is one that fails or refuses this many times in a row. */
+/** So is one that fails or refuses this many pages in a row. */
 const failureLimit = 12;
 
 /** An answer that asking again would not change. */
@@ -104,10 +104,11 @@ async function ask(url: string, site: Site, attempt: number): Promise<string | U
 		const asked = answer instanceof BusyError ? answer.breakMs : 0;
 		if (asked > longestBreakMs)
 			site.closed ??= new FinalError("The site asks for a long break, so it was not read.");
-		if (++site.failures >= failureLimit)
+		if (attempt === 1 && ++site.failures >= failureLimit)
 			site.closed ??= new FinalError("The site failed too often, so the rest was not read.");
-		if (!isFinal)
-			site.resume = Math.max(site.resume, Date.now() + Math.max(asked, attempt * 5_000));
+		// After the last try nothing waits for this page.
+		const own = attempt < tries ? attempt * 5_000 : 0;
+		if (!isFinal) site.resume = Math.max(site.resume, Date.now() + Math.max(asked, own));
 		throw site.closed ?? answer;
 	} finally {
 		const following = site.waiting.shift();

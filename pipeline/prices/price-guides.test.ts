@@ -97,6 +97,22 @@ test("reads one page for each model or family, and knows no price without a page
 	expect(urgent).toEqual([]);
 });
 
+test("believes the page of a model more than a later one that also names it", async () => {
+	const other = {
+		...table,
+		rows: [{ key: "duration=4s", params, quote: { ...quote, unit_price: 9 } }],
+	};
+	const { models } = await read(
+		{
+			[addresses.list]: list({ model_name: "other" }),
+			[`${addresses.guides}one`]: page({ one: table }),
+			[`${addresses.guides}two`]: page({ two: table, one: other }),
+		},
+		["one", "two"],
+	);
+	expect(models.map(({ total }) => total)).toEqual([0.8, 0.8]);
+});
+
 test("believes that a model has no price only when its page and the list agree", async () => {
 	const files = {
 		[addresses.list]: list({ model_name: "Listed" }),

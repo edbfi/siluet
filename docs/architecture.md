@@ -27,7 +27,7 @@ Siluet is one SvelteKit app that runs on the owner's computer. The browser shows
 Every day a GitHub workflow runs the pipeline:
 
 1. **Read.** It reads each provider's models, and then their prices.
-2. **Correct.** `corrections.json`, beside each driver, holds reviewed fixes for what a provider leaves out or gets wrong. A reviewed price holds until its text changes. New amounts alone seldom need a new review.
+2. **Correct.** `corrections.json`, beside each driver, holds reviewed fixes for what a provider leaves out or gets wrong. A reviewed price holds until its words, rates or options change. New amounts alone seldom need a new review.
 3. **Check.** It tests each model by itself and tries the provider's own examples on it. A model that cannot be read keeps its last good version. So does a whole provider if its lists cannot be read or many of its models disappear at once. Its prices are still read, and the other providers are still published.
 4. **Publish.** Another job, which reads no provider pages, checks the result again and writes it to the `catalog` branch. Anything that needs a look goes into one GitHub issue. If nothing changed, only the dates are brought up to date once a week.
 

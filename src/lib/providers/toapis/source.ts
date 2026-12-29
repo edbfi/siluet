@@ -2,7 +2,7 @@ import { docPages } from "../../../../pipeline/formats/doc-pages";
 import { priceGuides } from "../../../../pipeline/prices/price-guides";
 import type { SourceFile } from "../../../../pipeline/source";
 
-/** Where CI reads ToAPIs' models. The app does not use this file. */
+/** Where CI reads ToAPIs' models and prices. The app does not use this file. */
 export const source: SourceFile = {
 	provider: "toapis",
 	hosts: ["docs.toapis.com", "toapis.com"],

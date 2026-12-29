@@ -52,7 +52,7 @@ export async function buildProvider(
 	const previous = await readPrevious(previousFolders, provider);
 	const notes: Note[] = [];
 	const report = (what: string, error: Error) => {
-		const text = `Its ${what} could not be read, so the last ones stay: ${error.message}`;
+		const text = `Its ${what} stay as they were: ${error.message}`;
 		notes.push({ about: "provider", subject: provider, text, urgent: true });
 	};
 
@@ -66,7 +66,11 @@ export async function buildProvider(
 		report("models", error);
 		return { drafts: [], notes: [], listings: [], unread: [provider] };
 	});
-	const known = [...reading.drafts.map(({ key }) => key), ...previous.models.map(keyOf)];
+	const drafted = new Set(reading.drafts.map(({ key }) => key.id));
+	const isWhole = !reading.unread.length && !reading.isIncomplete;
+	// An operation that a complete reading no longer has is gone, so no price can be for it.
+	const last = previous.models.filter(({ id }) => !(isWhole && drafted.has(id)));
+	const known = [...reading.drafts.map(({ key }) => key), ...last.map(keyOf)];
 	const keys = [...new Map(known.map((key) => [modelKey(key), key])).values()];
 	let isPriceRead = true;
 	const book = await source.prices(context, keys).catch((error: Error): PriceBook => {
@@ -159,7 +163,7 @@ export function buildAll(entries: Entry[], previousFolders: string[], readAt: st
 				})
 				.catch(({ message }: Error) => {
 					const { provider } = entry.source;
-					throw new Error(`${provider} failed and has no last catalog to keep: ${message}`);
+					throw new Error(`${provider} failed and cannot keep a last catalog: ${message}`);
 				}),
 		),
 	);

@@ -2,7 +2,7 @@ import { openApi } from "../../../../pipeline/formats/openapi";
 import { tierPage } from "../../../../pipeline/prices/tiers";
 import type { SourceFile } from "../../../../pipeline/source";
 
-/** Where CI reads Siray.ai's models. The app does not use this file. */
+/** Where CI reads Siray.ai's models and prices. The app does not use this file. */
 export const source: SourceFile = {
 	provider: "siray",
 	hosts: ["docs.siray.ai", "siray.ai"],

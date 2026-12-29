@@ -55,7 +55,7 @@ async function readPrices(
 		}
 		try {
 			for (const [model, guide] of readGuide(html, field))
-				if (guide || !tables.has(model)) tables.set(model, guide);
+				if (model === name || !tables.get(model)) tables.set(model, guide);
 		} catch (error) {
 			unread.add(id);
 			report(url, error);

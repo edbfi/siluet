@@ -288,7 +288,7 @@ test("a provider that fails keeps its last catalog, and the others are published
 		{
 			about: "provider",
 			subject: "left",
-			text: "Its models could not be read, so the last ones stay: HTTP 404",
+			text: "Its models stay as they were: HTTP 404",
 			urgent: true,
 		},
 	]);
@@ -301,7 +301,7 @@ test("a provider that fails keeps its last catalog, and the others are published
 	const neither = await buildBoth("Second", first, ["left", "right"]);
 	expect(neither.map(({ models }) => models)).toEqual(last.map(({ models }) => models));
 	expect(buildBoth("First", undefined, ["left"])).rejects.toThrow(
-		"left failed and has no last catalog to keep: HTTP 404",
+		"left failed and cannot keep a last catalog: HTTP 404",
 	);
 });
 
@@ -351,9 +351,7 @@ test("models and prices from different pages fail apart", async () => {
 
 	const noModels = await buildApart(new Error("New layout"), { a: 2, b: 3 }, [last]);
 	expect(shown(noModels)).toEqual(["a A $2", "b B $3"]);
-	expect(urgent(noModels)).toEqual([
-		"Its models could not be read, so the last ones stay: New layout",
-	]);
+	expect(urgent(noModels)).toEqual(["Its models stay as they were: New layout"]);
 	expect(noModels[0]?.notes).toHaveLength(1);
 	expect(noModels[0]?.changes.changed.map(({ what }) => what)).toEqual([
 		["Changed the price"],
@@ -363,9 +361,7 @@ test("models and prices from different pages fail apart", async () => {
 	// Without the price page, nobody knows whether it still lists the missing model.
 	const noPrices = await buildApart([row("a", { title: "New" })], new Error("New layout"), [last]);
 	expect(shown(noPrices)).toEqual(["a New $1", "b B $1"]);
-	expect(urgent(noPrices)).toEqual([
-		"Its prices could not be read, so the last ones stay: New layout",
-	]);
+	expect(urgent(noPrices)).toEqual(["Its prices stay as they were: New layout"]);
 
 	expect(shown(await buildApart([row("a")], { a: 1, b: 1 }, [last]))).toEqual([
 		"a A $1",
@@ -376,6 +372,26 @@ test("models and prices from different pages fail apart", async () => {
 	expect(gone[0]?.notes.map(({ text }) => text)).toContain(
 		"It has a price but no readable page describes it.",
 	);
+});
+
+test("asks for the price of a withdrawn operation only while it may still exist", async () => {
+	const asked: string[][] = [];
+	const prices: PriceReader = async (_, keys) => {
+		asked.push(keys.map(({ operation, id }) => `${operation} ${id}`).sort());
+		return { notes: [], priceOf: () => ({ state: "read" }) };
+	};
+	const last = join(folder, "operations");
+	const built = await build([row("a"), row("b")]);
+	const other = built.models.map((model) => ({ ...model, operation: "extend" }));
+	await writeCatalog(last, [{ ...built, models: [...built.models, ...other] }], now);
+	const next = (rows: (JsonObject | null)[]) =>
+		buildProvider({ source: { ...source, prices }, corrections }, [last], now, async () =>
+			JSON.stringify({ data: { items: rows } }),
+		);
+	await next([row("a")]);
+	await next([row("a"), null]);
+	const all = ["extend a", "extend b", "generate a", "generate b"];
+	expect(asked).toEqual([all.filter((name) => name !== "extend a"), all]);
 });
 
 test("a price reader hears from a page whose options cannot be used", async () => {

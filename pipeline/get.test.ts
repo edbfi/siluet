@@ -170,6 +170,18 @@ test("asks for a few pages at once, each a little after the last, also after a b
 	expect(starts.filter((start) => start > 350 && start < 30_350)).toEqual([]);
 });
 
+test("goes on after several broken pages in a row, however often each was tried", async () => {
+	const { fetched } = reply();
+	fetched.mockImplementation(
+		(async (url: string) =>
+			new Response("ok", {
+				status: Number(url.split("/").at(-1)) < 8 ? 500 : 200,
+			})) as unknown as typeof fetch,
+	);
+	for (const url of pages.slice(0, 8)) await expect(get(url)).rejects.toThrow("HTTP 500");
+	for (const url of pages.slice(8)) expect(await get(url)).toBe("ok");
+});
+
 test("counts an answer for the site that gave it, and a refused address for none", async () => {
 	const { fetched } = reply();
 	fetched.mockImplementation((async (url: string) =>
