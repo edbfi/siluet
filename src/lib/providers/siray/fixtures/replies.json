@@ -60,6 +60,17 @@
 				"code": 401,
 				"message": "missing authorization header"
 			}
+		},
+		"model gone": {
+			"source": "recorded 2026-12-29",
+			"status": 503,
+			"body": {
+				"error": {
+					"code": "model_not_found",
+					"message": "No available channel for model example in group default (distributor)",
+					"type": "new_api_error"
+				}
+			}
 		}
 	},
 	"uncertain": {
@@ -220,17 +231,18 @@
 		}
 	},
 	"missing": {
-		"source": "https://github.com/QuantumNous/new-api (the gateway behind Siray.ai, assumed)",
+		"source": "recorded 2026-12-29",
 		"status": 400,
 		"body": {
 			"code": "task_not_exist",
+			"fail_code": "TaskSubmitFailed",
 			"message": "task_not_exist",
 			"data": null
 		}
 	},
 	"uploaded": [
 		{
-			"source": "https://github.com/siray-ai/siray-python (fields only, values assumed)",
+			"source": "recorded 2026-12-29 (values replaced)",
 			"status": 200,
 			"body": {
 				"data": {
@@ -247,7 +259,7 @@
 			}
 		},
 		{
-			"source": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html (the reply is empty, assumed)",
+			"source": "recorded 2026-12-29",
 			"status": 200,
 			"body": null
 		}
@@ -261,7 +273,7 @@
 		}
 	},
 	"keyAccepted": {
-		"source": "https://docs.siray.ai/api-reference/openapi-spec/account-balance.json",
+		"source": "recorded 2026-12-29 (values from https://docs.siray.ai/api-reference/openapi-spec/account-balance.json)",
 		"status": 200,
 		"body": {
 			"request_uuid": "f1c2d3e4-5a6b-7c8d-9e0f-1a2b3c4d5e6f",

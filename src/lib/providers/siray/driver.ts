@@ -128,7 +128,10 @@ export const siray: Driver = {
 		if (reply.ok && code === "success" && isId(task)) return { outcome: "accepted", task };
 		const { bodyStatus, status, codes, message } = readError(reply);
 		const contradicted = codes.some((code) => code === "success" || maybeStarted.test(code));
-		if (reply.body && task == null && isRefusal(reply, bodyStatus) && !contradicted)
+		// The gateway found nobody to pass the request to.
+		const isUnrouted = reply.status === 503 && codes.includes("model_not_found");
+		const refused = (isRefusal(reply, bodyStatus) && !contradicted) || isUnrouted;
+		if (reply.body && task == null && refused)
 			return {
 				outcome: "refused",
 				message: message ?? "The provider refused the request.",
@@ -140,7 +143,7 @@ export const siray: Driver = {
 
 	async status(context, operation, id) {
 		const reply = await request(context, `${address(operation)}/${requireId(id)}`);
-		// Not documented. Siray.ai is built on the gateway new-api, which answers this.
+		// Not documented. This is what the service answers.
 		if (readError(reply).codes.includes("task_not_exist")) return { state: "missing" };
 		const task = reply.body?.data;
 		if (!reply.ok || !isObject(task)) throw readFailure(reply);
