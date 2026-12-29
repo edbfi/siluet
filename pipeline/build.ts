@@ -56,7 +56,11 @@ export async function buildProvider(
 		notes.push({ about: "provider", subject: provider, text, urgent: true });
 	};
 
-	const described = new Set(previous.evidence.map(({ url }) => url));
+	// The bundled copy has no evidence, only the main page of each model.
+	const described = new Set([
+		...previous.evidence.map(({ url }) => url),
+		...previous.models.map(({ source }) => source.url),
+	]);
 	const reading = await source.models({ ...context, described }).catch((error: Error): Reading => {
 		if (!previous.models.length) throw error;
 		report("models", error);

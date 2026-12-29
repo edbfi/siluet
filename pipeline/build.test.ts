@@ -483,6 +483,10 @@ test("a reference page that no longer describes a request keeps its models, not 
 			urgent: true,
 		},
 	]);
+	// The bundled copy has no evidence.
+	const bare = join(folder, "docs-bare");
+	await writeCatalog(bare, [{ ...(await buildDocs(page("/film"))), evidence: [] }], now);
+	expect(operations(await buildDocs("<html>Back soon</html>", bare))).toEqual(["draw", "film"]);
 	// A route that was left out on purpose is not a page that broke.
 	const excluded = await buildDocs(page("/film"), first, { exclude: { "POST /film": "Not used" } });
 	expect(operations(excluded)).toEqual(["draw"]);
