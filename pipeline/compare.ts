@@ -1,8 +1,7 @@
 import { type ModelKey, type ModelSpec, modelKey } from "../src/lib/core/model";
 import type { JsonSchema } from "../src/lib/core/schema";
-import type { Draft, Reading } from "./read";
 import { options } from "./schema";
-import type { Note } from "./source";
+import type { Draft, Note, Reading } from "./source";
 
 export type Changes = {
 	added: ModelKey[];
@@ -12,52 +11,34 @@ export type Changes = {
 	kept: ModelKey[];
 };
 
+export const keyOf = ({ provider, operation, id }: ModelKey): ModelKey => ({
+	provider,
+	operation,
+	id,
+});
+
+/** More than this at once is more likely a misread source than a real change. */
+export const manyOf = (previous: ModelSpec[]) => Math.max(5, previous.length / 10);
+
 /**
- * Combines a checked build with the last one. It throws when so many models disappear at once that a
- * misread source is more likely than a real change.
+ * Combines the models of a checked build with the last ones, before they get their prices. If many
+ * disappear at once, all of the last ones stay.
  */
-export function compare(
+export function merge(
 	previous: ModelSpec[],
 	{ passed, failed, excluded }: Record<"passed" | "failed" | "excluded", Draft[]>,
 	{ listings, unread, isIncomplete }: Pick<Reading, "listings" | "unread" | "isIncomplete">,
 ) {
 	const notes: Note[] = [];
-	const changes: Changes = { added: [], changed: [], withdrawn: [], kept: [] };
+	const [added, kept, withdrawn]: [ModelKey[], ModelKey[], ModelKey[]] = [[], [], []];
 	const before = new Map(previous.map((spec) => [modelKey(spec), spec]));
 	const broken = new Set(failed.map(({ key }) => modelKey(key)));
 	const unwanted = new Set(excluded.map(({ key }) => modelKey(key)));
 	const models: ModelSpec[] = [];
 	const complete = !unread.length && !isIncomplete;
-	const limit = Math.max(5, previous.length / 10);
-	const unpriced = passed.filter(
-		({ key, spec, hasNoPrice }) =>
-			hasNoPrice && spec && !spec.price && before.get(modelKey(key))?.price,
-	);
-	// So many at once are more likely misread, and then every last price stays.
-	const unpricedIds = new Set(unpriced.map(({ key }) => key.id));
-	const withdrawnPrices = new Set(unpricedIds.size > limit ? [] : unpriced);
-	for (const draft of passed) {
-		const { key, spec: read, isPriceUnread } = draft;
-		if (!read) continue;
+	for (const { key, spec } of passed) {
+		if (!spec) continue;
 		const last = before.get(modelKey(key));
-		const lostPrice = read.price ? undefined : last?.price;
-		const isPriceGone = withdrawnPrices.has(draft);
-		if (isPriceGone)
-			notes.push({
-				about: "price",
-				subject: `${key.operation} ${key.id}`,
-				text: "The provider no longer gives it a price.",
-			});
-		// A price that could not be read was reported where that happened.
-		else if (lostPrice && !isPriceUnread)
-			notes.push({
-				about: "price",
-				subject: `${key.operation} ${key.id}`,
-				text: `Its price disappeared, so the one of ${lostPrice.readAt.slice(0, 10)} stays.`,
-				urgent: true,
-			});
-		const keepsPrice = isPriceUnread || (lostPrice && !isPriceGone);
-		const spec = keepsPrice && last?.price ? withLastPrice(read, last) : read;
 		before.delete(modelKey(key));
 		if (last && lostMostOptions(last, spec)) {
 			notes.push({
@@ -66,42 +47,44 @@ export function compare(
 				text: "Most of its options disappeared, so the last version stays.",
 				urgent: true,
 			});
-			models.push(isPriceGone ? { ...last, price: undefined } : last);
-			changes.kept.push(key);
+			models.push(last);
+			kept.push(key);
 			continue;
 		}
-		models.push(spec);
-		const what = last ? differences(last, spec) : [];
-		if (!last) changes.added.push(key);
-		else if (what.length) changes.changed.push({ model: key, what });
+		const isMissing = listings.some((ids) => !ids.has(key.id));
+		models.push(isMissing ? { ...spec, possiblyWithdrawn: true } : spec);
+		if (!last) added.push(key);
 	}
 	for (const [name, last] of before) {
-		const { provider, operation, id } = last;
-		const key = { provider, operation, id };
-		const listed = listings.filter((ids) => ids.has(id)).length;
+		const key = keyOf(last);
+		const listed = listings.filter((ids) => ids.has(last.id)).length;
 		// A model that every listing still has only lost this one operation.
 		const isGone = listed === 0 || listed === listings.length;
 		if (unwanted.has(name) || (complete && !broken.has(name) && isGone)) {
-			changes.withdrawn.push(key);
+			withdrawn.push(key);
 			continue;
 		}
 		const isUnread = broken.has(name) || !complete;
 		models.push(isUnread ? last : { ...last, possiblyWithdrawn: true });
-		changes.kept.push(key);
+		kept.push(key);
 	}
-	if (changes.withdrawn.length > limit)
-		throw new Error(
-			`${changes.withdrawn.length} of ${previous.length} models disappeared at once. Check the source.`,
-		);
+	if (withdrawn.length > manyOf(previous)) {
+		const text = `${withdrawn.length} of ${previous.length} models disappeared at once, so every last version stays.`;
+		notes.push({ about: "provider", subject: previous[0]?.provider ?? "", text, urgent: true });
+		return { models: previous, added: [], kept: previous.map(keyOf), withdrawn: [], notes };
+	}
 	models.sort((a, b) => compareText(a.id, b.id) || compareText(a.operation, b.operation));
-	return { models, changes, notes };
+	return { models, added, kept, withdrawn, notes };
 }
 
-/** The last price keeps its date. Its total holds only for the options that it was read for. */
-function withLastPrice(spec: ModelSpec, { price, input }: ModelSpec): ModelSpec {
-	if (!price || same(input, spec.input)) return { ...spec, price };
-	const { rule: _, ...rates } = price;
-	return { ...spec, price: rates };
+/** What differs in each model that the last catalog had too. */
+export function changesOf(previous: ModelSpec[], models: ModelSpec[]): Changes["changed"] {
+	const before = new Map(previous.map((spec) => [modelKey(spec), spec]));
+	return models.flatMap((spec) => {
+		const last = before.get(modelKey(spec));
+		const what = last ? differences(last, spec) : [];
+		return what.length ? [{ model: keyOf(spec), what }] : [];
+	});
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

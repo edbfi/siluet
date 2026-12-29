@@ -1,8 +1,11 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { politeGet } from "./get";
 
 const get = politeGet(["docs.example.com"]);
-afterEach(() => mock.restore());
+afterEach(() => {
+	mock.restore();
+	setSystemTime();
+});
 
 function reply(...replies: Response[]) {
 	const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined);
@@ -34,7 +37,7 @@ test("says who it is, and follows a redirect only to a given host", async () => 
 });
 
 test("does not ask again after a clear answer", async () => {
-	for (const status of [403, 404, 429]) {
+	for (const status of [403, 404]) {
 		const { fetched } = reply(new Response("", { status }));
 		expect(await get("https://docs.example.com/a").catch((error) => error)).toMatchObject({
 			status,
@@ -55,6 +58,49 @@ test("tries again, then gives up", async () => {
 
 test("stops at an oversized reply", async () => {
 	const huge = () => new Response(new Uint8Array(8_000_001));
-	reply(huge(), huge(), huge());
+	reply(huge());
 	expect(get("https://docs.example.com/a")).rejects.toThrow("too large");
+});
+
+test("takes the break that a busy site asks for, unless it is long", async () => {
+	const busy = (after: string) =>
+		new Response("", { status: 429, headers: { "retry-after": after } });
+	const { sleep } = reply(busy("20"), new Response("ok"));
+	const fresh = politeGet(["docs.example.com"]);
+	expect(await fresh("https://docs.example.com/a")).toBe("ok");
+	expect(sleep.mock.calls.at(-1)?.[0]).toBeGreaterThan(19_000);
+	mock.restore();
+	const { fetched } = reply(busy("3600"));
+	const refused = politeGet(["docs.example.com"])("https://docs.example.com/a");
+	await expect(refused).rejects.toThrow("asks for a break");
+	expect(fetched).toHaveBeenCalledTimes(1);
+});
+
+test("asks for a few pages at once, each a little after the last", async () => {
+	const { sleep } = reply();
+	setSystemTime(new Date("2030-01-01"));
+	let open = 0;
+	let most = 0;
+	spyOn(globalThis, "fetch").mockImplementation((async () => {
+		most = Math.max(most, ++open);
+		await Promise.resolve();
+		open--;
+		return new Response("ok");
+	}) as unknown as typeof fetch);
+	const fresh = politeGet(["docs.example.com"]);
+	const urls = Array.from({ length: 10 }, (_, at) => `https://docs.example.com/${at}`);
+	expect(await Promise.all(urls.map(fresh))).toEqual(urls.map(() => "ok"));
+	expect(most).toBeGreaterThan(1);
+	expect(most).toBeLessThanOrEqual(4);
+	expect(sleep.mock.calls.map(([ms]) => ms)).toEqual(urls.map((_, at) => at * 100));
+});
+
+test("leaves the rest of a slow site for another day", async () => {
+	const { fetched } = reply(new Response("ok"));
+	const start = Date.now();
+	const fresh = politeGet(["docs.example.com"]);
+	expect(await fresh("https://docs.example.com/a")).toBe("ok");
+	setSystemTime(start + 9 * 60_000);
+	await expect(fresh("https://docs.example.com/b")).rejects.toThrow("took too long");
+	expect(fetched).toHaveBeenCalledTimes(1);
 });

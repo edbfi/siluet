@@ -3,8 +3,30 @@ import type { Price, PriceRule } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import { fingerprint } from "../fingerprint";
 import { findAll, type HtmlNode, parseHtml } from "../formats/html";
-import type { Corrections } from "../source";
+import type { Corrections, PriceReader } from "../source";
 import { acceptsFlags, type Condition, onlyWith, unlessFlagged, usedValues } from "./formula";
+
+/** One public page with the price tiers of every model, which is also a list of the models on offer. */
+export const tierPage =
+	({ url }: { url: string }): PriceReader =>
+	async ({ get, corrections, readAt }) => {
+		const tiers = readTiers(await get(url));
+		return {
+			notes: [],
+			listing: new Set(tiers.keys()),
+			priceOf(spec) {
+				const found = tiers.get(spec.id);
+				const note = (text: string, urgent?: true) => [
+					{ about: "price" as const, subject: spec.id, text, ...(urgent && { urgent }) },
+				];
+				// The page says nothing about the model, which is not the same as having no price.
+				if (!found) return { state: "read", notes: note("The price page does not list it.") };
+				if (found instanceof Error) return { state: "unread", notes: note(found.message, true) };
+				const { price, problem, needsReview } = tierPrice(found, spec, corrections, readAt);
+				return { state: "read", price, notes: problem ? note(problem, needsReview) : [] };
+			},
+		};
+	};
 
 /** The price tiers of one model, as the provider's price page shows them. */
 export type Tiers = {

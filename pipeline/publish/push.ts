@@ -8,7 +8,6 @@
  */
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
 	type CatalogIndex,
 	type Evidence,
@@ -18,8 +17,10 @@ import {
 } from "../../src/lib/core/model";
 import { parseJson } from "../../src/lib/server/catalog/check";
 import { loadProviders } from "../build";
-import { branchRef, type Files, findTip, openGit, readBranch, remote } from "./branch";
+import { branchRef, bundledCopy, type Files, findTip, openGit, readBranch, remote } from "./branch";
 import { type Provider, receive, trusted } from "./receive";
+
+const oldestMs = 7 * 24 * 60 * 60_000;
 
 type Options = {
 	folder: string;
@@ -31,8 +32,6 @@ type Options = {
 	to?: string;
 	token?: string;
 };
-
-const bundledCopy = fileURLToPath(new URL("../../catalog", import.meta.url));
 
 export async function publish({
 	folder,
@@ -47,7 +46,7 @@ export async function publish({
 	try {
 		const last = await readBranch(git, to);
 		if ((last?.commit ?? "") !== base) return "overtaken";
-		if (last && !hasChanged(last.files, files)) return "unchanged";
+		if (last && !hasChanged(last.files, files) && !isOld(last.files, builtAt)) return "unchanged";
 		await requireMost(last?.files, bundled, models, providers);
 
 		const entries: string[] = [];
@@ -114,6 +113,12 @@ const credentials = (token: string) => ({
 	GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
 	GIT_CONFIG_VALUE_0: `Authorization: Basic ${btoa(`x-access-token:${token}`)}`,
 });
+
+/** The app shows when a price was read, so the dates of an unchanged catalog may not fall far behind. */
+function isOld(last: Files, builtAt: string) {
+	const { builtAt: before } = parseJson(last.get("index.json") ?? new Uint8Array()) as CatalogIndex;
+	return Date.parse(builtAt) - Date.parse(before) >= oldestMs;
+}
 
 /** Whether anything besides dates differs. The list of changes only follows from the rest. */
 function hasChanged(last: Files, next: Files) {

@@ -3,7 +3,7 @@ import { estimate } from "../../src/lib/core/estimate";
 import type { JsonObject } from "../../src/lib/core/json";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import type { Corrections } from "../source";
-import { readTiers, tierPrice } from "./tiers";
+import { readTiers, tierPage, tierPrice } from "./tiers";
 
 type Row = [labels: string, price: string, ...addOns: string[]];
 type Entry = {
@@ -304,4 +304,27 @@ test("a page with another layout is refused", () => {
 	const renamed = page([whole]).replace("<th>Our price</th>", "<th>Price</th>");
 	const bare = page([whole]).replace(/<thead>.*?<\/thead>/, "");
 	for (const html of [renamed, bare]) expect(() => readTiers(html)).toThrow("different layout");
+});
+
+test("prices the models on its page, and tells an unlisted one from an unreadable one", async () => {
+	const good = model({ id: "good", unit: "/image", flat: "$1" });
+	const broken = model({ id: "broken", unit: "/image", flat: "$1" }).replaceAll("$1", "?");
+	const book = await tierPage({ url: "https://example.com" })(
+		{
+			...{ provider: "demo", operations: {}, corrections: {}, readAt: "2030-01-01" },
+			get: async () => page([good, broken]),
+		},
+		[],
+	);
+	expect([...(book.listing ?? [])]).toEqual(["good", "broken"]);
+	const priced = (id: string) =>
+		book.priceOf({
+			...{ provider: "demo", operation: "generate", id, title: id, output: "image", examples: [] },
+			input: { type: "object", properties: { prompt: { type: "string" } } },
+			source: { url: "", readAt: "", hash: "" },
+		});
+	expect(priced("good")).toMatchObject({ state: "read", price: { text: "$1 /image" } });
+	expect(priced("broken")).toMatchObject({ state: "unread", notes: [{ urgent: true }] });
+	const text = "The price page does not list it.";
+	expect(priced("other")).toMatchObject({ state: "read", notes: [{ text }] });
 });

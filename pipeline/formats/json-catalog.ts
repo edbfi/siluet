@@ -1,20 +1,30 @@
 import { isDeepStrictEqual } from "node:util";
 import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
-import type { ModelSpec } from "../../src/lib/core/model";
+import type { ModelSpec, OutputKind } from "../../src/lib/core/model";
 import { sha256 } from "../fingerprint";
-import { readBilling } from "../prices/billing";
-import type { Draft, Reading } from "../read";
 import { asObject, cleanSchema } from "../schema";
-import type { Corrections, Get, JsonCatalogSource, Note, Source } from "../source";
+import type { Context, Draft, Get, ModelReader, Note, Reading } from "../source";
 import { evidenceOf } from "./evidence";
 
 const pageLimit = 60;
 
-export async function readJsonCatalog(
-	source: Source & JsonCatalogSource,
-	corrections: Corrections,
-	get: Get,
-	readAt: string,
+/** A paged JSON list that already holds a JSON Schema for each model. */
+type JsonCatalog = {
+	url: string;
+	operation: string;
+	/** Which studio lists each of the provider's categories. Other categories are left out. */
+	categories: Record<string, OutputKind>;
+};
+
+/** The price reader gets each entry's `billing`, and the text around it that may mention money. */
+export const jsonCatalog =
+	(source: JsonCatalog): ModelReader =>
+	(context) =>
+		readCatalog(source, context);
+
+async function readCatalog(
+	source: JsonCatalog,
+	{ provider, get, readAt }: Context,
 ): Promise<Reading> {
 	const rows = await readRows(source.url, get);
 	const drafts: Draft[] = [];
@@ -50,7 +60,7 @@ export async function readJsonCatalog(
 			continue;
 		}
 		const from = { url: source.url, readAt, hash: sha256(JSON.stringify(row)) };
-		const key = { provider: source.provider, operation: source.operation, id };
+		const key = { provider, operation: source.operation, id };
 		const draft: Draft = { key, evidence: [], spec: undefined };
 		drafts.push(draft);
 		listed.set(id, { row, draft });
@@ -69,18 +79,9 @@ export async function readJsonCatalog(
 				examples: (Array.isArray(row.examples) ? row.examples : []).filter(isObject),
 				source: from,
 			};
-			if (isObject(row.billing)) {
-				const { price, problem, needsReview } = readBilling(
-					row.billing,
-					{ id, description, input, rawInput: row.input_schema ?? null },
-					corrections,
-					readAt,
-				);
-				spec.price = price;
-				if (problem) note("price", problem, needsReview);
-			} else note("price", "The catalog gives no price.");
 			draft.evidence = evidenceOf(spec);
 			draft.spec = spec;
+			draft.priceData = { billing: row.billing ?? null, input: row.input_schema ?? null };
 		} catch (error) {
 			note("model", (error as Error).message, true);
 		}

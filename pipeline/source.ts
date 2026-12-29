@@ -1,57 +1,85 @@
 import type { Operation } from "../src/lib/core/driver";
-import type { OutputKind } from "../src/lib/core/model";
+import type { JsonObject } from "../src/lib/core/json";
+import type { Evidence, ModelKey, ModelSpec, OutputKind } from "../src/lib/core/model";
+import type { Price } from "../src/lib/core/price";
 
-/** Where a provider describes its models. Everything specific to one provider is data. */
+/**
+ * Where a provider describes its models and its prices. The two are read apart, so either can come
+ * from any place and fail without the other. `formats/` and `prices/` hold the readers.
+ */
 export type SourceFile = {
 	provider: string;
 	/** The only hosts that are read for this provider. */
 	hosts: readonly string[];
 	/** File beside the source with a license that must accompany its data. */
 	license?: string;
-} & (JsonCatalogSource | DocPagesSource | OpenApiSource);
+	models: ModelReader;
+	prices: PriceReader;
+};
 
 /** A source with the requests its driver can send. A documented route that matches none is reported. */
 export type Source = SourceFile & { operations: Record<string, Operation> };
 
-/** A paged JSON list that already holds a JSON Schema for each model. */
-export type JsonCatalogSource = {
-	format: "json-catalog";
-	url: string;
-	operation: string;
-	/** Which studio lists each of the provider's categories. Other categories are left out. */
-	categories: Record<string, OutputKind>;
+/** What every reader is given. */
+export type Context = {
+	provider: string;
+	operations: Source["operations"];
+	corrections: Corrections;
+	/** Several pages may be asked for at once. It decides how many really are. */
+	get: Get;
+	readAt: string;
 };
 
-/** An index of HTML reference pages, each with one request description. */
-export type DocPagesSource = {
-	format: "doc-pages";
-	index: string;
-	/** Part of the address of every page to read. */
-	pages: readonly string[];
-	/** Markdown page with a table of model IDs under a heading for each kind of output. */
-	models: { url: string; headings: Record<OutputKind, string> };
-	referenceField: string;
-	prices: {
-		/** A public list with one example price for each model. */
-		list: string;
-		/** Start of the address of a public page for each model, which ends with its ID. */
-		guides: string;
-		/** Name of the price tables in the data of such a page. */
-		field: string;
-	};
+/** Reads every model without its price. It throws if it finds none, and then all of them stay. */
+export type ModelReader = (
+	context: Context & {
+		/** Addresses of pages that described models in the last catalog. */
+		described: Set<string>;
+	},
+) => Promise<Reading>;
+
+/** Reads the prices of the given models. It throws if it finds none, and then all of them stay. */
+export type PriceReader = (context: Context, models: ModelKey[]) => Promise<PriceBook>;
+
+export type PriceBook = {
+	notes: Note[];
+	/** Model IDs on the price page, if it is one of the places where the provider lists its models. */
+	listing?: Set<string>;
+	/** `priceData` is missing if the model could not be read this time. */
+	priceOf(spec: ModelSpec, priceData?: JsonObject): Priced;
 };
 
-/** An index of reference pages, each with an OpenAPI description of one model's requests beside it. */
-export type OpenApiSource = {
-	format: "openapi";
-	/** Markdown page that links to the reference page of every model on offer. */
-	index: string;
-	/** Start of the address of a model's reference page, which ends with its name and `.md`. */
-	pages: string;
-	/** Start of the address of the description with the same name, which ends with `.json`. */
-	specs: string;
-	/** Public page with the price tiers of every model. */
-	prices: string;
+export type Priced = {
+	/**
+	 * `unread`: the price could not be fully read this time, so the last one is better. `none`: the
+	 * provider says that there is no price, so the last one is out of date.
+	 */
+	state: "read" | "unread" | "none";
+	price?: Price;
+	notes?: Note[];
+};
+
+/** One model as read, before any check. */
+export type Draft = {
+	key: ModelKey;
+	/** Missing when its description cannot be read. */
+	spec: ModelSpec | undefined;
+	evidence: Evidence[];
+	/** What the model's own page or entry says about its price, for a price reader that needs it. */
+	priceData?: JsonObject;
+};
+
+export type Reading = {
+	drafts: Draft[];
+	notes: Note[];
+	/** Model IDs in each place where the provider lists them, such as a model list and its pages. */
+	listings: Set<string>[];
+	/** Addresses of pages that could not be read. After one of them, a missing model proves nothing. */
+	unread: string[];
+	/** A listing has an entry without a readable ID, which could be any missing model. */
+	isIncomplete?: boolean;
+	/** Model IDs that no driver can send. */
+	leftOut?: Set<string>;
 };
 
 /** Reviewed fixes for what a provider's data leaves out or gets wrong. */

@@ -7,11 +7,10 @@
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { CatalogIndex } from "../../src/lib/core/model";
 import { readFrom } from "../../src/lib/server/catalog/catalog";
 import { type ReadFile, readFiles, readIndex } from "../../src/lib/server/catalog/check";
-import { openGit, readBranch, remote } from "./branch";
+import { bundledCopy, openGit, readBranch, remote } from "./branch";
 
 async function readPublished(): Promise<ReadFile> {
 	const { git, folder } = await openGit();
@@ -45,5 +44,5 @@ export async function copy(read: ReadFile, to: string) {
 if (import.meta.main) {
 	const [folder] = process.argv.slice(2);
 	const read = folder ? readFrom(folder) : await readPublished();
-	await copy(read, fileURLToPath(new URL("../../catalog", import.meta.url)));
+	await copy(read, bundledCopy);
 }

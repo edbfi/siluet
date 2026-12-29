@@ -25,6 +25,23 @@ test("shows provider text only inside a code block that it cannot leave", () => 
 	expect(body).toContain("generate one");
 });
 
+test("names what has the same problem on one line", () => {
+	const notes = Array.from({ length: 10 }, (_, at) => ({
+		...{
+			about: "price" as const,
+			subject: `m${at}`,
+			text: "Not understood.",
+			urgent: true as const,
+		},
+	}));
+	const body = composeIssue({
+		url,
+		failed: false,
+		findings: [{ provider: "demo", kept: [], notes }],
+	});
+	expect(body).toContain("price: m0, m1, m2, m3, m4, m5, m6, m7 and 2 more: Not understood.");
+});
+
 test("leaves known gaps out", () => {
 	const notes = [{ about: "price" as const, subject: "one", text: "Billed by tokens" }];
 	expect(

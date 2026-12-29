@@ -5,7 +5,8 @@ import type { ModelSpec } from "../../src/lib/core/model";
 import type { Price } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import { FinalError } from "../get";
-import { readPrices } from "./price-list";
+import type { Corrections } from "../source";
+import { priceGuides } from "./price-guides";
 
 const input: JsonSchema = { type: "object", properties: { duration: { type: "integer" } } };
 
@@ -50,7 +51,12 @@ const spec = (id: string): ModelSpec => ({
 	source: { url: "", readAt: "", hash: "" },
 });
 
-async function read(files: Record<string, string | Error>, ids: string[]) {
+async function read(
+	files: Record<string, string | Error>,
+	ids: string[],
+	corrections: Corrections = {},
+	isFree = false,
+) {
 	const asked: string[] = [];
 	const get = async (url: string) => {
 		asked.push(url);
@@ -58,12 +64,13 @@ async function read(files: Record<string, string | Error>, ids: string[]) {
 		if (file instanceof Error) throw file;
 		return file;
 	};
-	const prices = await readPrices(addresses, ids, {}, get, "2030-01-01");
+	const context = { provider: "demo", operations: {}, corrections, get, readAt: "2030-01-01" };
+	const prices = await priceGuides(addresses)(context, ids.map(spec));
 	const notes = [...prices.notes];
 	const models = ids.map((id) => {
-		const model = spec(id);
-		const state = prices.apply(model, true, notes);
-		return { state, total: total(model.price, { duration: 8 }), price: model.price };
+		const { state, price, notes: own = [] } = prices.priceOf(spec(id), { isFree });
+		notes.push(...own);
+		return { state, total: total(price, { duration: 8 }), price };
 	});
 	return { asked, models, urgent: notes.filter(({ urgent }) => urgent).map(({ text }) => text) };
 }
@@ -115,18 +122,33 @@ test("believes that a model has no price only when its page and the list agree",
 		expect(await state({ [`${addresses.guides}family`]: answer }, ["family"])).toBe("unread");
 });
 
-test("stops asking a site that refuses, and says which prices are not current", async () => {
-	const { asked, models, urgent } = await read(
-		{
-			[addresses.list]: list({ model_name: "other" }),
-			[`${addresses.guides}one`]: page({ one: table }),
-			[`${addresses.guides}two`]: new FinalError("HTTP 403", 403),
-		},
-		["one", "two", "three"],
-	);
-	expect(asked).not.toContain(`${addresses.guides}three`);
-	expect(models.map(({ state }) => state)).toEqual(["read", "unread", "unread"]);
-	expect(urgent).toEqual(["HTTP 403"]);
+test("goes on after a page that fails, but not after three in a row", async () => {
+	const refused = new FinalError("HTTP 403", 403);
+	const files = {
+		[addresses.list]: list({ model_name: "other" }),
+		[`${addresses.guides}one`]: refused,
+		[`${addresses.guides}two`]: page({ two: table }),
+		[`${addresses.guides}three`]: refused,
+		[`${addresses.guides}four`]: refused,
+		[`${addresses.guides}five`]: refused,
+		[`${addresses.guides}six`]: page({ six: table }),
+	};
+	const ids = ["one", "two", "three", "four", "five", "six"];
+	const { asked, models, urgent } = await read(files, ids);
+	expect(asked).not.toContain(`${addresses.guides}six`);
+	expect(models.map(({ state }) => state === "read")).toEqual(ids.map((id) => id === "two"));
+	expect(urgent).toEqual(["HTTP 403", "HTTP 403", "HTTP 403", "HTTP 403"]);
+});
+
+test("an operation is free only while its page says so", async () => {
+	const words = "This does not charge again.";
+	const files = { [addresses.list]: list({ model_name: "other" }) };
+	const corrections = { free: { "video.generate": words } };
+	const free = await read(files, ["one"], corrections, true);
+	expect(free.models[0]).toMatchObject({ total: 0, price: { basis: "exact", text: words } });
+	const paid = await read(files, ["one"], corrections, false);
+	expect(paid.models[0]?.price).toBeUndefined();
+	expect(paid.urgent).toEqual([`Its page does not say "${words}"`]);
 });
 
 test("a page that cannot be read or a list that fails leaves the others alone", async () => {

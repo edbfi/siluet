@@ -1,9 +1,12 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { branch, repository } from "../../src/lib/server/catalog/catalog";
 
 export const remote = `https://github.com/${repository}.git`;
+/** The copy of the catalog that comes with Siluet. It has every provider, published yet or not. */
+export const bundledCopy = fileURLToPath(new URL("../../catalog", import.meta.url));
 export const branchRef = `refs/heads/${branch}`;
 
 /** Path and content of each file in a catalog. */

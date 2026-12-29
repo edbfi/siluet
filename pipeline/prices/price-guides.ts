@@ -1,33 +1,40 @@
 import type { Json, JsonObject } from "../../src/lib/core/json";
-import type { ModelSpec } from "../../src/lib/core/model";
+import type { ModelKey, ModelSpec } from "../../src/lib/core/model";
+import type { Price } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
 import { FinalError } from "../get";
 import { asObject, options } from "../schema";
-import type { Corrections, DocPagesSource, Get, Note } from "../source";
+import type { Context, Get, Note, PriceBook, Priced, PriceReader } from "../source";
 import { agrees, dependsOnOperation, type Guide, guidePrice, readGuide } from "./guide";
 
-type Prices = {
-	notes: Note[];
-	/**
-	 * Adds the price of a model and reports where the list and its page differ. A price that does not
-	 * depend on the operation gives no total for an ID that has several. The result is `unread` when the
-	 * price could not be read this time, and `none` when the page says that there is no price and the
-	 * list does not have the model.
-	 */
-	apply(spec: ModelSpec, hasOneOperation: boolean, notes: Note[]): "read" | "unread" | "none";
+type PriceGuides = {
+	/** A public list with one example price for each model. */
+	list: string;
+	/** Start of the address of a public page for each model, which ends with its ID. */
+	guides: string;
+	/** Name of the price tables in the data of such a page. */
+	field: string;
 };
+
+/** After as many pages in a row that fail, the site is left alone until the next build. */
+const patience = 3;
 
 /**
  * Reads a guide page with a complete price table for each model, and a list with one example price
- * for each, which must agree with the table.
+ * for each, which must agree with the table. A price that does not depend on the operation gives no
+ * total for an ID that has several.
  */
-export async function readPrices(
-	{ list, guides, field }: DocPagesSource["prices"],
-	ids: Iterable<string>,
-	corrections: Corrections,
-	get: Get,
-	readAt: string,
-): Promise<Prices> {
+export const priceGuides =
+	(source: PriceGuides): PriceReader =>
+	(context, models) =>
+		readPrices(source, context, models);
+
+async function readPrices(
+	{ list, guides, field }: PriceGuides,
+	{ corrections, get, readAt }: Context,
+	models: ModelKey[],
+): Promise<PriceBook> {
+	const operations = Map.groupBy(models, ({ id }) => id);
 	const notes: Note[] = [];
 	const report = (subject: string, error: unknown) =>
 		notes.push({ about: "price", subject, text: (error as Error).message, urgent: true });
@@ -35,29 +42,30 @@ export async function readPrices(
 	const isListWhole = !!examples && !examples.delete(nameless);
 	if (examples && !isListWhole)
 		report(list, new Error("Some entries of the price list have no name."));
-	const found = new Map<string, Guide | null>();
+	const tables = new Map<string, Guide | null>();
 	const unread = new Set<string>();
-	let isRefused = false;
-	for (const id of ids) {
+	let failures = 0;
+	for (const id of operations.keys()) {
 		const name = id.toLowerCase();
 		// The page of a family holds several models. One without a price here may have it on its own page.
-		if (found.get(name)) continue;
-		if (isRefused) {
+		if (tables.get(name)) continue;
+		if (failures === patience) {
 			unread.add(id);
 			continue;
 		}
 		const url = guides + name.replaceAll(".", "-");
-		const html = await get(url).catch((error) => {
-			if (error instanceof FinalError && error.status === 404) return;
-			// Asking for the other pages as well would only bother a site that does not answer.
-			isRefused = true;
+		const html = await get(url).catch((error: Error) => error);
+		if (html instanceof Error) {
+			if (html instanceof FinalError && html.status === 404) continue;
+			failures++;
 			unread.add(id);
-			report(url, error);
-		});
-		if (html === undefined) continue;
+			report(url, html);
+			continue;
+		}
+		failures = 0;
 		try {
 			for (const [model, guide] of readGuide(html, field))
-				if (guide || !found.has(model)) found.set(model, guide);
+				if (guide || !tables.has(model)) tables.set(model, guide);
 		} catch (error) {
 			unread.add(id);
 			report(url, error);
@@ -65,32 +73,54 @@ export async function readPrices(
 	}
 	return {
 		notes,
-		apply(spec, hasOneOperation, into) {
+		priceOf(spec, data): Priced {
+			const into: Note[] = [];
+			const words = corrections.free?.[spec.operation];
+			if (words && !data) return { state: "unread" };
+			if (words && data?.isFree) return { state: "read", price: freePrice(words, readAt) };
+			if (words)
+				into.push({
+					about: "price",
+					subject: `${spec.operation} ${spec.id}`,
+					text: `Its page does not say "${words}"`,
+					urgent: true,
+				});
+			let found: Price | undefined;
 			const example = examples?.get(spec.id.toLowerCase());
-			const guide = found.get(spec.id.toLowerCase());
+			const guide = tables.get(spec.id.toLowerCase());
 			const note = (text: string, urgent?: true) =>
 				into.push({ about: "price", subject: spec.id, text, ...(urgent && { urgent }) });
 			if (guide) {
 				const { price, problem, needsReview } = guidePrice(guide, spec, corrections, readAt);
 				const { params, quote } = asObject(example?.default_quote);
-				spec.price = price;
+				found = price;
 				if (example && !agrees(guide, asObject(params), asObject(quote))) {
 					delete price.rule;
 					note("Its page and the price list state different prices.", true);
 				} else if (problem) note(`${spec.operation}: ${problem}`, needsReview);
-				if (price.rule && !hasOneOperation && !dependsOnOperation(guide, corrections)) {
+				const isOnlyOne = operations.get(spec.id)?.length === 1;
+				if (price.rule && !isOnlyOne && !dependsOnOperation(guide, corrections)) {
 					delete price.rule;
 					note(`${spec.operation}: The page does not say which operation its prices are for.`);
 				}
 			}
 			if (example) compareOptions(example, spec, into);
-			if (!examples || (!guide && unread.has(spec.id))) return "unread";
-			if (guide !== null || example) return "read";
+			const isUnread = !examples || (!guide && unread.has(spec.id));
+			if (isUnread) return { state: "unread", notes: into };
+			if (guide !== null || example) return { state: "read", price: found, notes: into };
 			// What could not be read may be what has its price.
-			return unread.size || !isListWhole ? "unread" : "none";
+			return { state: unread.size || !isListWhole ? "unread" : "none", notes: into };
 		},
 	};
 }
+
+const freePrice = (text: string, readAt: string): Price => ({
+	currency: "USD",
+	basis: "exact",
+	rule: { kind: "number", value: 0 },
+	text,
+	readAt,
+});
 
 /** Writes a value from the price list the way the page writes it, such as `5s` as 5. */
 function asOffered(value: Json, option: JsonSchema): Json {

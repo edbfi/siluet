@@ -49,7 +49,7 @@
 		{
 			"models": {
 				"gpt-image-2.5-fixed": "c4288276da7edb45",
-				"gpt-image-2.6-fixed": "dfa68c50c85664eb"
+				"gpt-image-2.6-fixed": "859581d743de5311"
 			},
 			"note": "Only the resolution sets the price."
 		},
@@ -94,7 +94,7 @@
 		},
 		{
 			"models": {
-				"grok-imagine-image-quality": "96ab772ce2545b10"
+				"grok-imagine-image-quality": "6665c366bf4f826f"
 			},
 			"note": "The formula writes the listed rate for reference images as 2.",
 			"formula": "n * resolution_credits[resolution] + len(image_urls) * input_image_credits"
@@ -141,7 +141,7 @@
 		},
 		{
 			"models": {
-				"kling-4.0-image": "e6a4bb0a7711eaaf"
+				"kling-4.0-image": "c9db2431ee7c15a3"
 			},
 			"note": "A series defaults to four images.",
 			"terms": {
@@ -169,7 +169,7 @@
 		},
 		{
 			"models": {
-				"midjourney": "ba009c6f965bd5d5"
+				"midjourney": "35665108db0d0c23"
 			},
 			"note": "Only the speed sets the price."
 		},
@@ -197,24 +197,24 @@
 		},
 		{
 			"models": {
-				"seedream-4.5": "052d6929f3a49fb0",
-				"seedream-4.5-edit": "052d6929f3a49fb0",
-				"seedream-5.0-lite": "052d6929f3a49fb0",
-				"seedream-5.0-lite-edit": "052d6929f3a49fb0",
-				"seedream-4": "284b1244e9f38101",
-				"seedream-4-edit": "284b1244e9f38101"
+				"seedream-4.5": "42d24d732170c113",
+				"seedream-4.5-edit": "42d24d732170c113",
+				"seedream-5.0-lite": "42d24d732170c113",
+				"seedream-5.0-lite-edit": "42d24d732170c113",
+				"seedream-4": "8bba25bd91c8545b",
+				"seedream-4-edit": "8bba25bd91c8545b"
 			},
 			"note": "The option n says that credits are reserved for each image. Missing images are refunded.",
-			"formula": "n * credits",
+			"formula": "n * credits_per_unit",
 			"basis": "maximum"
 		},
 		{
 			"models": {
-				"wan-2.7-image": "a9d84e1a65fecb3f",
-				"wan-2.7-image-pro": "a9d84e1a65fecb3f"
+				"wan-2.7-image": "00a11e88d113603f",
+				"wan-2.7-image-pro": "00a11e88d113603f"
 			},
 			"note": "The option n says that credits are charged by image count.",
-			"formula": "n * credits"
+			"formula": "n * credits_per_unit"
 		},
 		{
 			"models": {
@@ -351,8 +351,8 @@
 		},
 		{
 			"models": {
-				"happywan": "15c1df9d7aa78034",
-				"happywan-prime": "c48e9ea9547196bc"
+				"happywan": "701f8c042b15490a",
+				"happywan-prime": "3d4c4d9da397472a"
 			},
 			"note": "The rounding of input video seconds is not stated.",
 			"terms": {
@@ -405,8 +405,8 @@
 		},
 		{
 			"models": {
-				"ltx-2.5-fast": "31a98d0d49018ced",
-				"ltx-2.5-pro": "a22db85f1778d5c5"
+				"ltx-2.5-fast": "fe36985d4ca78185",
+				"ltx-2.5-pro": "ab20502a1ce7cd90"
 			},
 			"note": "Audio is billed by its own length.",
 			"formula": "present(audio_url) ? ceil(seconds(audio_url)) * audio_credits_per_second : duration * resolution_credits_per_second[resolution]"
@@ -419,13 +419,13 @@
 		},
 		{
 			"models": {
-				"midjourney-video": "ec03536831324cdf"
+				"midjourney-video": "5613f7fd53b317e9"
 			},
 			"note": "The note only repeats the defaults."
 		},
 		{
 			"models": {
-				"muse-video-2": "e316cfb37314b1a3"
+				"muse-video-2": "e628c1eabcd0f6fa"
 			},
 			"note": "The provider's terms, written as expressions. The one rate is the one for 720p.",
 			"formula": "resolution_credits_per_second[resolution] * (input_video_seconds + duration)",

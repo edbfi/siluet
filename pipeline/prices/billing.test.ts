@@ -199,3 +199,19 @@ test("a review ends with a new rate or a new value of an option, not with a new 
 	const wider = { ...schema, properties: { ...schema.properties, resolution } };
 	expect(isReviewed(billing, wider)).toBe(false);
 });
+
+test("a review holds while a text only repeats another amount of the same rate", () => {
+	const schema = only("n");
+	const billing = (rate: number, text = `n * ${rate}`): JsonObject => ({
+		...{ type: "dynamic", unit: "image", formula: text, display: `${rate} credits per image` },
+		credits_per_unit: rate,
+	});
+	const reviewed = (print: string): Corrections => ({
+		prices: [{ models: { demo: print }, note: "Checked", formula: "n * credits_per_unit" }],
+	});
+	const print = /now (\w+)\./.exec(read(billing(5), schema, reviewed("")).problem ?? "")?.[1] ?? "";
+	expect(read(billing(5), schema, reviewed(print)).total({ n: 2 })).toBe(10);
+	expect(read(billing(4.2), schema, reviewed(print)).total({ n: 2 })).toBe(8.4);
+	for (const text of ["n * 6", "n * 5 + 1", "n * 5 * 5"])
+		expect(read(billing(5, text), schema, reviewed(print)).problem).toContain("changed since");
+});
