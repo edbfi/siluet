@@ -92,6 +92,10 @@ test("asks again for a finished task that does not list its files yet", async ()
 	await expect(status(early)).rejects.toMatchObject({ reason: "unavailable" });
 });
 
+test("says nothing about a finished task, whose reason to fail is its result", async () => {
+	expect(await status(replies.finished)).toMatchObject({ state: "finished", message: undefined });
+});
+
 test("gives the code of a failure without a reason", async () => {
 	const data = { ...replies.failed.body.data, fail_reason: "" };
 	expect(await status({ ...replies.failed, body: { code: "success", data } })).toMatchObject({
