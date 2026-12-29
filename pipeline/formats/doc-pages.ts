@@ -160,7 +160,7 @@ function shapeOf(value: Json): JsonSchema {
 	return { type, ...(kinds.size === 1 ? { items: shapeOf(value[0]) } : {}) };
 }
 
-const isExcluded = (route: string, { exclude = {} }: Corrections) =>
+export const isExcluded = (route: string, { exclude = {} }: Corrections) =>
 	Object.hasOwn(exclude, `POST ${route}`);
 
 /** The operations a page describes, by the routes printed on it. */

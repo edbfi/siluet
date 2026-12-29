@@ -8,7 +8,7 @@ export type SourceFile = {
 	hosts: readonly string[];
 	/** File beside the source with a license that must accompany its data. */
 	license?: string;
-} & (JsonCatalogSource | DocPagesSource);
+} & (JsonCatalogSource | DocPagesSource | OpenApiSource);
 
 /** A source with the requests its driver can send. A documented route that matches none is reported. */
 export type Source = SourceFile & { operations: Record<string, Operation> };
@@ -39,6 +39,19 @@ export type DocPagesSource = {
 		/** Name of the price tables in the data of such a page. */
 		field: string;
 	};
+};
+
+/** An index of reference pages, each with an OpenAPI description of one model's requests beside it. */
+export type OpenApiSource = {
+	format: "openapi";
+	/** Markdown page that links to the reference page of every model on offer. */
+	index: string;
+	/** Start of the address of a model's reference page, which ends with its name and `.md`. */
+	pages: string;
+	/** Start of the address of the description with the same name, which ends with `.json`. */
+	specs: string;
+	/** Public page with the price tiers of every model. */
+	prices: string;
 };
 
 /** Reviewed fixes for what a provider's data leaves out or gets wrong. */

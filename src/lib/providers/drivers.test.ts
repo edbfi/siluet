@@ -9,7 +9,12 @@ type Fixtures = {
 	accepted: Record<string, Reply>;
 	refused: Record<string, Reply>;
 	uncertain: Record<string, Reply>;
-	expected: { files: { url: string; expiresAt: string }[]; charge: object };
+	expected: { files: { url: string; expiresAt: string | undefined }[]; charge: object };
+	/**
+	 * One reply when a single form takes the file. Several when the provider first names a place, and the
+	 * last request holds nothing but the file.
+	 */
+	uploaded: Reply | Reply[];
 } & Record<
 	| "throttled"
 	| "unauthorized"
@@ -18,7 +23,6 @@ type Fixtures = {
 	| "finished"
 	| "failed"
 	| "missing"
-	| "uploaded"
 	| "uploadRefused"
 	| "keyAccepted",
 	Reply
@@ -251,21 +255,29 @@ describe.each(drivers.map((driver) => [driver.id, driver] as const))("%s", (id, 
 		stream: () => new Blob([bytes]).stream(),
 	};
 
+	const steps = [fixtures.uploaded].flat();
+
 	test("uploads a file unchanged", async () => {
-		let received: File | undefined;
+		let received: Blob | undefined;
+		let served = 0;
 		using server = Bun.serve({
 			hostname: "127.0.0.1",
 			port: 0,
 			async fetch(incoming) {
-				const form = await incoming.formData();
-				expect([...form.keys()]).toEqual(["file"]);
-				received = form.get("file") as File;
-				return answer(fixtures.uploaded);
+				const reply = steps[served++];
+				if (!Array.isArray(fixtures.uploaded)) {
+					const form = await incoming.formData();
+					expect([...form.keys()]).toEqual(["file"]);
+					received = form.get("file") as File;
+				} else if (served === steps.length) received = await incoming.blob();
+				else expect((await incoming.blob()).size).toBe(0);
+				return answer(reply);
 			},
 		});
 		const { context } = connect(() => new Response());
 		context.fetch = (url, init) => fetch(new URL(new URL(url).pathname, server.url), init);
 		const { url } = await upload(context, file);
+		expect(served).toBe(steps.length);
 		expect(url).toStartWith("https://");
 		expect(received?.type).toBe("image/png");
 		expect(new Uint8Array((await received?.arrayBuffer()) ?? [])).toEqual(bytes);
@@ -280,10 +292,10 @@ describe.each(drivers.map((driver) => [driver.id, driver] as const))("%s", (id, 
 			retryAfterMs: 7000,
 		});
 		await expect(attempt(fixtures.unauthorized)).rejects.toMatchObject({ reason: "unauthorized" });
-		await expect(attempt(fixtures.uploaded, { size: 1 })).rejects.toMatchObject({
+		await expect(attempt(steps[0], { size: 1 })).rejects.toMatchObject({
 			reason: "unavailable",
 		});
-		await expect(attempt(fixtures.uploaded, { type: "text/html" })).rejects.toMatchObject({
+		await expect(attempt(steps[0], { type: "text/html" })).rejects.toMatchObject({
 			reason: "refused",
 		});
 	});

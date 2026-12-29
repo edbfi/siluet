@@ -1,0 +1,20 @@
+{
+	"promptFlags": {
+		"midjourney/midjourney-niji-6-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them.",
+		"midjourney/midjourney-niji-7-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them.",
+		"midjourney/midjourney-v6-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them.",
+		"midjourney/midjourney-v6.1-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them.",
+		"midjourney/midjourney-v7-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them.",
+		"midjourney/midjourney-v8.2-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them."
+	},
+	"prices": [
+		{
+			"models": {
+				"pixverse/pixverse-v5.6-i2v": "a2e549c381fcdaed",
+				"pixverse/pixverse-v5.6-t2v": "a2e549c381fcdaed"
+			},
+			"note": "The page shows the rate of the shortest video, and longer ones cost more for each second.",
+			"formula": "unknown"
+		}
+	]
+}

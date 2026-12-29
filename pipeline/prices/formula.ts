@@ -20,7 +20,7 @@ export type Names = {
 	unlisted?: string[];
 };
 
-type Condition = { on: PriceRule; equals: Json };
+export type Condition = { on: PriceRule; equals: Json };
 /**
  * A partly worked out value. Texts and tables exist only while the formula is read, so the finished
  * rule holds nothing but numbers.
@@ -331,6 +331,26 @@ export function unlessSet(paths: string[][], price: PriceRule): PriceRule {
 	if (!paths.length) return price;
 	const on: PriceRule = { kind: "quantity", name: "present", paths };
 	return { kind: "table", rows: [{ when: [{ on, equals: false }], price }] };
+}
+
+/** A rule that gives no price once an option is set to anything but this value. */
+export function onlyWith(
+	path: string[],
+	option: JsonSchema,
+	value: Json,
+	price: PriceRule,
+): PriceRule {
+	const isValue = { on: { kind: "field", path } as PriceRule, equals: value };
+	const given: PriceRule = { kind: "table", rows: [{ when: [isValue], price }] };
+	if (option.default !== undefined) return given;
+	const on: PriceRule = { kind: "quantity", name: "present", paths: [path] };
+	return {
+		kind: "table",
+		rows: [
+			{ when: [{ on, equals: false }], price },
+			{ when: [{ on, equals: true }], price: given },
+		],
+	};
 }
 
 /** Whether the prompt of a model can hold flags, by its description or a reviewed statement. */

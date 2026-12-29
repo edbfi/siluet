@@ -1,6 +1,7 @@
 import type { Evidence, ModelKey, ModelSpec } from "../src/lib/core/model";
 import { readDocPages } from "./formats/doc-pages";
 import { readJsonCatalog } from "./formats/json-catalog";
+import { readOpenApi } from "./formats/openapi";
 import type { Corrections, Get, Note, Source } from "./source";
 
 /** One model as read, before any check. `spec` is missing when its description cannot be read. */
@@ -33,7 +34,12 @@ export function read(
 	/** Addresses of pages that described models in the last catalog. */
 	described: Set<string>,
 ): Promise<Reading> {
-	return source.format === "json-catalog"
-		? readJsonCatalog(source, corrections, get, readAt)
-		: readDocPages(source, corrections, get, readAt, described);
+	switch (source.format) {
+		case "json-catalog":
+			return readJsonCatalog(source, corrections, get, readAt);
+		case "doc-pages":
+			return readDocPages(source, corrections, get, readAt, described);
+		case "openapi":
+			return readOpenApi(source, corrections, get, readAt, described);
+	}
 }

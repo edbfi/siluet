@@ -16,7 +16,10 @@ export type Reply = {
 	retryAfterMs?: number;
 };
 
-/** Sends one request. Throws when no complete reply arrives. */
+/**
+ * Sends one request, with the key unless `init` has its own `Authorization`. Throws when no complete
+ * reply arrives.
+ */
 export async function request(
 	{ fetch, key, signal }: DriverContext,
 	url: string,
@@ -24,7 +27,7 @@ export async function request(
 ): Promise<Reply> {
 	const headers = new Headers(init.headers);
 	headers.set("Accept", "application/json");
-	headers.set("Authorization", `Bearer ${key}`);
+	if (!headers.has("Authorization")) headers.set("Authorization", `Bearer ${key}`);
 	let response: Response;
 	let text: string;
 	try {
@@ -145,10 +148,14 @@ export function readResults(
 	return { files, notice: notice ? `${notice} ${refused}` : refused };
 }
 
-/** A form with one file, sent as it is read. The length is stated so a cut upload cannot pass. */
-export function postFile({ name, type, size, stream }: UploadFile): RequestInit {
+export function requireMedia(type: string) {
 	if (!/^(image|video|audio)\/[a-z0-9.+-]+$/.test(type))
 		throw new ProviderError("refused", "Only images, video and audio can be uploaded.");
+}
+
+/** A form with one file, sent as it is read. The length is stated so a cut upload cannot pass. */
+export function postFile({ name, type, size, stream }: UploadFile): RequestInit {
+	requireMedia(type);
 	const boundary = `form-${crypto.randomUUID()}`;
 	const filename = name.replace(/["\r\n]/g, encodeURIComponent);
 	const [head, tail] = [

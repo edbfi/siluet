@@ -75,6 +75,7 @@ When you use a provider, it receives your key, your prompts and the files you at
 
 - Poyo.ai · [Terms of service](https://poyo.ai/terms) · [Privacy policy](https://poyo.ai/privacy)
 - ToAPIs · [Terms of service](https://toapis.com/terms) · [Privacy policy](https://toapis.com/privacy)
+- Siray.ai · [Terms of service](https://docs.siray.ai/protocol/services-agreement) · [Acceptable use policy](https://docs.siray.ai/protocol/acceptable-use-policy) · [Privacy policy](https://docs.siray.ai/protocol/privacy-policy)
 
 ## Development
 

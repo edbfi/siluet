@@ -10,6 +10,7 @@ import {
 	findOption,
 	leaves,
 	listsOfLengths,
+	onlyWith,
 	readFormula,
 	unlessFlagged,
 	unlessSet,
@@ -253,13 +254,7 @@ function guard(rule: PriceRule, drivers: Driver[], used: Set<string>, clauses: C
 	);
 	for (const { path, kind, option } of silent) {
 		if (kind === "length") throw new Error(`The price does not say whether ${path} changes it.`);
-		if (kind !== "count") continue;
-		const isOne = { on: { kind: "field", path } as PriceRule, equals: 1 };
-		const forOne: PriceRule = { kind: "table", rows: [{ when: [isOne], price: guarded }] };
-		const on: PriceRule = { kind: "quantity", name: "present", paths: [path] };
-		const omitted = { when: [{ on, equals: false }], price: guarded };
-		const given = { when: [{ on, equals: true }], price: forOne };
-		guarded = option.default === undefined ? { kind: "table", rows: [omitted, given] } : forOne;
+		if (kind === "count") guarded = onlyWith(path, option, 1, guarded);
 	}
 	return guarded;
 }
