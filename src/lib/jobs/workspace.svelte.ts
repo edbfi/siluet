@@ -49,6 +49,7 @@ type Filled = {
 	/** What it was filled with. The draft holds the same values until the user edits them. */
 	values: Values;
 	missingFiles: number;
+	optionsOnly: boolean;
 };
 
 function emptyReview() {
@@ -150,7 +151,7 @@ export class Workspace {
 	}
 
 	/** Puts an earlier job's request into its studio. It sends nothing. */
-	fill({ name, output, model, input, continues }: Filling) {
+	fill({ name, output, model, input, continues, optionsOnly = false }: Filling) {
 		const current = this.draft(output);
 		const filled = this.#filled[output];
 		// Reviewing a copy leaves the draft unchanged until the owner applies an edit.
@@ -185,6 +186,7 @@ export class Workspace {
 				previous,
 				previousReview,
 				values,
+				optionsOnly,
 				missingFiles: used.size - attachments.size,
 			},
 		};

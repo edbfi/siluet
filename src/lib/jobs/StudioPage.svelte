@@ -127,13 +127,17 @@ const media = [
 </script>
 
 <div
+	style:reading-flow="flex-visual"
 	class={css({
 		display: "grid",
 		gridTemplateColumns: "clamp(22.375rem, 28vw, 28rem) minmax(0, 1fr)",
 		gridTemplateRows: "minmax(0, 1fr)",
 		minHeight: 0,
 		minWidth: 0,
-		"@media (max-width: 900px)": { display: "flex", flexDirection: "column" },
+		"@media (max-width: 900px)": {
+			display: "flex",
+			flexDirection: "column",
+		},
 	})}
 >
 	<div
@@ -218,6 +222,8 @@ const media = [
 				<p>
 					{#if filled.continues}
 						This continues your {filled.name} job. Press Send when it is ready.
+					{:else if filled.optionsOnly}
+						Only saved options were restored for {filled.name}. The prompt was not saved.
 					{:else}
 						Filled in for {filled.name}. Press Send when it is ready.
 					{/if}

@@ -470,6 +470,7 @@ test("options come back without a saved prompt", async ({ page, studio, outside 
 	await page.getByRole("button", { name: "Run again" }).click();
 	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("3");
 	await expect(prompt(page)).toHaveValue("");
+	await expect(page.getByText(/The prompt was not saved/)).toBeVisible();
 });
 
 test("the jobs page follows a job until its files are there", async ({

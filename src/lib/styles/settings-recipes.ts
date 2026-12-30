@@ -240,6 +240,7 @@ export const settingsSlotRecipes = {
 				border: "1px solid {colors.line}",
 				"& > i": {
 					"--canvas": "#f4f3f6",
+					"--line": "#dfdce6",
 					"--surface": "#fff",
 					"--accent": "#63479a",
 					gridArea: "1 / 1",
@@ -252,11 +253,12 @@ export const settingsSlotRecipes = {
 						content: '""',
 						gridColumn: "1 / -1",
 						background: "var(--surface)",
-						borderBlockEnd: "1px solid {colors.line}",
+						borderBlockEnd: "1px solid var(--line)",
 					},
 				},
 				"& > i[data-half=dark]": {
 					"--canvas": "#141416",
+					"--line": "#35353b",
 					"--surface": "#202024",
 					"--accent": "#cebcf9",
 				},

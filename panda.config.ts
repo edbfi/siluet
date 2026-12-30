@@ -41,7 +41,7 @@ export default defineConfig({
 					field: appearanceColor("#f8f7fb", "#29292f"),
 					ink: appearanceColor("#25222e", "#f8f5f1"),
 					muted: appearanceColor("#605b70", "#bcb8c5"),
-					border: appearanceColor("#b5afc0", "#515157"),
+					border: appearanceColor("#90889e", "#787581"),
 					line: appearanceColor("#dfdce6", "#35353b"),
 					accent: appearanceColor("#63479a", "#cebcf9"),
 					accentInk: appearanceColor("#ffffff", "#231935"),

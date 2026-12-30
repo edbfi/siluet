@@ -128,7 +128,7 @@ const sendShape = css({
 				_hover: { color: "accent" },
 				_focusVisible: { outlineOffset: "-2px" },
 			})}
-			aria-label="Request details"
+			aria-label="Estimate and Request details"
 			aria-describedby={`${detailsId}-price`}
 			title="Request details"
 			aria-expanded={detailsOpen}

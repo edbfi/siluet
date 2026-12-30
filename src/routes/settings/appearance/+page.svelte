@@ -5,7 +5,7 @@ import Hint from "#lib/components/settings/Hint.svelte";
 import { picker, setting, settingsPanel } from "#lib/components/settings/settings-styles.ts";
 import { applyAppearance } from "#lib/styles/appearance.ts";
 
-// Stored in this browser only. The root layout applies it on every load; this page applies it
+// Stored in this browser only. The page shell applies it before paint; this page applies it
 // again, since another tab may have changed it since. Use Dark if the preference is missing or invalid.
 const storageKey = "siluet-appearance";
 const themes = [

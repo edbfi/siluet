@@ -9,7 +9,6 @@ import { setWorkspace, Workspace } from "#lib/jobs/workspace.svelte.ts";
 import { isDownloadUnload } from "#lib/media/download.ts";
 import { type CodesView, sessionClient } from "#lib/session/session-client.ts";
 import { authenticatedUpload } from "#lib/session/upload.ts";
-import { applyAppearance } from "#lib/styles/appearance.ts";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import type { LayoutProps } from "./$types";
@@ -32,9 +31,6 @@ const workspace = setWorkspace(
 );
 
 onMount(() => {
-	try {
-		applyAppearance(localStorage.getItem("siluet-appearance"));
-	} catch {}
 	const client = sessionClient();
 	let latest = 0;
 	let loginKey = 0;

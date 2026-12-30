@@ -9,19 +9,19 @@ let {
 	item,
 	pinned,
 	layout,
-	focused = $bindable(false),
 }: {
 	item: MediaItem;
 	pinned?: MediaItem;
 	layout: "slider" | "side" | "stack";
-	focused: boolean;
 } = $props();
 
 let split = $state(50);
 let dialog: HTMLDialogElement;
-$effect(() => {
-	if (focused) dialog.showModal();
-});
+let focused = $state(false);
+export function expand() {
+	dialog.showModal();
+	focused = true;
+}
 
 const frame = css({
 	position: "relative",

@@ -1,6 +1,6 @@
 import { css } from "#styled-system/css";
 
-const mobile = "@media (max-width: 760px)";
+const mobile = "@media (max-width: 48em)";
 export const root = css({
 	"--gutter": "clamp(1rem, 2.4vw, 3rem)",
 	minHeight: "100dvh",
@@ -39,17 +39,26 @@ export const identity = css({
 	textDecoration: "none",
 });
 export const navigation = css({
-	display: "flex",
-	gap: "0.25rem",
+	gridColumn: "2 / -1",
+	display: "grid",
+	gridTemplateColumns: "subgrid",
 	alignItems: "center",
-	"& a:last-child": {
-		position: "absolute",
-		insetInlineEnd: "var(--gutter)",
-		border: "1px solid {colors.border}",
+	"& > div": {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "center",
+		flexWrap: "wrap",
+		gap: "0.25rem",
 	},
+	"& > a": { justifySelf: "end", border: "1px solid {colors.border}" },
 	[mobile]: { display: "none" },
 });
-export const drawerNav = css({ display: "grid", gap: "0.375rem", marginBlockStart: "1.5rem" });
+export const drawerNav = css({
+	display: "grid",
+	gap: "0.375rem",
+	marginBlockStart: "1.5rem",
+	"& > div": { display: "contents" },
+});
 export const navLink = css({
 	display: "flex",
 	alignItems: "center",
@@ -64,7 +73,7 @@ export const navLink = css({
 	"& svg": { width: "1.125rem", height: "1.125rem" },
 	"&[aria-current]": { background: "accentSurface", color: "accent" },
 	"&:not([aria-current]):hover": { background: "field", color: "ink" },
-	"@media (min-width: 761px) and (max-width: 940px)": {
+	"@media (min-width: 48em) and (max-width: 59em)": {
 		paddingInline: "0.52rem",
 		fontSize: "0.85rem",
 	},

@@ -27,11 +27,10 @@ const destinations = [
 	{ href: "/video", label: "Video Studio", icon: "video" },
 	{ href: "/gallery", label: "Gallery", icon: "gallery" },
 	{ href: "/jobs", label: "Jobs", icon: "jobs" },
-	{ href: "/settings/providers", label: "Settings", icon: "settings" },
 ] as const;
 onMount(() => {
 	menuReady = true;
-	const mobile = matchMedia("(max-width: 760px)");
+	const mobile = matchMedia("(max-width: 48em)");
 	const closeOnDesktop = () => {
 		if (!mobile.matches) menuOpen = false;
 	};
@@ -57,21 +56,33 @@ function current(href: string) {
 
 {#snippet navigation(drawer = false)}
 	<nav class={drawer ? shell.drawerNav : shell.navigation} aria-label="Studio navigation">
-		{#if composing && !drawer}
-			<a class={shell.navLink} href={pathname} aria-current="page"><Icon name="studio" />Studio</a>
-		{/if}
-		{#each destinations as link (link.href)}
-			{#if drawer || !composing || (link.icon !== "image" && link.icon !== "video")}
-				<a
-					class={shell.navLink}
-					href={link.href}
-					aria-current={current(link.href)}
-					onclick={() => (menuOpen = false)}
+		<div>
+			{#if composing && !drawer}
+				<a class={shell.navLink} href={pathname} aria-current="page"
+					><Icon name="studio" />Studio</a
 				>
-					<Icon name={link.icon} /><span>{link.label}</span>
-				</a>
 			{/if}
-		{/each}
+			{#each destinations as link (link.href)}
+				{#if drawer || !composing || (link.icon !== "image" && link.icon !== "video")}
+					<a
+						class={shell.navLink}
+						href={link.href}
+						aria-current={current(link.href)}
+						onclick={() => (menuOpen = false)}
+					>
+						<Icon name={link.icon} /><span>{link.label}</span>
+					</a>
+				{/if}
+			{/each}
+		</div>
+		<a
+			class={shell.navLink}
+			href="/settings/providers"
+			aria-current={current("/settings/providers")}
+			onclick={() => (menuOpen = false)}
+		>
+			<Icon name="settings" />Settings
+		</a>
 	</nav>
 {/snippet}
 <a class={skipLink} href="#workspace-main">Skip to workspace</a>

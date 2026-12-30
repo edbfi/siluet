@@ -73,8 +73,8 @@ onMount(() =>
 				>{activity?.more ? `and ${activity.more} more` : "All jobs →"}</a
 			>
 		</div>
-		<p class={shell.screenReaderText} role="status">
-			{first ? `${first.title} · ${statusText(first).replace(/ \d+%$/, "")}` : ""}
-		</p>
 	</section>
 {/if}
+<p class={shell.screenReaderText} role="status">
+	{first ? `${first.title} · ${statusText(first).replace(/ \d+%$/, "")}` : ""}
+</p>

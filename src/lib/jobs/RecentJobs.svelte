@@ -52,7 +52,7 @@ const results = $derived(
 let selected = $state<string>();
 let reference = $state<string>();
 let side = $state(false);
-let focused = $state(false);
+let view = $state<ReturnType<typeof ResultView>>();
 let busy = $state(false);
 let issue = $state("");
 let strip = $state<HTMLUListElement>();
@@ -109,7 +109,11 @@ async function act(action: "download" | "fill") {
 		const draft = workspace.draft(output);
 		const page = await preloadData(jobPath(job));
 		if (closed || current?.item.id !== item.id || workspace.draft(output) !== draft) return;
-		const filling: Filling | undefined = page.type === "loaded" ? page.data.again : undefined;
+		if (page.type !== "loaded" || page.status !== 200) {
+			issue = "The job could not be read.";
+			return;
+		}
+		const filling: Filling | undefined = page.data.again;
 		if (filling?.output !== output) {
 			issue = "Open the job to use its settings.";
 			return;
@@ -282,7 +286,7 @@ const picture = css({
 						title="Full-size preview"
 						onclick={() => {
 							selected = current?.item.id;
-							focused = true;
+							view?.expand();
 						}}
 					>
 						<Icon name="expand" />
@@ -293,7 +297,7 @@ const picture = css({
 	</header>
 
 	{#if current}
-		<ResultView item={current.item} {pinned} {layout} bind:focused />
+		<ResultView item={current.item} {pinned} {layout} bind:this={view} />
 	{:else if example}
 		<div class={css({ display: "grid", placeItems: "center", containerType: "size" })}>
 			<img
@@ -414,7 +418,27 @@ const picture = css({
 								data-tone={stateTone(job)}
 							>
 								{#if !file}
-									<span class={picture}><Icon name={job.output} /></span>
+									<span
+										class={[
+											picture,
+											css({
+												alignContent: "center",
+												gap: "0.3rem",
+												gridTemplateColumns: "minmax(0,1fr)",
+											}),
+										]}
+									>
+										<Icon name={job.output} />
+										<span
+											class={css({
+												maxWidth: "90%",
+												whiteSpace: "nowrap",
+												overflow: "hidden",
+												textOverflow: "ellipsis",
+											})}
+											>{job.title}</span
+										>
+									</span>
 								{/if}
 								{#if isMoving(job)}
 									<ProgressBar item={job} />
@@ -437,7 +461,7 @@ const picture = css({
 				{/each}
 			</ul>
 		{:else if example}
-			<p class={muted}>Send a job to see your results here.</p>
+			<p class={muted}>No recent {output} jobs.</p>
 		{/if}
 	</section>
 </section>

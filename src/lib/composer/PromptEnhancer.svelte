@@ -546,33 +546,36 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 					class={[
 						action,
 						css({
-							minHeight: "34px",
-							marginBlock: "-6px",
+							minHeight: "44px",
+							marginBlock: "-10px",
 							flexWrap: "wrap",
 							"& svg": { width: "1rem", height: "1rem" },
 						}),
 					]}
+					aria-describedby={`${trigger}-status`}
 					aria-label="Prompt enhancer"
 					onclick={() => (open = !open)}
 				>
 					<Icon name={open ? "open" : "wand"} />Enhance
-					{#if !config.base}
-						<span
-							class={css({
-								borderLeft: "1px solid {colors.line}",
-								paddingLeft: "0.55rem",
-								marginLeft: "0.3rem",
-								fontWeight: 450,
-							})}
-							>Set up</span
-						>
-					{:else if !open && busy}
-						<span class={note}>Waiting for reply…</span>
-					{:else if !open && review.error}
-						<span class={note}>Request failed</span>
-					{:else if !open && !asking}
-						<span class={note}>{stale ? "Earlier reply" : "Review ready"}</span>
-					{/if}
+					<span id={`${trigger}-status`} class={css({ _empty: { display: "none" } })}>
+						{#if !config.base}
+							<span
+								class={css({
+									borderLeft: "1px solid {colors.line}",
+									paddingLeft: "0.55rem",
+									marginLeft: "0.3rem",
+									fontWeight: 450,
+								})}
+								>Set up</span
+							>
+						{:else if !open && busy}
+							<span class={note}>Waiting for reply…</span>
+						{:else if !open && review.error}
+							<span class={note}>Request failed</span>
+						{:else if !open && !asking}
+							<span class={note}>{stale ? "Earlier reply" : "Review ready"}</span>
+						{/if}
+					</span>
 				</button>
 			{/if}
 		</div>
@@ -615,7 +618,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 				background: "surface",
 				color: "ink",
 				padding: "1rem",
-				_backdrop: { background: "rgba(10,20,40,.5)" },
+				_backdrop: { background: "rgb(12 10 16 / 64%)" },
 			})}
 		>
 			<div class={stack}>
