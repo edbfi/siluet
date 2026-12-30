@@ -163,7 +163,7 @@ function withoutDates(path: string, content: Uint8Array): unknown {
 		}));
 	if (path.endsWith("/evidence.json"))
 		return (parseJson(content) as Evidence[]).map((row) => ({ ...row, readAt: "" }));
-	return new TextDecoder().decode(content);
+	return new TextDecoder("utf-8", { ignoreBOM: true }).decode(content);
 }
 
 const outcomes = {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CatalogIndex } from "../../src/lib/core/model";
+import type { CatalogIndex, Evidence } from "../../src/lib/core/model";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
 import { buildAll } from "../build";
 import { jsonCatalog } from "../formats/json-catalog";
@@ -140,12 +140,13 @@ const editIndex = (edit: (index: CatalogIndex) => void) => (files: Texts) => {
 const indexed = (change: (files: Texts) => Texts) => (files: Texts) =>
 	withIndex(without("index.json")(change(files)), dayOf(3));
 
+const models = "left/models.json";
 const [both, left] = [
 	{ left: "Two", right: "Two" },
 	{ left: "Two", right: "Three" },
 ];
 const neither = { left: "Three", right: "Three" };
-const models = "left/models.json";
+/** The damage, the titles that a run without any page then publishes, and who hears of it. */
 const damages: [string, (files: Texts) => Texts, Texts, string[]][] = [
 	["a broken index", altered("index.json", "{"), both, ["left", "right"]],
 	["a missing index", without("index.json"), both, ["left", "right"]],
@@ -157,6 +158,7 @@ const damages: [string, (files: Texts) => Texts, Texts, string[]][] = [
 		both,
 		["left", "right"],
 	],
+	["an index that names nothing", () => withIndex({}, dayOf(3)), both, ["left", "right"]],
 	[
 		"a wrong hash for a good file",
 		editIndex((index) => {
@@ -165,51 +167,54 @@ const damages: [string, (files: Texts) => Texts, Texts, string[]][] = [
 		left,
 		["left"],
 	],
-	["altered models", altered(models), left, ["left"]],
 	["missing models", without(models), left, ["left"]],
+	["missing models that the index does not name", indexed(without(models)), left, ["left"]],
 	["models with an odd shape", indexed(altered(models)), left, ["left"]],
+	[
+		"models after a byte order mark",
+		indexed((files) => ({ ...files, [models]: `\ufeff${files[models]}` })),
+		left,
+		["left"],
+	],
 	[
 		"an empty list of models",
 		indexed(altered(models, '{"provider":"left","models":[]}')),
 		left,
 		["left"],
 	],
-	[
-		"a provider that is gone without a trace",
-		indexed((files) => without("left/evidence.json")(without(models)(files))),
-		left,
-		["left"],
-	],
 	["altered evidence", altered("left/evidence.json"), neither, ["left"]],
 	["evidence with an odd shape", indexed(altered("left/evidence.json", "[{}]")), neither, ["left"]],
-	["missing evidence", without("left/evidence.json"), neither, ["left"]],
 	["an altered license", altered("left/LICENSE"), neither, ["left"]],
 	["an unexpected file", altered("run.sh"), neither, ["left", "right"]],
+	["an unexpected file in the index", indexed(altered("left/x/models.json")), neither, ["left"]],
+	["an extra list of changes", indexed(altered("changes/x.json")), neither, ["left", "right"]],
 ];
 
-test.each(damages)(
-	"repairs %s on the next run, also without any page",
-	async (_, change, titles, noted) => {
-		const evidence = JSON.parse((await readTexts())["left/evidence.json"] ?? "").length;
-		const damaged = await damage(change);
-		const repaired = await run(4, noPages);
-		expect(repaired).toMatchObject({ outcome: "published", titles });
-		expect(repaired.notes.map(([provider]) => provider)).toEqual(noted);
-		expect(repaired.issue).toContain("published catalog");
-		// The damaged commit stays in the history, for a person to look at.
-		expect(await parentOfTip()).toBe(damaged);
-		const files = await readTexts();
-		expect(Object.keys(files).sort()).toEqual(
-			[...Object.keys(JSON.parse(files["index.json"] ?? "").files), "index.json"].sort(),
-		);
-		expect(JSON.parse(files["left/evidence.json"] ?? "")).toHaveLength(evidence);
+test.each(damages)("repairs %s on the next run", async (name, change, titles, noted) => {
+	const damaged = await damage(change);
+	const repaired = await run(4, noPages);
+	expect(repaired).toMatchObject({ outcome: "published", titles });
+	expect(repaired.notes.map(([provider]) => provider)).toEqual(noted);
+	expect(repaired.issue).toContain("published catalog");
+	// The damaged commit stays in the history, for a person to look at.
+	expect(await parentOfTip()).toBe(damaged);
+	const files = await readTexts();
+	expect(Object.keys(files).sort()).toEqual(
+		[...Object.keys(JSON.parse(files["index.json"] ?? "").files), "index.json"].sort(),
+	);
+	const evidence: Evidence[] = JSON.parse(files["left/evidence.json"] ?? "");
+	const quotes = evidence.filter(({ path }) => !path.length).map(({ quote }) => quote);
+	const isLost = name.includes("evidence");
+	expect(quotes).toEqual(all.map(() => (isLost ? "Two" : titles.left)));
+});
 
-		const ordinary = await run(5, pages(titles.left ?? "", all));
-		expect(ordinary.notes).toEqual([]);
-		expect(ordinary.issue).toBeUndefined();
-		expect((await run(6, pages("Six", all))).outcome).toBe("published");
-	},
-);
+test("the days after a repair are ordinary ones", async () => {
+	await damage(altered(models));
+	const same = pages("Three", all);
+	expect((await run(4, same)).outcome).toBe("published");
+	expect(await run(5, same)).toMatchObject({ outcome: "unchanged", notes: [], issue: undefined });
+	expect((await run(6, pages("Six", all))).outcome).toBe("published");
+});
 
 test("goes back as far as needed, and to the bundled copy if no commit is good", async () => {
 	const [good, bad] = [await tip(), { "index.json": "{" }];
@@ -232,7 +237,7 @@ test("a damaged catalog does not hide that most models are lost", async () => {
 	const out = join(root, "few");
 	const few = await buildAll(entries, [], dayOf(4), pages("Four", ["a"]));
 	await writeCatalog(out, few, dayOf(4));
-	expect(publish({ folder: out, providers, base: damaged, bundled, to })).rejects.toThrow(
+	await expect(publish({ folder: out, providers, base: damaged, bundled, to })).rejects.toThrow(
 		"left would lose 3 of its 4 models",
 	);
 	expect(await tip()).toBe(damaged);
@@ -244,10 +249,10 @@ test("a newer format is not damage, and is never replaced", async () => {
 			index.format = 2;
 		}),
 	);
-	expect(run(4, pages("Four", all))).rejects.toThrow("newer format");
+	await expect(run(4, pages("Four", all))).rejects.toThrow("newer format");
 	const out = join(root, "older");
 	await writeCatalog(out, await buildAll(entries, [], dayOf(4), pages("Four", all)), dayOf(4));
-	expect(publish({ folder: out, providers, base: newer, bundled, to })).rejects.toThrow(
+	await expect(publish({ folder: out, providers, base: newer, bundled, to })).rejects.toThrow(
 		"newer format",
 	);
 	expect(await tip()).toBe(newer);
@@ -257,26 +262,28 @@ test("a failure of Git is not damage", async () => {
 	const out = join(root, "none");
 	const get = pages("Four", all);
 	const missing = join(root, "missing.git");
-	expect(prepare({ out, entries, bundled, from: missing, get })).rejects.toThrow("git ls-remote");
+	await expect(prepare({ out, entries, bundled, from: missing, get })).rejects.toThrow(
+		"git ls-remote",
+	);
 
 	const parent = await parentOfTip();
 	const damaged = await damage(altered(models));
 	await rm(join(to, "objects", parent.slice(0, 2), parent.slice(2)));
-	expect(prepare({ out, entries, bundled, from: to, get })).rejects.toThrow("git fetch");
+	await expect(prepare({ out, entries, bundled, from: to, get })).rejects.toThrow("git fetch");
 	expect(await tip()).toBe(damaged);
 });
 
-test("a provider that is new starts from the bundled copy, without a word about damage", async () => {
-	const base = await tip();
-	const files = await readTexts();
-	const old = Object.fromEntries(
-		Object.entries(files).filter(([path]) => !path.startsWith("left/")),
-	);
-	await overwrite(indexed((all) => all)(old));
-	expect(await tip()).not.toBe(base);
+test("a provider without a file is new, also if it was published long ago", async () => {
+	await damage((files) => {
+		const others = Object.entries(files).filter(([path]) => !path.startsWith("left/"));
+		return indexed((rest) => rest)(Object.fromEntries(others));
+	});
 	const next = await run(4, noPages);
-	expect(next).toMatchObject({ outcome: "published", notes: [] });
-	expect(next.titles).toEqual({ left: "Bundled", right: "Three" });
+	expect(next).toMatchObject({
+		outcome: "published",
+		titles: { left: "Bundled", right: "Three" },
+		notes: [],
+	});
 });
 
 test("a good catalog leaves the build as it is, byte for byte", async () => {

@@ -60,13 +60,12 @@ export async function readBranch(git: Git, from: string): Promise<Published | un
 	return { commit, files: await readCommit(git, commit) };
 }
 
-/** The files of a commit, or only the wanted ones. A link to another repository counts as empty. */
-export async function readCommit(git: Git, commit: string, isWanted = (_path: string) => true) {
+/** The files of a commit. A link to another repository counts as empty. */
+export async function readCommit(git: Git, commit: string) {
 	const files: Files = new Map();
 	const tree = String(await git(["ls-tree", "-r", "-z", commit]));
 	for (const [, type, hash = "", path = ""] of tree.matchAll(/\d+ (\w+) (\w+)\t([^\0]+)\0/g))
-		if (isWanted(path))
-			files.set(path, type === "blob" ? await git(["cat-file", "blob", hash]) : new Uint8Array());
+		files.set(path, type === "blob" ? await git(["cat-file", "blob", hash]) : new Uint8Array());
 	return files;
 }
 

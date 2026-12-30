@@ -97,7 +97,11 @@ const hasTexts = (value: unknown, ...names: string[]) =>
 	isObject(value) && names.every((name) => typeof value[name] === "string");
 const isKey = (value: unknown) => hasTexts(value, "provider", "operation", "id");
 const isEvidence = (row: unknown) =>
-	isObject(row) && isKey(row.model) && hasTexts(row, "url", "readAt", "hash", "quote");
+	isObject(row) &&
+	isKey(row.model) &&
+	Array.isArray(row.path) &&
+	row.path.every((name) => typeof name === "string") &&
+	hasTexts(row, "url", "readAt", "hash", "quote");
 const isFindingsOf = (providers: Provider[]) => (row: unknown) =>
 	isObject(row) &&
 	providers.some(({ provider }) => provider === row.provider) &&
