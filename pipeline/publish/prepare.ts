@@ -3,7 +3,7 @@
  *
  *     bun pipeline/publish/prepare.ts <folder>
  *
- * It prints the commit that it compared with, as `base=<commit>`.
+ * It prints the commit that was published when it started, as `base=<commit>`.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,7 +25,7 @@ type Options = {
 	get?: Get;
 };
 
-/** Returns the commit that it compared with, or nothing before the first run. */
+/** Returns the commit that was published when it started, or nothing before the first run. */
 export async function prepare({
 	out,
 	entries,

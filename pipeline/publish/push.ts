@@ -26,9 +26,9 @@ const oldestMs = 7 * 24 * 60 * 60_000;
 type Options = {
 	folder: string;
 	providers: Provider[];
-	/** The commit that the build compared its result with. Empty for a first build. */
+	/** The commit that was published when the build started. Empty for a first build. */
 	base: string;
-	/** The copy that comes with Siluet. A provider that is not published yet is compared with it. */
+	/** The copy that comes with Siluet. A provider without a readable last version is compared with it. */
 	bundled?: string;
 	to?: string;
 	token?: string;

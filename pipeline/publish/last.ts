@@ -24,7 +24,7 @@ type Good = { content: Uint8Array; entry: CatalogIndex["files"][string]; builtAt
  * of Git, or a catalog in a newer format, stops the run.
  *
  * If the published catalog is in an older format, there is nothing to start from or to repair. The
- * build then starts from the copy that comes with Siluet, as before the first run.
+ * build then starts from the copy that comes with Siluet, as on the first run.
  */
 export async function findLast(
 	git: Git,

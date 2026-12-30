@@ -11,7 +11,7 @@ import {
 /** The catalog is fine, but only a newer Siluet can read it. */
 export class NewerFormatError extends Error {}
 
-/** Its format was raised since it was built, so nothing else about it can be judged. */
+/** `catalogFormat` was raised after the catalog was built, so nothing else in it can be judged. */
 export class OlderFormatError extends Error {}
 
 const indexLimit = 100_000;
