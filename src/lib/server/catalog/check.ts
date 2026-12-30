@@ -30,20 +30,27 @@ export async function readIndex(read: ReadFile) {
 export async function readFiles(index: CatalogIndex, read: ReadFile, wanted = isAppFile) {
 	const files = new Map<string, Uint8Array>();
 	const models: ModelSpec[] = [];
-	for (const [path, { sha256, bytes }] of Object.entries(index.files)) {
+	for (const [path, entry] of Object.entries(index.files)) {
 		if (!wanted(path)) continue;
-		const content = await read(path, bytes);
-		if (
-			content.byteLength !== bytes ||
-			createHash("sha256").update(content).digest("hex") !== sha256
-		)
-			throw new Error(`${path} does not match its index.`);
+		const content = await readNamed(path, entry, read);
 		files.set(path, content);
 		const [provider, name] = path.split("/");
 		if (provider && name === "models.json") models.push(...parseModels(content, provider));
 	}
 	if (!models.length) throw new Error("The catalog has no models.");
 	return { files, models };
+}
+
+/** Reads one file and checks it against its entry in the index. */
+export async function readNamed(
+	path: string,
+	{ sha256, bytes }: CatalogIndex["files"][string],
+	read: ReadFile,
+) {
+	const content = await read(path, bytes);
+	if (content.byteLength !== bytes || createHash("sha256").update(content).digest("hex") !== sha256)
+		throw new Error(`${path} does not match its index.`);
+	return content;
 }
 
 export const parseJson = (bytes: Uint8Array): unknown =>
@@ -72,7 +79,7 @@ function parseIndex(content: Uint8Array): CatalogIndex {
 	return index as CatalogIndex;
 }
 
-function parseModels(content: Uint8Array, provider: string): ModelSpec[] {
+export function parseModels(content: Uint8Array, provider: string): ModelSpec[] {
 	const catalog = parseJson(content);
 	if (!isObject(catalog) || catalog.provider !== provider || !Array.isArray(catalog.models))
 		throw new Error(`${provider}/models.json has an unexpected shape.`);

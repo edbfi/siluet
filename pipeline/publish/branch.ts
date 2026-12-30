@@ -57,11 +57,27 @@ export async function readBranch(git: Git, from: string): Promise<Published | un
 	if (!(await findTip(git, from))) return undefined;
 	await git(["fetch", "--quiet", "--no-tags", "--depth=1", from, branchRef]);
 	const commit = String(await git(["rev-parse", "FETCH_HEAD"])).trim();
+	return { commit, files: await readCommit(git, commit) };
+}
+
+/** The files of a commit. A link to another repository counts as empty. */
+export async function readCommit(git: Git, commit: string) {
 	const files: Files = new Map();
-	const paths = String(await git(["ls-tree", "-r", "-z", "--name-only", commit]));
-	for (const path of paths.split("\0").filter(Boolean))
-		files.set(path, await git(["cat-file", "blob", `${commit}:${path}`]));
-	return { commit, files };
+	const tree = String(await git(["ls-tree", "-r", "-z", commit]));
+	for (const [, type, hash = "", path = ""] of tree.matchAll(/\d+ (\w+) (\w+)\t([^\0]+)\0/g))
+		files.set(path, type === "blob" ? await git(["cat-file", "blob", hash]) : new Uint8Array());
+	return files;
+}
+
+/**
+ * The earlier commits that changed the index, as each build does, newest first. It gets the whole
+ * history, which is small. The rest is skipped, since the branch may hold the history of other files.
+ */
+export async function listEarlier(git: Git, from: string, commit: string) {
+	await git(["fetch", "--quiet", "--no-tags", "--depth=2147483647", from, branchRef]);
+	return String(await git(["rev-list", "--full-history", commit, "--", "index.json"]))
+		.split("\n")
+		.filter((earlier) => earlier && earlier !== commit);
 }
 
 /** The catalog that users have now, or nothing before the first run. */

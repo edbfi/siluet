@@ -18,6 +18,7 @@ import {
 import { parseJson } from "../../src/lib/server/catalog/check";
 import { loadProviders } from "../providers";
 import { branchRef, bundledCopy, type Files, findTip, openGit, readBranch, remote } from "./branch";
+import { findLast } from "./last";
 import { type Provider, receive, trusted } from "./receive";
 
 const oldestMs = 7 * 24 * 60 * 60_000;
@@ -44,9 +45,15 @@ export async function publish({
 	const { files, models, builtAt } = await receive(folder, providers);
 	const { git, folder: work } = await openGit();
 	try {
-		const last = await readBranch(git, to);
-		if ((last?.commit ?? "") !== base) return "overtaken";
-		if (last && !hasChanged(last.files, files) && !isOld(last.files, files, providers))
+		const published = await readBranch(git, to);
+		if ((published?.commit ?? "") !== base) return "overtaken";
+		const last = published && (await findLast(git, to, published, providers));
+		if (
+			published &&
+			!last?.notes.length &&
+			!hasChanged(published.files, files) &&
+			!isOld(published.files, files, providers)
+		)
 			return "unchanged";
 		await requireMost(last?.files, bundled, models, providers);
 
@@ -61,7 +68,7 @@ export async function publish({
 		const email = "41898282+github-actions[bot]@users.noreply.github.com";
 		const commit = await git(
 			[
-				...["commit-tree", tree, ...(last ? ["-p", last.commit] : [])],
+				...["commit-tree", tree, ...(published ? ["-p", published.commit] : [])],
 				...["-m", `chore(catalog): publish the build of ${builtAt.slice(0, 10)}`],
 				...["-m", `Signed-off-by: ${name} <${email}>`],
 			],
@@ -80,7 +87,7 @@ export async function publish({
 		}).then(
 			() => true,
 			async (error) => {
-				if ((await findTip(git, to)) === last?.commit) throw error;
+				if ((await findTip(git, to)) === published?.commit) throw error;
 				return false;
 			},
 		);
@@ -143,12 +150,7 @@ function hasChanged(last: Files, next: Files) {
 			.filter(([path]) => !path.startsWith("changes/"))
 			.sort(([a], [b]) => (a < b ? -1 : 1))
 			.map(([path, content]) => [path, withoutDates(path, content)]);
-	try {
-		return JSON.stringify(contents(last)) !== JSON.stringify(contents(next));
-	} catch {
-		// Whatever is on the branch cannot be read, so it needs replacing.
-		return true;
-	}
+	return JSON.stringify(contents(last)) !== JSON.stringify(contents(next));
 }
 
 function withoutDates(path: string, content: Uint8Array): unknown {
@@ -161,7 +163,7 @@ function withoutDates(path: string, content: Uint8Array): unknown {
 		}));
 	if (path.endsWith("/evidence.json"))
 		return (parseJson(content) as Evidence[]).map((row) => ({ ...row, readAt: "" }));
-	return new TextDecoder().decode(content);
+	return new TextDecoder("utf-8", { ignoreBOM: true }).decode(content);
 }
 
 const outcomes = {
