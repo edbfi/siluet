@@ -115,36 +115,93 @@ test("privacy and appearance choices are kept", async ({ page, studio }) => {
 	await expect(page.getByRole("switch", { name: "Remove metadata from images" })).toBeChecked();
 
 	await page.goto(`${studio.origin}/settings/appearance`);
-	await page.getByRole("radio", { name: "Dark" }).check();
-	await page.reload();
-	await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
 	await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+	await page.getByRole("radio", { name: "Light" }).check();
+	await page.reload();
+	await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
+	await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
+	await page.getByRole("radio", { name: "System" }).check();
+	await expect(page.locator("html")).not.toHaveAttribute("data-appearance");
 });
 
 // In WebKit, routes no longer apply once the worker controls the page.
 test.describe("without a service worker", () => {
 	test.use({ serviceWorkers: "block" });
 
-	test("the activity strip shows progress and folds away on a small screen", async ({
-		page,
-		studio,
-	}) => {
+	test("activity shows progress without moving the studio", async ({ page, studio }) => {
 		const item = { job: "1", title: "A model", provider: "Fixture Provider", state: "running" };
 		const rest = { charging: [], catalog: "1" };
 		let answer = { items: [{ ...item, progress: 20 }], more: 0, ...rest };
-		await page.route("**/activity", (route) => route.fulfill({ json: answer }));
-		await page.goto(`${studio.origin}/jobs`);
-		const strip = page.getByRole("region", { name: "Activity" });
-		await expect(strip.getByRole("progressbar", { name: "A model" })).toHaveAttribute(
+		const held = Promise.withResolvers<void>();
+		await page.route("**/activity", async (route) => {
+			await held.promise;
+			await route.fulfill({ json: answer });
+		});
+		await page.goto(`${studio.origin}/image`);
+		const preview = page.getByRole("region", { name: "Preview", exact: true });
+		const top = () => preview.evaluate((element) => element.getBoundingClientRect().top);
+		const idle = await top();
+		held.resolve();
+		const activity = page.getByRole("region", { name: "Activity" });
+		await activity.getByRole("button", { expanded: false }).click();
+		await expect(activity.getByRole("progressbar", { name: "A model" })).toHaveAttribute(
 			"aria-valuenow",
 			"20",
 		);
-		answer = { items: [{ ...item, progress: 60 }], more: 2, ...rest };
-		await expect(strip.getByRole("listitem").getByText("Running 60%")).toBeVisible();
-		await expect(strip.getByRole("link", { name: "and 2 more" })).toBeVisible();
-		await page.setViewportSize({ width: 400, height: 800 });
-		await expect(strip.getByRole("list")).toBeHidden();
-		await strip.getByRole("button", { expanded: false }).click();
-		await expect(strip.getByRole("list")).toBeVisible();
+		expect(await top()).toBe(idle);
+		answer = { items: [{ ...item, progress: 60 }], more: 22, ...rest };
+		await expect(activity.getByRole("listitem").getByText("Running 60%")).toBeVisible();
+		await expect(activity.getByRole("link", { name: "and 22 more" })).toBeVisible();
+		await page.keyboard.press("Escape");
+		await page.setViewportSize({ width: 320, height: 800 });
+		await page.evaluate(() => {
+			document.documentElement.style.fontSize = "24px";
+		});
+		await expect(activity.getByRole("list")).toBeHidden();
+		const wordmark = page.getByRole("link", { name: "Studio home" }).getByText("Siluet");
+		await expect(wordmark).toBeHidden();
+		const trigger = activity.getByRole("button");
+		await trigger.click();
+		await expect(activity.getByRole("list")).toBeVisible();
+		answer = { items: [], more: 0, ...rest };
+		await expect(activity.getByText("Nothing in progress")).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(trigger).toBeFocused();
+		await page.keyboard.press("Tab");
+		await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
+		await expect(trigger).toBeHidden();
+		await expect(wordmark).toBeVisible();
 	});
+});
+
+test("the mobile menu opens the studio and the gallery keeps its size while viewing a file", async ({
+	page,
+	studio,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(studio.origin);
+	const menu = page.getByRole("button", { name: "Menu", exact: true });
+	const drawer = page.getByRole("dialog");
+	await menu.click();
+	await drawer.getByRole("link", { name: "Image Studio" }).click();
+	await expect(drawer).toBeHidden();
+	await expect(page.getByRole("button", { name: "Show Tide study.webp" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await page.getByRole("button", { name: /Sketch 1.*Fixture Provider/ }).click();
+	await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue("Sketch 1");
+	await expect(page.getByLabel("Prompt", { exact: true })).toBeVisible();
+	await menu.click();
+	await drawer.getByRole("link", { name: "Gallery" }).click();
+	const size = page.getByRole("slider", { name: "Thumbnail size" });
+	const tile = page.getByRole("button", { name: "Open Tide study.webp" });
+	await size.press("Home");
+	const small = await tile.evaluate((el) => el.clientWidth);
+	await size.press("End");
+	await expect.poll(() => tile.evaluate((el) => el.clientWidth)).toBeGreaterThan(small);
+	await tile.click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await page.goBack();
+	await expect(size).toHaveValue("26");
 });

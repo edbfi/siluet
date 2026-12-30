@@ -12,6 +12,7 @@ export type Filling = {
 	output: OutputKind;
 	model: ModelKey;
 	input: JsonObject;
+	optionsOnly?: boolean;
 	/** The job whose task it continues. */
 	continues?: string;
 };
@@ -37,6 +38,7 @@ export function reuse(job: JobDetail, models: ModelSpec[], reservedFields: strin
 	const own = find(job.model);
 	const again: Filling = {
 		name: job.title,
+		...(!job.input && { optionsOnly: true }),
 		output: own?.output ?? job.output,
 		model: job.model,
 		input: job.input ?? (own ? fill(own, byLabel(job, formOf(own))).input : {}),

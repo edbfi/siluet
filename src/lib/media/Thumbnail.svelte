@@ -62,8 +62,8 @@ const fill = css({ display: "block", width: "100%", height: "100%", objectFit: "
 				display: "grid",
 				padding: "0.15rem",
 				borderRadius: "5px",
-				background: "rail",
-				color: "railInk",
+				background: "overlay",
+				color: "overlayInk",
 				"& svg": { width: "0.95rem", height: "0.95rem", fill: "currentColor" },
 			})}
 		>

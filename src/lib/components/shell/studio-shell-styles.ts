@@ -1,110 +1,118 @@
 import { css } from "#styled-system/css";
 
-const railHover = {
-	background: "railHover",
-	color: "railInk",
-};
-const railFocus = { outlineColor: "railFocus" };
-
+const mobile = "@media (max-width: 48em)";
 export const root = css({
-	"--gutter": "clamp(1.25rem, 3vw, 2.625rem)",
+	"--gutter": "clamp(1rem, 2.4vw, 3rem)",
 	minHeight: "100dvh",
+	"&[data-composing]": {
+		"@media (min-width: 901px)": {
+			display: "flex",
+			flexDirection: "column",
+			height: "100dvh",
+			minHeight: "38rem",
+		},
+	},
+});
+export const workspace = css({
+	minWidth: 0,
+	minHeight: 0,
+	flex: "1 1 auto",
 	display: "grid",
-	gridTemplateColumns: "15rem minmax(0, 1fr)",
-	"@media (max-width: 760px)": { display: "block" },
+	gridTemplateColumns: "minmax(0, 1fr)",
+	gridTemplateRows: "minmax(0, 1fr)",
 });
-export const rail = css({
-	background: "rail",
-	color: "railInk",
-	padding: "1.625rem 1.0625rem",
-	overflow: "auto",
+export const topbar = css({
+	display: "grid",
+	gridTemplateColumns: "1fr auto 1fr",
+	alignItems: "center",
+	paddingInline: "var(--gutter)",
+	background: "surface",
+	borderBlockEnd: "1px solid {colors.line}",
+	minHeight: "4.625rem",
+	flexShrink: 0,
+	"@media (max-height: 820px)": { minHeight: "4rem" },
+	[mobile]: { display: "flex", justifyContent: "space-between", minHeight: "3.75rem" },
 });
-export const sidebar = css({
-	position: "sticky",
-	insetBlockStart: 0,
-	height: "100dvh",
-	"@media (max-width: 760px)": { display: "none" },
+export const brandGroup = css({
+	display: "flex",
+	alignItems: "center",
+	gap: "0.75rem",
+	minWidth: "12rem",
+	containerType: "inline-size",
+	containerName: "brand",
+	"@container brand (max-width: 15rem)": {
+		"&:has(button) [data-wordmark]": { display: "none" },
+	},
+	[mobile]: { minWidth: 0, flex: 1 },
 });
 export const identity = css({
 	display: "inline-flex",
-	alignItems: "center",
-	gap: "0.625rem",
-	margin: 0,
-	color: "railInk",
-	font: "650 1.43rem / 1.2 system-ui, sans-serif",
-	letterSpacing: "-0.035em",
+	flexShrink: 0,
+	textDecoration: "none",
 });
 export const navigation = css({
+	gridColumn: "2 / -1",
 	display: "grid",
-	gap: "0.25rem",
-	marginBlockStart: "2.4375rem",
-	"@media (max-width: 760px)": { marginBlockStart: "1.625rem" },
+	gridTemplateColumns: "subgrid",
+	alignItems: "center",
+	"& > div": {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "center",
+		flexWrap: "wrap",
+		gap: "0.25rem",
+	},
+	"& > a": { justifySelf: "end", border: "1px solid {colors.border}" },
+	[mobile]: { display: "none" },
+});
+export const drawerNav = css({
+	display: "grid",
+	gap: "0.375rem",
+	marginBlockStart: "1.5rem",
+	"& > div": { display: "contents" },
 });
 export const navLink = css({
 	display: "flex",
 	alignItems: "center",
-	gap: "0.6875rem",
-	minHeight: "2.75rem",
-	padding: "0.5rem 0.75rem",
-	border: "1px solid transparent",
-	borderRadius: "8px",
-	color: "railMuted",
-	fontSize: "0.875rem",
-	fontWeight: 600,
+	gap: "0.5rem",
+	borderRadius: "9px",
+	color: "muted",
 	textDecoration: "none",
-	"&:not([aria-current]):hover": railHover,
-	"&[aria-current]": {
-		borderColor: "railCurrentBorder",
-		background: "railCurrent",
-		color: "railCurrentInk",
+	fontWeight: 550,
+	fontSize: "0.9rem",
+	minHeight: "2.55rem",
+	padding: "0.5rem 0.875rem",
+	"& svg": { width: "1.125rem", height: "1.125rem" },
+	"&[aria-current]": { background: "accentSurface", color: "accent" },
+	"&:not([aria-current]):hover": { background: "field", color: "ink" },
+	"@media (min-width: 48em) and (max-width: 59em)": {
+		paddingInline: "0.52rem",
+		fontSize: "0.85rem",
 	},
-	_focusVisible: railFocus,
+	[mobile]: { minHeight: "3rem", fontSize: "1rem" },
 });
 export const icon = css({
 	width: "1.25rem",
 	height: "1.25rem",
-	flex: "none",
 	fill: "none",
 	stroke: "currentColor",
 	strokeWidth: 1.65,
 	strokeLinecap: "round",
 	strokeLinejoin: "round",
 });
-export const topbar = css({
-	borderBlockEnd: "1px solid {colors.line}",
-	background: "surface",
-});
 export const frame = css({
 	width: "min(100%, var(--workspace-width))",
 	marginInline: "auto",
 	paddingInline: "var(--gutter)",
 });
-export const location = css({
-	display: "flex",
-	minHeight: "3.875rem",
-	alignItems: "center",
-	gap: "0.625rem",
-	fontSize: "0.875rem",
-	"@media (max-width: 760px)": { minHeight: "3.625rem" },
-});
-export const locationParent = css({
-	color: "muted",
-	"@media (max-width: 760px)": { display: "none" },
-});
-export const locationCurrent = css({ fontWeight: 650 });
 export const content = css({
 	containerType: "inline-size",
-	paddingBlock: "2rem",
-	"@media (max-width: 760px)": { paddingBlock: "1.5rem" },
+	paddingBlock: "2.5rem",
+	[mobile]: { paddingBlock: "1.5rem" },
 });
 export const mobileMenu = css({
 	display: "none",
-	"@media (max-width: 760px)": {
-		display: "flex",
-		alignItems: "center",
-		gap: "0.5rem",
-		marginInlineStart: "-0.5rem",
-	},
+	[mobile]: { display: "block", marginInlineEnd: "-0.5rem" },
 });
 export const drawerHeader = css({
 	display: "flex",
@@ -131,11 +139,18 @@ const overlay = {
 
 export const drawer = {
 	trigger: css({ ...iconButton, _hover: { background: "canvas" } }),
-	backdrop: css({ ...overlay, background: "rgb(10 20 40 / 54%)" }),
+	backdrop: css({ ...overlay, background: "rgb(12 10 16 / 64%)" }),
 	positioner: css(overlay),
-	content: css({ width: "min(20rem, 90vw)", height: "100%" }),
+	content: css({
+		width: "min(20rem, 90vw)",
+		height: "100%",
+		background: "surface",
+		color: "ink",
+		padding: "1rem",
+		overflowY: "auto",
+	}),
 	title: css({ margin: 0 }),
-	closeTrigger: css({ ...iconButton, _hover: railHover, _focusVisible: railFocus }),
+	closeTrigger: css({ ...iconButton, _hover: { background: "field" } }),
 };
 
 /** A line under the header while the next page is read. A quick answer comes before it shows. */

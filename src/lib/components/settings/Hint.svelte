@@ -79,7 +79,7 @@ const trigger = $derived(hint().getTriggerProps());
 					borderRadius: "10px",
 					border: "1px solid {colors.border}",
 					background: "surface",
-					boxShadow: "0 5px 22px rgb(10 16 28 / 0.2)",
+					boxShadow: "0 5px 22px rgb(8 8 11 / 0.3)",
 					color: "ink",
 					fontSize: "0.875rem",
 					fontWeight: 400,

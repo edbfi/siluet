@@ -10,18 +10,33 @@ import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
 const result = $derived(form ?? data.candidate);
-const panel = css({ display: "grid", gap: "1rem", paddingBlock: "var(--pad)" });
+const panel = css({
+	display: "grid",
+	gap: "1rem",
+	paddingBlock: "var(--pad)",
+	gridTemplateColumns: "minmax(0, 1fr)",
+	"& p": { color: "muted", fontSize: "0.95rem" },
+	"& p[role=alert]": { color: "danger" },
+});
 const fields = css({
 	display: "grid",
 	gap: "1rem",
-	"& label": { display: "grid", gap: "0.4rem" },
-	"& input": { width: "100%", minHeight: "44px" },
+	maxWidth: "26rem",
+	gridTemplateColumns: "minmax(0, 1fr)",
+	"& label": { display: "grid", gap: "0.4rem", fontSize: "0.875rem", fontWeight: 650 },
+	"& :is(select,input)": {
+		width: "100%",
+		minWidth: 0,
+		minHeight: "44px",
+		fontWeight: 450,
+		fontSize: "0.95rem",
+	},
 });
 const manual = css({ overflowWrap: "anywhere", userSelect: "all", fontFamily: "monospace" });
 const banner = css({
 	padding: "0.75rem 1rem",
 	borderRadius: "0.5rem",
-	backgroundColor: "canvas",
+	backgroundColor: "field",
 	border: "1px solid {colors.line}",
 });
 
@@ -122,7 +137,10 @@ const choices = [
 		{/if}
 		{#if result?.kind === "candidate" ||
 			(result?.kind === "error" && result.proof && result.action)}
-			<div bind:this={secretArea}>
+			<div
+				bind:this={secretArea}
+				class={css({ display: "grid", gap: "1rem", "& h3": { margin: 0, fontSize: "1rem" } })}
+			>
 				{#if result.kind === "candidate"}
 					<h3 tabindex="-1" {@attach (node) => node.focus()}>Connect your authenticator</h3>
 					<p>Scan the QR code or enter this setup key manually.</p>

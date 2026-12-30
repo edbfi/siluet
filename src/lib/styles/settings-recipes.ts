@@ -1,11 +1,6 @@
 // Panda recipes for Settings, read by panda.config.ts.
 import { defineRecipe, defineSlotRecipe } from "@pandacss/dev";
 
-const rowHeading = {
-	margin: 0,
-	font: "690 1rem / 1.4 system-ui, sans-serif",
-	letterSpacing: "normal",
-};
 const narrow = "@media (max-width: 640px)";
 
 export const settingsRecipes = {
@@ -18,7 +13,8 @@ export const settingsRecipes = {
 			borderRadius: "999px",
 			background: "canvas",
 			color: "muted",
-			font: "650 0.75rem / 1.5 system-ui, sans-serif",
+			fontSize: "0.75rem",
+			fontWeight: 650,
 			whiteSpace: "nowrap",
 		},
 		variants: {
@@ -60,7 +56,7 @@ export const settingsRecipes = {
 			"&:checked": {
 				borderColor: "accent",
 				background: "accent",
-				_before: { background: "surface", transform: "translate(1.25rem, -50%)" },
+				_before: { background: "accentInk", transform: "translate(1.25rem, -50%)" },
 			},
 			"&:disabled": { opacity: 0.6, cursor: "wait" },
 		},
@@ -85,13 +81,17 @@ export const settingsSlotRecipes = {
 			"band",
 		],
 		base: {
-			heading: { marginBlockEnd: "1.25rem", fontSize: "clamp(2.2rem, 5vw, 3.125rem)" },
+			heading: { marginBlockEnd: "1.5rem" },
 			panel: {
 				"--pad": "clamp(1rem, 3vw, 1.5rem)",
-				borderRadius: "12px",
 				paddingInline: "var(--pad)",
+				"& a": { color: "accent" },
 			},
-			rows: { display: "grid", "& > * + *": { borderBlockStart: "1px solid {colors.line}" } },
+			rows: {
+				display: "grid",
+				gridTemplateColumns: "minmax(0, 1fr)",
+				"& > * + *": { borderBlockStart: "1px solid {colors.line}" },
+			},
 			row: {
 				display: "grid",
 				gridTemplateColumns: "minmax(0, 1fr) auto",
@@ -99,17 +99,21 @@ export const settingsSlotRecipes = {
 				gap: "0.75rem 2rem",
 				paddingBlock: "1.375rem",
 				"&[data-stack]": { gridTemplateColumns: "minmax(0, 1fr)" },
-				[narrow]: { gridTemplateColumns: "minmax(0, 1fr)", gap: "0.75rem" },
+				[narrow]: {
+					gap: "0.75rem",
+					"&:not(:has(> input[role=switch]))": { gridTemplateColumns: "minmax(0,1fr)" },
+				},
 			},
-			text: { display: "grid", gap: "0.3125rem", maxInlineSize: "62ch" },
+			text: { display: "grid", gap: "0.3125rem", maxInlineSize: "62ch", overflowWrap: "anywhere" },
 			title: {
 				display: "flex",
 				flexWrap: "wrap",
 				alignItems: "center",
 				gap: "0.5rem",
-				"& :is(h2, h3)": rowHeading,
+				"& h2": { fontSize: "1.5rem", letterSpacing: "-0.02em", lineHeight: "1.25" },
+				"& h3": { margin: 0, fontSize: "1rem", fontWeight: 650 },
 			},
-			para: { color: "muted", fontSize: "0.875rem" },
+			para: { color: "muted", fontSize: "0.9rem", lineHeight: "1.55" },
 			control: {
 				display: "flex",
 				flexWrap: "wrap",
@@ -118,6 +122,7 @@ export const settingsSlotRecipes = {
 				minBlockSize: "2.75rem",
 				"& input:not([type=checkbox])": {
 					flex: "1 1 14rem",
+					minInlineSize: 0,
 					maxInlineSize: "24rem",
 					minBlockSize: "2.75rem",
 				},
@@ -140,8 +145,7 @@ export const settingsSlotRecipes = {
 		slots: ["nav", "list", "link"],
 		base: {
 			nav: {
-				marginBlockEnd: "1.75rem",
-				borderBlockEnd: "1px solid {colors.line}",
+				marginBlockEnd: "1.25rem",
 				[narrow]: { marginInline: "calc(-1 * var(--gutter))" },
 			},
 			// On a narrow screen the row scrolls: a fade marks each edge with more to show.
@@ -160,7 +164,7 @@ export const settingsSlotRecipes = {
 				[narrow]: {
 					"--fade-start": "0px",
 					"--fade-end": "2rem",
-					paddingInline: "calc(var(--gutter) - 0.75rem)",
+					paddingInline: "var(--gutter)",
 					maskImage:
 						"linear-gradient(90deg, #0000, #000 var(--fade-start) calc(100% - var(--fade-end)), #0000)",
 					"&[data-scrolled]": { "--fade-start": "2rem" },
@@ -178,15 +182,9 @@ export const settingsSlotRecipes = {
 				fontWeight: 620,
 				textDecoration: "none",
 				whiteSpace: "nowrap",
-				_after: {
-					content: '""',
-					position: "absolute",
-					insetInline: "0.75rem",
-					insetBlockEnd: 0,
-					blockSize: "2px",
-				},
-				"&:hover": { color: "ink", _after: { background: "line" } },
-				"&[aria-current]": { color: "accent", _after: { background: "accent" } },
+				borderRadius: "8px",
+				"&:hover": { color: "ink", background: "surface" },
+				"&[aria-current]": { color: "accent", background: "accentSurface" },
 				"&:focus-visible": { outlineOffset: "-3px" },
 			},
 		},
@@ -210,6 +208,7 @@ export const settingsSlotRecipes = {
 			help: { gridColumn: "1 / -1" },
 			choice: {
 				display: "grid",
+				gridTemplateColumns: "minmax(0,1fr)",
 				gap: "0.625rem",
 				padding: "0.625rem",
 				border: "1px solid {colors.line}",
@@ -232,37 +231,51 @@ export const settingsSlotRecipes = {
 				fontWeight: 650,
 				"& input": { margin: 0, padding: 0, accentColor: "accent" },
 			},
-			// Fixed pictures of each theme, never the page's own tokens: a rail, then a light
-			// half, a dark half, or both for System. Each half is a top bar over a card.
+			// A split preview for System shows both palettes on the same composition.
 			preview: {
 				display: "grid",
-				gridAutoFlow: "column",
-				gridTemplateColumns: "22%",
-				gridAutoColumns: "1fr",
 				aspectRatio: "16 / 10",
 				overflow: "hidden",
+				borderRadius: "5px",
 				border: "1px solid {colors.line}",
-				borderRadius: "6px",
-				background: "#111d33",
 				"& > i": {
-					display: "grid",
-					gridTemplateRows: "18% 1fr",
-					gap: "10%",
-					paddingBlockEnd: "12%",
-					"--canvas": "#f2f5fa",
+					"--canvas": "#f4f3f6",
+					"--line": "#dfdce6",
 					"--surface": "#fff",
-					"--line": "#d9e1ec",
+					"--accent": "#63479a",
+					gridArea: "1 / 1",
+					minWidth: 0,
+					display: "grid",
+					gridTemplateColumns: "30% minmax(0,1fr)",
+					gridTemplateRows: "10% minmax(0,1fr)",
 					background: "var(--canvas)",
+					_before: {
+						content: '""',
+						gridColumn: "1 / -1",
+						background: "var(--surface)",
+						borderBlockEnd: "1px solid var(--line)",
+					},
 				},
 				"& > i[data-half=dark]": {
-					"--canvas": "#151e2e",
-					"--surface": "#1d293b",
-					"--line": "#3c4b61",
+					"--canvas": "#141416",
+					"--line": "#35353b",
+					"--surface": "#202024",
+					"--accent": "#cebcf9",
 				},
-				"& > i:first-child": { background: "transparent" },
-				"& i i": { background: "var(--surface)", border: "0 solid var(--line)" },
-				"& i i:first-child": { borderBlockEndWidth: "1px" },
-				"& i i:last-child": { marginInline: "10%", borderWidth: "1px", borderRadius: "4px" },
+				"& > i + i": { clipPath: "inset(0 0 0 50%)" },
+				"& i i": {
+					background: "var(--surface)",
+					display: "grid",
+					padding: "12%",
+					_after: {
+						content: '""',
+						alignSelf: "end",
+						height: "14%",
+						background: "var(--accent)",
+						borderRadius: "3px",
+					},
+				},
+				"& img": { placeSelf: "center", width: "88%", height: "auto", borderRadius: "2px" },
 			},
 		},
 	}),
@@ -312,7 +325,7 @@ export const settingsSlotRecipes = {
 			"actions",
 		],
 		base: {
-			backdrop: { position: "fixed", inset: 0, zIndex: 30, background: "rgb(10 16 28 / 0.55)" },
+			backdrop: { position: "fixed", inset: 0, zIndex: 30, background: "rgb(8 8 11 / 0.7)" },
 			positioner: {
 				position: "fixed",
 				inset: 0,
@@ -333,9 +346,9 @@ export const settingsSlotRecipes = {
 				borderRadius: "14px",
 				background: "surface",
 				color: "ink",
-				boxShadow: "0 18px 48px -12px rgb(10 16 28 / 0.45)",
+				boxShadow: "0 18px 48px -12px rgb(8 8 11 / 0.45)",
 			},
-			title: { font: "690 1.125rem / 1.35 system-ui, sans-serif", letterSpacing: "normal" },
+			title: { font: "500 1.6rem / 1.2 {fonts.display}", letterSpacing: "-0.02em", margin: 0 },
 			description: { display: "grid", gap: "0.5rem", color: "muted", fontSize: "0.875rem" },
 			text: {
 				inlineSize: "100%",
@@ -343,7 +356,7 @@ export const settingsSlotRecipes = {
 				padding: "0.75rem",
 				border: "1px solid {colors.border}",
 				borderRadius: "7px",
-				background: "canvas",
+				background: "field",
 				color: "ink",
 				font: "0.8125rem / 1.5 ui-monospace, monospace",
 			},

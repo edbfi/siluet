@@ -1,9 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-appearance="dark">
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<meta name="siluet-installation" content="%siluet.installation%">
+		<script nonce="%sveltekit.nonce%">
+		try {
+			const theme = localStorage.getItem("siluet-appearance");
+			if (theme === "system") delete document.documentElement.dataset.appearance;
+			if (theme === "light") document.documentElement.dataset.appearance = theme;
+		} catch {}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>

@@ -113,6 +113,10 @@ test("the enhancer formats a draft before taking instructions and never sends it
 	await expect(suggestion).toHaveValue(edited);
 	expect(outside.completions).toHaveLength(1);
 	const jobs = page.getByLabel("Jobs per Send");
+	await page.getByRole("button", { name: "More jobs" }).click();
+	await expect(jobs).toHaveValue("2");
+	await page.getByRole("button", { name: "Fewer jobs" }).click();
+	await expect(jobs).toHaveValue("1");
 	await page.route(
 		"**/enhance",
 		async (route) => {
@@ -466,6 +470,7 @@ test("options come back without a saved prompt", async ({ page, studio, outside 
 	await page.getByRole("button", { name: "Run again" }).click();
 	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("3");
 	await expect(prompt(page)).toHaveValue("");
+	await expect(page.getByText(/The prompt was not saved/)).toBeVisible();
 });
 
 test("the jobs page follows a job until its files are there", async ({
@@ -579,6 +584,7 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	await visit(page, "Video Studio");
 	await choose(page, "reel", "Reel 2 (Generate)");
 	await page.setViewportSize({ width: 375, height: 720 });
+	await expect(send(page)).toBeInViewport({ ratio: 1 });
 	await prompt(page).fill("Waves");
 	await page.getByRole("button", { name: "Prompt enhancer" }).click();
 	const dialog = page.getByRole("dialog", { name: "Prompt enhancer" });
@@ -659,4 +665,52 @@ test("a reply arriving on Jobs stays with the draft during a job follow-up", asy
 	);
 	expect(outside.completions).toHaveLength(1);
 	expect(outside.submissions).toHaveLength(0);
+});
+
+test("the studio compares saved images and reuses a result without sending", async ({
+	page,
+	studio,
+	folder,
+	outside,
+}) => {
+	outside.finish("task-1", [await readFile(picture(folder))]);
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("Bright water");
+	await send(page).click();
+
+	const preview = page.getByRole("region", { name: "Preview", exact: true });
+	const button = (name: string) => preview.getByRole("button", { name, exact: true });
+	await button("Compare").click();
+	const slider = preview.getByRole("slider", { name: "Compare results" });
+	await slider.press("ArrowRight");
+	await expect(slider).toHaveValue("51");
+	await button("Side by side").click();
+	await page.setViewportSize({ width: 320, height: 740 });
+	await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+	await expect(button("Stack images")).toHaveAttribute("aria-pressed", "true");
+	await expect(slider).toHaveCount(0);
+	await button("Full-size preview").click();
+	const dialog = page.getByRole("dialog", { name: "Full-size preview" });
+	await expect(dialog.getByRole("img")).toHaveCount(2);
+	await expect.poll(() => dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	await button("Compare").click();
+
+	const tide = button("Show Tide study.webp");
+	await tide.click();
+	await expect(tide).toHaveAttribute("aria-pressed", "true");
+	await button("Next result").click();
+	await expect(button("Show Tide loop.webm")).toHaveAttribute("aria-pressed", "true");
+	const [download] = await Promise.all([page.waitForEvent("download"), button("Download").click()]);
+	expect(download.suggestedFilename()).toBe("Tide loop.webm");
+	await button("Previous result").click();
+	await expect(tide).toHaveAttribute("aria-pressed", "true");
+	await button("Run again").click();
+	await expect(prompt(page)).toHaveValue("Tide over black sand");
+	await page.getByRole("button", { name: "Go back to my draft" }).click();
+	await expect(prompt(page)).toHaveValue("Bright water");
+	expect(outside.submissions).toHaveLength(1);
 });

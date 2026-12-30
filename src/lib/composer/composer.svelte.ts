@@ -92,6 +92,7 @@ export type ComposerProps = {
 	reconnecting?: boolean;
 	failedSends?: FailedSends;
 	earlierJobs?: EarlierJob[];
+	recentModels?: ModelKey[];
 	validate: Validator;
 	estimate: Estimator;
 	onsend: (sending: Sending) => void;

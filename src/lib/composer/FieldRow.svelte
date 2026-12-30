@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Component } from "svelte";
+import { modelKey } from "#lib/core/model.ts";
 import { caution, headingAction, label } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
@@ -17,6 +18,7 @@ import Task from "./controls/Task.svelte";
 import Text from "./controls/Text.svelte";
 import { type Control, type Field, shows } from "./fields.ts";
 import Help from "./Help.svelte";
+import PromptEnhancer from "./PromptEnhancer.svelte";
 import type { Path, Value } from "./values.ts";
 
 let {
@@ -109,16 +111,7 @@ const describedBy = $derived(
 	</span>
 {/snippet}
 
-<div
-	class={css({ display: "grid", alignContent: "start", gap: "0.35rem", minWidth: 0 })}
-	{...single
-		? {}
-		: { role: "group", "aria-labelledby": `${id}-label`, "aria-describedby": describedBy }}
->
-	{@render heading()}
-	{#if field.help && leads}
-		<Help id={`${id}-help`} text={field.help} />
-	{/if}
+{#snippet original()}
 	<Input
 		{id}
 		{field}
@@ -128,6 +121,44 @@ const describedBy = $derived(
 		describedBy={single ? describedBy : undefined}
 		invalid={issues.length > 0}
 	/>
+{/snippet}
+
+<div
+	class={css({
+		display: "grid",
+		gridTemplateColumns: "minmax(0, 1fr)",
+		overflowWrap: "anywhere",
+		alignContent: "start",
+		gap: "0.35rem",
+		minWidth: 0,
+	})}
+	{...single
+		? {}
+		: { role: "group", "aria-labelledby": `${id}-label`, "aria-describedby": describedBy }}
+>
+	{#if Input === longText &&
+		field.name === "prompt" &&
+		path.length === 1 &&
+		composer.spec &&
+		composer.enhancer}
+		{#key modelKey(composer.spec)}
+			<PromptEnhancer
+				{original}
+				{heading}
+				{id}
+				output={composer.spec.output}
+				config={composer.enhancer}
+				prompt={typeof value === "string" ? value : ""}
+				{onchange}
+			/>
+		{/key}
+	{:else}
+		{@render heading()}
+		{#if field.help && leads}
+			<Help id={`${id}-help`} text={field.help} />
+		{/if}
+		{@render original()}
+	{/if}
 	{#if issues.length}
 		<p class={caution} id={`${id}-issues`}>
 			{field.label}

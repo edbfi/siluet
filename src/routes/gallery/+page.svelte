@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick } from "svelte";
+import Icon from "#lib/components/Icon.svelte";
 import { byDay, joinItems } from "#lib/jobs/gallery.ts";
 import { followJobs, jobsKey } from "#lib/jobs/live.svelte.ts";
 import type { GalleryItem } from "#lib/jobs/types.ts";
@@ -19,6 +20,7 @@ let removed = $state.raw<string[]>([]);
 let oldest = $state.raw<{ next?: string }>();
 let loading = $state(false);
 let failed = $state(false);
+let size = $state(15);
 
 const items = $derived(joinItems(earlier, data.items).filter(({ id }) => !removed.includes(id)));
 const next = $derived((oldest ?? data).next);
@@ -80,7 +82,37 @@ function takeOut(item: GalleryItem) {
 </script>
 
 <svelte:head><title>Gallery · Siluet</title></svelte:head>
-<h1>Gallery</h1>
+
+<header
+	class={css({
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: "1rem",
+		flexWrap: "wrap",
+	})}
+>
+	<h1>Gallery</h1>
+	{#if items.length}
+		<label class={css({ display: "flex", alignItems: "center", gap: "0.5rem", color: "muted" })}>
+			<Icon name="gallery" />
+			<input
+				class={css({
+					padding: 0,
+					width: "clamp(6rem,14vw,11rem)",
+					height: "44px",
+					cursor: "pointer",
+				})}
+				aria-label="Thumbnail size"
+				type="range"
+				min="7"
+				max="26"
+				bind:value={size}
+			>
+			<Icon name="image" />
+		</label>
+	{/if}
+</header>
 {#if items.length}
 	{#each days as day (day.day)}
 		<section class={css({ marginBlockStart: "1.5rem" })} aria-label={day.label}>
@@ -88,16 +120,21 @@ function takeOut(item: GalleryItem) {
 				class={css({
 					marginBlockEnd: "0.6rem",
 					color: "muted",
-					font: "650 0.9rem / 1.4 system-ui, sans-serif",
+					font: "550 1rem / 1.4 {fonts.body}",
 					letterSpacing: "normal",
 				})}
 			>
 				{day.label}
 			</h2>
 			<ul
+				style:--tile={`${size}rem`}
 				class={css({
 					display: "grid",
-					gridTemplateColumns: "repeat(auto-fill, minmax(min(13rem, 44%), 1fr))",
+					gridTemplateColumns: "repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr))",
+					"@media (max-width: 540px)": {
+						gridTemplateColumns:
+							"repeat(auto-fill, minmax(min(calc(var(--tile) * 0.55), 100%), 1fr))",
+					},
 					gap: "0.6rem",
 					margin: 0,
 					padding: 0,
@@ -112,12 +149,13 @@ function takeOut(item: GalleryItem) {
 							class={css({
 								display: "block",
 								width: "100%",
-								aspectRatio: "1",
+								aspectRatio: "4 / 3",
 								padding: 0,
 								overflow: "hidden",
 								border: "1px solid {colors.line}",
 								borderRadius: "10px",
 								background: "surface",
+								_focusVisible: { outlineOffset: "2px" },
 								_hover: { borderColor: "accent" },
 							})}
 							aria-label={`Open ${item.name}`}
@@ -156,8 +194,9 @@ function takeOut(item: GalleryItem) {
 	{/if}
 {:else}
 	<p class={css({ marginBlockStart: "0.75rem", color: "muted", maxWidth: "60ch" })}>
-		Finished images and videos are saved here on this computer. They stay until you remove them,
-		also after the provider deletes its copy.
+		Files from <a class={css({ color: "accent" })} href="/image">Image Studio</a> and
+		<a class={css({ color: "accent" })} href="/video">Video Studio</a> stay on this computer until
+		you remove them, even after the provider deletes its copy.
 	</p>
 {/if}
 {#if current}
