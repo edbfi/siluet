@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Activity, ActivityItem, JobDetail, JobSummary, Page } from "../../core/contract";
 import { isUnsent, type JobState, jobStates } from "../../core/job";
 import { isSecureLink } from "../../core/link";
+import { promptLine } from "../../core/prompt-line";
 import { filesOf } from "../gallery";
 import type { Connection, Storage } from "../storage/storage";
 import { actionsFor, cancelled } from "./actions";
@@ -90,6 +91,14 @@ export function createViews({
 			};
 		});
 	}
+	/** With the prompts' first lines, which only these lists may hold. */
+	async function named(summaries: JobSummary[]): Promise<JobSummary[]> {
+		const lines = await requests.lines(summaries.map(({ job }) => job));
+		return summaries.map((summary) => {
+			const line = lines.get(summary.job);
+			return line ? { ...summary, promptLine: line } : summary;
+		});
+	}
 	/** Only what Activity may hold. */
 	const toActivity = (summary: JobSummary): ActivityItem => {
 		const { job, title, provider, state, paused, progress, upload, details } = summary;
@@ -117,7 +126,8 @@ export function createViews({
 				return { rows, items: await summarize(db, rows.slice(0, pageSize)) };
 			});
 			const last = rows[pageSize - 1];
-			return rows.length > pageSize && last ? { items, next: String(last.seq) } : { items };
+			const page = { items: await named(items) };
+			return rows.length > pageSize && last ? { ...page, next: String(last.seq) } : page;
 		},
 		async detail(id: string): Promise<JobDetail | null> {
 			const found = await storage.use(async (db) => {
@@ -137,6 +147,7 @@ export function createViews({
 			if (!found) return null;
 			const { job, summary, sealed, related } = found;
 			const input = await requests.readKept(job);
+			const line = input && promptLine(input);
 			const links = sealed.flatMap(({ position, sealed, expiresAt }) => {
 				const url = openLinks(storage, id, position, sealed)?.url;
 				return url && isSecureLink(url) ? [{ url, ...(expiresAt ? { expiresAt } : {}) }] : [];
@@ -144,6 +155,7 @@ export function createViews({
 			return {
 				...(summary as JobSummary),
 				...(input ? { input } : {}),
+				...(line ? { promptLine: line } : {}),
 				options: job.options,
 				links,
 				...(job.next && job.state === "needs-input" && !job.claimedBy ? { next: job.next } : {}),
@@ -156,6 +168,8 @@ export function createViews({
 			const ended: JobState[] = ["done", "continued", "failed", "not-sent"];
 			const open = jobStates.filter((state) => !ended.includes(state));
 			const builtAt = catalogBuiltAt();
+			// Read before the jobs, so a deletion meanwhile is told by the next answer.
+			const deletion = requests.deletion();
 			return storage.use(async (db) => {
 				const rows = await readJobs(
 					db,
@@ -177,6 +191,7 @@ export function createViews({
 					charging: charging.map(({ id }) => id),
 					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
 					more: items.length - shown.length,
+					deletion,
 				};
 			});
 		},

@@ -11,12 +11,13 @@ import {
 } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
-import type { GalleryItem, Page } from "../core/contract";
+import type { GalleryPage } from "../core/contract";
 import { type MediaItem, mediaUrl, shownAs } from "../core/media";
 import type { Diagnostics } from "./diagnostics";
 import type { Disk } from "./files/disk";
 import { detectType, extensionOf } from "./files/file-type";
 import { hashFile, headBytes, writeFile } from "./files/write-file";
+import type { Requests } from "./jobs/requests";
 import { type Job, list as listOf } from "./jobs/table";
 import type { MediaSource } from "./media/media";
 import { createThumbnail } from "./media/thumbnail";
@@ -91,12 +92,14 @@ export async function createGallery({
 	storage,
 	disk,
 	diagnostics,
+	requests,
 	network,
 	now,
 }: {
 	storage: Storage;
 	disk: Disk;
 	diagnostics: Diagnostics;
+	requests: Pick<Requests, "lines" | "deletion">;
 	network?: Network;
 	now: () => number;
 }) {
@@ -203,22 +206,30 @@ export async function createGallery({
 	return {
 		...source,
 		/** Newest first. */
-		async list(cursor?: string): Promise<Page<GalleryItem>> {
+		async list(cursor?: string): Promise<GalleryPage> {
+			const deletion = requests.deletion();
 			const before = cursor && /^\d{1,15}$/.test(cursor) ? Number(cursor) : null;
 			const rows = await storage.use((db) =>
 				db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE missing=0
 					AND (${before} IS NULL OR seq<${before}) ORDER BY seq DESC LIMIT ${pageSize + 1}`),
 			);
-			const items = rows.slice(0, pageSize).map((asset) => ({
-				...toItem(asset),
-				kind: shownAs(asset.type) ?? ("other" as const),
-				...(asset.job ? { job: asset.job } : {}),
-				title: asset.title,
-				savedAt: asset.savedAt,
-				size: asset.size,
-			}));
+			const shown = rows.slice(0, pageSize);
+			const lines = await requests.lines(shown.flatMap(({ job }) => job ?? []));
+			const items = shown.map((asset) => {
+				const promptLine = asset.job && lines.get(asset.job);
+				return {
+					...toItem(asset),
+					kind: shownAs(asset.type) ?? ("other" as const),
+					...(asset.job ? { job: asset.job } : {}),
+					...(promptLine ? { promptLine } : {}),
+					title: asset.title,
+					savedAt: asset.savedAt,
+					size: asset.size,
+				};
+			});
 			const last = rows[pageSize - 1];
-			return rows.length > pageSize && last ? { items, next: String(last.seq) } : { items };
+			const page = { items, deletion };
+			return rows.length > pageSize && last ? { ...page, next: String(last.seq) } : page;
 		},
 		/** Delete a file for good. */
 		async remove(id: string) {

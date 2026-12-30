@@ -3,7 +3,7 @@ import { useDialog } from "@ark-ui/svelte/dialog";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
 import type { GalleryItem } from "#lib/core/contract.ts";
-import { sizeText, timeText } from "#lib/jobs/words.ts";
+import { nameOf, sizeText, timeText } from "#lib/jobs/words.ts";
 import FileActions from "#lib/media/FileActions.svelte";
 import MediaView from "#lib/media/MediaView.svelte";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
@@ -138,7 +138,15 @@ const fact = css({ display: "grid", gap: "0.1rem" });
 				</button>
 			</div>
 			<div class={css({ display: "grid", gap: "0.25rem" })}>
-				<h2 {...dialog().getTitleProps()} class={panelHeading}>{item.title}</h2>
+				<h2
+					{...dialog().getTitleProps()}
+					class={[panelHeading, css({ lineClamp: 5, overflowWrap: "anywhere" })]}
+				>
+					{nameOf(item)}
+				</h2>
+				{#if item.promptLine}
+					<p class={note}>{item.title}</p>
+				{/if}
 				<p class={note}>{item.name}</p>
 			</div>
 			<FileActions {item} />

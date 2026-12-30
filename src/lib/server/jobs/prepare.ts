@@ -47,9 +47,14 @@ export function createPreparation({
 		});
 		requests.forget(job.id);
 	}
-	/** Give up a job whose request was held only in memory, before a restart. */
+	/** Give up a job whose request was held only in memory before a restart, or cannot be read. */
 	const giveUpForgotten = (job: Job) =>
-		giveUpUnsent(job, "Siluet restarted before this was sent, and its prompt was not saved.");
+		giveUpUnsent(
+			job,
+			job.requestKept
+				? "This was not sent, because its saved prompt cannot be read."
+				: "Siluet restarted before this was sent, and its prompt is no longer here.",
+		);
 	const pause = (job: Job, message: string) => change(job, { paused: 1, actAt: null, message });
 
 	/** What an unsent job needs to go on, or null after noting why it cannot. */

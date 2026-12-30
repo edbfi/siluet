@@ -5,7 +5,7 @@ import { TOTP } from "otpauth";
 import type { SendRequest } from "../../src/lib/core/contract";
 import { fixtureHost, fixtureKeys } from "../fixtures/driver";
 import type { BuiltStudio } from "./built-studio";
-import { openFile, password, test } from "./studio-test";
+import { openFile, password, test, tileName } from "./studio-test";
 
 async function connect(page: Page, studio: BuiltStudio) {
 	await page.goto(`${studio.origin}/settings/providers`);
@@ -182,7 +182,9 @@ test("five quick sends each take the draft as it is, share one upload and show u
 	outside.answers.push(holdOff);
 	await send(page).click();
 	await visit(page, "Jobs");
-	await expect(page.getByRole("heading", { name: "Sketch 1" })).toHaveCount(7);
+	// Prompts are not saved, so these jobs go by their model. An earlier one has kept its prompt.
+	await expect(page.getByRole("heading", { name: "Sketch 1" })).toHaveCount(6);
+	await expect(page.getByRole("heading", { name: "Tide over black sand" })).toBeVisible();
 	await page.getByRole("button", { name: "Cancel: Sketch 1" }).click();
 	await expect(page.getByRole("main").getByText("Not sent", { exact: true })).toBeVisible();
 	await visit(page, "Image Studio");
@@ -376,7 +378,7 @@ test.describe("without a service worker", () => {
 
 		// A download leaves the page open, so it asks nothing.
 		await visit(page, "Gallery");
-		await page.getByRole("button", { name: "Open Tide loop.webm" }).click();
+		await page.getByRole("button", { name: tileName("Tide loop.webm") }).click();
 		const [download] = await Promise.all([
 			page.waitForEvent("download"),
 			page.getByRole("button", { name: "Download Tide loop.webm" }).click(),
@@ -470,7 +472,7 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 	await prompt(page).fill("My own draft");
 
 	await visit(page, "Jobs");
-	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
+	await page.getByRole("link", { name: "Open job, Tide over black sand" }).click();
 	await expect(page.getByText("Charged: 3.5 credits")).toBeVisible();
 	await page.getByRole("button", { name: "Run again" }).click();
 	await expect(page).toHaveURL(`${studio.origin}/image`);
@@ -510,9 +512,6 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 
 test("options come back without a saved prompt", async ({ page, studio, outside }) => {
 	await connect(page, studio);
-	await page.goto(`${studio.origin}/settings/privacy`);
-	await page.getByRole("switch", { name: "Save prompts" }).click();
-	await expect(page.getByText("Saved.")).toBeVisible();
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A private harbor");
@@ -521,12 +520,86 @@ test("options come back without a saved prompt", async ({ page, studio, outside 
 	await expect.poll(() => outside.submissions[0]?.input.n).toBe(3);
 	await page.reload();
 	await visit(page, "Jobs");
-	await page.getByRole("link", { name: "Open job, Sketch 1" }).first().click();
+	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
 	await expect(page.getByText("A private harbor")).toHaveCount(0);
+	await expect(page.getByRole("link", { name: "Save prompts" })).toHaveAttribute(
+		"href",
+		"/settings/privacy",
+	);
 	await page.getByRole("button", { name: "Run again" }).click();
 	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("3");
 	await expect(prompt(page)).toHaveValue("");
 	await expect(page.getByText(/The prompt was not saved/)).toBeVisible();
+});
+
+test("saved prompts name jobs and files everywhere, until they are deleted in another tab", async ({
+	page,
+	context,
+	studio,
+	folder,
+	outside,
+}) => {
+	outside.finish("task-1", [await readFile(picture(folder))]);
+	await connect(page, studio);
+	await page.goto(`${studio.origin}/settings/privacy`);
+	const saving = page.getByRole("switch", { name: "Save prompts" });
+	await saving.click();
+	await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("\nA harbor at dawn\nwith gulls");
+	await send(page).click();
+	const preview = page.getByRole("region", { name: "Preview", exact: true });
+	await expect(preview.getByRole("heading", { name: "A harbor at dawn" })).toBeVisible();
+	await expect(preview.getByRole("button", { name: /^Show A harbor at dawn, / })).toBeVisible();
+
+	const [again, jobs, job, gallery] = [
+		await context.newPage(),
+		await context.newPage(),
+		await context.newPage(),
+		await context.newPage(),
+	];
+	await again.goto(`${studio.origin}/image`);
+	await again.getByRole("button", { name: "Run again" }).click();
+	await expect(prompt(again)).toHaveValue(/harbor at dawn/);
+	await jobs.goto(`${studio.origin}/jobs`);
+	await expect(jobs.getByRole("heading", { name: "A harbor at dawn" })).toBeVisible();
+	await expect(jobs.getByText("with gulls")).toHaveCount(0);
+	await job.goto(`${studio.origin}/jobs/tide`);
+	await expect(job.getByRole("heading", { level: 1, name: "Tide over black sand" })).toBeVisible();
+	await expect(job).toHaveTitle("Sketch 1 · Jobs · Siluet");
+	await gallery.goto(`${studio.origin}/gallery`);
+	await gallery.getByRole("button", { name: /^Open A harbor at dawn, / }).click();
+	await expect(gallery.getByRole("dialog", { name: "A harbor at dawn" })).toBeVisible();
+
+	await page.goto(`${studio.origin}/settings/privacy`);
+	await expect(saving).toBeChecked();
+	await saving.click();
+	const dialog = page.getByRole("alertdialog", { name: "Delete saved prompts?" });
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await expect(saving).toBeChecked();
+	await saving.click();
+	await dialog.getByRole("button", { name: "Delete saved prompts" }).click();
+	await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
+	await expect(saving).not.toBeChecked();
+	expect(await readdir(join(folder, "data", "requests"))).toEqual([]);
+	await again.getByRole("button", { name: "Run again" }).click();
+	await expect(again.getByText(/The prompt was not saved/)).toBeVisible();
+	await expect(prompt(again)).toHaveValue("");
+	await again
+		.getByRole("link", { name: /open job for/ })
+		.first()
+		.click();
+	await expect(again.getByText("This job has no saved prompt.")).toBeVisible();
+	for (const open of [jobs, job, gallery]) {
+		await expect(open.getByRole("heading", { name: "Sketch 1" }).first()).toBeVisible({
+			timeout: 20_000,
+		});
+		await expect(open.getByText(/harbor at dawn|Tide over/)).toHaveCount(0);
+	}
+	await expect(
+		gallery.getByRole("button", { name: /harbor at dawn/, includeHidden: true }),
+	).toHaveCount(0);
 });
 
 test("the jobs page follows a job until its files are there", async ({
@@ -568,9 +641,9 @@ test("the jobs page follows a job until its files are there", async ({
 	const dialog = page.getByRole("alertdialog");
 	await dialog.getByRole("button", { name: "Remove" }).click();
 	await expect(jobs.getByText("Siluet will not send it again.")).toHaveCount(0);
-	for (const left of [1, 0]) {
-		await jobs.getByRole("button", { name: "Remove: Sketch 1" }).first().click();
-		await expect(jobs.getByRole("heading", { name: "Sketch 1" })).toHaveCount(left);
+	for (const name of ["Sketch 1", "Tide over black sand"]) {
+		await jobs.getByRole("button", { name: `Remove: ${name}` }).click();
+		await expect(jobs.getByRole("heading", { name })).toHaveCount(0);
 	}
 	await expect(jobs.getByText("Every job you send appears here")).toBeVisible();
 	expect(outside.submissions).toHaveLength(2);
@@ -798,7 +871,7 @@ test("a reply arriving on Jobs stays with the draft during a job follow-up", asy
 	await page.getByRole("button", { name: "Format prompt" }).click();
 	await (await reply).finished();
 
-	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
+	await page.getByRole("link", { name: "Open job, Tide over black sand" }).click();
 	await page.getByRole("button", { name: "Refine from result" }).click();
 	await expect(page.getByText(/The text model can’t see your result/)).toBeVisible();
 	await expect(prompt(page)).toHaveValue("Tide over black sand");
@@ -845,11 +918,14 @@ test("the studio compares saved images and reuses a result without sending", asy
 	await expect(dialog).toHaveCount(0);
 	await button("Compare").click();
 
-	const tide = button("Show Tide study.webp");
+	const tide = button("Show Tide over black sand, Tide study.webp");
 	await tide.click();
 	await expect(tide).toHaveAttribute("aria-pressed", "true");
 	await button("Next result").click();
-	await expect(button("Show Tide loop.webm")).toHaveAttribute("aria-pressed", "true");
+	await expect(button("Show Tide over black sand, Tide loop.webm")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 	const [download] = await Promise.all([page.waitForEvent("download"), button("Download").click()]);
 	expect(download.suggestedFilename()).toBe("Tide loop.webm");
 	await button("Previous result").click();

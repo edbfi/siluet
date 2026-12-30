@@ -7,7 +7,7 @@ import JobActions from "#lib/jobs/JobActions.svelte";
 import JobState from "#lib/jobs/JobState.svelte";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
-import { costText, timeText } from "#lib/jobs/words.ts";
+import { costText, nameOf, timeText } from "#lib/jobs/words.ts";
 import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
 import FileActions from "#lib/media/FileActions.svelte";
 import MediaView from "#lib/media/MediaView.svelte";
@@ -68,9 +68,24 @@ const shown = (value: unknown) =>
 
 <svelte:head><title>{job.title} · Jobs · Siluet</title></svelte:head>
 <a class={textAction} href="/jobs"><Icon name="back" />All jobs</a>
-<h1 class={css({ overflowWrap: "anywhere" })}>{job.title}</h1>
+<h1
+	class={css({
+		overflowWrap: "anywhere",
+		"&[data-prompt]": {
+			maxWidth: "34em",
+			fontSize: "clamp(1.65rem, 2.6vw, 2.15rem)",
+			lineHeight: 1.2,
+			letterSpacing: "-0.025em",
+			textWrap: "pretty",
+			lineClamp: 2,
+		},
+	})}
+	data-prompt={job.promptLine ? "" : undefined}
+>
+	{nameOf(job)}
+</h1>
 <p class={css({ marginBlock: "0.35rem 1.25rem", color: "muted" })}>
-	{job.provider},
+	{job.promptLine ? `${job.title}, ` : ""}{job.provider},
 	<time datetime={new Date(job.createdAt).toISOString()}>{timeText(job.createdAt)}</time>
 	{#if job.batch.jobs > 1}
 		, job {job.batch.position} of {job.batch.jobs}
@@ -175,7 +190,11 @@ const shown = (value: unknown) =>
 				{#if job.input}
 					These open a studio with the request filled in. You decide there whether to send it.
 				{:else}
-					The prompt was not saved with this job. Run again fills in the options that were.
+					This job has no saved prompt. Run again fills in the options that were saved.
+					{#if !data.savesPrompts}
+						To keep the prompts of new jobs, turn on
+						<a class={css({ color: "accent" })} href="/settings/privacy">Save prompts</a>.
+					{/if}
 				{/if}
 			</p>
 			<button

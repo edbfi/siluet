@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { GalleryItem } from "#lib/core/contract.ts";
-import { byDay, joinItems } from "./gallery.ts";
+import { byDay, joinPages } from "./gallery.ts";
 
 const item = (id: string, savedAt: number): GalleryItem => ({
 	id,
@@ -14,9 +14,20 @@ const item = (id: string, savedAt: number): GalleryItem => ({
 
 test("joins pages without repeating a file, and keeps files of one moment in their order", () => {
 	const later = { ...item("b", 2), preview: "/media/b.preview" };
-	const joined = joinItems([item("a", 3), item("b", 2), item("c", 2)], [later, item("d", 1)]);
+	const { items: joined } = joinPages(
+		"1",
+		{ items: [item("a", 3), item("b", 2), item("c", 2)], deletion: "1" },
+		{ items: [later, item("d", 1)], deletion: "1" },
+	);
 	expect(joined.map(({ id }) => id)).toEqual(["a", "b", "c", "d"]);
 	expect(joined[1]).toBe(later);
+});
+
+test("prompts that were read before a deletion are dropped, and the files stay", () => {
+	const named = (id: string, savedAt: number) => ({ ...item(id, savedAt), promptLine: "Harbor" });
+	const old = { items: [named("a", 1)], deletion: "1" };
+	const joined = joinPages("2", old, { items: [named("b", 2)], deletion: "2" });
+	expect(joined).toEqual({ items: [named("b", 2), item("a", 1)], deletion: "2" });
 });
 
 test("groups files by local day", () => {

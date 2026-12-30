@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { fixtureKeys } from "../fixtures/driver";
-import { test } from "./studio-test";
+import { test, tileName } from "./studio-test";
 
 test("every page opens under the studio's own policy, and none can be framed", async ({
 	page,
@@ -107,11 +107,18 @@ test("a provider key is checked, kept, checked again and removed", async ({
 test("privacy and appearance choices are kept", async ({ page, studio }) => {
 	await page.goto(`${studio.origin}/settings/privacy`);
 	const prompts = page.getByRole("switch", { name: "Save prompts" });
-	await expect(prompts).toBeChecked();
-	await prompts.click();
-	await expect(page.getByText("Saved.")).toBeVisible();
-	await page.reload();
 	await expect(prompts).not.toBeChecked();
+	// Saved before, by a version that saved them unless it was told not to.
+	await expect(page.getByText("1 job from before still has its prompt")).toBeVisible();
+	await page.getByRole("button", { name: "Delete saved prompts" }).click();
+	const dialog = page.getByRole("alertdialog");
+	await dialog.getByRole("button", { name: "Delete saved prompts" }).click();
+	await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
+	await expect(page.getByRole("button", { name: "Delete saved prompts" })).toHaveCount(0);
+	await prompts.click();
+	await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+	await page.reload();
+	await expect(prompts).toBeChecked();
 	await expect(page.getByRole("switch", { name: "Remove metadata from images" })).toBeChecked();
 
 	await page.goto(`${studio.origin}/settings/appearance`);
@@ -127,6 +134,48 @@ test("privacy and appearance choices are kept", async ({ page, studio }) => {
 // In WebKit, routes no longer apply once the worker controls the page.
 test.describe("without a service worker", () => {
 	test.use({ serviceWorkers: "block" });
+
+	test("a failed deletion of saved prompts can be repeated, and Privacy shows what is true", async ({
+		page,
+		studio,
+	}) => {
+		const address = `${studio.origin}/settings/privacy`;
+		await page.goto(address);
+		const saving = page.getByRole("switch", { name: "Save prompts" });
+		const dialog = page.getByRole("alertdialog");
+		const confirm = dialog.getByRole("button", { name: "Delete saved prompts" });
+		const failed = dialog.getByText("The saved prompts were not deleted. Try again.");
+		await saving.click();
+		await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+
+		// The request never arrived. Repeating it still means "off".
+		await saving.click();
+		await page.route(address, (route) => route.abort(), { times: 1 });
+		await confirm.click();
+		await expect(failed).toBeVisible();
+		await confirm.click();
+		await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
+		await expect(saving).toBeFocused();
+		await expect(saving).not.toBeChecked();
+
+		// Saving was turned off, and then a file could not be deleted.
+		await saving.click();
+		await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+		await saving.click();
+		const status = 500;
+		await page.route(
+			address,
+			async (route) => {
+				await route.fetch();
+				await route.fulfill({ status, json: { type: "error", error: { message: "No.", status } } });
+			},
+			{ times: 1 },
+		);
+		await confirm.click();
+		await expect(failed).toBeVisible();
+		await dialog.getByRole("button", { name: "Cancel" }).click();
+		await expect(saving).not.toBeChecked();
+	});
 
 	test("activity shows progress without moving the studio", async ({ page, studio }) => {
 		const item = { job: "1", title: "A model", provider: "Fixture Provider", state: "running" };
@@ -185,17 +234,16 @@ test("the mobile menu opens the studio and the gallery keeps its size while view
 	await menu.click();
 	await drawer.getByRole("link", { name: "Image Studio" }).click();
 	await expect(drawer).toBeHidden();
-	await expect(page.getByRole("button", { name: "Show Tide study.webp" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	await expect(
+		page.getByRole("button", { name: "Show Tide over black sand, Tide study.webp" }),
+	).toHaveAttribute("aria-pressed", "true");
 	await page.getByRole("button", { name: /Sketch 1.*Fixture Provider/ }).click();
 	await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue("Sketch 1");
 	await expect(page.getByLabel("Prompt", { exact: true })).toBeVisible();
 	await menu.click();
 	await drawer.getByRole("link", { name: "Gallery" }).click();
 	const size = page.getByRole("slider", { name: "Thumbnail size" });
-	const tile = page.getByRole("button", { name: "Open Tide study.webp" });
+	const tile = page.getByRole("button", { name: tileName("Tide study.webp") });
 	await size.press("Home");
 	const small = await tile.evaluate((el) => el.clientWidth);
 	await size.press("End");

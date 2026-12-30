@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import { claimStudio, openFile, test } from "./studio-test";
+import { claimStudio, openFile, test, tileName } from "./studio-test";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const image = (page: Page) => page.getByRole("dialog").getByAltText("Tide study.webp");
@@ -69,7 +69,7 @@ test("a forced reload still shows private files", async ({ page, studio, browser
 			// Firefox alone skips the worker for this argument.
 			page.evaluate(() => (location.reload as (force: boolean) => void)(true)),
 		]);
-	await page.getByRole("button", { name: "Open Tide study.webp" }).click();
+	await page.getByRole("button", { name: tileName("Tide study.webp") }).click();
 	await expect.poll(() => imageWidth(page)).toBeGreaterThan(0);
 	await expect(image(page)).toHaveAttribute("src", "/media/tide.webp");
 	await page.getByRole("button", { name: "Older file" }).click();
@@ -135,7 +135,7 @@ test("a poster frame is taken from a private video", async ({ page, studio }) =>
 	await openFile(page, studio, "Tide loop.webm");
 	await loaded(page);
 	// Gallery makes a poster as well, with a player of its own. Its tile shows it afterwards.
-	const tile = page.getByRole("button", { name: "Open Tide loop.webm", includeHidden: true });
+	const tile = page.getByRole("button", { name: tileName("Tide loop.webm"), includeHidden: true });
 	await expect(tile.locator("img")).toHaveCount(1, { timeout: 15_000 });
 	const built = await Bun.build({
 		entrypoints: ["src/lib/media/poster.ts"],

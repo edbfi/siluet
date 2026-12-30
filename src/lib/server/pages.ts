@@ -51,9 +51,12 @@ export async function loadJobPage(
 	const job = await jobs.detail(id);
 	if (!job) return null;
 	const driver = drivers.find(({ id }) => id === job.model.provider);
-	const reviewPrompt =
-		!!job.input?.prompt &&
-		(await preferences.read()).creativeSuggestions &&
-		!!(await enhancer.read()).base;
-	return { job, reviewPrompt, ...reuse(job, catalog.models, driver?.reservedFields ?? []) };
+	const { creativeSuggestions, savePrompts } = await preferences.read();
+	const reviewPrompt = !!job.input?.prompt && creativeSuggestions && !!(await enhancer.read()).base;
+	return {
+		job,
+		reviewPrompt,
+		savesPrompts: savePrompts,
+		...reuse(job, catalog.models, driver?.reservedFields ?? []),
+	};
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	finished,
@@ -11,6 +11,7 @@ import {
 	task,
 } from "../../../../tests/fixtures/jobs";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { asRelease010 } from "../../../../tests/fixtures/release-010";
 import {
 	type ScriptedProvider,
 	scriptedProvider,
@@ -24,7 +25,11 @@ import { recoverOwner } from "./recover";
 const down = () => new Response("", { status: 500 });
 
 /** The studio after recovery without its key file, which was stopped half way and run again. */
-async function recovered(test: TestStudio, provider: ScriptedProvider) {
+async function recovered(
+	test: TestStudio,
+	provider: ScriptedProvider,
+	prepare?: (directory: string) => Promise<void>,
+) {
 	const directory = await createOwnerDirectory("siluet-recovered-");
 	await cp(test.directory, directory, { recursive: true });
 	const owned = await openStorage(directory);
@@ -34,6 +39,7 @@ async function recovered(test: TestStudio, provider: ScriptedProvider) {
 		),
 	);
 	await owned.close();
+	await prepare?.(directory);
 	await rm(join(directory, "studio.key"));
 	const stopped = await openStorage(directory, "recovery");
 	const replaceKey = () => Promise.reject(new Error("Stopped."));
@@ -316,4 +322,53 @@ test("a job still running when the key was lost goes on once the provider is con
 	await test.after(30_000);
 	expect(await test.job(id)).toMatchObject({ state: "done", files: [{}] });
 	expect(provider.submissions).toHaveLength(1);
+});
+
+test("saved prompts are gone with the key, and a job that needs one is given up instead of sent", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: 1000 };
+	await using before = await testStudio(provider, { savePrompts: true });
+	const running = await first(before.send({ prompt: "Copper whale" }));
+	await before.studio.settled();
+	const waiting = await first(before.send({ prompt: "Velvet orchard" }));
+
+	const next = scriptedProvider();
+	await using test = await recovered(before, next);
+	expect(await readdir(join(test.directory, "requests"))).toEqual([]);
+	expect(await test.studio.savedPrompts()).toBe(0);
+	await connect(test, next);
+	next.tasks.set("task-1", { state: "failed", message: "Not allowed: copper whale" });
+	await test.after(hour);
+	expect(await test.job(waiting)).toMatchObject({
+		state: "not-sent",
+		message: "Siluet restarted before this was sent, and its prompt is no longer here.",
+	});
+	expect(next.submissions).toEqual([]);
+	expect((await test.job(running)).message).toContain("may repeat your prompt");
+	const { items } = await test.studio.jobs.list();
+	expect(items.map(({ promptLine }) => promptLine)).toEqual([undefined, undefined]);
+
+	// The owner's choice stands, and new prompts are sealed with the new key.
+	const fresh = await first(test.send({ prompt: "Silver harbor" }));
+	expect((await test.job(fresh)).promptLine).toBe("Silver harbor");
+});
+
+test("prompts that 0.1.0 saved survive a key that was lost before they were sealed", async () => {
+	const provider = scriptedProvider();
+	await using before = await testStudio(provider, { savePrompts: true });
+	const kept = await first(before.send({ prompt: "Copper whale" }));
+	const sealed = await first(before.send({ prompt: "Velvet orchard" }));
+	await before.studio.settled();
+	await using test = await recovered(before, provider, async (directory) => {
+		const requests = join(directory, "requests");
+		const old = await readFile(join(requests, `${sealed}.sealed`));
+		await asRelease010(directory);
+		// A conversion with the old key was stopped after this one.
+		await writeFile(join(requests, `${sealed}.sealed`), old);
+		await rm(join(requests, `${sealed}.json`));
+	});
+	expect(await readdir(join(test.directory, "requests"))).toEqual([`${kept}.sealed`]);
+	expect((await test.job(kept)).input).toEqual({ prompt: "Copper whale" });
+	expect((await test.job(sealed)).input).toBeUndefined();
+	expect(await test.studio.savedPrompts()).toBe(1);
 });

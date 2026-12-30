@@ -24,13 +24,13 @@ let {
 }: {
 	open?: boolean;
 	title: string;
-	/** Labels both the button that opens the dialog and the one that confirms. */
+	/** Labels the button that confirms, and the one that opens the dialog. */
 	action: string;
 	pending?: boolean;
 	/** Why the last attempt failed. */
 	error?: string | null;
-	/** Style of the button that opens the dialog. */
-	trigger?: ClassValue;
+	/** Style of the button that opens the dialog, or null when something else sets `open`. */
+	trigger?: ClassValue | null;
 	/** What will happen. */
 	children: Snippet;
 } = $props();
@@ -51,14 +51,16 @@ const control = useDialog(() => ({
 const triggerProps = $derived(control().getTriggerProps());
 </script>
 
-<button
-	{...triggerProps}
-	aria-controls={control().open ? triggerProps["aria-controls"] : undefined}
-	type="button"
-	class={trigger}
->
-	{action}
-</button>
+{#if trigger !== null}
+	<button
+		{...triggerProps}
+		aria-controls={control().open ? triggerProps["aria-controls"] : undefined}
+		type="button"
+		class={trigger}
+	>
+		{action}
+	</button>
+{/if}
 {#if control().open}
 	<div {...control().getBackdropProps()} class={dialog.backdrop}></div>
 	<div {...control().getPositionerProps()} class={dialog.positioner}>

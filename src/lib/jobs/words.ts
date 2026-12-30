@@ -1,4 +1,5 @@
 import type { JobSummary } from "#lib/core/contract.ts";
+import type { MediaItem } from "#lib/core/media.ts";
 import { amountText, priceText } from "#lib/core/price-text.ts";
 
 const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -24,6 +25,13 @@ export function ageText(from: number, now: number) {
 	}
 	return "just now";
 }
+
+/** What a job, or a file of one, is called: its prompt if that was saved, or else its model. */
+export const nameOf = ({ promptLine, title }: Pick<JobSummary, "promptLine" | "title">) =>
+	promptLine ?? title;
+/** Tells files with the same prompt apart. */
+export const fileLabel = ({ promptLine }: Pick<JobSummary, "promptLine">, { name }: MediaItem) =>
+	promptLine ? `${promptLine}, ${name}` : name;
 
 /** The estimate beside what the provider charged. */
 export function costText({ estimate, charge, state, continues }: JobSummary) {

@@ -194,10 +194,9 @@ export function createWorker(dependencies: Dependencies) {
 				for (const job of await readJobs(tx, sql`state='submitting'`))
 					await loseReply(tx, job, driverOf(job));
 			});
-			const unsent = await storage.use((db) =>
-				readJobs(db, sql`state IN ('uploading','waiting') AND request_kept=0`),
-			);
-			for (const job of unsent) await preparation.giveUpForgotten(job);
+			const unsent = await storage.use((db) => readJobs(db, sql`state IN ('uploading','waiting')`));
+			for (const job of unsent)
+				if (!(await requests.read(job))) await preparation.giveUpForgotten(job);
 			void gallery.completePreviews().catch(() => {});
 			wake();
 		},

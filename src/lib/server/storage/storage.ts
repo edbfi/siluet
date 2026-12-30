@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { requireSupportedPlatform } from "../platform";
 import { syncDirectory } from "./directory-sync";
 import { DirectoryError, preparePrivateDirectory } from "./private-directory";
+import { sealPlainRequests } from "./request-files";
 import { enhancerTables, schema, schemaId } from "./schema";
 import { createKey, createSecrets, readKey, type Secrets } from "./secrets";
 
@@ -157,13 +158,19 @@ async function openDirectory(path: string, recovery: boolean) {
 				`${keyPath} is missing or empty. Restore it from your backup, or run bun run owner:recover to replace it and the secrets it protects.`,
 			);
 
-		if (marked?.upgrade) {
-			// Commit before replacing the marker. If interrupted, the same CREATEs can run again.
+		if (marked?.upgrade)
 			await db.transaction(async (tx) => {
 				for (const statement of enhancerTables) await tx.run(sql.raw(statement));
 			});
+		/** The marker comes last, so a conversion that stopped runs again from its start. */
+		const convert = async (secrets: Secrets) => {
+			if (!marked?.upgrade) return;
+			await sealPlainRequests(directory, secrets);
 			await writeMarker(directory, id);
-		}
+		};
+		const secrets = key && createSecrets(key, id);
+		// Recovery without a key converts once it has made a new one.
+		if (secrets) await convert(secrets);
 
 		// One connection, so work that arrives during a transaction waits for it to end.
 		let tail: Promise<unknown> = Promise.resolve();
@@ -178,7 +185,7 @@ async function openDirectory(path: string, recovery: boolean) {
 			id,
 			directory,
 			/** Null only in recovery, when the key file was missing or empty. */
-			secrets: key && createSecrets(key, id),
+			secrets,
 			use,
 			transaction: <T>(
 				work: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
@@ -186,7 +193,9 @@ async function openDirectory(path: string, recovery: boolean) {
 			/** Whether the key file holds a key now, which the owner may have put back since. */
 			hasKey: async () => !!(await readKey(keyPath)),
 			async replaceKey() {
-				return createSecrets(await createKey(directory, keyPath), id);
+				const secrets = createSecrets(await createKey(directory, keyPath), id);
+				await convert(secrets);
+				return secrets;
 			},
 			close() {
 				closing ??= use(async () => {

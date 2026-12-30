@@ -1,9 +1,17 @@
-import type { GalleryItem } from "#lib/core/contract.ts";
+import type { GalleryItem, GalleryPage } from "#lib/core/contract.ts";
 
-/** Joins pages that were read at different times, newest first. A later reading wins. */
-export function joinItems(...pages: GalleryItem[][]) {
-	const items = new Map(pages.flat().map((item) => [item.id, item]));
-	return [...items.values()].sort((a, b) => b.savedAt - a.savedAt);
+const withoutPrompt = ({ promptLine: _, ...item }: GalleryItem): GalleryItem => item;
+
+/**
+ * Joins pages that were read at different times, newest first. A later reading wins. Saved prompts
+ * may have been deleted between two readings, so only those read since the last deletion are kept.
+ */
+export function joinPages(deletion: string, ...pages: GalleryPage[]): GalleryPage {
+	const read = pages.flatMap((page) =>
+		page.deletion === deletion ? page.items : page.items.map(withoutPrompt),
+	);
+	const items = new Map(read.map((item) => [item.id, item]));
+	return { items: [...items.values()].sort((a, b) => b.savedAt - a.savedAt), deletion };
 }
 
 /** The items of each day, for items that are already in order. */

@@ -12,10 +12,12 @@ let { data }: PageProps = $props();
 		<PreferenceSwitch
 			name="savePrompts"
 			label="Save prompts"
-			hint="Turn this off to delete saved prompts and options from this studio."
+			hint="This starts with the next job you send. Turning it off deletes every saved prompt."
 			enabled={data.preferences.savePrompts}
+			saved={data.savedPrompts}
 		>
-			Keep each job's prompt and options on this computer, so you can run it again.
+			Keep each job's prompt and options on this computer, encrypted. Jobs are then named by their
+			prompt, and you can run them again.
 		</PreferenceSwitch>
 		<PreferenceSwitch
 			name="cleanImages"

@@ -20,8 +20,8 @@ export function isBehind(
 	const withDetails = now - last.at >= detailsMs;
 	const versionOf = ({ job, state, paused, details }: ActivityItem) =>
 		[job, state, !!paused, withDetails && details].join(" ");
-	const stamp = ({ items, more, charging }: Activity) =>
-		[more, ...items.map(versionOf), ...charging].join();
+	const stamp = ({ items, more, charging, deletion }: Activity) =>
+		[deletion, more, ...items.map(versionOf), ...charging].join();
 	const items = new Map(activity.items.map((item) => [item.job, item]));
 	const left = !activity.more && shown.some((job) => isMoving(job) && !items.has(job.job));
 	// A job can change and change back between two polls, and be read in the middle.
@@ -34,7 +34,8 @@ export function isBehind(
 
 /**
  * Keeps the jobs of a component current while it is open. Progress comes from every activity poll.
- * When a job changes state, its charge arrives or its details change, `refresh` reads the jobs again.
+ * When a job changes state, its charge arrives, its details change or saved prompts are deleted,
+ * `refresh` reads the jobs again.
  */
 export function followJobs(shown: () => JobSummary[], refresh: () => Promise<unknown>) {
 	let activity = $state.raw<Activity>();

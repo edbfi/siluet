@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { addFile, withStorage } from "./first-studio";
-import { claimStudio, openFile, test } from "./studio-test";
+import { claimStudio, openFile, test, tileName } from "./studio-test";
 
 test("Gallery needs nothing but the studio, shows a job's files and removes one", async ({
 	page,
@@ -15,7 +15,7 @@ test("Gallery needs nothing but the studio, shows a job's files and removes one"
 		return route.abort("internetdisconnected");
 	});
 	await openFile(page, studio, "Tide study.webp");
-	const dialog = page.getByRole("dialog", { name: "Sketch 1" });
+	const dialog = page.getByRole("dialog");
 	const shown = dialog.getByAltText("Tide study.webp");
 	await expect
 		.poll(() => shown.evaluate((image: HTMLImageElement) => image.naturalWidth))
@@ -45,7 +45,7 @@ test("Gallery needs nothing but the studio, shows a job's files and removes one"
 	await expect(dialog.getByLabel("Tide loop.webm", { exact: true })).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByRole("button", { name: "Open Tide lines.svg" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: tileName("Tide lines.svg") })).toHaveCount(0);
 	await page.reload();
 	await expect(page.getByRole("button", { name: /^Open Tide/ })).toHaveCount(2);
 	expect(elsewhere).toEqual([]);
@@ -61,7 +61,7 @@ test("a video opens even if its preview appears during the press", async ({ page
 		addEventListener("mousedown", () => resolve());
 	});
 	await page.goto(`${studio.origin}/gallery`);
-	const tile = page.getByRole("button", { name: "Open Tide loop.webm" });
+	const tile = page.getByRole("button", { name: tileName("Tide loop.webm") });
 	await expect(tile.locator("img")).toHaveCount(0);
 	await tile.hover();
 	await page.mouse.down();

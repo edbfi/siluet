@@ -101,7 +101,7 @@ async function main() {
 		output.write("Access restored. Start Siluet and sign in with your new password.\n");
 		if (lost)
 			output.write(
-				"The key file was missing or empty, so connect your providers and the prompt enhancer again in Settings. Then choose Resume for jobs marked Paused, and Save now for jobs marked Not saved.\n",
+				"The key file was missing or empty, so connect your providers and the prompt enhancer again in Settings. Prompts that were encrypted with the old key are gone, and jobs that still needed one end as Not sent. Then choose Resume for any jobs marked Paused, and Save now for jobs marked Not saved.\n",
 			);
 	} finally {
 		input.off("end", abort);

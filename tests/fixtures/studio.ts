@@ -140,7 +140,8 @@ export async function testStudio(
 		directory,
 		at = testStart,
 		connect = true,
-	}: { directory?: string; at?: number; connect?: boolean } = {},
+		savePrompts = false,
+	}: { directory?: string; at?: number; connect?: boolean; savePrompts?: boolean } = {},
 ) {
 	const folder = directory ?? (await createOwnerDirectory("siluet-jobs-"));
 	const bundled = await createOwnerDirectory("siluet-catalog-");
@@ -169,6 +170,7 @@ export async function testStudio(
 		disk: createDisk(folder, () => outside.freeBytes),
 	});
 	if (connect && !directory) await studio.providerKeys.connect(provider.driver, "key-one");
+	if (savePrompts) await studio.preferences.set("savePrompts", true);
 	const jobs = studio.jobs;
 
 	return {

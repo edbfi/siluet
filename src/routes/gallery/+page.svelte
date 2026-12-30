@@ -1,10 +1,11 @@
 <script lang="ts">
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
-import type { GalleryItem } from "#lib/core/contract.ts";
-import { byDay, joinItems } from "#lib/jobs/gallery.ts";
+import type { GalleryItem, GalleryPage } from "#lib/core/contract.ts";
+import { byDay, joinPages } from "#lib/jobs/gallery.ts";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
+import { fileLabel } from "#lib/jobs/words.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -15,7 +16,7 @@ import FileDialog from "./FileDialog.svelte";
 
 let { data }: PageProps = $props();
 /** Files read before the newest page was read again, and from older pages. */
-let earlier = $state.raw<GalleryItem[]>([]);
+let earlier = $state.raw<GalleryPage>({ items: [], deletion: "" });
 let removed = $state.raw<string[]>([]);
 /** Set once the list goes on from another place than the newest page. */
 let oldest = $state.raw<{ next?: string }>();
@@ -23,7 +24,8 @@ let loading = $state(false);
 let failed = $state(false);
 let size = $state(15);
 
-const items = $derived(joinItems(earlier, data.items).filter(({ id }) => !removed.includes(id)));
+const joined = $derived(joinPages(data.deletion, earlier, data));
+const items = $derived(joined.items.filter(({ id }) => !removed.includes(id)));
 const next = $derived((oldest ?? data).next);
 const days = $derived(byDay(items, Date.now()));
 
@@ -31,9 +33,11 @@ const days = $derived(byDay(items, Date.now()));
 followJobs(
 	() => [],
 	async () => {
-		earlier = joinItems(earlier, data.items);
+		earlier = joined;
 		oldest ??= { next: data.next };
 		await invalidate(jobsKey, true);
+		// Without the prompts that were deleted, if that is why it was read again.
+		earlier = joined;
 	},
 );
 
@@ -48,7 +52,7 @@ async function loadMore() {
 		return;
 	}
 	const older = result.data as PageProps["data"];
-	earlier = joinItems(earlier, older.items);
+	earlier = joinPages(data.deletion, earlier, older);
 	oldest = { next: older.next };
 }
 
@@ -159,7 +163,8 @@ function takeOut(item: GalleryItem) {
 								_focusVisible: { outlineOffset: "2px" },
 								_hover: { borderColor: "accent" },
 							})}
-							aria-label={`Open ${item.name}`}
+							aria-label={`Open ${fileLabel(item, item)}`}
+							title={item.promptLine}
 							onclick={() => pushState("", { file: item.id })}
 						>
 							<Thumbnail {item} />

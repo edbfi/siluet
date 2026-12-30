@@ -60,11 +60,12 @@ export async function createKey(directory: string, path: string) {
 }
 
 /** What a sealed value is for. Each purpose has its own derived key. */
-type Purpose = "authenticator" | "provider-key" | "result-link" | "upload-link" | "enhancer";
+type Purpose =
+	"authenticator" | "provider-key" | "result-link" | "upload-link" | "enhancer" | "request";
 
 /**
- * Encrypts small secrets for storage. `context` names the row a value belongs to, and a value moved
- * to another row does not open.
+ * Encrypts small values for storage. `context` names what a value belongs to, and a value moved
+ * elsewhere does not open.
  */
 export function createSecrets(key: Buffer, installation: string) {
 	const keyFor = (purpose: Purpose) =>

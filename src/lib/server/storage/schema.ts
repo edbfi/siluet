@@ -54,7 +54,7 @@ export const schema = [
 )`,
 	...enhancerTables,
 	`CREATE TABLE setting (
-	-- Includes the owner's choice to show creative suggestions.
+	-- Only what the owner chose. A choice that was never made has no row.
 	name TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 )`,
@@ -109,7 +109,7 @@ export const schema = [
 	claimed_by TEXT,
 	-- The provider key it was sent with.
 	key_revision INTEGER NOT NULL,
-	-- Whether its request file is wanted. Any other request file is deleted.
+	-- Whether its sealed request file is wanted. Any other request file is deleted.
 	request_kept INTEGER NOT NULL,
 	state TEXT NOT NULL,
 	-- Nothing happens until the owner acts.

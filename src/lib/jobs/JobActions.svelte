@@ -5,7 +5,7 @@ import type { JobAction, JobSummary } from "#lib/core/contract.ts";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { readRefusal } from "./refusal.ts";
-import { removalWarning } from "./words.ts";
+import { nameOf, removalWarning } from "./words.ts";
 
 let {
 	job,
@@ -30,7 +30,9 @@ const warning = $derived(removalWarning(job));
 let pending = $state<JobAction>();
 let problem = $state("");
 let asking = $state(false);
-const name = $derived(job.batch.jobs > 1 ? `${job.title}, job ${job.batch.position}` : job.title);
+const name = $derived(
+	job.batch.jobs > 1 ? `${nameOf(job)}, job ${job.batch.position}` : nameOf(job),
+);
 
 async function run(action: JobAction) {
 	if (pending) return;

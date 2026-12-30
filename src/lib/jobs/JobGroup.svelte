@@ -6,7 +6,7 @@ import { note, panel, panelHeading, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import JobActions from "./JobActions.svelte";
 import JobState from "./JobState.svelte";
-import { costText, timeText } from "./words.ts";
+import { costText, nameOf, timeText } from "./words.ts";
 
 let {
 	jobs,
@@ -18,6 +18,8 @@ let {
 } = $props();
 const id = $props.id();
 const [first] = $derived(jobs);
+// They were sent with one prompt. A single file of it may be damaged.
+const promptLine = $derived(jobs.find((job) => job.promptLine)?.promptLine);
 const shownFiles = 4;
 const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 </script>
@@ -32,9 +34,22 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 			padding: "1.25rem 1.25rem 0.9rem",
 		})}
 	>
-		<h2 {id} class={[panelHeading, css({ overflowWrap: "anywhere" })]}>
-			{first.title}
+		<h2
+			{id}
+			class={[
+				panelHeading,
+				css({
+					overflowWrap: "anywhere",
+					"&[data-prompt]": { flexBasis: "100%", lineClamp: 2, marginBlockEnd: "0.3rem" },
+				}),
+			]}
+			data-prompt={promptLine ? "" : undefined}
+		>
+			{promptLine ?? first.title}
 		</h2>
+		{#if promptLine}
+			<span class={note}>{first.title}</span>
+		{/if}
 		<span class={note}>{first.provider}</span>
 		{#if first.batch.jobs > 1}
 			<span class={note}>{first.batch.jobs} jobs</span>
@@ -136,8 +151,8 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 							]}
 							href={pageOf(job)}
 							aria-label={several
-								? `Open job ${job.batch.position} of ${job.batch.jobs}, ${job.title}`
-								: `Open job, ${job.title}`}
+								? `Open job ${job.batch.position} of ${job.batch.jobs}, ${nameOf(job)}`
+								: `Open job, ${nameOf(job)}`}
 						>
 							{several ? `Open job ${job.batch.position}` : "Open job"}
 						</a>
