@@ -7,6 +7,7 @@ const job: JobSummary = {
 	title: "Sketch 1",
 	provider: "North",
 	state: "done",
+	details: "1",
 	model: { provider: "north", operation: "generate", id: "sketch-1" },
 	output: "image",
 	createdAt: 0,

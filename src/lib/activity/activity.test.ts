@@ -8,6 +8,7 @@ const item = (state: JobState, more: Partial<ActivityItem> = {}): ActivityItem =
 	title: "Model",
 	provider: "Provider",
 	state,
+	details: "1",
 	...more,
 });
 

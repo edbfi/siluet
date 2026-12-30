@@ -90,6 +90,11 @@ export type ActivityItem = {
 	upload?: Transfer;
 	/** Nothing more happens until the owner acts. */
 	paused?: true;
+	/**
+	 * Changes with whatever else pages show of the job, such as its message and files, and says nothing
+	 * about them. It is also new after a restart.
+	 */
+	details: string;
 };
 
 /** What `GET /activity` answers. It never holds a prompt, file name, link or provider text. */

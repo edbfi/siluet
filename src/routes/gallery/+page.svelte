@@ -27,7 +27,7 @@ const items = $derived(joinItems(earlier, data.items).filter(({ id }) => !remove
 const next = $derived((oldest ?? data).next);
 const days = $derived(byDay(items, Date.now()));
 
-// A job that changes state may have saved new files.
+// A job that changes may have saved new files.
 followJobs(
 	() => [],
 	async () => {
