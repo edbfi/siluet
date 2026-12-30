@@ -171,11 +171,11 @@ export function tierPrice(
 ): PriceReading {
 	const price: Price = { currency: "USD", basis: "list", text: describe(tiers), readAt };
 	const reviewed = correctionFor(corrections, model.id);
-	// A reading holds for these words, tiers and options. The amounts may change and a sale may end.
 	const words = [
 		...tiers.text.filter((sentence) => !sale.test(plain(sentence))),
 		...tiers.rows.map(({ labels, unit, addOns }) => [...labels, unit, ...addOns].join(" ")),
 	];
+	// A reading holds for these words, tiers and options. The amounts may change and a sale may end.
 	const basis = [
 		...words.map((text) => text.replace(/\$[\d.]+/g, "$")),
 		...usedValues("duration size", {}, model.input),
