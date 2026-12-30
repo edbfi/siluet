@@ -11,7 +11,7 @@ import {
 	withIndex,
 	writeFiles,
 } from "../../src/lib/server/catalog/catalog.fixture";
-import { loadProviders } from "../build";
+import { loadProviders } from "../providers";
 import { type Built, readPrevious, writeCatalog } from "../write";
 import { type Git, openGit, readBranch } from "./branch";
 import { copy } from "./copy";

@@ -129,6 +129,30 @@ export function options(schema: JsonSchema, path: string[] = []): [string[], Jso
 		.concat(inner);
 }
 
+/** Lists whose entries each have a length, such as the shots of a video. The sum is not known here. */
+export const listsOfLengths = (schema: JsonSchema) =>
+	Object.entries(schema.properties ?? {}).flatMap(([name, { items }]) =>
+		items?.properties?.duration ? [name] : [],
+	);
+
+/** An option by path. List entries are looked through. */
+export function findOption(schema: JsonSchema, path: string[]): JsonSchema | undefined {
+	let option: JsonSchema | undefined = schema;
+	for (const name of path) {
+		const properties: JsonSchema["properties"] = option?.properties ?? option?.items?.properties;
+		option = properties && Object.hasOwn(properties, name) ? properties[name] : undefined;
+	}
+	return option;
+}
+
+/** Every single value inside price data or an option, with the names that lead to it. */
+export function leaves(value: Json | undefined, path: string[] = []): [string[], Json][] {
+	if (value === undefined || value === null) return [];
+	if (Array.isArray(value)) return value.flatMap((item) => leaves(item, path));
+	if (!isObject(value)) return [[path, value]];
+	return Object.entries(value).flatMap(([name, inner]) => leaves(inner, [...path, name]));
+}
+
 const mediaWords = {
 	image: /image|frame|photo|mask|input_reference/,
 	video: /video|clip/,

@@ -1,19 +1,20 @@
 import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { Price } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
-import { fingerprint } from "../fingerprint";
-import { asObject, type Media, mediaPaths, options } from "../schema";
-import type { Corrections, PriceCorrection } from "../source";
 import {
-	acceptsFlags,
+	asObject,
 	findOption,
 	leaves,
 	listsOfLengths,
-	readFormula,
-	unlessFlagged,
-	usedValues,
-} from "./formula";
+	type Media,
+	mediaPaths,
+	options,
+} from "../schema";
+import type { Corrections, PriceCorrection } from "../source";
+import { readFormula } from "./formula";
 import { otherNames } from "./other-names";
+import { correctionFor, type PriceReading, readReviewed, usedValues } from "./review";
+import { acceptsFlags, unlessFlagged } from "./rules";
 
 type Row = { key: string; settings: JsonObject; quote: JsonObject };
 
@@ -112,8 +113,8 @@ export function guidePrice(
 	model: Model,
 	corrections: Corrections,
 	readAt: string,
-): { price: Price; problem?: string; needsReview?: true } {
-	const reviewed = corrections.prices?.find(({ models }) => Object.hasOwn(models, model.id));
+): PriceReading {
+	const reviewed = correctionFor(corrections, model.id);
 	const terms: Record<string, string> = {
 		operation: `'${model.operation.split(".").at(-1)}'`,
 		...corrections.priceTerms,
@@ -140,24 +141,10 @@ export function guidePrice(
 			model.input,
 		),
 	];
-	const print = fingerprint(basis.sort().join("\n"));
-	const needsReview = reviewed && reviewed.models[model.id] !== print;
-	try {
-		if (needsReview)
-			throw new Error(`The price table changed since it was reviewed. It is now ${print}.`);
-		price.rule = readRows(
-			guide,
-			rows,
-			model.input,
-			terms,
-			reviewed,
-			acceptsFlags(model, corrections),
-		);
-		return { price };
-	} catch (error) {
-		const problem = `${(error as Error).message} [${print}]`;
-		return { price, problem, ...(needsReview && { needsReview }) };
-	}
+	return readReviewed(price, { id: model.id, reviewed, basis, what: "price table" }, () => {
+		const isFlagged = acceptsFlags(model, corrections);
+		return { ...price, rule: readRows(guide, rows, model.input, terms, reviewed, isFlagged) };
+	});
 }
 
 function readRows(

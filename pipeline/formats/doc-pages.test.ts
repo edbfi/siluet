@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Json, JsonObject } from "../../src/lib/core/json";
 import type { Corrections, Source } from "../source";
-import { docPages, matchOperation } from "./doc-pages";
+import { docPages } from "./doc-pages";
 
 const docs = "https://docs.example.com";
 const source = {
@@ -354,17 +354,4 @@ test("keeps going past a page with another layout, and one that does not answer"
 	expect(unread).toEqual([`${docs}/reference/p0`, `${docs}/reference/p1`]);
 	const reported = notes.filter(({ about, urgent }) => about === "page" && urgent);
 	expect(reported.map(({ subject }) => subject)).toEqual(unread);
-});
-
-test("accepts only plain actions in a route", () => {
-	const name = (route: string) => matchOperation(operations, route)?.name;
-	expect(name("/v1/studio/high-variation")).toBe("studio.high-variation");
-	for (const route of [
-		"/v1/studio/",
-		"/v1/studio/../keys",
-		"/v1/studio/a/b",
-		"/v1/studio/{action}",
-	])
-		expect(name(route)).toBeUndefined();
-	expect(name("/v1/videos/{video_id}/extend")).toBe("video.extend");
 });

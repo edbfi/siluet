@@ -5,36 +5,15 @@
  *
  * It needs no key and costs nothing.
  */
-import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { modelKey } from "../src/lib/core/model";
-import { drivers } from "../src/lib/providers";
 import { check } from "./check";
 import { changesOf, keyOf, merge } from "./compare";
 import { politeGet } from "./get";
 import { applyPrices } from "./price";
-import type { Context, Corrections, Draft, Get, Note, PriceBook, Reading, Source } from "./source";
+import { type Entry, loadProviders } from "./providers";
+import type { Context, Draft, Get, Note, PriceBook, Reading } from "./source";
 import { type Built, readPrevious, writeCatalog } from "./write";
-
-/** `license` is the text of the license that must accompany the provider's data. */
-type Entry = { source: Source; corrections: Corrections; license?: string };
-
-/** Every provider in the app's list, with the source and corrections from its folder. */
-export function loadProviders(): Promise<Entry[]> {
-	return Promise.all(
-		drivers.map(async ({ id, operations }) => {
-			const folder = `../src/lib/providers/${id}`;
-			const { source }: { source: Omit<Source, "operations"> } = await import(`${folder}/source`);
-			const text = (name: string) =>
-				readFile(new URL(`${folder}/${name}`, import.meta.url), "utf8");
-			return {
-				source: { ...source, operations },
-				corrections: JSON.parse(await text("corrections.json")),
-				license: source.license && (await text(source.license)),
-			};
-		}),
-	);
-}
 
 /**
  * Builds one provider: reads its models, then its prices, and combines both with the last catalog.

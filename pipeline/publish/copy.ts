@@ -10,21 +10,16 @@ import { dirname, join } from "node:path";
 import type { CatalogIndex } from "../../src/lib/core/model";
 import { readFrom } from "../../src/lib/server/catalog/catalog";
 import { type ReadFile, readFiles, readIndex } from "../../src/lib/server/catalog/check";
-import { bundledCopy, openGit, readBranch, remote } from "./branch";
+import { bundledCopy, readPublished } from "./branch";
 
-async function readPublished(): Promise<ReadFile> {
-	const { git, folder } = await openGit();
-	try {
-		const published = await readBranch(git, remote);
-		if (!published) throw new Error("No catalog is published yet. Name a folder with one.");
-		return async (path) => {
-			const content = published.files.get(path);
-			if (!content) throw new Error(`${path} is missing.`);
-			return content;
-		};
-	} finally {
-		await rm(folder, { recursive: true, force: true });
-	}
+async function openPublished(): Promise<ReadFile> {
+	const published = await readPublished();
+	if (!published) throw new Error("No catalog is published yet. Name a folder with one.");
+	return async (path) => {
+		const content = published.files.get(path);
+		if (!content) throw new Error(`${path} is missing.`);
+		return content;
+	};
 }
 
 /** Writes only what the app reads, with an index that names nothing else. */
@@ -43,6 +38,6 @@ export async function copy(read: ReadFile, to: string) {
 
 if (import.meta.main) {
 	const [folder] = process.argv.slice(2);
-	const read = folder ? readFrom(folder) : await readPublished();
+	const read = folder ? readFrom(folder) : await openPublished();
 	await copy(read, bundledCopy);
 }

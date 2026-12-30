@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { isObject } from "../../src/lib/core/json";
 import type { ModelKey } from "../../src/lib/core/model";
 import { parseJson, readFiles, readIndex } from "../../src/lib/server/catalog/check";
-import type { loadProviders } from "../build";
+import type { Entry } from "../providers";
 import type { Note } from "../source";
 
 const sizeLimit = 10_000_000;
@@ -11,7 +11,7 @@ const clockSlackMs = 5 * 60_000;
 
 /** A provider with the license from this checkout, which its data must carry unchanged. */
 export type Provider = { provider: string; license?: string };
-export const trusted = (loaded: Awaited<ReturnType<typeof loadProviders>>): Provider[] =>
+export const trusted = (loaded: Entry[]): Provider[] =>
 	loaded.map(({ source, license }) => ({ provider: source.provider, license }));
 
 /** What a build says about one provider: the parts that a person may want to look at. */

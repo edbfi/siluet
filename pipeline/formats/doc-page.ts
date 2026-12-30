@@ -2,7 +2,6 @@ import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import { sha256 } from "../fingerprint";
 import { asObject } from "../schema";
 import { findAll, type HtmlNode, hasClass, parseHtml, textOf } from "./html";
-import { prose } from "./prose";
 
 export type Field = {
 	name: string;
@@ -57,9 +56,11 @@ export function readPage(url: string, html: string): Page | undefined {
 	};
 }
 
+const isField = (node: HtmlNode) => hasClass(node, "docs-field");
+
 /** The request fields below a part of the page. Response fields name no place in the request. */
 function readFields(node: HtmlNode, choices: Map<string, Json[]>, path = ""): Field[] {
-	const fields = findAll(node, (inner) => hasClass(inner, "docs-field")).flatMap((place) => {
+	const fields = findAll(node, isField).flatMap((place) => {
 		const [meta] = findAll(place, (inner) => hasClass(inner, "docs-field-meta"));
 		const part = (name: string) => {
 			const [found] = meta ? findAll(meta, (inner) => hasClass(inner, `docs-field-${name}`)) : [];
@@ -85,6 +86,27 @@ function readFields(node: HtmlNode, choices: Map<string, Json[]>, path = ""): Fi
 		};
 	});
 	return nest(fields);
+}
+
+/** The text of a field with code in backticks and lists as `- ` lines. Nested fields are left out. */
+function prose(node: HtmlNode): string {
+	return lines(node, 0)
+		.replace(/[ \t]+\n/g, "\n")
+		.replace(/\n{2,}/g, "\n")
+		.trim();
+}
+
+function lines(node: HtmlNode | string, depth: number): string {
+	if (typeof node === "string") return node.replace(/\s+/g, " ");
+	if (isField(node) || node.tag === "summary") return "";
+	if (node.tag === "pre") return `\n${textOf(node).trim()}\n`;
+	if (node.tag === "code") return `\`${textOf(node)}\``;
+	const deeper = node.tag === "ul" || node.tag === "ol" ? depth + 1 : depth;
+	const inner = node.children.map((child) => lines(child, deeper)).join("");
+	if (node.tag === "li") return `\n${"  ".repeat(depth - 1)}- ${inner.trim()}`;
+	if (node.tag === "td" || node.tag === "th") return `${inner.trim()} | `;
+	if (node.tag === "tr") return `\n| ${inner.trim()}`;
+	return ["p", "div", "ul", "ol", "table", "br"].includes(node.tag) ? `\n${inner}\n` : inner;
 }
 
 function readDefault(text: string, type: string): Json {

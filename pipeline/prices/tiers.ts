@@ -1,10 +1,10 @@
 import type { Json } from "../../src/lib/core/json";
 import type { Price, PriceRule } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
-import { fingerprint } from "../fingerprint";
 import { findAll, type HtmlNode, parseHtml } from "../formats/html";
 import type { Corrections, PriceReader } from "../source";
-import { acceptsFlags, type Condition, onlyWith, unlessFlagged, usedValues } from "./formula";
+import { correctionFor, type PriceReading, readReviewed, usedValues } from "./review";
+import { acceptsFlags, type Condition, onlyWith, unlessFlagged } from "./rules";
 
 /** One public page with the price tiers of every model, which is also a list of the models on offer. */
 export const tierPage =
@@ -168,30 +168,26 @@ export function tierPrice(
 	model: { id: string; input: JsonSchema },
 	corrections: Corrections,
 	readAt: string,
-): { price: Price; problem?: string; needsReview?: true } {
+): PriceReading {
 	const price: Price = { currency: "USD", basis: "list", text: describe(tiers), readAt };
-	const reviewed = corrections.prices?.find(({ models }) => Object.hasOwn(models, model.id));
-	// A reading holds for these words, tiers and options. The amounts may change and a sale may end.
-	const basis = [
+	const reviewed = correctionFor(corrections, model.id);
+	const words = [
 		...tiers.text.filter((sentence) => !sale.test(plain(sentence))),
 		...tiers.rows.map(({ labels, unit, addOns }) => [...labels, unit, ...addOns].join(" ")),
-	].map((text) => text.replace(/\$[\d.]+/g, "$"));
-	const values = usedValues("duration size", {}, model.input);
-	const print = fingerprint([...basis, ...values].sort().join("\n"));
-	const needsReview = reviewed && reviewed.models[model.id] !== print;
-	try {
-		if (needsReview)
-			throw new Error(`The price text changed since it was reviewed. It is now ${print}.`);
+	];
+	// A reading holds for these words, tiers and options. The amounts may change and a sale may end.
+	const basis = [
+		...words.map((text) => text.replace(/\$[\d.]+/g, "$")),
+		...usedValues("duration size", {}, model.input),
+	];
+	return readReviewed(price, { id: model.id, reviewed, basis, what: "price text" }, () => {
 		if (reviewed && reviewed.formula !== "unknown")
 			throw new Error("A correction can only state that the price is unknown.");
 		if (reviewed) throw new Error(reviewed.note);
 		const rule = readRule(tiers, model.input);
-		price.rule = unlessFlagged(rule, new Set(), model.input, acceptsFlags(model, corrections));
-		return { price };
-	} catch (error) {
-		const problem = `${(error as Error).message} [${print}]`;
-		return { price, problem, ...(needsReview && { needsReview }) };
-	}
+		const isFlagged = acceptsFlags(model, corrections);
+		return { ...price, rule: unlessFlagged(rule, new Set(), model.input, isFlagged) };
+	});
 }
 
 /** The provider's rates in its own words. */
