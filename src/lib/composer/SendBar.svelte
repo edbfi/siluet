@@ -1,10 +1,10 @@
 <script lang="ts">
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
+import { priceText } from "#lib/core/price-text.ts";
 import { caution, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
-import { priceText } from "./price.ts";
 
 let { detailsId, detailsOpen = $bindable() }: { detailsId: string; detailsOpen: boolean } =
 	$props();

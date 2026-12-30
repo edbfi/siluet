@@ -2,13 +2,12 @@ import { createContext } from "svelte";
 import type { EnhancerConfig } from "#lib/core/enhancer.ts";
 import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
-import type { Estimate } from "#lib/core/price.ts";
+import type { Estimate, Price } from "#lib/core/price.ts";
 import type { JsonSchema } from "#lib/core/schema.ts";
 import { type Attachment, newAttachmentId, readSeconds, type Upload } from "./attachments.ts";
 import { type Field, hasText, labelAt, readForm } from "./fields.ts";
 import { kindOfFile, type MediaKind } from "./media.ts";
 import { type Provider, related, reservedFor } from "./models.ts";
-import type { Estimator } from "./price.ts";
 import {
 	attachmentIds,
 	buildRequest,
@@ -76,6 +75,15 @@ type FailedSends = {
 
 export type Issue = { path: Path; message: string; length?: true };
 export type Validator = (schema: JsonSchema, value: Json) => Issue[];
+type Estimator = (
+	price: Price,
+	request: {
+		input: JsonObject;
+		schema: JsonSchema;
+		/** Length of each attached clip, by the text that stands for it in the input. */
+		clipSeconds: Record<string, number>;
+	},
+) => Estimate;
 
 /** An earlier job that a task ID field can point to. */
 type EarlierJob = { task: string; title: string; model: ModelKey };

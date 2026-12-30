@@ -10,7 +10,7 @@ import {
 	promptLimit,
 } from "#lib/core/enhancer.ts";
 import type { OutputKind } from "#lib/core/model.ts";
-import { modelsKey } from "#lib/jobs/live.svelte.ts";
+import { modelsKey } from "#lib/jobs/keys.ts";
 import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
 import { caution, controlBase, label, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";

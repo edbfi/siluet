@@ -8,7 +8,7 @@ import {
 	setting,
 	settingsPanel,
 } from "#lib/components/settings/settings-styles.ts";
-import { amountText } from "#lib/composer/price.ts";
+import { amountText } from "#lib/core/price-text.ts";
 import type { ProviderKeys } from "#lib/server/provider-keys.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";

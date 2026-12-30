@@ -5,12 +5,12 @@ import { type Draft, emptyDraft, type Sending } from "#lib/composer/composer.sve
 import { attachmentIds, replaceFiles, type Values } from "#lib/composer/values.ts";
 import type { EnhanceResult } from "#lib/core/enhancer.ts";
 import type { OutputKind } from "#lib/core/model.ts";
+import { readRefusal } from "./refusal.ts";
 import type { Filling } from "./reuse.ts";
 import {
 	type AttachmentReply,
 	fileNameHeader,
 	maxAttachmentBytes,
-	type Refusal,
 	type SendReply,
 	type SendRequest,
 	unchangedHeader,
@@ -398,13 +398,6 @@ export class Workspace {
 			return;
 		}
 	}
-}
-
-export async function readRefusal(response: Response): Promise<Refusal> {
-	const body = await response.json().catch(() => null);
-	return typeof body?.message === "string"
-		? body
-		: { message: "Siluet could not do this. Try again." };
 }
 
 export const [getWorkspace, setWorkspace] = createContext<Workspace>();

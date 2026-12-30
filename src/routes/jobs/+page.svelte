@@ -1,6 +1,7 @@
 <script lang="ts">
 import JobGroup from "#lib/jobs/JobGroup.svelte";
-import { followJobs, jobsKey } from "#lib/jobs/live.svelte.ts";
+import { jobsKey } from "#lib/jobs/keys.ts";
+import { followJobs } from "#lib/jobs/live.svelte.ts";
 import type { JobSummary } from "#lib/jobs/types.ts";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";

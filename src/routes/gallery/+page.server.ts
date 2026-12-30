@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { jobsKey } from "#lib/jobs/live.svelte.ts";
+import { jobsKey } from "#lib/jobs/keys.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = ({ locals, url, depends }) => {

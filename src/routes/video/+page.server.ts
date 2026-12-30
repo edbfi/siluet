@@ -1,4 +1,4 @@
-import { modelsKey } from "#lib/jobs/live.svelte.ts";
+import { modelsKey } from "#lib/jobs/keys.ts";
 import { loadStudioPage } from "#lib/server/pages.ts";
 import type { PageServerLoad } from "./$types";
 

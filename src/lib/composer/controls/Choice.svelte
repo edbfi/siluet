@@ -1,6 +1,6 @@
 <script lang="ts">
+import Select from "#lib/components/Select.svelte";
 import type { ControlProps } from "./props.ts";
-import Select from "./Select.svelte";
 
 let { id, field, value, onchange, describedBy, invalid }: ControlProps<"choice"> = $props();
 
