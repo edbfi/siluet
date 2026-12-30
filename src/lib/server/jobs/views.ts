@@ -42,6 +42,9 @@ export function createViews({
 	const digest = (shown: unknown) =>
 		createHmac("sha256", detailsKey).update(JSON.stringify(shown)).digest("base64url");
 
+	/** The results whose links still work. */
+	const stillOpen = () => sql`state<>'gone' AND (expires_at IS NULL OR expires_at>${now()})`;
+
 	/** What pages show of these jobs, read together. */
 	async function summarize(db: Connection, jobs: Job[]): Promise<JobSummary[]> {
 		if (!jobs.length) return [];
@@ -50,8 +53,7 @@ export function createViews({
 		const rows = await db.all<{ job: string; saveBy: number | null; links: string }>(
 			sql`SELECT job, min(iif(state='pending', expires_at, NULL)) AS saveBy,
 				group_concat(sealed) AS links FROM result
-				WHERE state<>'gone' AND (expires_at IS NULL OR expires_at>${now()})
-				AND job IN (${listOf(ids)}) GROUP BY job`,
+				WHERE ${stillOpen()} AND job IN (${listOf(ids)}) GROUP BY job`,
 		);
 		const results = new Map(rows.map((row) => [row.job, row]));
 		const transfers = await readTransfers(db, jobs);
@@ -81,8 +83,8 @@ export function createViews({
 			return {
 				...shown,
 				// Without the progress, which Activity gives anyway. The job's own page also shows its
-				// links and its prompt, which is gone once prompts are no longer saved.
-				details: digest([shown, links, job.requestKept]),
+				// links, what it waits for and its prompt, until prompts are no longer saved.
+				details: digest([shown, links, job.next, job.requestKept]),
 				...(job.progress === null ? {} : { progress: job.progress }),
 				...(upload ? { upload } : {}),
 			};
@@ -123,7 +125,7 @@ export function createViews({
 				if (!job) return null;
 				const sealed = await db.all<{ position: number; sealed: string; expiresAt: number | null }>(
 					sql`SELECT position, sealed, expires_at AS expiresAt FROM result WHERE job=${id}
-						AND state<>'gone' AND (expires_at IS NULL OR expires_at>${now()}) ORDER BY position`,
+						AND ${stillOpen()} ORDER BY position`,
 				);
 				const related = await readJobs(
 					db,
