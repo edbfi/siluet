@@ -7,6 +7,7 @@ import {
 	type ModelSpec,
 	type ProviderCatalog,
 } from "../src/lib/core/model";
+import { parseJson } from "../src/lib/server/catalog/check";
 import type { Changes } from "./compare";
 import { sha256 } from "./fingerprint";
 import type { Note } from "./source";
@@ -30,10 +31,11 @@ export async function readPrevious(folders: string[], provider: string): Promise
 	if (index.format !== catalogFormat || !index.files[`${provider}/models.json`])
 		return readPrevious(others, provider);
 	const load = async (path: string): Promise<unknown> => {
-		const text = await readFile(join(folder, path), "utf8");
-		if (sha256(text) !== index.files[path]?.sha256)
+		const content = await readFile(join(folder, path));
+		if (sha256(content) !== index.files[path]?.sha256)
 			throw new Error(`${path} does not match its index`);
-		return JSON.parse(text);
+		// As the check of a published catalog reads it, so what passes there cannot fail here.
+		return parseJson(content);
 	};
 	const { models } = (await load(`${provider}/models.json`)) as ProviderCatalog;
 	const path = `${provider}/evidence.json`;

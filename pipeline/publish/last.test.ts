@@ -171,12 +171,6 @@ const damages: [string, (files: Texts) => Texts, Texts, string[]][] = [
 	["missing models that the index does not name", indexed(without(models)), left, ["left"]],
 	["models with an odd shape", indexed(altered(models)), left, ["left"]],
 	[
-		"models after a byte order mark",
-		indexed((files) => ({ ...files, [models]: `\ufeff${files[models]}` })),
-		left,
-		["left"],
-	],
-	[
 		"an empty list of models",
 		indexed(altered(models, '{"provider":"left","models":[]}')),
 		left,
@@ -206,6 +200,11 @@ test.each(damages)("repairs %s on the next run", async (name, change, titles, no
 	const quotes = evidence.filter(({ path }) => !path.length).map(({ quote }) => quote);
 	const isLost = name.includes("evidence");
 	expect(quotes).toEqual(all.map(() => (isLost ? "Two" : titles.left)));
+});
+
+test("a byte order mark is not damage, since the app reads past it", async () => {
+	await damage(indexed((files) => ({ ...files, [models]: `\ufeff${files[models]}` })));
+	expect(await run(4, noPages)).toMatchObject({ titles: neither, notes: [] });
 });
 
 test("the days after a repair are ordinary ones", async () => {

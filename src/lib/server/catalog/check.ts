@@ -53,9 +53,8 @@ export async function readNamed(
 	return content;
 }
 
-/** Strict, so every reader agrees on what is JSON. `ignoreBOM` keeps a byte order mark, which is not. */
 export const parseJson = (bytes: Uint8Array): unknown =>
-	JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
+	JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 
 function parseIndex(content: Uint8Array): CatalogIndex {
 	const index = parseJson(content);

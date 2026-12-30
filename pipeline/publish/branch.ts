@@ -75,7 +75,7 @@ export async function readCommit(git: Git, commit: string) {
  */
 export async function listEarlier(git: Git, from: string, commit: string) {
 	await git(["fetch", "--quiet", "--no-tags", "--depth=2147483647", from, branchRef]);
-	return String(await git(["rev-list", commit, "--", "index.json"]))
+	return String(await git(["rev-list", "--full-history", commit, "--", "index.json"]))
 		.split("\n")
 		.filter((earlier) => earlier && earlier !== commit);
 }
