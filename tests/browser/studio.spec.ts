@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { TOTP } from "otpauth";
@@ -574,6 +574,38 @@ test("the jobs page follows a job until its files are there", async ({
 	}
 	await expect(jobs.getByText("Every job you send appears here")).toBeVisible();
 	expect(outside.submissions).toHaveLength(2);
+});
+
+test("an open job shows why saving fails now, and each file as it is saved", async ({
+	page,
+	studio,
+	folder,
+	outside,
+}) => {
+	const gallery = join(folder, "data", "gallery");
+	const file = await readFile(picture(folder));
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A harbor");
+	await send(page).click();
+	await expect(recent(page).getByText("Running")).toBeVisible();
+	await rename(gallery, `${gallery}-away`);
+	outside.finish("task-1", [file, file]);
+	await recent(page)
+		.getByRole("link", { name: /^Not saved/ })
+		.click();
+	const job = page.getByRole("main");
+	await expect(job.getByText("A file could not be written.")).toBeVisible();
+
+	// The second file is not at the provider any more.
+	outside.finish("task-1", [file, ""]);
+	await rename(`${gallery}-away`, gallery);
+	const soon = { timeout: 20_000 };
+	await expect(job.getByText("A file could not be downloaded.")).toBeVisible(soon);
+	await expect(job.getByText("A file could not be written.")).toHaveCount(0);
+	await expect(job.getByRole("region", { name: "Files" }).locator("img")).toBeVisible();
+	await expect(job.getByText("Not saved", { exact: true })).toBeVisible();
 });
 
 test("a job that waits after a key change says so and goes on when asked", async ({

@@ -1,5 +1,6 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { Activity, JobDetail, JobSummary, Page } from "../../core/contract";
+import type { Activity, ActivityItem, JobDetail, JobSummary, Page } from "../../core/contract";
 import { isUnsent, type JobState, jobStates } from "../../core/job";
 import { isSecureLink } from "../../core/link";
 import { filesOf } from "../gallery";
@@ -36,6 +37,11 @@ export function createViews({
 	uploads: Uploads;
 	now: () => number;
 }) {
+	// With a key, since a short message could be guessed from a plain hash.
+	const detailsKey = randomBytes(32);
+	const digest = (shown: unknown) =>
+		createHmac("sha256", detailsKey).update(JSON.stringify(shown)).digest("base64url");
+
 	/** What pages show of these jobs, read together. */
 	async function summarize(jobs: Job[]): Promise<JobSummary[]> {
 		if (!jobs.length) return [];
@@ -54,9 +60,12 @@ export function createViews({
 			const upload = transfers.get(job.id);
 			const saveBy = deadlines.get(job.id);
 			const message = [job.message, job.notice].filter(Boolean).join(" ");
-			return {
-				...toActivity(job),
-				...(upload ? { upload } : {}),
+			const shown = {
+				job: job.id,
+				title: job.title,
+				provider: nameOf(job.provider),
+				state: job.state,
+				...(job.paused ? { paused: true as const } : {}),
 				model: { provider: job.provider, operation: job.operation, id: job.model },
 				output: job.output,
 				createdAt: job.createdAt,
@@ -70,16 +79,20 @@ export function createViews({
 				...(message ? { message } : {}),
 				actions: actionsFor(job, now()),
 			};
+			return {
+				...shown,
+				// Without the progress, which Activity gives anyway.
+				details: digest(shown),
+				...(job.progress === null ? {} : { progress: job.progress }),
+				...(upload ? { upload } : {}),
+			};
 		});
 	}
-	const toActivity = (job: Job) => ({
-		job: job.id,
-		title: job.title,
-		provider: nameOf(job.provider),
-		state: job.state,
-		...(job.paused ? { paused: true as const } : {}),
-		...(job.progress === null ? {} : { progress: job.progress }),
-	});
+	/** Only what Activity may hold. */
+	const toActivity = (summary: JobSummary): ActivityItem => {
+		const { job, title, provider, state, paused, progress, upload, details } = summary;
+		return { job, title, provider, state, paused, progress, upload, details };
+	};
 	async function readTransfers(db: Parameters<typeof attachmentsOf>[0], jobs: Job[]) {
 		const transfers = new Map<string, NonNullable<ReturnType<Uploads["progress"]>>>();
 		for (const { id, provider, state } of jobs) {
@@ -162,14 +175,10 @@ export function createViews({
 					charging: charging.map(({ id }) => id),
 					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
 					more: items.length - shown.length,
-					transfers: await readTransfers(db, shown),
 				};
 			});
-			const items = jobs.shown.map((job) => {
-				const upload = jobs.transfers.get(job.id);
-				return { ...toActivity(job), ...(upload ? { upload } : {}) };
-			});
-			return { items, more: jobs.more, charging: jobs.charging, catalog: jobs.catalog };
+			const { shown, ...rest } = jobs;
+			return { items: (await summarize(shown)).map(toActivity), ...rest };
 		},
 	};
 }
