@@ -291,6 +291,8 @@ test.describe("without a service worker", () => {
 		await expect(problem).toBeVisible();
 		await answerLate();
 		await expect(problem).toBeVisible();
+		// Its list is older than the failed one, but newer than the one on screen.
+		await expect(recent(page)).toHaveCount(5);
 	});
 
 	test("a failed upload can be repeated, and an uncleaned image needs a decision", async ({
