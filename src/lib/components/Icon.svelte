@@ -1,5 +1,6 @@
 <script module lang="ts">
 const paths = {
+	warning: "M12 3 2 21h20L12 3Zm0 6v5m0 3v.2",
 	expand: "M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
 	compare: "M9 5H5q-2 0-2 2v10q0 2 2 2h4M15 5h4q2 0 2 2v10q0 2-2 2h-4M12 2v20",
 	download: "M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4",

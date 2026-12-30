@@ -14,6 +14,7 @@ const brand = css({
 	alignItems: "center",
 	gap: "0.7rem",
 	"& span": { paddingBlockStart: "0.32rem" },
+	"@container brand (max-width: 15rem)": { "& span": { display: "none" } },
 	"@media (max-width:760px)": {
 		fontSize: "1.65rem",
 		gap: "0.45rem",

@@ -142,21 +142,32 @@ test.describe("without a service worker", () => {
 		const top = () => preview.evaluate((element) => element.getBoundingClientRect().top);
 		const idle = await top();
 		held.resolve();
-		const strip = page.getByRole("region", { name: "Activity" });
-		await strip.getByRole("button", { expanded: false }).click();
-		await expect(strip.getByRole("progressbar", { name: "A model" })).toHaveAttribute(
+		const activity = page.getByRole("region", { name: "Activity" });
+		await activity.getByRole("button", { expanded: false }).click();
+		await expect(activity.getByRole("progressbar", { name: "A model" })).toHaveAttribute(
 			"aria-valuenow",
 			"20",
 		);
 		expect(await top()).toBe(idle);
-		answer = { items: [{ ...item, progress: 60 }], more: 2, ...rest };
-		await expect(strip.getByRole("listitem").getByText("Running 60%")).toBeVisible();
-		await expect(strip.getByRole("link", { name: "and 2 more" })).toBeVisible();
+		answer = { items: [{ ...item, progress: 60 }], more: 22, ...rest };
+		await expect(activity.getByRole("listitem").getByText("Running 60%")).toBeVisible();
+		await expect(activity.getByRole("link", { name: "and 22 more" })).toBeVisible();
 		await page.keyboard.press("Escape");
-		await page.setViewportSize({ width: 400, height: 800 });
-		await expect(strip.getByRole("list")).toBeHidden();
-		await strip.getByRole("button", { expanded: false }).click();
-		await expect(strip.getByRole("list")).toBeVisible();
+		await page.setViewportSize({ width: 320, height: 800 });
+		await page.evaluate(() => {
+			document.documentElement.style.fontSize = "24px";
+		});
+		await expect(activity.getByRole("list")).toBeHidden();
+		const trigger = activity.getByRole("button");
+		await trigger.click();
+		await expect(activity.getByRole("list")).toBeVisible();
+		answer = { items: [], more: 0, ...rest };
+		await expect(activity.getByText("Nothing in progress")).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(trigger).toBeFocused();
+		await page.keyboard.press("Tab");
+		await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
+		await expect(trigger).toBeHidden();
 	});
 });
 

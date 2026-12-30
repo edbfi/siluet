@@ -62,15 +62,15 @@ function harness(answers: Activity[]) {
 
 test("one poller serves every subscriber: 1 s while work is active, 15 s when idle", async () => {
 	const h = harness([busy, busy, idle]);
-	const strip: Activity[] = [];
+	const menu: Activity[] = [];
 	const jobs: Activity[] = [];
-	const stopStrip = h.poller.subscribe((activity) => strip.push(activity));
+	const stopMenu = h.poller.subscribe((activity) => menu.push(activity));
 	const stopJobs = h.poller.subscribe((activity) => jobs.push(activity));
 	await h.settle();
 	// One immediate request serves both subscribers.
 	expect(h.requests.map(({ url }) => url)).toEqual(["/activity"]);
 	expect(h.requests[0]?.init?.cache).toBe("no-store");
-	expect(strip).toEqual([busy]);
+	expect(menu).toEqual([busy]);
 	expect(jobs).toEqual([busy]);
 	expect(h.pending()).toEqual([1000]);
 	await h.advance(1000);
@@ -78,14 +78,14 @@ test("one poller serves every subscriber: 1 s while work is active, 15 s when id
 	expect(h.pending()).toEqual([1000]);
 	await h.advance(1000);
 	expect(h.requests).toHaveLength(3);
-	expect(strip.at(-1)).toEqual(idle);
+	expect(menu.at(-1)).toEqual(idle);
 	expect(h.pending()).toEqual([15000]);
 	// A late subscriber gets the latest answer at once, without another request.
 	const late: Activity[] = [];
 	const stopLate = h.poller.subscribe((activity) => late.push(activity));
 	expect(late).toEqual([idle]);
 	expect(h.requests).toHaveLength(3);
-	for (const stop of [stopStrip, stopJobs, stopLate]) stop();
+	for (const stop of [stopMenu, stopJobs, stopLate]) stop();
 	expect(h.pending()).toEqual([]);
 	expect(h.listeners()).toBe(0);
 });
@@ -263,7 +263,7 @@ test("a listener that throws does not starve the others", async () => {
 	try {
 		const seen: Activity[] = [];
 		poller.subscribe(() => {
-			throw new Error("strip");
+			throw new Error("menu");
 		});
 		poller.subscribe((activity) => seen.push(activity));
 		answers[0]?.resolve(Response.json(busy));

@@ -38,6 +38,8 @@ export const brandGroup = css({
 	alignItems: "center",
 	gap: "0.75rem",
 	minWidth: "12rem",
+	containerType: "inline-size",
+	containerName: "brand",
 	[mobile]: { minWidth: 0, flex: 1 },
 });
 export const identity = css({

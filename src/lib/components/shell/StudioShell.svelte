@@ -1,7 +1,7 @@
 <script lang="ts">
 import { useDialog } from "@ark-ui/svelte/dialog";
 import { onMount, type Snippet } from "svelte";
-import ActivityStrip from "#lib/activity/ActivityStrip.svelte";
+import ActivityMenu from "#lib/activity/ActivityMenu.svelte";
 import Icon from "#lib/components/Icon.svelte";
 import Brand from "#lib/components/owner/Brand.svelte";
 import { skipLink } from "#lib/styles/navigation.ts";
@@ -100,7 +100,7 @@ function current(href: string) {
 			<a class={shell.identity} href="/" aria-label="Studio home" aria-current={current("/")}
 				><Brand /></a
 			>
-			<ActivityStrip />
+			<ActivityMenu />
 		</div>
 		{@render navigation()}
 		<div class={shell.mobileMenu}>
