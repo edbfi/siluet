@@ -2,8 +2,8 @@ import { createContext } from "svelte";
 import { newAttachmentId } from "#lib/core/attachment.ts";
 import { jobLimit, type Provider } from "#lib/core/contract.ts";
 import type { EnhancerConfig } from "#lib/core/enhancer.ts";
-import { unsetForPrice } from "#lib/core/estimate.ts";
-import { type Field, labelAt, readForm } from "#lib/core/form/fields.ts";
+import { type Request as PriceRequest, unsetForPrice } from "#lib/core/estimate.ts";
+import { type Field, fieldAt, labelAt, readForm } from "#lib/core/form/fields.ts";
 import { readableHelp } from "#lib/core/form/help.ts";
 import { kindOfFile, type MediaKind } from "#lib/core/form/media.ts";
 import {
@@ -136,7 +136,7 @@ export class Composer {
 	requested = $state(0);
 	/** Why a file was not added. */
 	fileNotice = $state("");
-	/** Send was pressed while the request lacked something. */
+	/** Send was pressed while the request lacked something, and it still does. */
 	sentLacking = $state(false);
 	/** Attached clips whose length the browser is still reading. */
 	#reading = $state.raw<string[]>([]);
@@ -218,9 +218,12 @@ export class Composer {
 		const price = this.spec?.price;
 		const text = priceText(this.estimate, this.jobs);
 		if (!price || this.estimate?.known) return { text };
-		const unset = unsetForPrice(price, this.#priced);
-		const isShown = ([name]: string[]) => this.fields.some((field) => field.name === name);
-		if (unset.length && unset.every(isShown))
+		const unsetIn = (request: PriceRequest) => {
+			const unset = unsetForPrice(price, request);
+			return unset.every((path) => fieldAt(this.fields, path)) ? unset : [];
+		};
+		const unset = unsetIn(this.#priced);
+		if (unset.length)
 			return {
 				text: priceNeeds(
 					this.#asShown(unset, (path) => path).map((path) => labelAt(this.fields, path)),
@@ -228,16 +231,17 @@ export class Composer {
 				waits: true,
 			};
 		// Any length will do to see whether the clips are all that the price waits for.
+		const used = attachmentIds(this.request);
+		const reading = this.#reading.filter((id) => used.includes(id));
 		const read = {
 			...this.#priced,
 			clipSeconds: {
-				...Object.fromEntries(this.#reading.map((id) => [id, 1])),
+				...Object.fromEntries(reading.map((id) => [id, 1])),
 				...this.#priced.clipSeconds,
 			},
 		};
 		const waits =
-			this.#reading.length > 0 &&
-			(this.#props.estimate(price, read).known || unsetForPrice(price, read).length > 0);
+			reading.length > 0 && (this.#props.estimate(price, read).known || unsetIn(read).length > 0);
 		return waits ? { text: "Reading the clip’s length…", waits } : { text };
 	});
 	readonly jobsText = $derived.by(() => this.draft.jobs ?? "1");
@@ -306,6 +310,7 @@ export class Composer {
 		});
 		const next = { ...leftOut, values: Object.fromEntries(rest) };
 		this.#update({ values, leftOut: next });
+		if (!this.needed.length) this.sentLacking = false;
 	}
 
 	chooseModel(spec: ModelSpec) {

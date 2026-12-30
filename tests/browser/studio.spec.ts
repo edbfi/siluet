@@ -729,7 +729,7 @@ test("a phone shows what is needed, leads to it, and leads back to the job after
 	await expect(page.getByText("May be refused")).toHaveCount(0);
 	await send(page).click();
 	await expect(page.getByText("May be refused without Prompt")).toBeVisible();
-	await page.getByRole("button", { name: "Prompt", exact: true }).click();
+	await page.getByRole("button", { name: "Go to Prompt" }).click();
 	await expect(prompt(page)).toBeFocused();
 	await expect(prompt(page)).toBeInViewport({ ratio: 1 });
 	await page.keyboard.type("Waves");

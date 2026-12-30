@@ -44,10 +44,8 @@ export function unsetForPrice(price: Price, request: Request): string[][] {
 	for (;;) {
 		const unset: string[][] = [];
 		const isKnown = (input: JsonObject) => estimate(price, { ...request, input, unset }).known;
-		if (trials.every((input) => isKnown(input) || !isAccepted(input)))
-			return trials.some((input) => isKnown(input) && isAccepted(input))
-				? [...fields.values()]
-				: [];
+		if (trials.every((input) => !isAccepted(input) || isKnown(input)))
+			return trials.some(isAccepted) ? [...fields.values()] : [];
 		const next = unset.find((path) => !fields.has(path.join(".")));
 		const values = next ? acceptable(propertyAt(schema, next)) : [];
 		if (!next || !values.length || trials.length * values.length > trialLimit) return [];
@@ -144,31 +142,25 @@ const propertyAt = (schema: JsonSchema, path: string[]) =>
 		schema,
 	);
 
-/**
- * Values to try for a field: all that it lists, or all in its range. A range without an end, or a long
- * one, is tried at both ends. None when the field takes any text.
- */
+/** Every value that a field accepts, or none when they are too many to try or cannot be listed. */
 function acceptable(property: JsonSchema | undefined): Json[] {
 	if (!property) return [];
-	if (property.type === "boolean") return [true, false];
-	const forms = [property, ...(property.oneOf ?? []), ...(property.anyOf ?? [])];
-	const listed = forms.flatMap((form) => [
-		...(form.enum ?? []),
-		...(form.const === undefined ? [] : [form.const]),
-		...(form["x-suggestions"] ?? []),
-	]);
-	const values = listed.length ? listed : rangeOf(property);
-	return values.filter((value) => value !== null && isPriced(property, value));
-}
-
-function rangeOf({ type, multipleOf: step = 1, ...limits }: JsonSchema): number[] {
-	if (type !== "integer" && type !== "number") return [];
-	const low = Math.max(step, limits.minimum ?? limits.exclusiveMinimum ?? 0);
-	const high = limits.maximum ?? limits.exclusiveMaximum ?? low + 1_000 * step;
-	const steps = Math.floor((high - low) / step);
-	return steps > 100
-		? [low, low + step, high - step, high]
-		: Array.from({ length: steps + 1 }, (_, at) => low + at * step);
+	const { type, minimum, maximum, multipleOf: step = 1 } = property;
+	const forms = (property.oneOf ?? property.anyOf)?.filter((form) => form.type !== "null");
+	let values: Json[] = [];
+	if (property.enum) values = property.enum;
+	else if (property.const !== undefined) values = [property.const];
+	else if (type === "boolean") values = [true, false];
+	else if (forms) {
+		const lists = forms.map(acceptable);
+		if (lists.every((list) => list.length)) values = lists.flat();
+	} else if (type === "integer" && minimum !== undefined && maximum !== undefined) {
+		const first = Math.ceil(minimum / step);
+		const count = Math.floor(maximum / step) - first + 1;
+		if (count > 0 && count <= trialLimit)
+			values = Array.from({ length: count }, (_, at) => (first + at) * step);
+	}
+	return values.filter((value) => value !== null && !validate(property, value).length);
 }
 
 const withValue = (input: JsonObject, [name = "", ...rest]: string[], value: Json): JsonObject => {

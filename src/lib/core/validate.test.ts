@@ -68,6 +68,15 @@ test("checks conditions between options", () => {
 	]);
 });
 
+test("asks for one of several unset options, and names each once", () => {
+	const list = { maxItems: 0 };
+	expect(validate({ not: { properties: { a: list, b: list } } }, {})).toEqual([
+		{ path: ["a"], message: "is required", missing: [["a"], ["b"]] },
+	]);
+	const forms = [{ required: ["a"] }, { required: ["a"], properties: { b: { const: 1 } } }];
+	expect(validate({ anyOf: forms }, {})[0]?.missing).toEqual([["a"]]);
+});
+
 test("reports the nearest form of a choice between forms", () => {
 	const schema: JsonSchema = {
 		oneOf: [

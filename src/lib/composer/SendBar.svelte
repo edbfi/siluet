@@ -2,7 +2,7 @@
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
 import type { Path } from "#lib/core/form/request.ts";
-import { caution, headingAction, note, textAction } from "#lib/styles/controls.ts";
+import { caution, headingAction, lineAction, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
 
@@ -49,7 +49,9 @@ function goTo(path: Path) {
 		const folded = row.closest("details");
 		if (folded) folded.open = true;
 		const control =
-			row.querySelector<HTMLElement>("input, select, textarea") ?? row.querySelector("button");
+			row.querySelector<HTMLElement>("input, select, textarea") ??
+			// Not the one that unfolds the help.
+			row.querySelector<HTMLElement>("button:not([aria-expanded])");
 		row.scrollIntoView({ block: "nearest" });
 		return control?.focus({ preventScroll: true });
 	}
@@ -106,8 +108,14 @@ const sendShape = css({
 		background: "surface",
 	})}
 >
-	{#if composer.needed.length}
-		<p class={composer.sentLacking ? caution : note}>
+	<p
+		class={[
+			composer.sentLacking ? caution : note,
+			css({ lineHeight: "1.75rem", _empty: { display: "none" } }),
+		]}
+		aria-live="polite"
+	>
+		{#if composer.needed.length}
 			{composer.sentLacking ? "May be refused without" : "Still needed:"}
 			{#each composer.needed as places, at (at)}
 				{between(at, composer.needed.length, "and")}{#each places as {
@@ -116,15 +124,16 @@ const sendShape = css({
 				}, option (option)}
 					{between(option, places.length, "or")}<button
 						type="button"
-						class={headingAction}
+						class={lineAction}
+						aria-label={`Go to ${label}`}
 						onclick={() => goTo(path)}
 					>
 						{label}
 					</button>
 				{/each}
 			{/each}
-		</p>
-	{/if}
+		{/if}
+	</p>
 	{#if warning}
 		<p class={caution}>
 			May be refused: {warning}{others.length ? ` And ${others.length} more.` : ""}
@@ -239,15 +248,17 @@ const sendShape = css({
 		</div>
 	{/if}
 	<div
-		class={css({
-			display: "flex",
-			flexWrap: "wrap",
-			justifyContent: "end",
-			gap: "0 0.85rem",
-			fontSize: "0.8rem",
-		})}
+		class={composer.reconnecting || composer.requested
+			? css({
+					display: "flex",
+					flexWrap: "wrap",
+					justifyContent: "end",
+					gap: "0 0.85rem",
+					fontSize: "0.8rem",
+				})
+			: css({ display: "none" })}
 	>
-		<p class={[note, css({ _empty: { display: "none" } })]} role="status">
+		<p class={note} role="status">
 			{#if composer.reconnecting}
 				Siluet does not answer. Trying again…
 			{:else if composer.requested}

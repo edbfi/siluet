@@ -48,7 +48,8 @@ function check(schema: JsonSchema, value: Json, path: Issue["path"]): Issue[] {
 		if (fits > 1 && forms === schema.oneOf)
 			report("matches several forms where only one may apply");
 	}
-	if (schema.not && !check(schema.not, value, path).length) report(describeForbidden(schema.not));
+	if (schema.not && !check(schema.not, value, path).length)
+		issues.push(forbidden(schema.not, value, path));
 	if (schema.if) {
 		const branch = check(schema.if, value, path).length ? schema.else : schema.then;
 		if (branch) issues.push(...check(branch, value, path));
@@ -177,12 +178,15 @@ function same(a: Json, b: Json): boolean {
 	return a === b;
 }
 
+const isFirst = (place: Path, at: number, places: Path[]) =>
+	places.findIndex((other) => same(other, place)) === at;
+
 /** What to say when no form fits. Forms that each lack one value are a choice between those. */
 function nearest(results: Issue[][]): Issue[] {
 	const lacking = results.map(([issue, ...others]) => (others.length ? undefined : issue?.missing));
 	const best = results.reduce((a, b) => (distance(b) < distance(a) ? b : a));
 	return best[0] && lacking.every((places) => places !== undefined)
-		? [{ ...best[0], missing: lacking.flat() }]
+		? [{ ...best[0], missing: lacking.flat().filter(isFirst) }]
 		: best;
 }
 
@@ -197,6 +201,17 @@ const count = (entries: number) => `${entries} ${entries === 1 ? "entry" : "entr
 function list(words: string[]) {
 	const shown = words.length > 20 ? [...words.slice(0, 20), "another listed value"] : words;
 	return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} or ${shown.at(-1)}` : `${shown[0]}`;
+}
+
+/** A rule against options that are all still unset can only ask for one of them. */
+function forbidden(schema: JsonSchema, value: Json, path: Path): Issue {
+	const names = Object.keys(schema.properties ?? {});
+	const onlyNames = names.length > 0 && Object.keys(schema).length === 1;
+	if (onlyNames && isObject(value) && !names.some((name) => Object.hasOwn(value, name))) {
+		const missing = names.map((name) => [...path, name]);
+		return { path: missing[0] ?? path, message: "is required", missing };
+	}
+	return { path, message: describeForbidden(schema) };
 }
 
 const asCode = (name: string) => `\`${name}\``;

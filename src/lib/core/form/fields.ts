@@ -324,6 +324,22 @@ export function labelAt(fields: Field[], path: (string | number)[]) {
 	return labels.join(" › ");
 }
 
+/** The field at a path, when the form has one there. */
+export function fieldAt(fields: Field[], path: (string | number)[]): Field | undefined {
+	let control: Control | undefined = { kind: "group", fields };
+	let field: Field | undefined;
+	for (const step of path) {
+		if (typeof step === "string") {
+			field = fieldsIn(control).find(({ name }) => name === step);
+			control = field?.control;
+		} else if (control?.kind === "list") control = control.item.control;
+		else if (control?.kind === "media" && control.many) control = undefined;
+		else return;
+		if (!field) return;
+	}
+	return field;
+}
+
 /** The named options inside a control. */
 export function fieldsIn(control: Control | undefined): Field[] {
 	if (control?.kind === "group") return control.fields;

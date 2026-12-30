@@ -42,6 +42,11 @@ test("names of fields become the labels that the form shows", () => {
 	expect(help("Same as `size`.", "metadata", "seed")).toBe("Same as Inner size.");
 	expect(help("Each has a `shot_text`.", "shots")).toBe("Each has a Shot text.");
 	expect(help("Follows `shot_text`.", "shots", 0, "shot_text")).toBe("Follows Shot text.");
+	expect(help("As in `shots[0].shot_text`.")).toBe("As in Shots 1 › Shot text.");
+	// Values between them do not make them values.
+	expect(help("Fixed at `1`, and `image_urls` takes `jpg` / `png`.")).toBe(
+		"Fixed at 1, and Images takes jpg / png.",
+	);
 });
 
 test("what may be anything but a field of the form stays as it is", () => {
@@ -50,6 +55,7 @@ test("what may be anything but a field of the form stays as it is", () => {
 		"Not sent: image_url, metadata.parameters.seed and Image_urls.",
 		"See https://example.com/image_urls and @image_urls.",
 		"Two fields share the label of sample_image_url.",
+		'For example { "image_urls": ["a"] }, and size[0].size.',
 	])
 		expect(help(text)).toBe(text);
 	// A value of another option, or one in a list with names that are no fields.

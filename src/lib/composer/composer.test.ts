@@ -4,26 +4,19 @@ import type { ModelSpec } from "#lib/core/model.ts";
 import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
 import { validate } from "#lib/core/validate.ts";
 import type { Attachment } from "./attachments.ts";
-import type { ComposerProps, Sending, Validator } from "./composer.svelte.ts";
+import type { ComposerProps, Sending } from "./composer.svelte.ts";
 import "./runes.fixture.ts";
 
 const { Composer } = await import("./composer.svelte.ts");
 const { PromptReview } = await import("./prompt-review.svelte.ts");
 const { boundDraft } = await import("./props.fixture.svelte.ts");
 
-const requires: Validator = (schema, value) =>
-	(schema.required ?? [])
-		.filter((name) => !Object.hasOwn(value as object, name))
-		.map((name) => ({ path: [name], message: "is required" }));
-
 function setUp({
 	models = [sketch, reel],
-	validate = requires,
 	bound = boundDraft(),
 	estimate = () => ({ known: false, text: "" }),
 }: {
 	models?: ModelSpec[];
-	validate?: Validator;
 	estimate?: ComposerProps["estimate"];
 	/** Of an earlier page, whose draft goes on here. */
 	bound?: ReturnType<typeof boundDraft>;
@@ -89,7 +82,7 @@ test("a wrong number of jobs sends one", () => {
 });
 
 test("a request with problems warns and is still sent", () => {
-	const { composer, sent } = setUp({ validate });
+	const { composer, sent } = setUp();
 	composer.chooseModel(sketch);
 	composer.change({ prompt: "p", n: 9 });
 	expect(composer.warnings).toEqual(["Count must be at most 4."]);
@@ -169,7 +162,7 @@ const short: ModelSpec = {
 };
 
 test("a prompt over the next model's limit goes along, with the warning, and is sent", () => {
-	const { composer, sent } = setUp({ models: [sketch, short], validate });
+	const { composer, sent } = setUp({ models: [sketch, short] });
 	composer.chooseModel(sketch);
 	composer.change({ prompt: "A harbor at dawn" });
 	composer.chooseModel(short);
@@ -180,7 +173,7 @@ test("a prompt over the next model's limit goes along, with the warning, and is 
 });
 
 test("what a model does not take is named, and returns also after another page", () => {
-	const first = setUp({ models: [sketch, short, reel], validate });
+	const first = setUp({ models: [sketch, short, reel] });
 	const { composer, attached, detached } = first;
 	composer.chooseModel(sketch);
 	composer.change({ prompt: "p", n: 3, quality: "2" });
@@ -191,7 +184,7 @@ test("what a model does not take is named, and returns also after another page",
 	expect(composer.leftOut).toEqual(["Count", "Quality", "b.png"]);
 	composer.chooseModel(reel);
 
-	const later = setUp({ models: [sketch, short, reel], validate, bound: first.bound });
+	const later = setUp({ models: [sketch, short, reel], bound: first.bound });
 	later.composer.chooseModel(sketch);
 	expect(later.composer.request).toEqual({ prompt: "p", n: 3, quality: "2", image_urls: [a, b] });
 	expect(later.composer.leftOut).toEqual([]);
@@ -199,7 +192,7 @@ test("what a model does not take is named, and returns also after another page",
 });
 
 test("an edit replaces what was left out, but no file the user still has", () => {
-	const { composer, attached, detached } = setUp({ models: [sketch, short], validate });
+	const { composer, attached, detached } = setUp({ models: [sketch, short] });
 	composer.chooseModel(sketch);
 	composer.change({ prompt: "p", n: 3 });
 	composer.addFiles([picture("a.png"), picture("b.png")]);
@@ -214,7 +207,7 @@ test("an edit replaces what was left out, but no file the user still has", () =>
 });
 
 test("what is missing is asked for, and only a send without it makes that a warning", () => {
-	const { composer, sent } = setUp({ validate });
+	const { composer, sent } = setUp();
 	const needed = () => composer.needed.map((places) => places.map(({ label }) => label).join("/"));
 	composer.chooseModel(reel);
 	expect([needed(), composer.warnings]).toEqual([["Prompt/Shots"], []]);
@@ -224,12 +217,13 @@ test("what is missing is asked for, and only a send without it makes that a warn
 	expect(composer.sentLacking).toBe(false);
 	composer.send();
 	expect([sent.length, composer.sentLacking]).toEqual([1, true]);
-	composer.chooseModel(sketch);
-	expect([needed(), composer.sentLacking]).toEqual([["Prompt"], false]);
+	composer.change({ ...composer.draft.values, shots: [{ prompt: "Waves" }] });
+	composer.change({ ...composer.draft.values, shots: undefined });
+	expect([needed(), composer.sentLacking]).toEqual([["Prompt/Shots"], false]);
 });
 
 test("a rule between options uses their labels", () => {
-	const { composer } = setUp({ validate });
+	const { composer } = setUp();
 	composer.chooseModel(reel);
 	composer.change({ ...composer.draft.values, prompt: "p", shots: [{ prompt: "Waves" }] });
 	expect(composer.warnings).toContain("This request must not include Shots and Prompt together.");

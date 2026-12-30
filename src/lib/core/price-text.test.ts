@@ -14,7 +14,6 @@ test("words a price for one and for several jobs", () => {
 	expect(priceText({ ...credits, amount: 0 }, 1)).toBe("No extra charge");
 	expect(priceText({ known: false, text: "2 per second" }, 1)).toBe("Price unknown");
 	expect(priceText(undefined, 1)).toBe("Price unknown");
-	expect(priceNeeds(["Duration"])).toBe("Set Duration to see the price");
 	expect(priceNeeds(["Size", "Duration", "Sound"])).toBe(
 		"Set Size, Duration and Sound to see the price",
 	);

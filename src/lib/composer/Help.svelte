@@ -13,25 +13,24 @@ let {
 	/** What the text explains, for the name of its button. */
 	about: string;
 } = $props();
-let open = $state(false);
+/** The text that was unfolded. Another model can bring another one. */
+let unfolded = $state<string>();
+const open = $derived(unfolded === text);
 const lead = $derived(leadOf(text));
-/** Even one sentence can be longer than three lines of a narrow field. */
-const clamped = $derived(!open && lead.length > 160);
-const folds = $derived(lead !== text || lead.length > 160);
 </script>
 
 <div class={css({ display: "grid", justifyItems: "start", maxWidth: "70ch" })}>
-	<p {id} class={[note, css({ whiteSpace: "pre-line" }), clamped && css({ lineClamp: 3 })]}>
+	<p {id} class={[note, css({ whiteSpace: "pre-line" })]}>
 		{open ? text : lead}
 	</p>
-	{#if folds}
+	{#if lead !== text}
 		<button
 			type="button"
 			class={quietAction}
 			aria-expanded={open}
 			aria-controls={id}
 			aria-label={`${open ? "Show less" : "Show more"} about ${about}`}
-			onclick={() => (open = !open)}
+			onclick={() => (unfolded = open ? undefined : text)}
 		>
 			{open ? "Show less" : "Show more"}
 		</button>

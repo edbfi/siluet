@@ -1,5 +1,5 @@
 import type { Json } from "../json";
-import { type Control, type Field, fieldsIn, labelAt } from "./fields";
+import { type Control, type Field, fieldAt, fieldsIn, labelAt } from "./fields";
 import type { Path } from "./request";
 
 /**
@@ -18,9 +18,10 @@ export function readableHelp(text: string, fields: Field[], path: Path) {
 			return index ? [word, Number(index)] : [word];
 		});
 		for (const scope of around) {
-			if (!isField(scope, steps)) continue;
-			const label = labelAt(scope, steps);
-			return scope.filter((field) => field.label === label).length > 1 ? undefined : label;
+			if (!fieldAt(scope, steps)) continue;
+			const { label } = fieldAt(scope, steps.slice(0, 1)) ?? {};
+			const isAlone = scope.filter((field) => field.label === label).length === 1;
+			return isAlone ? labelAt(scope, steps) : undefined;
 		}
 	}
 
@@ -33,12 +34,19 @@ export function readableHelp(text: string, fields: Field[], path: Path) {
 	return text
 		.replace(/\*\*(\S(?:.*?\S)?)\*\*/g, "$1")
 		.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1")
-		.replace(tokens, (token) => {
-			if (!token.startsWith("`")) return isName(token) ? (labelOf(token) ?? token) : token;
+		.replace(tokens, (token, at: number, whole: string) => {
+			if (!token.startsWith("`")) {
+				// In quotes it belongs to an example, which has to stay correct.
+				const isQuoted = whole[at - 1] === '"' || whole[at + token.length] === '"';
+				return !isQuoted && isName(token) ? (labelOf(token) ?? token) : token;
+			}
 			// Names listed together are of one kind, so one that is no field speaks for all of them.
-			const areFields = [...token.matchAll(code)].every(([, name = ""]) => inWords(name));
-			return token.replace(code, (_, name: string) => (areFields && inWords(name)) || name);
-		});
+			const areFields = [...token.matchAll(code)].every(
+				([, text = ""]) => !isOnlyName(text) || inWords(text),
+			);
+			return token.replace(code, (_, text: string) => (areFields && inWords(text)) || text);
+		})
+		.trim();
 }
 
 const code = /`([^`\n]+)`/g;
@@ -52,6 +60,8 @@ const tokens =
 /** Whether a word outside backticks can only be a name. `size` could also be an ordinary word. */
 const isName = (word: string) => /[A-Za-z\d]_[A-Za-z\d]|[a-z][A-Z]|\w\.\w|\w\]/.test(word);
 
+const isOnlyName = (text: string) => /^[\w.[\]]+$/.test(text) && isName(text);
+
 /** The fields that a text can mean, nearest first: inside its own field, beside it and around it. */
 function scopesAt(fields: Field[], path: Path) {
 	const scopes = [fields];
@@ -63,12 +73,6 @@ function scopesAt(fields: Field[], path: Path) {
 		if (inside.length) scopes.unshift(inside);
 	}
 	return scopes;
-}
-
-function isField(fields: Field[], steps: Path): boolean {
-	const [name, ...rest] = steps.filter((step) => typeof step === "string");
-	const field = fields.find((field) => field.name === name);
-	return !!field && (!rest.length || isField(fieldsIn(field.control), rest));
 }
 
 /** Every text that a field offers. A name that is also a value may stand for either. */
@@ -99,10 +103,10 @@ const sentenceEnd = /(?<!\b(?:e\.g|i\.e|etc|vs|approx|incl|max|min|no))[.!?](?=\
 
 /** The first sentence of a long text, or a few short ones. The rest can be folded away. */
 export function leadOf(text: string) {
-	const [line = "", ...others] = text.trim().split("\n");
+	const [line = "", ...others] = text.split("\n");
 	if (text.length <= shortHelp && others.length < 2) return text;
 	const ends = [...line.matchAll(sentenceEnd)].map(({ index }) => index + 1);
 	// A lone "Optional." helps nobody.
-	const telling = ends.filter((end) => end >= 20);
+	const telling = ends.filter((end) => end >= 12);
 	return line.slice(0, telling.findLast((end) => end <= shortHelp) ?? telling[0]).trimEnd();
 }

@@ -55,9 +55,11 @@ test("gives the provider's words when anything is unknown", () => {
 
 test("names the unset fields only when any accepted value for them gives a total", () => {
 	const properties: JsonSchema["properties"] = {
-		duration: { type: "integer", minimum: -1, maximum: 10 },
+		duration: { type: "integer", minimum: 3, maximum: 10 },
 		resolution: { type: "string", enum: ["720p", "1080p"] },
-		style: { type: "string" },
+		style: { type: "string", "x-suggestions": ["ink"] },
+		automatic: { type: "integer", minimum: -1, maximum: 10 },
+		open: { type: "integer" },
 	};
 	const unset = (rule: PriceRule, input: JsonObject, more: Partial<Request> = {}) =>
 		unsetForPrice(
@@ -71,12 +73,13 @@ test("names the unset fields only when any accepted value for them gives a total
 	expect(unset(perSecond, {})).toEqual([["duration"], ["resolution"]]);
 	expect(unset(perSecond, { duration: 3 })).toEqual([["resolution"]]);
 	expect(unset(perSecond, { duration: 3, resolution: "720p" })).toEqual([]);
-	// The length that the user set leaves it open, and so does a resolution without a price.
-	expect(unset(perSecond, { duration: -1 })).toEqual([]);
+	// The length that the user set has no price, and neither has one resolution.
+	expect(unset(perSecond, { duration: 11 })).toEqual([]);
 	expect(unset({ kind: "table", rows: [row("720p")] }, {})).toEqual([]);
-	// Any text may be a style, and a clip's length is no field.
 	expect(unset({ kind: "table", rows: [row("720p"), row("1080p")] }, {})).toEqual([["resolution"]]);
-	expect(unset(field("style"), {})).toEqual([]);
+	// These take values that nobody can list, or that leave the choice to the provider.
+	for (const name of ["style", "automatic", "open"])
+		expect(unset({ kind: "product", of: [number(2), field(name)] }, {})).toEqual([]);
 	const clip: PriceRule = {
 		kind: "product",
 		of: [field("duration"), { kind: "quantity", name: "seconds", paths }],

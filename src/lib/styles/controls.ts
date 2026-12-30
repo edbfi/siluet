@@ -57,6 +57,8 @@ const smallAction = css.raw({
 	_before: { content: '""', position: "absolute", insetBlock: "-0.6rem", insetInline: "-0.6rem" },
 });
 export const headingAction = css(smallAction);
+/** For several in a row. The line gives them their height, so that none covers the next. */
+export const lineAction = css(smallAction, { _before: { display: "none" } });
 /** For an action that repeats under many fields. */
 export const quietAction = css(smallAction, {
 	color: "muted",
