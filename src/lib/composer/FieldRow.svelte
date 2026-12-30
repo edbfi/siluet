@@ -73,9 +73,9 @@ const range = $derived(
 		? `${field.control.min} to ${field.control.max}`
 		: "",
 );
+const help = $derived(composer.helpText(field.help, field.label, path));
 const describedBy = $derived(
-	[field.help && `${id}-help`, issues.length && `${id}-issues`].filter(Boolean).join(" ") ||
-		undefined,
+	[help && `${id}-help`, issues.length && `${id}-issues`].filter(Boolean).join(" ") || undefined,
 );
 </script>
 
@@ -124,6 +124,7 @@ const describedBy = $derived(
 {/snippet}
 
 <div
+	data-field={JSON.stringify(path)}
 	class={css({
 		display: "grid",
 		gridTemplateColumns: "minmax(0, 1fr)",
@@ -154,8 +155,8 @@ const describedBy = $derived(
 		{/key}
 	{:else}
 		{@render heading()}
-		{#if field.help && leads}
-			<Help id={`${id}-help`} text={field.help} />
+		{#if help && leads}
+			<Help id={`${id}-help`} text={help} about={field.label} />
 		{/if}
 		{@render original()}
 	{/if}
@@ -165,7 +166,7 @@ const describedBy = $derived(
 			{issues.join(", ")}.
 		</p>
 	{/if}
-	{#if field.help && !leads}
-		<Help id={`${id}-help`} text={field.help} />
+	{#if help && !leads}
+		<Help id={`${id}-help`} text={help} about={field.label} />
 	{/if}
 </div>

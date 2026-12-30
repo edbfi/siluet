@@ -12,6 +12,10 @@ export function amountText(amount: number, currency: Price["currency"]) {
 	});
 }
 
+/** In place of a price that these fields would settle. */
+export const priceNeeds = (labels: string[]) =>
+	`Set ${new Intl.ListFormat("en-GB").format(labels)} to see the price`;
+
 /** The price line beside Send. */
 export function priceText(estimate: Estimate | undefined, jobs: number) {
 	if (!estimate?.known) return "Price unknown";

@@ -61,9 +61,11 @@ test("checks conditions between options", () => {
 	expect(messages(schema, { frame: "a" })).toEqual([]);
 	expect(messages(schema, { video: "a" })).toEqual(["prompt: is required"]);
 	expect(messages(schema, { frame: "a", references: [] })).toEqual([
-		": must not include frame and references together",
+		": must not include `frame` and `references` together",
 	]);
-	expect(messages(schema, {})).toEqual(["frame: is required"]);
+	expect(validate(schema, {})).toEqual([
+		{ path: ["frame"], message: "is required", missing: [["frame"], ["references"]] },
+	]);
 });
 
 test("reports the nearest form of a choice between forms", () => {

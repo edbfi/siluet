@@ -2,7 +2,6 @@
 import Icon from "#lib/components/Icon.svelte";
 import { caution, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { arrange } from "./arrange.ts";
 import { Composer, type ComposerProps, emptyDraft, setComposer } from "./composer.svelte.ts";
 import Fields from "./Fields.svelte";
 import Help from "./Help.svelte";
@@ -28,7 +27,10 @@ const composer = setComposer(
 
 let root: HTMLElement;
 let detailsOpen = $state(false);
-const { common, more } = $derived(arrange(composer.fields));
+const { common, more } = $derived(composer.arranged);
+const about = $derived(
+	composer.spec && composer.helpText(composer.spec.description, composer.spec.title),
+);
 const setInMore = $derived(
 	more.filter((field) => composer.draft.values[field.name] !== undefined).length,
 );
@@ -87,7 +89,7 @@ function paste(event: ClipboardEvent) {
 			gap: "1.15rem",
 			gridTemplateColumns: "minmax(0, 1fr)",
 			// The bar below covers the end of the page, also when a field is focused by keyboard.
-			"& :is(input, select, textarea, button)": { scrollMarginBlock: "1rem 10rem" },
+			"& :is(input, select, textarea, button, [data-field])": { scrollMarginBlock: "1rem 10rem" },
 		})}
 	>
 		<div class={css({ display: "grid", gap: "0.35rem" })}>
@@ -99,8 +101,8 @@ function paste(event: ClipboardEvent) {
 				recent={rest.recentModels}
 				onchoose={(spec) => composer.chooseModel(spec)}
 			/>
-			{#if composer.spec?.description}
-				<Help id={`${id}-model-help`} text={composer.spec.description} />
+			{#if about && composer.spec}
+				<Help id={`${id}-model-help`} text={about} about={composer.spec.title} />
 			{:else if !composer.spec && composer.draft.model}
 				<p class={note}>
 					This model is not in the catalog. Choose another one. Your values are kept.

@@ -334,18 +334,13 @@ test("a set-aside text request stops when its draft is dismissed or the login en
 	}
 });
 
-test("closing the tab loses written drafts, files and sends without an answer", async () => {
+test("closing the tab loses drafts and sends without an answer, but nothing of a fresh studio", async () => {
 	const { workspace } = setUp([() => refused("No key.")]);
-	const draft = { values: { size: "16:9" }, attachments: [] };
-	workspace.setDraft("image", draft);
 	expect(workspace.holdsWork).toBe(false);
-	workspace.setDraft("image", { ...draft, attachments: [file] });
+	const model = { provider: "north", operation: "generate", id: "sketch-1" };
+	workspace.setDraft("image", { model, values: {}, attachments: [] });
 	expect(workspace.holdsWork).toBe(true);
-	workspace.setDraft("image", { ...draft, written: true });
-	expect(workspace.holdsWork).toBe(true);
-	workspace.setDraft("image", { ...draft, json: { text: "{", error: "Not complete." } });
-	expect(workspace.holdsWork).toBe(true);
-	workspace.setDraft("image", draft);
+	workspace.reset();
 	workspace.send("image", press("a"), builtAt);
 	expect(workspace.holdsWork).toBe(true);
 	await flush();

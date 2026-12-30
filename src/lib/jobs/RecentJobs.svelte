@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
+import { prefersReducedMotion } from "svelte/motion";
 import { MediaQuery } from "svelte/reactivity";
 import { isMoving, stateTone, statusText } from "#lib/activity/activity.ts";
 import ProgressBar from "#lib/activity/ProgressBar.svelte";
@@ -55,6 +56,14 @@ let view = $state<ReturnType<typeof ResultView>>();
 let busy = $state(false);
 let issue = $state("");
 let strip = $state<HTMLUListElement>();
+let list: HTMLElement;
+/** Brings the newest jobs into view, with the preview above them. */
+export function reveal() {
+	const behavior = prefersReducedMotion.current ? "auto" : "smooth";
+	strip?.scrollTo({ left: 0 });
+	list.focus({ preventScroll: true });
+	list.scrollIntoView({ block: "center", behavior });
+}
 let closed = false;
 onDestroy(() => {
 	closed = true;
@@ -330,7 +339,12 @@ const picture = css({
 		</div>
 	{/if}
 
-	<section aria-labelledby={id} class={css({ minWidth: 0 })}>
+	<section
+		bind:this={list}
+		tabindex="-1"
+		aria-labelledby={id}
+		class={css({ minWidth: 0, _focusVisible: { outlineOffset: "4px" } })}
+	>
 		{#if issue}
 			<p role="alert" class={muted}>{issue}</p>
 		{/if}

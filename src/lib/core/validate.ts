@@ -1,9 +1,13 @@
 import { isObject, type Json } from "./json";
 import type { JsonSchema, SchemaType } from "./schema";
 
+type Path = (string | number)[];
 export type Issue = {
-	path: (string | number)[];
+	path: Path;
+	/** Names of other options stand in backticks, as the schema spells them. */
 	message: string;
+	/** Nothing is wrong yet: a required value is not there. Any one of these places can take it. */
+	missing?: Path[];
 	/** Only the length of a text is wrong. */
 	length?: true;
 };
@@ -40,7 +44,7 @@ function check(schema: JsonSchema, value: Json, path: Issue["path"]): Issue[] {
 		if (!forms?.length) continue;
 		const results = forms.map((form) => check(form, value, path));
 		const fits = results.filter((result) => !result.length).length;
-		if (!fits) issues.push(...results.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
+		if (!fits) issues.push(...nearest(results));
 		if (fits > 1 && forms === schema.oneOf)
 			report("matches several forms where only one may apply");
 	}
@@ -125,7 +129,10 @@ function checkObject(
 ): Issue[] {
 	const issues: Issue[] = [];
 	for (const name of schema.required ?? [])
-		if (!Object.hasOwn(value, name)) issues.push({ path: [...path, name], message: "is required" });
+		if (!Object.hasOwn(value, name)) {
+			const place = [...path, name];
+			issues.push({ path: place, message: "is required", missing: [place] });
+		}
 	for (const [name, entry] of Object.entries(value)) {
 		const at = [...path, name];
 		if (schema.properties && Object.hasOwn(schema.properties, name)) {
@@ -170,6 +177,15 @@ function same(a: Json, b: Json): boolean {
 	return a === b;
 }
 
+/** What to say when no form fits. Forms that each lack one value are a choice between those. */
+function nearest(results: Issue[][]): Issue[] {
+	const lacking = results.map(([issue, ...others]) => (others.length ? undefined : issue?.missing));
+	const best = results.reduce((a, b) => (distance(b) < distance(a) ? b : a));
+	return best[0] && lacking.every((places) => places !== undefined)
+		? [{ ...best[0], missing: lacking.flat() }]
+		: best;
+}
+
 /** Prefers the form that got furthest, so its message names the actual mistake. */
 const distance = (issues: Issue[]) =>
 	issues.length - Math.max(...issues.map((issue) => issue.path.length)) / 10;
@@ -183,14 +199,16 @@ function list(words: string[]) {
 	return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} or ${shown.at(-1)}` : `${shown[0]}`;
 }
 
+const asCode = (name: string) => `\`${name}\``;
+
 function describeForbidden(schema: JsonSchema): string {
-	const names = schema.required ?? [];
+	const names = (schema.required ?? []).map(asCode);
 	if (Object.keys(schema).length === 1 && names.length === 1) return `must not include ${names[0]}`;
 	if (Object.keys(schema).length === 1 && names.length > 1)
 		return `must not include ${names.slice(0, -1).join(", ")} and ${names.at(-1)} together`;
 	const forms = schema.anyOf?.map((form) => form.required ?? []) ?? [];
 	if (forms.length && forms.every((form) => form.length === 1))
-		return `must not include ${list(forms.map((form) => `${form[0]}`))} here`;
+		return `must not include ${list(forms.flat().map(asCode))} here`;
 	return "is a combination that this model does not allow";
 }
 

@@ -2,7 +2,9 @@ import { createContext } from "svelte";
 import { newAttachmentId } from "#lib/core/attachment.ts";
 import { jobLimit, type Provider } from "#lib/core/contract.ts";
 import type { EnhancerConfig } from "#lib/core/enhancer.ts";
-import { type Field, hasText, labelAt, readForm } from "#lib/core/form/fields.ts";
+import { unsetForPrice } from "#lib/core/estimate.ts";
+import { type Field, labelAt, readForm } from "#lib/core/form/fields.ts";
+import { readableHelp } from "#lib/core/form/help.ts";
 import { kindOfFile, type MediaKind } from "#lib/core/form/media.ts";
 import {
 	attachmentIds,
@@ -17,7 +19,9 @@ import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "#lib/core/model.ts";
 import { related } from "#lib/core/model-names.ts";
 import type { Estimate, Price } from "#lib/core/price.ts";
+import { priceNeeds, priceText } from "#lib/core/price-text.ts";
 import type { JsonSchema } from "#lib/core/schema.ts";
+import { arrange } from "./arrange.ts";
 import { type Attachment, readSeconds, type Upload } from "./attachments.ts";
 import type { PromptReview } from "./prompt-review.svelte.ts";
 import { carry, isOnlyFiles, place, touched, withLinks } from "./values.ts";
@@ -36,8 +40,6 @@ export type Draft = {
 	values: Values;
 	leftOut?: LeftOut;
 	attachments: Attachment[];
-	/** It holds text that the user entered. */
-	written?: boolean;
 	/** The request as edited in Request details, while its text differs from the form's. */
 	json?: { text: string; error?: string };
 	/** Jobs for each Send, as typed. */
@@ -72,7 +74,7 @@ type FailedSends = {
 	dismiss: () => void;
 };
 
-export type Issue = { path: Path; message: string; length?: true };
+export type Issue = { path: Path; message: string; missing?: Path[]; length?: true };
 export type Validator = (schema: JsonSchema, value: Json) => Issue[];
 type Estimator = (
 	price: Price,
@@ -106,6 +108,8 @@ export type ComposerProps = {
 	validate: Validator;
 	estimate: Estimator;
 	onsend: (sending: Sending) => void;
+	/** Show how the jobs from this page are doing. */
+	onprogress: () => void;
 	/** A local file was added. Its upload can start. */
 	onattach: (attachment: Attachment) => void;
 	/** The draft has no more use for a file. Jobs that were already sent may still need it. */
@@ -124,11 +128,6 @@ const fieldNamed = (fields: Field[], name: string): Field =>
 		control: { kind: "json" },
 	};
 
-const isWritten = (fields: Field[], values: Values, leftOut: LeftOut) =>
-	Object.entries(touched(fields, values)).some(([name, value]) =>
-		hasText(fieldNamed(fields, name), value),
-	) || Object.values(leftOut.values).some(({ field, value }) => hasText(field, value));
-
 /** The draft and everything that follows from it. */
 export class Composer {
 	readonly #read: () => Omit<ComposerProps, "draft">;
@@ -137,6 +136,10 @@ export class Composer {
 	requested = $state(0);
 	/** Why a file was not added. */
 	fileNotice = $state("");
+	/** Send was pressed while the request lacked something. */
+	sentLacking = $state(false);
+	/** Attached clips whose length the browser is still reading. */
+	#reading = $state.raw<string[]>([]);
 
 	constructor(read: () => Omit<ComposerProps, "draft">, bound: { draft: Draft }) {
 		this.#read = read;
@@ -160,9 +163,20 @@ export class Composer {
 	);
 	readonly #reserved = $derived.by(() => reservedFor(this.spec, this.provider?.reservedFields));
 	readonly fields = $derived.by(() => (this.spec ? readForm(this.spec.input, this.#reserved) : []));
+	/** The options that most requests need, and the rest, in the order they are shown. */
+	readonly arranged = $derived.by(() => arrange(this.fields));
 	readonly request = $derived.by(() => buildRequest(this.draft.values));
-	readonly #issues = $derived.by(() =>
+	readonly #checked = $derived.by(() =>
 		this.spec ? this.#props.validate(this.spec.input, withLinks(this.request)) : [],
+	);
+	/** What is wrong with the values that are set. */
+	readonly #issues = $derived.by(() =>
+		this.#checked
+			.filter(({ missing }) => !missing)
+			.map(({ path, message }) => ({
+				path,
+				message: message.replace(/`([^`]+)`/g, (_, name) => labelAt(this.fields, [...path, name])),
+			})),
 	);
 	/** Everything the provider may refuse, in words. It never stops a send. */
 	readonly warnings = $derived.by(() =>
@@ -170,6 +184,14 @@ export class Composer {
 			({ path, message }) => `${labelAt(this.fields, path) || "This request"} ${message}.`,
 		),
 	);
+	/** What the request still lacks. Each entry holds the fields that can provide it. */
+	readonly needed = $derived.by(() => {
+		const places = this.#checked.flatMap(({ missing }) => (missing ? [missing] : []));
+		const byKey = new Map(places.map((paths) => [JSON.stringify(paths), paths]));
+		return this.#asShown([...byKey.values()], ([path = []]) => path).map((paths) =>
+			paths.map((path) => ({ path, label: labelAt(this.fields, path) })),
+		);
+	});
 	/** Names what the user set and this model does not take. */
 	readonly leftOut = $derived.by(() => {
 		const { values, files } = this.draft.leftOut ?? nothingLeft;
@@ -181,16 +203,42 @@ export class Composer {
 			...files.flatMap((id) => (used.has(id) ? [] : (this.attachment(id)?.name ?? []))),
 		];
 	});
-	readonly estimate = $derived.by(() => {
-		if (!this.spec?.price) return;
-		const clipSeconds = Object.fromEntries(
+	readonly #priced = $derived.by(() => ({
+		input: this.request,
+		schema: this.spec?.input ?? {},
+		clipSeconds: Object.fromEntries(
 			this.draft.attachments.flatMap(({ id, seconds }) => (seconds ? [[id, seconds]] : [])),
-		);
-		return this.#props.estimate(this.spec.price, {
-			input: this.request,
-			schema: this.spec.input,
-			clipSeconds,
-		});
+		),
+	}));
+	readonly estimate = $derived.by(
+		() => this.spec?.price && this.#props.estimate(this.spec.price, this.#priced),
+	);
+	/** The price beside Send, or what it waits for when that is certain. */
+	readonly priceLine = $derived.by(() => {
+		const price = this.spec?.price;
+		const text = priceText(this.estimate, this.jobs);
+		if (!price || this.estimate?.known) return { text };
+		const unset = unsetForPrice(price, this.#priced);
+		const isShown = ([name]: string[]) => this.fields.some((field) => field.name === name);
+		if (unset.length && unset.every(isShown))
+			return {
+				text: priceNeeds(
+					this.#asShown(unset, (path) => path).map((path) => labelAt(this.fields, path)),
+				),
+				waits: true,
+			};
+		// Any length will do to see whether the clips are all that the price waits for.
+		const read = {
+			...this.#priced,
+			clipSeconds: {
+				...Object.fromEntries(this.#reading.map((id) => [id, 1])),
+				...this.#priced.clipSeconds,
+			},
+		};
+		const waits =
+			this.#reading.length > 0 &&
+			(this.#props.estimate(price, read).known || unsetForPrice(price, read).length > 0);
+		return waits ? { text: "Reading the clip’s length…", waits } : { text };
 	});
 	readonly jobsText = $derived.by(() => this.draft.jobs ?? "1");
 	readonly jobsValid = $derived.by(() => {
@@ -222,6 +270,13 @@ export class Composer {
 		return reservedFor(spec, provider?.reservedFields);
 	}
 
+	/** Puts what belongs to fields into the order in which the form shows those. */
+	#asShown<Entry>(entries: Entry[], pathOf: (entry: Entry) => Path) {
+		const names = [...this.arranged.common, ...this.arranged.more].map(({ name }) => name);
+		const rank = (entry: Entry) => names.indexOf(String(pathOf(entry)[0]));
+		return entries.toSorted((a, b) => rank(a) - rank(b));
+	}
+
 	#update(change: Partial<Draft>) {
 		this.#bound.draft = { ...this.draft, ...change };
 	}
@@ -250,7 +305,7 @@ export class Composer {
 			return [[name, { field, value: kept }] as const];
 		});
 		const next = { ...leftOut, values: Object.fromEntries(rest) };
-		this.#update({ values, leftOut: next, written: isWritten(this.fields, values, next) });
+		this.#update({ values, leftOut: next });
 	}
 
 	chooseModel(spec: ModelSpec) {
@@ -274,6 +329,7 @@ export class Composer {
 		];
 		const fields = readForm(spec.input, this.#reservedOf(spec));
 		this.fileNotice = "";
+		this.sentLacking = false;
 		const next = carry(
 			offeredValues,
 			files,
@@ -297,7 +353,6 @@ export class Composer {
 			model: { provider, operation, id },
 			values: next.values,
 			leftOut: left,
-			written: isWritten(fields, next.values, left),
 			json: undefined,
 			continues: undefined,
 		});
@@ -344,6 +399,12 @@ export class Composer {
 		this.#props.onretry(id, unchanged);
 	}
 
+	/** A provider's text in the user's words, unless it only repeats what it stands beside. */
+	helpText(text: string | undefined, beside: string, path: Path = []) {
+		const help = text && readableHelp(text, this.fields, path);
+		return help?.toLowerCase() === beside.toLowerCase() ? undefined : help;
+	}
+
 	/** Problems with a field's own value. A missing value is only mentioned beside Send. */
 	issuesAt(path: Path, inside: boolean) {
 		return this.#issues
@@ -365,7 +426,10 @@ export class Composer {
 	}
 
 	async #measure(id: string, file: File, kind: "video" | "audio") {
-		const seconds = await readSeconds(file, kind);
+		this.#reading = [...this.#reading, id];
+		const seconds = await readSeconds(file, kind).finally(() => {
+			this.#reading = this.#reading.filter((other) => other !== id);
+		});
 		if (seconds)
 			this.#update({
 				attachments: this.draft.attachments.map((attachment) =>
@@ -400,6 +464,10 @@ export class Composer {
 		for (const { id } of unused) this.#props.ondetach(id);
 	}
 
+	showProgress() {
+		this.#props.onprogress();
+	}
+
 	/** Hands over a copy of the draft as it is now. The draft itself does not change. */
 	send() {
 		if (!this.spec || !this.provider?.connected) return;
@@ -407,6 +475,7 @@ export class Composer {
 		const input = buildRequest(this.draft.values);
 		const used = new Set(attachmentIds(input));
 		this.requested += this.jobs;
+		this.sentLacking = this.needed.length > 0;
 		this.#props.onsend({
 			sendId: crypto.randomUUID(),
 			model: { provider, operation, id },

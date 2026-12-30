@@ -1,0 +1,108 @@
+import type { Json } from "../json";
+import { type Control, type Field, fieldsIn, labelAt } from "./fields";
+import type { Path } from "./request";
+
+/**
+ * A provider's text about an option, for the user: without Markdown marks, and with the form's labels
+ * in place of the names that stand for its fields. `path` is where the text stands.
+ */
+export function readableHelp(text: string, fields: Field[], path: Path) {
+	const values = new Set(optionsIn(fields));
+	const around = scopesAt(fields, path);
+
+	/** The label of a name, when it is certainly a field that the user can find under that label. */
+	function labelOf(name: string) {
+		if (values.has(name)) return;
+		const steps = name.split(".").flatMap((step) => {
+			const [, word = "", index] = /^(.*?)(?:\[(\d*)\])?$/.exec(step) ?? [];
+			return index ? [word, Number(index)] : [word];
+		});
+		for (const scope of around) {
+			if (!isField(scope, steps)) continue;
+			const label = labelAt(scope, steps);
+			return scope.filter((field) => field.label === label).length > 1 ? undefined : label;
+		}
+	}
+
+	const inWords = (code: string) => {
+		const [, name = "", rest = ""] = /^([\w.[\]]+)(\s*[=:].*)?$/.exec(code) ?? [];
+		const label = labelOf(name);
+		return label && label + rest.replace(/^\s*=\s*/, " = ");
+	};
+
+	return text
+		.replace(/\*\*(\S(?:.*?\S)?)\*\*/g, "$1")
+		.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1")
+		.replace(tokens, (token) => {
+			if (!token.startsWith("`")) return isName(token) ? (labelOf(token) ?? token) : token;
+			// Names listed together are of one kind, so one that is no field speaks for all of them.
+			const areFields = [...token.matchAll(code)].every(([, name = ""]) => inWords(name));
+			return token.replace(code, (_, name: string) => (areFields && inWords(name)) || name);
+		});
+}
+
+const code = /`([^`\n]+)`/g;
+/**
+ * Names in backticks, alone or in a list, then an address or a mention, which stays whole, and then a
+ * word or dotted path.
+ */
+const tokens =
+	/`[^`\n]+`(?:(?:, (?:or |and )?| or | and | ?\/ ?)`[^`\n]+`)*|\w+:\/\/\S+|[@/]\w+|[A-Za-z_]\w*(?:\[\d*\])?(?:\.[A-Za-z_]\w*(?:\[\d*\])?)*/g;
+
+/** Whether a word outside backticks can only be a name. `size` could also be an ordinary word. */
+const isName = (word: string) => /[A-Za-z\d]_[A-Za-z\d]|[a-z][A-Z]|\w\.\w|\w\]/.test(word);
+
+/** The fields that a text can mean, nearest first: inside its own field, beside it and around it. */
+function scopesAt(fields: Field[], path: Path) {
+	const scopes = [fields];
+	let inside = fields;
+	for (const step of path) {
+		if (typeof step === "number") continue;
+		const control = inside.find(({ name }) => name === step)?.control;
+		inside = fieldsIn(control?.kind === "list" ? control.item.control : control);
+		if (inside.length) scopes.unshift(inside);
+	}
+	return scopes;
+}
+
+function isField(fields: Field[], steps: Path): boolean {
+	const [name, ...rest] = steps.filter((step) => typeof step === "string");
+	const field = fields.find((field) => field.name === name);
+	return !!field && (!rest.length || isField(fieldsIn(field.control), rest));
+}
+
+/** Every text that a field offers. A name that is also a value may stand for either. */
+function optionsIn(fields: Field[]): Json[] {
+	const optionsOf = (control: Control): Json[] => {
+		switch (control.kind) {
+			case "choice":
+				return control.options;
+			case "text":
+				return control.suggestions;
+			case "list":
+				return optionsOf(control.item.control);
+			case "group":
+				return optionsIn(control.fields);
+			case "forms":
+				return optionsIn(control.forms);
+			default:
+				return [];
+		}
+	};
+	return fields.flatMap(({ control }) => optionsOf(control));
+}
+
+/** Help up to this length is shown as it is, unless it is a list. */
+const shortHelp = 110;
+/** Where a sentence ends, and not an abbreviation or a number. */
+const sentenceEnd = /(?<!\b(?:e\.g|i\.e|etc|vs|approx|incl|max|min|no))[.!?](?=\s+[^\sa-z])/g;
+
+/** The first sentence of a long text, or a few short ones. The rest can be folded away. */
+export function leadOf(text: string) {
+	const [line = "", ...others] = text.trim().split("\n");
+	if (text.length <= shortHelp && others.length < 2) return text;
+	const ends = [...line.matchAll(sentenceEnd)].map(({ index }) => index + 1);
+	// A lone "Optional." helps nobody.
+	const telling = ends.filter((end) => end >= 20);
+	return line.slice(0, telling.findLast((end) => end <= shortHelp) ?? telling[0]).trimEnd();
+}

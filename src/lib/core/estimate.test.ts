@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { estimate, type Request } from "./estimate";
+import { estimate, type Request, unsetForPrice } from "./estimate";
 import type { JsonObject } from "./json";
 import type { Price, PriceRule } from "./price";
 import type { JsonSchema } from "./schema";
@@ -51,6 +51,61 @@ test("gives the provider's words when anything is unknown", () => {
 	expect(
 		estimate({ currency: "USD", basis: "list", text: "Ask", readAt: "" }, { input: {}, schema }),
 	).toEqual({ known: false, text: "Ask" });
+});
+
+test("names the unset fields only when any accepted value for them gives a total", () => {
+	const properties: JsonSchema["properties"] = {
+		duration: { type: "integer", minimum: -1, maximum: 10 },
+		resolution: { type: "string", enum: ["720p", "1080p"] },
+		style: { type: "string" },
+	};
+	const unset = (rule: PriceRule, input: JsonObject, more: Partial<Request> = {}) =>
+		unsetForPrice(
+			{ currency: "credits", rule, basis: "exact", text: "", readAt: "" },
+			{ input, schema: { type: "object", properties }, ...more },
+		);
+	const row = (resolution: string) => ({
+		when: [{ on: field("resolution"), equals: resolution }],
+		price: number(1),
+	});
+	expect(unset(perSecond, {})).toEqual([["duration"], ["resolution"]]);
+	expect(unset(perSecond, { duration: 3 })).toEqual([["resolution"]]);
+	expect(unset(perSecond, { duration: 3, resolution: "720p" })).toEqual([]);
+	// The length that the user set leaves it open, and so does a resolution without a price.
+	expect(unset(perSecond, { duration: -1 })).toEqual([]);
+	expect(unset({ kind: "table", rows: [row("720p")] }, {})).toEqual([]);
+	// Any text may be a style, and a clip's length is no field.
+	expect(unset({ kind: "table", rows: [row("720p"), row("1080p")] }, {})).toEqual([["resolution"]]);
+	expect(unset(field("style"), {})).toEqual([]);
+	const clip: PriceRule = {
+		kind: "product",
+		of: [field("duration"), { kind: "quantity", name: "seconds", paths }],
+	};
+	expect(unset(clip, { clips: ["a"] })).toEqual([]);
+	expect(unset(clip, { clips: ["a"] }, { clipSeconds: { a: 2 } })).toEqual([["duration"]]);
+});
+
+test("a value that the model refuses beside the others does not count against a price", () => {
+	const price = {
+		currency: "credits",
+		rule: {
+			kind: "table",
+			rows: [{ when: [{ on: field("size"), equals: "1K" }], price: number(1) }],
+		},
+		basis: "exact",
+		text: "",
+		readAt: "",
+	} satisfies Price;
+	const properties: JsonSchema["properties"] = {
+		size: { type: "string", enum: ["1K", "4K"] },
+		fast: { type: "boolean" },
+	};
+	const schema: JsonSchema = {
+		properties,
+		not: { required: ["fast", "size"], properties: { size: { const: "4K" } } },
+	};
+	expect(unsetForPrice(price, { input: { fast: true }, schema })).toEqual([["size"]]);
+	expect(unsetForPrice(price, { input: {}, schema })).toEqual([]);
 });
 
 test("needs exactly one matching row", () => {

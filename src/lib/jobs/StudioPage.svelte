@@ -121,6 +121,7 @@ const notice = css({
 	"& > div": { display: "flex", gap: "1rem" },
 });
 
+let recentJobs: ReturnType<typeof RecentJobs>;
 let controls: HTMLDivElement;
 async function revealDraft() {
 	restored++;
@@ -268,6 +269,7 @@ const media = [
 					recentModels={jobs?.map((job) => job.model)}
 					{validate}
 					{estimate}
+					onprogress={() => recentJobs.reveal()}
 					onsend={(sending) => workspace.send(output, sending, builtAt)}
 					onattach={(attachment) => workspace.attach(attachment)}
 					ondetach={(id) => workspace.detach(id)}
@@ -304,6 +306,13 @@ const media = [
 			"@media (max-width: 900px)": { order: -1 },
 		})}
 	>
-		<RecentJobs jobs={recent} {failed} onretry={retry} {output} onfill={revealDraft} />
+		<RecentJobs
+			bind:this={recentJobs}
+			jobs={recent}
+			{failed}
+			onretry={retry}
+			{output}
+			onfill={revealDraft}
+		/>
 	</div>
 </div>

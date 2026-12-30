@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
+import { estimate } from "#lib/core/estimate.ts";
 import type { ModelSpec } from "#lib/core/model.ts";
 import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
 import { validate } from "#lib/core/validate.ts";
 import type { Attachment } from "./attachments.ts";
-import type { Sending, Validator } from "./composer.svelte.ts";
+import type { ComposerProps, Sending, Validator } from "./composer.svelte.ts";
 import "./runes.fixture.ts";
 
 const { Composer } = await import("./composer.svelte.ts");
@@ -19,9 +20,11 @@ function setUp({
 	models = [sketch, reel],
 	validate = requires,
 	bound = boundDraft(),
+	estimate = () => ({ known: false, text: "" }),
 }: {
 	models?: ModelSpec[];
 	validate?: Validator;
+	estimate?: ComposerProps["estimate"];
 	/** Of an earlier page, whose draft goes on here. */
 	bound?: ReturnType<typeof boundDraft>;
 } = {}) {
@@ -34,7 +37,8 @@ function setUp({
 			models,
 			providers: [{ id: "north", name: "North", reservedFields: reserved, connected: true }],
 			validate,
-			estimate: () => ({ known: false, text: "" }),
+			estimate,
+			onprogress: () => {},
 			onsend: (sending) => sent.push(sending),
 			onattach: (attachment) => attached.push(attachment),
 			ondetach: (id) => detached.push(id),
@@ -85,9 +89,10 @@ test("a wrong number of jobs sends one", () => {
 });
 
 test("a request with problems warns and is still sent", () => {
-	const { composer, sent } = setUp();
+	const { composer, sent } = setUp({ validate });
 	composer.chooseModel(sketch);
-	expect(composer.warnings).toEqual(["Prompt is required."]);
+	composer.change({ prompt: "p", n: 9 });
+	expect(composer.warnings).toEqual(["Count must be at most 4."]);
 	composer.send();
 	expect(sent).toHaveLength(1);
 });
@@ -208,20 +213,56 @@ test("an edit replaces what was left out, but no file the user still has", () =>
 	expect(composer.request).toEqual({ prompt: "p", n: 1, image_urls: [id, b] });
 });
 
-test("only text that the user wrote marks a draft as written", () => {
-	const { composer } = setUp({ models: [sketch, reel] });
+test("what is missing is asked for, and only a send without it makes that a warning", () => {
+	const { composer, sent } = setUp({ validate });
+	const needed = () => composer.needed.map((places) => places.map(({ label }) => label).join("/"));
 	composer.chooseModel(reel);
-	composer.change({ ...composer.draft.values, sound: true, canvas: "wide" });
-	expect(composer.draft.written).toBe(false);
-	composer.change({ ...composer.draft.values, shots: [{ prompt: "Waves" }] });
-	expect(composer.draft.written).toBe(true);
+	expect([needed(), composer.warnings]).toEqual([["Prompt/Shots"], []]);
+	composer.change({ ...composer.draft.values, duration: 11, shots: [{}] });
+	expect(needed()).toEqual(["Shots 1 › Prompt"]);
+	expect(composer.warnings).toEqual(["Duration must be at most 10."]);
+	expect(composer.sentLacking).toBe(false);
+	composer.send();
+	expect([sent.length, composer.sentLacking]).toEqual([1, true]);
 	composer.chooseModel(sketch);
-	expect(composer.leftOut).toContain("Shots");
-	expect(composer.draft.written).toBe(true);
-	composer.change({ size: "16:9" });
+	expect([needed(), composer.sentLacking]).toEqual([["Prompt"], false]);
+});
+
+test("a rule between options uses their labels", () => {
+	const { composer } = setUp({ validate });
 	composer.chooseModel(reel);
-	composer.change({});
-	expect(composer.draft.written).toBe(false);
+	composer.change({ ...composer.draft.values, prompt: "p", shots: [{ prompt: "Waves" }] });
+	expect(composer.warnings).toContain("This request must not include Shots and Prompt together.");
+});
+
+test("the price line names what the price waits for", () => {
+	const field = (name: string) => ({ kind: "field", path: [name] }) as const;
+	const price = {
+		currency: "credits",
+		rule: { kind: "product", of: [field("duration"), field("speed")] },
+		basis: "exact",
+		text: "",
+		readAt: "",
+	} as const;
+	const input = {
+		type: "object",
+		properties: {
+			duration: { type: "integer", minimum: 1, maximum: 5 },
+			speed: { type: "integer", title: "Tempo", enum: [1, 2] },
+		},
+	} as const;
+	const timed = { ...sketch, id: "timed-1", input, price } as unknown as ModelSpec;
+	const { composer } = setUp({ models: [timed, sketch], estimate });
+	composer.chooseModel(timed);
+	expect(composer.priceLine.text).toBe("Set Duration and Tempo to see the price");
+	composer.change({ duration: 3 });
+	expect(composer.priceLine.text).toBe("Set Tempo to see the price");
+	composer.change({ duration: 9 });
+	expect(composer.priceLine.text).toBe("Price unknown");
+	composer.change({ duration: 3, speed: 2 });
+	expect(composer.priceLine.text).toBe("6 credits");
+	composer.chooseModel(sketch);
+	expect(composer.priceLine.text).toBe("Price unknown");
 });
 
 test("a file without a free slot is not uploaded", () => {
