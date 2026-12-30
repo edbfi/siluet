@@ -584,6 +584,7 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	await visit(page, "Video Studio");
 	await choose(page, "reel", "Reel 2 (Generate)");
 	await page.setViewportSize({ width: 375, height: 720 });
+	await expect(send(page)).toBeInViewport({ ratio: 1 });
 	await prompt(page).fill("Waves");
 	await page.getByRole("button", { name: "Prompt enhancer" }).click();
 	const dialog = page.getByRole("dialog", { name: "Prompt enhancer" });
@@ -693,6 +694,7 @@ test("the studio compares saved images and reuses a result without sending", asy
 	await button("Full-size preview").click();
 	const dialog = page.getByRole("dialog", { name: "Full-size preview" });
 	await expect(dialog.getByRole("img")).toHaveCount(2);
+	await expect.poll(() => dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
 	await button("Compare").click();

@@ -133,7 +133,7 @@ function takeOut(item: GalleryItem) {
 					gridTemplateColumns: "repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr))",
 					"@media (max-width: 540px)": {
 						gridTemplateColumns:
-							"repeat(auto-fill, minmax(min(calc(var(--tile) * 0.6), 100%), 1fr))",
+							"repeat(auto-fill, minmax(min(calc(var(--tile) * 0.55), 100%), 1fr))",
 					},
 					gap: "0.6rem",
 					margin: 0,

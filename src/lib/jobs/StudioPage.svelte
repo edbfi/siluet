@@ -255,6 +255,7 @@ const media = [
 					reconnecting={workspace.reconnecting(output)}
 					failedSends={workspace.failedSends(output)}
 					{earlierJobs}
+					recentModels={jobs?.map((job) => job.model)}
 					{validate}
 					{estimate}
 					onsend={(sending) => workspace.send(output, sending, builtAt)}

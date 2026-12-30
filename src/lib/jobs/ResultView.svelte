@@ -75,8 +75,8 @@ const mount = css({
 					position: "absolute",
 					insetBlock: 0,
 					width: "2px",
-					background: "railInk",
-					boxShadow: "0 0 4px {colors.rail}",
+					background: "overlayInk",
+					boxShadow: "0 0 4px {colors.overlay}",
 					display: "grid",
 					placeItems: "center",
 					pointerEvents: "none",
@@ -91,8 +91,8 @@ const mount = css({
 						width: "2rem",
 						height: "2rem",
 						borderRadius: "50%",
-						background: "railInk",
-						color: "rail",
+						background: "overlayInk",
+						color: "overlay",
 						position: "absolute",
 					})}
 				>
@@ -133,7 +133,11 @@ const mount = css({
 		border: 0,
 		background: "canvas",
 		color: "ink",
-		"&[open]": { display: "grid", gridTemplateRows: "auto minmax(0,1fr)" },
+		"&[open]": {
+			display: "grid",
+			gridTemplateColumns: "minmax(0, 1fr)",
+			gridTemplateRows: "auto minmax(0,1fr)",
+		},
 	})}
 	aria-label="Full-size preview"
 	bind:this={dialog}

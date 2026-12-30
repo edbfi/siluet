@@ -52,8 +52,8 @@ export default defineConfig({
 					successSurface: appearanceColor("#dbf2e8", "#223c36"),
 					stale: appearanceColor("#765011", "#efc986"),
 					staleSurface: appearanceColor("#fff3da", "#423422"),
-					rail: { value: "#1b1b20" },
-					railInk: { value: "#f8f5f1" },
+					overlay: { value: "#1b1b20" },
+					overlayInk: { value: "#f8f5f1" },
 				},
 			},
 			recipes: {

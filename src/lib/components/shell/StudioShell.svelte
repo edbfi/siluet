@@ -96,9 +96,12 @@ function current(href: string) {
 			: "100%"}
 >
 	<header class={shell.topbar}>
-		<a class={shell.identity} href="/" aria-label="Studio home" aria-current={current("/")}
-			><Brand /></a
-		>
+		<div class={shell.brandGroup}>
+			<a class={shell.identity} href="/" aria-label="Studio home" aria-current={current("/")}
+				><Brand /></a
+			>
+			<ActivityStrip />
+		</div>
 		{@render navigation()}
 		<div class={shell.mobileMenu}>
 			<button
@@ -138,7 +141,6 @@ function current(href: string) {
 			{/if}
 		</div>
 	</header>
-	<ActivityStrip />
 	{#if navigating.to}
 		<div class={shell.loading} role="status">
 			<span class={shell.screenReaderText}>Loading…</span>

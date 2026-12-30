@@ -47,6 +47,7 @@ const sendShape = css({
 	gap: "0.6rem",
 	minHeight: "48px",
 	flex: "2 1 9rem",
+	"@media (max-width: 360px)": { flexBasis: "7rem" },
 	maxWidth: "100%",
 	paddingInline: "0.8rem",
 	background: "accent",
@@ -65,11 +66,13 @@ const sendShape = css({
 </script>
 
 <div
-	data-connected={composer.provider?.connected || undefined}
 	class={css({
 		position: "sticky",
 		"@media (max-width: 900px)": {
-			"&[data-connected]": { position: "static", maxHeight: "none" },
+			paddingBlock: "0.5rem max(0.5rem, env(safe-area-inset-bottom))",
+			marginInline: "calc(-1 * var(--gutter))",
+			paddingInline: "var(--gutter)",
+			boxShadow: "none",
 		},
 		boxShadow: "0 0 0 6px {colors.surface}",
 		insetBlockEnd: 0,

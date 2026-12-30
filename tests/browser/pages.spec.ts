@@ -128,23 +128,31 @@ test("privacy and appearance choices are kept", async ({ page, studio }) => {
 test.describe("without a service worker", () => {
 	test.use({ serviceWorkers: "block" });
 
-	test("the activity strip shows progress and folds away on a small screen", async ({
-		page,
-		studio,
-	}) => {
+	test("activity shows progress without moving the studio", async ({ page, studio }) => {
 		const item = { job: "1", title: "A model", provider: "Fixture Provider", state: "running" };
 		const rest = { charging: [], catalog: "1" };
 		let answer = { items: [{ ...item, progress: 20 }], more: 0, ...rest };
-		await page.route("**/activity", (route) => route.fulfill({ json: answer }));
-		await page.goto(`${studio.origin}/jobs`);
+		const held = Promise.withResolvers<void>();
+		await page.route("**/activity", async (route) => {
+			await held.promise;
+			await route.fulfill({ json: answer });
+		});
+		await page.goto(`${studio.origin}/image`);
+		const preview = page.getByRole("region", { name: "Preview", exact: true });
+		const top = () => preview.evaluate((element) => element.getBoundingClientRect().top);
+		const idle = await top();
+		held.resolve();
 		const strip = page.getByRole("region", { name: "Activity" });
+		await strip.getByRole("button", { expanded: false }).click();
 		await expect(strip.getByRole("progressbar", { name: "A model" })).toHaveAttribute(
 			"aria-valuenow",
 			"20",
 		);
+		expect(await top()).toBe(idle);
 		answer = { items: [{ ...item, progress: 60 }], more: 2, ...rest };
 		await expect(strip.getByRole("listitem").getByText("Running 60%")).toBeVisible();
 		await expect(strip.getByRole("link", { name: "and 2 more" })).toBeVisible();
+		await page.keyboard.press("Escape");
 		await page.setViewportSize({ width: 400, height: 800 });
 		await expect(strip.getByRole("list")).toBeHidden();
 		await strip.getByRole("button", { expanded: false }).click();

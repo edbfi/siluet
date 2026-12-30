@@ -33,9 +33,16 @@ export const topbar = css({
 	"@media (max-height: 820px)": { minHeight: "4rem" },
 	[mobile]: { display: "flex", justifyContent: "space-between", minHeight: "3.75rem" },
 });
+export const brandGroup = css({
+	display: "flex",
+	alignItems: "center",
+	gap: "0.75rem",
+	minWidth: "12rem",
+	[mobile]: { minWidth: 0, flex: 1 },
+});
 export const identity = css({
 	display: "inline-flex",
-	justifySelf: "start",
+	flexShrink: 0,
 	textDecoration: "none",
 });
 export const navigation = css({

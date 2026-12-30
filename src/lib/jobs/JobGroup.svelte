@@ -100,8 +100,8 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 									insetInlineEnd: "0.3rem",
 									paddingInline: "0.35rem",
 									borderRadius: "5px",
-									background: "rail",
-									color: "railInk",
+									background: "overlay",
+									color: "overlayInk",
 									fontSize: "0.75rem",
 									fontWeight: 600,
 								})}

@@ -21,6 +21,7 @@ let {
 	reconnecting,
 	failedSends,
 	earlierJobs,
+	recentModels,
 	validate,
 	estimate,
 	onsend,
@@ -138,7 +139,7 @@ function paste(event: ClipboardEvent) {
 				{providers}
 				selected={composer.spec}
 				missing={!composer.spec && !!composer.draft.model}
-				recent={earlierJobs?.map((job) => job.model)}
+				recent={recentModels}
 				onchoose={(spec) => composer.chooseModel(spec)}
 			/>
 			{#if composer.spec?.description}

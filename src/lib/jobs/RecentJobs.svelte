@@ -106,6 +106,7 @@ async function act(action: "download" | "fill") {
 	issue = "";
 	try {
 		if (action === "download") return await downloadFile(item.id);
+		selected = item.id;
 		const draft = workspace.draft(output);
 		const page = await preloadData(jobPath(job));
 		if (closed || current?.item.id !== item.id || workspace.draft(output) !== draft) return;

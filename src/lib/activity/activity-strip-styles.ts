@@ -1,6 +1,5 @@
 import { css } from "#styled-system/css";
 
-const narrow = "@media (max-width: 760px)";
 const divider = "1px solid {colors.line}";
 const clipped = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 const tones = {
@@ -8,105 +7,61 @@ const tones = {
 	"&[data-tone=warning]": { color: "warning" },
 };
 
-export const root = css({ background: "surface", borderBlockEnd: divider, fontSize: "0.8125rem" });
-export const body = css({
-	display: "flex",
-	minHeight: "4.5rem",
-	[narrow]: {
-		display: "none",
-		minHeight: 0,
-		paddingInline: 0,
-		"&[data-open]": { display: "block" },
-	},
-});
-export const heading = css({
-	flex: "none",
-	display: "grid",
-	alignContent: "center",
-	marginBlock: "0.75rem",
-	paddingInlineEnd: "1rem",
-	maxWidth: "10rem",
-	borderInlineEnd: divider,
-	[narrow]: { display: "none" },
-});
-export const title = css({ fontWeight: 650, fontSize: "0.875rem" });
-export const muted = css({ color: "muted" });
+export const root = css({ fontSize: "0.8125rem", minWidth: 0 });
 export const toggle = css({
-	display: "none",
-	[narrow]: {
-		display: "grid",
-		gridTemplateColumns: "auto minmax(0, 1fr) auto",
-		alignItems: "center",
-		gap: "0 0.5rem",
-		width: "100%",
-		minHeight: "44px",
-		padding: "0.45rem var(--gutter)",
-		border: 0,
-		borderRadius: 0,
-		background: "surface",
-		color: "ink",
-		textAlign: "start",
-		_focusVisible: { outlineOffset: "-3px" },
-		"& > :nth-child(2)": { justifySelf: "end", fontWeight: 400 },
-		"&[aria-expanded=true] svg": { transform: "rotate(180deg)" },
-	},
-});
-export const lead = css({
-	...clipped,
-	gridColumn: "1 / -1",
-	color: "muted",
-	fontWeight: 400,
+	display: "flex",
+	alignItems: "center",
+	gap: "0.3rem",
+	paddingInline: "0.5rem",
+	minHeight: "44px",
+	fontSize: "inherit",
+	whiteSpace: "nowrap",
+	background: "accentSurface",
+	color: "accent",
+	fontVariantNumeric: "tabular-nums",
+	"& svg": { width: "1rem", height: "1rem" },
+	_hover: { borderColor: "accent" },
 	...tones,
 });
-export const items = css({
-	flex: 1,
-	minWidth: 0,
-	display: "flex",
-	margin: 0,
-	padding: 0,
-	listStyle: "none",
-	overflowX: "auto",
-	scrollSnapType: "x proximity",
-	scrollbarWidth: "thin",
-	"& > li": { display: "flex", flex: "none", scrollSnapAlign: "start" },
-	[narrow]: { display: "block", overflow: "visible", "& > li": { display: "block" } },
+export const positioner = css({ zIndex: 8 });
+export const body = css({
+	width: "min(22rem, 100vw - 2rem)",
+	maxHeight: "min(70dvh, 30rem)",
+	overflowY: "auto",
+	background: "surface",
+	color: "ink",
+	border: divider,
+	borderRadius: "12px",
+	boxShadow: "0 6px 24px rgb(0 0 0 / 24%)",
 });
-export const item = css({
+export const heading = css({
+	display: "flex",
+	justifyContent: "space-between",
+	padding: "0.8rem 1rem",
+	fontWeight: 650,
+});
+export const muted = css({ color: "muted", fontWeight: 450 });
+export const items = css({ margin: 0, padding: 0, listStyle: "none" });
+const link = {
 	display: "grid",
-	gridTemplateColumns: "minmax(0, 1fr)",
 	alignContent: "center",
-	gap: "0.25rem",
-	width: "16.25rem",
 	minHeight: "44px",
-	padding: "0.5rem 1rem",
-	borderInlineEnd: divider,
+	padding: "0.7rem 1rem",
+	borderBlockStart: divider,
+	_hover: { background: "field" },
+	_focusVisible: { outlineOffset: "-3px" },
+};
+export const item = css({
+	...link,
+	gridTemplateColumns: "minmax(0,1fr)",
+	gap: "0.25rem",
 	color: "ink",
 	textDecoration: "none",
-	_hover: { background: "canvas" },
-	_focusVisible: { outlineOffset: "-3px" },
-	[narrow]: {
-		width: "auto",
-		paddingInline: "var(--gutter)",
-		borderInlineEnd: 0,
-		borderBlockStart: divider,
-	},
 });
-export const icon = css({ width: "1rem", height: "1rem", alignSelf: "center", color: "accent" });
 export const name = css({ ...clipped, fontWeight: 650 });
 export const provider = css({ color: "muted", fontWeight: 400 });
 export const status = css({ overflowWrap: "anywhere", color: "muted", ...tones });
-export const all = css({
-	flex: "none",
-	display: "flex",
-	alignItems: "center",
-	minHeight: "44px",
-	marginInlineStart: "auto",
-	paddingInline: "1rem",
-	color: "accent",
-	fontWeight: 650,
-	[narrow]: { borderBlockStart: divider, paddingInline: "var(--gutter)" },
-});
-
+export const all = css({ ...link, color: "accent", fontWeight: 650 });
 export const track = css({
 	height: "0.3125rem",
 	overflow: "hidden",
