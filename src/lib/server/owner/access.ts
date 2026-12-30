@@ -299,13 +299,18 @@ export function createOwnerAccess(
 				return { digest, sessionId, loginId, bearer: bearers.issue(digest) };
 			});
 		},
-		/** End this key's session, unless the browser has signed in again since `loginId`. */
+		/**
+		 * End this key's session, unless the browser has signed in again since `loginId`. A login that
+		 * another key holds goes on: "none" says that it has ended.
+		 */
 		async signOut(key: string, loginId: string) {
 			const { outcome } = await commit(async (tx, ended) => {
 				ended.push(...(await deleteExpired(tx, now())));
 				const removed = await deleteSessions(tx, sql`public_key=${key} AND login_id=${loginId}`);
 				ended.push(...removed);
 				if (removed.length) return { outcome: "ended" as const };
+				if (await liveSession(tx, { login: loginId }, now()))
+					return { outcome: "other-key" as const };
 				return {
 					outcome: (await liveSession(tx, { key }, now())) ? ("other" as const) : ("none" as const),
 				};

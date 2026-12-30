@@ -177,6 +177,8 @@ export function createBrowserSessions(studio: {
 				const loginId = string(fields.loginId, 64);
 				const { key } = await verified("sign-out", fields, () => loginId);
 				const outcome = await access.signOut(key, loginId ?? "");
+				if (outcome === "other-key")
+					return message("Another browser key holds this session.", 409, outcome);
 				return outcome === "other"
 					? message("This browser signed in again since.", 409)
 					: reply({ signedOut: true });

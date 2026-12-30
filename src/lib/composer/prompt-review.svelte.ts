@@ -57,7 +57,7 @@ export class PromptReview {
 			}
 			const result: EnhanceResult | Refusal = await response.json();
 			if (signal.aborted) return false;
-			if ("isUnsent" in result) {
+			if ("unsent" in result) {
 				this.error = result.message;
 				return false;
 			}

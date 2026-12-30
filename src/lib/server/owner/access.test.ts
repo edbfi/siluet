@@ -157,6 +157,9 @@ test("signing out ends that login only, and closes what it has open", async () =
 	const other = await signIn("b");
 	const ended = access.ended(first.digest);
 	expect(await access.signOut("a", "another login")).toBe("other");
+	// A key made after the browser lost "a" cannot end that login, and is told that it goes on.
+	expect(await access.signOut("b", first.loginId)).toBe("other-key");
+	expect(await access.signOut("signed out", first.loginId)).toBe("other-key");
 	expect(ended.aborted).toBe(false);
 	expect(await access.signOut("a", first.loginId)).toBe("ended");
 	expect(ended.aborted).toBe(true);

@@ -78,7 +78,7 @@ test("a lost reply is said to be lost, keeps the text and is never asked for aga
 test("a request that never left the browser says why and does not blame the provider", async () => {
 	const { review, requests } = setUp();
 	const asked = review.ask(input(), "draft", noChange);
-	requests[0]?.resolve(Response.json({ message: "No key.", isUnsent: true }, { status: 503 }));
+	requests[0]?.resolve(Response.json({ message: "No key.", unsent: true }, { status: 503 }));
 	expect(await asked).toBe(false);
 	expect(review).toMatchObject({ busy: false, error: "No key." });
 });

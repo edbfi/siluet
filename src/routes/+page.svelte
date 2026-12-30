@@ -72,7 +72,7 @@ const signOutProblems = {
 	retry: "Sign-out did not finish. Retry.",
 	unreadable: `You are still signed in. ${keyUnreadable}`,
 	keyless:
-		"This browser no longer has its sign-in key, so Siluet could not end the session. Close all Siluet tabs to leave it. It ends by itself after 7 days without use.",
+		"This browser no longer has the key for this session, so Siluet could not end it. Close all Siluet tabs to leave it. It ends by itself after 7 days without use.",
 };
 async function signOut() {
 	signingOut = true;

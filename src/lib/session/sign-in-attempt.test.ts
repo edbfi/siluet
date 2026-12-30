@@ -763,6 +763,17 @@ test("sign-out applies against its start; a key stored since resumes and joins w
 	expect(g.navigations).toEqual(["assign /sign-in"]);
 });
 
+test("a newer key cannot sign out the login of a lost one, and the tab says so", async () => {
+	const h = await harness({ stored: await newKey(), path: "/" });
+	h.queue("/owner/resume", session("s1"));
+	await h.client.classify(await h.client.renew());
+	h.store.record = await newKey();
+	h.queue("/owner/sign-out", refused("other-key", 409));
+	expect(await h.client.signOut()).toBe("keyless");
+	expect(h.client.mode).toBe("bound");
+	expect(h.navigations).toEqual([]);
+});
+
 test("a sign-out refused once is signed again with a fresh challenge", async () => {
 	const h = await harness({ stored: await newKey(), path: "/" });
 	h.queue("/owner/resume", session("s1"));

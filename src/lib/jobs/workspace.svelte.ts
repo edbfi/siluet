@@ -353,9 +353,9 @@ export class Workspace {
 				return;
 			}
 			if (answer) {
-				const { message, isUnsent } = answer;
+				const { message, unsent } = answer;
 				// Only the studio's own answer settles what became of earlier tries.
-				const settled = isUnsent ? {} : { isUnknown: false };
+				const settled = unsent ? {} : { isUnknown: false };
 				return this.#change(request.sendId, { state: "failed", message, ...settled });
 			}
 		}
@@ -377,7 +377,7 @@ export class Workspace {
 			});
 			if (!response.ok) {
 				const refusal = await readRefusal(response);
-				return response.status < 500 || refusal.isUnsent ? refusal : undefined;
+				return response.status < 500 || refusal.unsent ? refusal : undefined;
 			}
 			const { jobs, awaited = [] }: SendReply = await response.json();
 			// An upload that has changed since then may have arrived after the studio wrote this.

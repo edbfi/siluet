@@ -94,7 +94,7 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 });
 
 test("a send that never left the browser says why, but not that an earlier try was not sent", async () => {
-	const unsent = () => Response.json({ message: "No key.", isUnsent: true }, { status: 503 });
+	const unsent = () => Response.json({ message: "No key.", unsent: true }, { status: 503 });
 	const { workspace, pauses } = setUp([unsent, lost, unsent, unsent, () => refused("Too many.")]);
 	const failed = () => workspace.failedSends("image");
 	workspace.send("image", press("a"), builtAt);

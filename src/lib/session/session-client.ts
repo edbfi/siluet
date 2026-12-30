@@ -31,7 +31,7 @@ type Start = { sessionId: string | undefined; generation: number };
 type Renewal = (Resumed | { kind: "unreadable" }) & { start?: Start };
 /**
  * How a sign-out ended. Only "signed-out" means that the login has ended. "unreadable" can be tried
- * again. "keyless" cannot: the browser lost the key that would sign it.
+ * again. "keyless" cannot: the browser lost the key of this login, and may hold a newer one.
  */
 export type SignOut = "signed-out" | "other" | "retry" | "unreadable" | "keyless";
 
@@ -517,12 +517,12 @@ export function createSessionClient(
 		 */
 		async signOut(): Promise<SignOut> {
 			const login = bound?.loginId;
-			const key = await storedKey();
-			if (key === "unreadable") return "unreadable";
 			if (!login) {
 				leave({ kind: "gone", location: "/sign-in" }, null);
 				return "signed-out";
 			}
+			const key = await storedKey();
+			if (key === "unreadable") return "unreadable";
 			if (!key) return "keyless";
 			const outcome = await requests.signOut(key, login, { retry: true });
 			if (bound?.loginId !== login) return "retry";
@@ -543,6 +543,7 @@ export function createSessionClient(
 				leave({ kind: "gone", location: "/sign-in" }, null);
 				return "signed-out";
 			}
+			if (outcome === "keyless") return "keyless";
 			if (outcome === "other") {
 				offerOnLoad = true;
 				void check().finally(() => {
