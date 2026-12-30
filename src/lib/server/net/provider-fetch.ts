@@ -1,6 +1,6 @@
 import type { DriverContext } from "../../core/driver";
-import { BodyLimitError, readBounded } from "../http/read-bounded";
 import { BlockedAddress, type Network, network, pin, pinnedInit } from "./network";
+import { BodyLimitError, readBounded } from "./read-bounded";
 
 const maxReplyBytes = 4 * 1024 * 1024;
 

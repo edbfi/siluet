@@ -50,7 +50,7 @@ export async function addFile(
 
 /** Change a studio's data while it is stopped. */
 export async function withStorage(directory: string, work: (storage: Storage) => Promise<void>) {
-	const storage = (await openStorage(directory)) as Storage;
+	const storage = await openStorage(directory);
 	try {
 		await work(storage);
 	} finally {

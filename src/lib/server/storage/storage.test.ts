@@ -35,7 +35,7 @@ test("an empty directory becomes a studio and opens again with the same ID", asy
 test("a 0.1.0 studio keeps its owner and keys through conversion, even if interrupted", async () => {
 	const id = await setUp();
 	const storage = await openStorage(directory);
-	const sealed = storage.secrets?.seal("provider-key", ["one", 1], "the key");
+	const sealed = storage.secrets.seal("provider-key", ["one", 1], "the key");
 	await storage.transaction(async (tx) => {
 		await tx.run(sql`INSERT INTO provider_key VALUES ('one', 1, ${sealed}, NULL)`);
 		await tx.run(sql`DROP TABLE enhancement`);
@@ -51,7 +51,7 @@ test("a 0.1.0 studio keeps its owner and keys through conversion, even if interr
 	await upgraded.use(async (db) => {
 		expect(await db.get(sql`SELECT username FROM owner`)).toEqual({ username: "ada" });
 		const row = await db.get<{ sealed: string }>(sql`SELECT sealed FROM provider_key`);
-		expect(upgraded.secrets?.open("provider-key", ["one", 1], row?.sealed ?? "")).toBe("the key");
+		expect(upgraded.secrets.open("provider-key", ["one", 1], row?.sealed ?? "")).toBe("the key");
 		expect(await db.all(sql`SELECT * FROM enhancer`)).toEqual([]);
 		expect(await db.all(sql`SELECT * FROM enhancement`)).toEqual([]);
 	});

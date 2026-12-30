@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { dirname } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import { Glob } from "bun";
-import type { Studio } from "../studio";
 import {
 	admit,
 	classify,
@@ -130,7 +129,7 @@ describe("admission", () => {
 					return bearer === "live" ? { digest: "session" } : null;
 				},
 			},
-		} as unknown as Studio;
+		} as unknown as Parameters<typeof admit>[2];
 		const send = async (...args: Parameters<typeof request>) => {
 			const event = request(...args);
 			const response = await admit(

@@ -3,8 +3,8 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { type KeyPurpose, keyMessage, toBase64Url } from "../../session/key-message";
-import { openStorage, type Storage } from "../storage/storage";
+import { type KeyPurpose, keyMessage, toBase64Url } from "../../core/key-message";
+import { openStorage } from "../storage/storage";
 import { createOwnerAccess } from "./access";
 import { createBrowserSessions } from "./browser-session";
 import { createChallenges } from "./challenges";
@@ -29,7 +29,7 @@ type Key = Awaited<ReturnType<typeof browserKey>>;
 async function studio() {
 	const directory = await createOwnerDirectory();
 	cleanup.push(() => rm(directory, { recursive: true, force: true }));
-	const storage = (await openStorage(directory)) as Storage;
+	const storage = await openStorage(directory);
 	cleanup.push(() => storage.close());
 	const access = createOwnerAccess(storage);
 	const sessions = createBrowserSessions({

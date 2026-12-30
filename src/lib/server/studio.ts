@@ -24,7 +24,7 @@ import { createChallenges } from "./owner/challenges";
 import { createPreferences, type PreferenceName } from "./preferences";
 import { createProviderKeys } from "./provider-keys";
 import { checkout } from "./storage/private-directory";
-import { openStorage, type Storage } from "./storage/storage";
+import { openStorage } from "./storage/storage";
 
 /** The model list is built once a day. */
 const refreshMs = 24 * 60 * 60_000;
@@ -55,7 +55,7 @@ export async function openStudio({
 	now?: () => number;
 	disk?: Disk;
 }) {
-	const storage = (await openStorage(directory)) as Storage;
+	const storage = await openStorage(directory);
 	try {
 		return await assemble();
 	} catch (error) {

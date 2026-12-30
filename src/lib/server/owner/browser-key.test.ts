@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fromBase64Url, type KeyMessage, keyMessage, toBase64Url } from "../../session/key-message";
+import { fromBase64Url, type KeyMessage, keyMessage, toBase64Url } from "../../core/key-message";
 import { importBrowserKey, verifyKeySignature } from "./browser-key";
 
 // Authored for this test with WebCrypto: a P-256 public key and its signature over `message`.
@@ -16,26 +16,6 @@ const message: KeyMessage = {
 	binding: spki,
 	nonce: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
 };
-
-describe("the signed message", () => {
-	test("joins its fields with LF under the version line", () => {
-		expect(new TextDecoder().decode(keyMessage({ ...message, binding: "" }))).toBe(
-			`siluet-browser-key/1\nresume\nhttp://127.0.0.1:3000\n${message.installation}\n\n${message.nonce}`,
-		);
-	});
-	test("base64url has one spelling per byte string", () => {
-		const bytes = Uint8Array.from({ length: 33 }, (_, i) => i * 7);
-		for (const length of [0, 1, 2, 3, 32, 33]) {
-			const slice = bytes.slice(0, length);
-			expect(fromBase64Url(toBase64Url(slice))).toEqual(slice);
-		}
-		expect(fromBase64Url("AB")).toBeNull(); // nonzero trailing bits
-		expect(fromBase64Url("AA==")).toBeNull();
-		expect(fromBase64Url("A")).toBeNull();
-		expect(fromBase64Url("AA+/")).toBeNull();
-		expect(fromBase64Url(7)).toBeNull();
-	});
-});
 
 describe("verifyKeySignature", () => {
 	test("accepts the authored vector", async () => {

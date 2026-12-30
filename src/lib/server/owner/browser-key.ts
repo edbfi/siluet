@@ -1,4 +1,4 @@
-import { fromBase64Url, type KeyMessage, keyMessage } from "../../session/key-message";
+import { fromBase64Url, type KeyMessage, keyMessage } from "../../core/key-message";
 
 const algorithm = { name: "ECDSA", namedCurve: "P-256" } as const;
 

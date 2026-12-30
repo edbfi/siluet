@@ -1,4 +1,4 @@
-import type { KeyPurpose } from "./key-message";
+import type { Issued } from "../core/key-message";
 import {
 	type BrowserKey,
 	type commitKey,
@@ -6,16 +6,15 @@ import {
 	KeyUnavailable,
 	type readBase,
 	type readKey,
-	signWith,
 } from "./key-store";
 import type { NoticeKind } from "./notices";
+import { type Answer, type Credentials, type OwnerRequests, requestFailed } from "./owner-requests";
 
 /**
  * One tab's claim or sign-in with a new candidate key. The candidate, the base it replaces and the
  * submitted fields live only in this tab's memory. The candidate replaces the stored key only once
  * its session is issued and no other tab has stored a key meanwhile.
  */
-export type Issued = { bearer: string; sessionId: string; loginId: string };
 export type AttemptView = {
 	/** The code step, while a pending proof waits. */
 	factor: boolean;
@@ -24,31 +23,15 @@ export type AttemptView = {
 	retry: boolean;
 	message: string | null;
 };
-type Fields = Record<string, string>;
-type Attempt = {
-	kind: "claim" | "sign-in";
-	candidate: BrowserKey;
-	base: BrowserKey | null;
+/** Its `fields` are those of the request in flight or offered for Retry. */
+type Attempt = Credentials & {
 	/** The stored SPKI the commit expects to replace. */
 	expected: string | null;
-	/** The fields of the request in flight or offered for Retry. */
-	fields: Fields | null;
-	proof: string | null;
 	/** An answer was lost: the server may have issued the candidate a session. */
 	lost: boolean;
 };
-type Answer =
-	| { kind: "session"; issued: Issued }
-	| { kind: "proof"; proof: string }
-	| { kind: "cancelled" }
-	| { kind: "refused"; reason: string | null; message: string }
-	| { kind: "retry"; message: string }
-	| { kind: "invalid"; message: string }
-	| { kind: "lost" };
-export type Resumed = { kind: "session"; issued: Issued } | { kind: "gone" } | Answer;
 
 const restartedKey = "siluet-sign-in-pending";
-const failed = "The studio could not complete the request. Retry.";
 const restarted = "Sign-in restarted. Enter your username and password again.";
 
 /** A reload or another document while a factor step waits shows "Sign-in restarted". */
@@ -68,52 +51,15 @@ function takePendingSignIn() {
 	}
 }
 
-const hex = async (text: string) =>
-	Array.from(
-		new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
-		(byte) => byte.toString(16).padStart(2, "0"),
-	).join("");
-
-async function answerOf(response: Response | null): Promise<Answer> {
-	if (!response) return { kind: "lost" };
-	const body = await response.json().catch(() => undefined);
-	const message = typeof body?.message === "string" ? body.message : failed;
-	if (response.ok) {
-		if (
-			typeof body?.bearer === "string" &&
-			typeof body.sessionId === "string" &&
-			typeof body.loginId === "string"
-		)
-			return {
-				kind: "session",
-				issued: { bearer: body.bearer, sessionId: body.sessionId, loginId: body.loginId },
-			};
-		if (typeof body?.proof === "string") return { kind: "proof", proof: body.proof };
-		if (body?.cancelled === true) return { kind: "cancelled" };
-		return { kind: "lost" };
-	}
-	if (response.status === 403 || response.status === 409)
-		return {
-			kind: "refused",
-			reason: typeof body?.reason === "string" ? body.reason : null,
-			message,
-		};
-	if (response.status === 429 || response.status === 503) return { kind: "retry", message };
-	if (response.status === 400) return { kind: "invalid", message };
-	return { kind: "lost" };
-}
-
 export function createSignInAttempts(owner: {
 	installation: string | null;
-	post(path: string, body: unknown): Promise<Response>;
+	requests: OwnerRequests;
 	keys: {
 		read: typeof readKey;
 		base: typeof readBase;
 		candidate: typeof createCandidate;
 		commit: typeof commitKey;
 	};
-	/** A signed `resume` with this key. */
-	resume(key: BrowserKey): Promise<Resumed>;
 	/** Bind the committed session and tell other tabs. */
 	bind(issued: Issued, kind: NoticeKind, key: BrowserKey): void;
 	/** A document load of `url`. */
@@ -124,6 +70,7 @@ export function createSignInAttempts(owner: {
 	/** The stored SPKI this tab last resumed or checked; undefined before its first read. */
 	readonly lastSpki: string | null | undefined;
 }) {
+	const { requests } = owner;
 	let attempt: Attempt | null = null;
 	/** Bumped on `pagehide`: steps of an earlier generation do nothing more. */
 	let generation = 0;
@@ -151,75 +98,17 @@ export function createSignInAttempts(owner: {
 		return (await owner.keys.read(installation()).catch(() => null))?.spki ?? null;
 	}
 
-	async function send(
-		step: "primary" | "factor" | "cancel",
-		alive: () => boolean,
-	): Promise<Answer> {
-		const current = attempt;
-		if (!current) return { kind: "lost" };
-		const purpose: KeyPurpose = step === "primary" ? current.kind : "factor";
-		const path = `/owner/${purpose}`;
-		const challenge = await owner.post("/owner/challenge", { purpose }).catch(() => null);
-		if (!challenge?.ok) {
-			const answer = await answerOf(challenge);
-			return answer.kind === "lost" || answer.kind === "refused"
-				? { kind: "retry", message: failed }
-				: answer;
-		}
-		const { nonce } = await challenge.json();
-		const proof = current.proof;
-		const binding = step === "primary" ? "" : await hex(proof ?? "");
-		const message = (binding: string) => ({
-			purpose,
-			origin: location.origin,
-			installation: installation(),
-			binding,
-			nonce,
-		});
-		const body: Record<string, unknown> =
-			step === "cancel"
-				? { proof, cancel: true }
-				: step === "factor"
-					? { proof, ...current.fields }
-					: { ...current.fields };
-		body.key = current.candidate.spki;
-		body.nonce = nonce;
-		body.signature = await signWith(current.candidate, message(binding));
-		// Cancel retires nothing, so it names no base.
-		if (current.base && current.kind === "sign-in" && step !== "cancel")
-			body.replaces = {
-				key: current.base.spki,
-				signature: await signWith(current.base, message(`replaces:${current.candidate.spki}`)),
-			};
-		// A `pagehide` since the step began: its credentials go nowhere.
-		if (!alive()) return { kind: "lost" };
-		return answerOf(await owner.post(path, body).catch(() => null));
-	}
-
 	/** Best-effort sign-out of a session the candidate will never store. */
-	async function abandon(key: BrowserKey, loginId: string) {
-		try {
-			const challenge = await owner.post("/owner/challenge", { purpose: "sign-out" });
-			if (!challenge.ok) return;
-			const { nonce } = await challenge.json();
-			const signature = await signWith(key, {
-				purpose: "sign-out",
-				origin: location.origin,
-				installation: installation(),
-				binding: loginId,
-				nonce,
-			});
-			await owner.post("/owner/sign-out", { key: key.spki, loginId, nonce, signature });
-		} catch {}
-	}
+	const abandon = (key: BrowserKey, loginId: string) =>
+		requests.signOut(key, loginId, { retry: false });
 
 	/** Another tab stored a key: drop both and load `/`, which joins a live session if any. */
 	async function joinStored(current: Attempt, alive: () => boolean) {
 		// The attempt stays held through the awaits, so a `pagehide` there still records its proof.
 		if (current.lost) {
-			const resumed = await owner.resume(current.candidate).catch(() => null);
+			const resumed = await requests.resume(current.candidate, null);
 			if (!alive()) return null;
-			if (resumed?.kind === "session") await abandon(current.candidate, resumed.issued.loginId);
+			if (resumed.kind === "session") await abandon(current.candidate, resumed.loginId);
 			if (!alive()) return null;
 		}
 		attempt = null;
@@ -284,7 +173,7 @@ export function createSignInAttempts(owner: {
 		if (!alive()) return null;
 		switch (answer.kind) {
 			case "session":
-				return commit(current, answer.issued, alive);
+				return commit(current, answer, alive);
 			case "proof":
 				current.proof = answer.proof;
 				current.fields = null;
@@ -298,11 +187,10 @@ export function createSignInAttempts(owner: {
 			case "refused": {
 				if (!resend) return refuse(current, answer);
 				// The original may have committed after all: resume once more before refusing.
-				const resumed = await owner.resume(current.candidate).catch(() => null);
+				const resumed = await requests.resume(current.candidate, null);
 				if (!alive()) return null;
-				if (resumed?.kind === "session") return commit(current, resumed.issued, alive);
-				if (resumed?.kind === "gone") return refuse(current, answer);
-				return offerRetry(resumed?.kind === "retry" ? resumed.message : failed);
+				if (resumed.kind === "session") return commit(current, resumed, alive);
+				return resumed.kind === "gone" ? refuse(current, answer) : offerRetry();
 			}
 			case "retry":
 				return offerRetry(answer.message);
@@ -316,7 +204,7 @@ export function createSignInAttempts(owner: {
 				return resend ? offerRetry() : recover(current, alive);
 		}
 	}
-	function offerRetry(message = failed) {
+	function offerRetry(message = requestFailed) {
 		changed({ retry: true, message });
 		return null;
 	}
@@ -326,13 +214,12 @@ export function createSignInAttempts(owner: {
 	 * request committed; a 401 alone is no proof it failed, so the held fields go once more.
 	 */
 	async function recover(current: Attempt, alive: () => boolean): Promise<string | null> {
-		const resumed = await owner.resume(current.candidate).catch(() => null);
+		const resumed = await requests.resume(current.candidate, null);
 		if (!alive()) return null;
-		if (resumed?.kind === "session") return commit(current, resumed.issued, alive);
-		if (resumed?.kind !== "gone")
-			return offerRetry(resumed?.kind === "retry" ? resumed.message : failed);
+		if (resumed.kind === "session") return commit(current, resumed, alive);
+		if (resumed.kind !== "gone") return offerRetry();
 		const step = current.proof ? "factor" : "primary";
-		return settle(current, await send(step, alive), true, alive);
+		return settle(current, await requests.attempt(step, current, alive), true, alive);
 	}
 
 	/** Run one step of this tab's own request; stored-key changes wait until it settles. */
@@ -347,7 +234,7 @@ export function createSignInAttempts(owner: {
 		} catch (error) {
 			if (alive()) {
 				if (error instanceof KeyUnavailable) drop();
-				changed({ message: error instanceof KeyUnavailable ? error.message : failed });
+				changed({ message: error instanceof KeyUnavailable ? error.message : requestFailed });
 			}
 			return null;
 		} finally {
@@ -403,7 +290,7 @@ export function createSignInAttempts(owner: {
 			if (!claim && takePendingSignIn()) changed({ message: restarted });
 		},
 		/** Claim or the primary sign-in, with a new candidate. Resolves to the destination on commit. */
-		submit(kind: "claim" | "sign-in", fields: Fields) {
+		submit(kind: "claim" | "sign-in", fields: Record<string, string>) {
 			return run(async (alive) => {
 				drop();
 				const { expected, base } = await owner.keys
@@ -428,7 +315,7 @@ export function createSignInAttempts(owner: {
 				};
 				attempt = current;
 				changed({ retry: false });
-				return settle(current, await send("primary", alive), false, alive);
+				return settle(current, await requests.attempt("primary", current, alive), false, alive);
 			});
 		},
 		/** The factor step for the pending proof, on the sign-in's candidate and base. */
@@ -443,14 +330,14 @@ export function createSignInAttempts(owner: {
 				if (!alive()) return null;
 				if (another) return joinStored(current, alive);
 				current.fields = { code };
-				return settle(current, await send("factor", alive), false, alive);
+				return settle(current, await requests.attempt("factor", current, alive), false, alive);
 			});
 		},
 		/** Cancel the pending proof: no `replaces`, nothing retired, both dropped. */
 		cancel() {
 			return run(async (alive) => {
 				const current = attempt;
-				if (current?.proof) await send("cancel", alive);
+				if (current?.proof) await requests.attempt("cancel", current, alive);
 				if (!alive()) return null;
 				drop();
 				changed({ factor: false, retry: false, message: null });

@@ -24,7 +24,7 @@ export function authenticatedUpload(client: SessionClient, create = () => new XM
 			const headers = new Headers(init.headers);
 			return {
 				headers,
-				transport: (outgoing = headers) =>
+				transport: (outgoing) =>
 					new Promise<Response>((resolve, reject) => {
 						checkAbort(signal);
 						const xhr = create();

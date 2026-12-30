@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { dirname, join } from "node:path";
 import type { Driver } from "../../core/driver";
 import type { ModelSpec } from "../../core/model";
-import { readBounded } from "../http/read-bounded";
+import { readBounded } from "../net/read-bounded";
 import { NewerFormatError, type ReadFile, readFiles, readIndex } from "./check";
 
 /** Where the daily build publishes. It is fixed, so nothing can point Siluet at another catalog. */

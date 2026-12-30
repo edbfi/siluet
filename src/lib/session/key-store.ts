@@ -1,4 +1,4 @@
-import { type KeyMessage, keyMessage, toBase64Url } from "./key-message";
+import { type KeyMessage, keyMessage, toBase64Url } from "../core/key-message";
 
 /**
  * The browser key: one non-extractable ECDSA P-256 key per installation in IndexedDB

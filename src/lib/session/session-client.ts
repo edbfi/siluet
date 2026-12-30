@@ -1,19 +1,8 @@
-import type { KeyPurpose } from "./key-message";
-import {
-	type BrowserKey,
-	commitKey,
-	createCandidate,
-	readBase,
-	readKey,
-	signWith,
-} from "./key-store";
+import type { Issued } from "../core/key-message";
+import { type BrowserKey, commitKey, createCandidate, readBase, readKey } from "./key-store";
 import { createNotices, type NoticeKind } from "./notices";
-import {
-	createSignInAttempts,
-	type Issued,
-	markPendingSignIn,
-	type Resumed,
-} from "./sign-in-attempt";
+import { createOwnerRequests, type Resumed } from "./owner-requests";
+import { createSignInAttempts, markPendingSignIn } from "./sign-in-attempt";
 
 /**
  * One tab's view of the owner session. The tab binds to a session ID on its first `resume` and holds
@@ -30,11 +19,7 @@ export type Row =
 	| { kind: "stale" };
 /** The bound session and remount generation when a check or renewal started. */
 type Start = { sessionId: string | undefined; generation: number };
-type Renewal = (
-	| ({ kind: "session"; bearer: string } & Ids)
-	| { kind: "gone"; location: string }
-	| { kind: "failure" }
-) & { start?: Start };
+type Renewal = Resumed & { start?: Start };
 
 export type CodesNotice = "replaced" | "changed" | "signed-out" | null;
 export type CodesView = { codes: string[]; notice: CodesNotice };
@@ -141,50 +126,11 @@ export function createSessionClient(
 			})
 		: null;
 
-	const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-		nativeFetch(path, {
-			method: "POST",
-			credentials: "omit",
-			headers: { "content-type": "application/json", ...headers },
-			body: JSON.stringify(body),
-		});
-	async function sign(purpose: KeyPurpose, key: BrowserKey, binding: string) {
-		if (!installation) throw new TypeError("Siluet could not identify this installation.");
-		const requestChallenge = () => post("/owner/challenge", { purpose });
-		const challenge = await requestChallenge().catch((error: unknown) => {
-			// A reset after restart can lose the unsigned nonce request before this tab signs.
-			if (purpose === "resume" && error instanceof TypeError) return requestChallenge();
-			throw error;
-		});
-		if (!challenge.ok) return { challenge };
-		const { nonce } = await challenge.json();
-		const signature = await signWith(key, {
-			purpose,
-			origin: location.origin,
-			installation,
-			binding,
-			nonce,
-		});
-		return { fields: { key: key.spki, nonce, signature } };
-	}
-	/** Spend a challenge on one signed request; a 403 retries once with a fresh one. */
-	async function signed(
-		purpose: KeyPurpose,
-		path: string,
-		key: BrowserKey,
-		fields: Record<string, unknown>,
-		binding: string,
-		retry = false,
-	): Promise<Response> {
-		const signedFields = await sign(purpose, key, binding);
-		if (!signedFields.fields) return signedFields.challenge;
-		const response = await post(path, { ...fields, ...signedFields.fields });
-		if (response.status === 403 && retry) return signed(purpose, path, key, fields, binding);
-		return response;
-	}
-	async function readBody(response: Response) {
-		return response.json().catch(() => null);
-	}
+	const requests = createOwnerRequests({
+		installation,
+		origin: location.origin,
+		native: nativeFetch,
+	});
 
 	/** Single-flight `resume`, re-reading the key each time. */
 	function renew(): Promise<Renewal> {
@@ -192,8 +138,6 @@ export function createSessionClient(
 			const start = started();
 			try {
 				return { ...(await resume()), start };
-			} catch {
-				return { kind: "failure" };
 			} finally {
 				renewal = null;
 			}
@@ -206,39 +150,22 @@ export function createSessionClient(
 	 * One signed `resume` with the stored key. "Session gone" from a key no longer stored (another
 	 * tab rotated it meanwhile) resumes once more with the stored one.
 	 */
-	async function resume(): Promise<Renewal> {
+	async function resume(): Promise<Resumed> {
 		const key = noteKey(await storedKey());
 		if (!key) return { kind: "gone", location: "/sign-in" };
-		const result = await resumeKey(key, previous);
+		const result = await retiring(key);
 		if (result.kind !== "gone") return result;
 		const stored = await storedKey();
 		if (!stored || stored.spki === key.spki) return result;
 		noteKey(stored);
-		return resumeKey(stored, previous);
+		return retiring(stored);
 	}
-	/** A signed `resume` with `key`; a 403 retries once with a fresh challenge. */
-	async function resumeKey(key: BrowserKey, retired: string | null): Promise<Renewal> {
-		for (let attempt = 0; attempt < 2; attempt++) {
-			const signedFields = await sign("resume", key, key.spki);
-			const response = signedFields.fields
-				? await post("/owner/resume", {
-						...signedFields.fields,
-						previous: retired ?? undefined,
-					})
-				: signedFields.challenge;
-			const body = await readBody(response);
-			if (response.ok && signedFields.fields) {
-				if (retired !== null && retired === previous) previous = null;
-				return { kind: "session", ...(body as Ids & { bearer: string }) };
-			}
-			if (response.status === 401 && signedFields.fields)
-				return {
-					kind: "gone",
-					location: typeof body?.location === "string" ? body.location : "/sign-in",
-				};
-			if (response.status !== 403) return { kind: "failure" };
-		}
-		return { kind: "failure" };
+	/** Resume with `key` and retire `previous`, unless another bearer took its place meanwhile. */
+	async function retiring(key: BrowserKey) {
+		const retired = previous;
+		const result = await requests.resume(key, retired);
+		if (result.kind === "session" && previous === retired) previous = null;
+		return result;
 	}
 	const started = (): Start => ({ sessionId: bound?.sessionId, generation: state.remountKey });
 	/**
@@ -375,7 +302,7 @@ export function createSessionClient(
 						credentials: "omit",
 						headers: { authorization: `Bearer ${live}` },
 					}).catch(() => null);
-					const body = response ? await readBody(response) : null;
+					const body = await response?.json().catch(() => null);
 					if (response?.ok && typeof body?.sessionId === "string")
 						row =
 							body.sessionId === bound?.sessionId
@@ -434,7 +361,7 @@ export function createSessionClient(
 					noteKey(null);
 					continue;
 				}
-				const result = await resumeKey(stored, null).catch((): Renewal => ({ kind: "failure" }));
+				const result = await requests.resume(stored, null);
 				// Only a conclusive answer settles the key; a failed check stays pending.
 				if (result.kind === "session" || result.kind === "gone") noteKey(stored);
 				if (result.kind !== "session" || leaving) continue;
@@ -461,18 +388,8 @@ export function createSessionClient(
 
 	const attempts = createSignInAttempts({
 		installation,
-		post,
+		requests,
 		keys,
-		async resume(key): Promise<Resumed> {
-			const result = await resumeKey(key, null);
-			if (result.kind === "session")
-				return {
-					kind: "session",
-					issued: { bearer: result.bearer, sessionId: result.sessionId, loginId: result.loginId },
-				};
-			if (result.kind === "gone") return { kind: "gone" };
-			return { kind: "lost" };
-		},
 		bind(issued: Issued, kind: NoticeKind, key: BrowserKey) {
 			noteKey(key);
 			bindLogin(issued, kind);
@@ -487,7 +404,7 @@ export function createSessionClient(
 		},
 	});
 
-	function bindLogin(issued: Ids & { bearer: string }, kind: NoticeKind) {
+	function bindLogin(issued: Issued, kind: NoticeKind) {
 		mode = "bound";
 		bound = { sessionId: issued.sessionId, loginId: issued.loginId };
 		bearer = {
@@ -572,16 +489,9 @@ export function createSessionClient(
 				leave({ kind: "gone", location: "/sign-in" }, null);
 				return "signed-out";
 			}
-			const response = await signed(
-				"sign-out",
-				"/owner/sign-out",
-				key,
-				{ loginId: login },
-				login,
-				true,
-			).catch(() => null);
+			const outcome = await requests.signOut(key, login, { retry: true });
 			if (bound?.loginId !== login) return "retry";
-			if (response?.ok) {
+			if (outcome === "signed-out") {
 				const stored = await storedKey();
 				if (stored && stored.spki !== key.spki) {
 					// Another tab signed in with a new key, so its session decides.
@@ -597,7 +507,7 @@ export function createSessionClient(
 				leave({ kind: "gone", location: "/sign-in" }, null);
 				return "signed-out";
 			}
-			if (response?.status === 409) {
+			if (outcome === "other") {
 				offerOnLoad = true;
 				void check().finally(() => {
 					offerOnLoad = false;

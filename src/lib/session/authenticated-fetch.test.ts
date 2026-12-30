@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { toBase64Url } from "../core/key-message";
 import { authenticatedFetch } from "./authenticated-fetch";
-import { toBase64Url } from "./key-message";
 import type { BrowserKey } from "./key-store";
 import { createSessionClient } from "./session-client";
 import { authenticatedUpload } from "./upload";
@@ -705,11 +705,10 @@ describe("other tabs and requests", () => {
 		expect(h.navigations).toEqual(["assign /sign-in"]);
 	});
 
-	test("other origins and signed owner endpoints pass through without a bearer", async () => {
+	test("other origins pass through without a bearer", async () => {
 		const h = harness();
 		await h.fetch("https://example.com/x");
-		await h.fetch("/owner/sign-in", { method: "POST", body: "{}" });
-		expect(h.sent.map((r) => r.headers.has("authorization"))).toEqual([false, false]);
+		expect(h.sent.map((r) => r.headers.has("authorization"))).toEqual([false]);
 		expect(h.client.mode).toBe("cold");
 	});
 });
