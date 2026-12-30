@@ -12,60 +12,17 @@ import RequestDetails from "./RequestDetails.svelte";
 import SendBar from "./SendBar.svelte";
 import { unlistedIn } from "./values.ts";
 
-let {
-	models,
-	enhancer,
-	providers,
-	draft = $bindable(emptyDraft),
-	uploads,
-	reconnecting,
-	failedSends,
-	earlierJobs,
-	recentModels,
-	validate,
-	estimate,
-	onsend,
-	onattach,
-	ondetach,
-	onretry,
-}: ComposerProps = $props();
+let { draft = $bindable(emptyDraft), ...rest }: ComposerProps = $props();
 
 const id = $props.id();
 const composer = setComposer(
-	new Composer({
-		get enhancer() {
-			return enhancer;
-		},
-		get models() {
-			return models;
-		},
-		get providers() {
-			return providers;
-		},
+	new Composer(() => rest, {
 		get draft() {
 			return draft;
 		},
 		set draft(next) {
 			draft = next;
 		},
-		get uploads() {
-			return uploads;
-		},
-		get reconnecting() {
-			return reconnecting;
-		},
-		get failedSends() {
-			return failedSends;
-		},
-		get earlierJobs() {
-			return earlierJobs;
-		},
-		validate: (schema, value) => validate(schema, value),
-		estimate: (price, request) => estimate(price, request),
-		onsend: (sending) => onsend(sending),
-		onattach: (attachment) => onattach(attachment),
-		ondetach: (id) => ondetach(id),
-		onretry: (id, unchanged) => onretry(id, unchanged),
 	}),
 );
 
@@ -135,11 +92,11 @@ function paste(event: ClipboardEvent) {
 	>
 		<div class={css({ display: "grid", gap: "0.35rem" })}>
 			<ModelPicker
-				{models}
-				{providers}
+				models={rest.models}
+				providers={rest.providers}
 				selected={composer.spec}
 				missing={!composer.spec && !!composer.draft.model}
-				recent={recentModels}
+				recent={rest.recentModels}
 				onchoose={(spec) => composer.chooseModel(spec)}
 			/>
 			{#if composer.spec?.description}

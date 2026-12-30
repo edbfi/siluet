@@ -131,18 +131,24 @@ const isWritten = (fields: Field[], values: Values, leftOut: LeftOut) =>
 
 /** The draft and everything that follows from it. */
 export class Composer {
-	readonly #props: ComposerProps;
+	readonly #read: () => Omit<ComposerProps, "draft">;
+	readonly #bound: { draft: Draft };
 	/** Jobs handed over since the page opened. */
 	requested = $state(0);
 	/** Why a file was not added. */
 	fileNotice = $state("");
 
-	constructor(props: ComposerProps) {
-		this.#props = props;
+	constructor(read: () => Omit<ComposerProps, "draft">, bound: { draft: Draft }) {
+		this.#read = read;
+		this.#bound = bound;
+	}
+
+	get #props() {
+		return this.#read();
 	}
 
 	readonly enhancer = $derived.by(() => this.#props.enhancer);
-	readonly draft = $derived.by(() => this.#props.draft ?? emptyDraft);
+	readonly draft = $derived.by(() => this.#bound.draft);
 	readonly spec = $derived.by(() => {
 		const { model } = this.draft;
 		const key = model && modelKey(model);
@@ -216,7 +222,7 @@ export class Composer {
 	}
 
 	#update(change: Partial<Draft>) {
-		this.#props.draft = { ...this.draft, ...change };
+		this.#bound.draft = { ...this.draft, ...change };
 	}
 
 	setJobs(jobs: string) {
