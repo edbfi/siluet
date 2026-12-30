@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readdir, rm } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerAccess } from "../src/lib/server/owner/access";
 import { openStorage } from "../src/lib/server/storage/storage";
@@ -101,22 +101,28 @@ test("a cancelled, mismatched or short password changes nothing", async () => {
 	});
 }, 30_000);
 
-test.each([false, true])(
-	"recovery restores access (key file lost: %p)",
-	async (lost) => {
+test.each(["present", "missing", "empty", "restored"])(
+	"recovery restores access (key file: %s)",
+	async (state) => {
+		const file = join(directory, "studio.key");
+		const lost = state === "missing" || state === "empty";
 		await setUp();
-		if (lost) await rm(join(directory, "studio.key"));
+		const key = await Bun.file(file).bytes();
+		if (state === "empty") await writeFile(file, "");
+		else if (state !== "present") await rm(file);
 		const recovery = recover();
 		await recovery.type("New password:", `${after}\r`);
+		if (state === "restored") await writeFile(file, key, { mode: 0o600 });
 		await recovery.type("Confirm password:", `${after}\r`);
 		expect(await recovery.finish()).toBe(0);
 		expect(recovery.output()).toContain("Access restored");
 		for (const text of [
-			"connect your providers and the prompt enhancer again",
+			"missing or empty, so connect your providers and the prompt enhancer again",
 			"Save now for jobs marked Not saved",
 		])
 			expect(recovery.output().includes(text)).toBe(lost);
 		expect(recovery.output()).not.toContain(after);
+		expect(Buffer.from(key).equals(await Bun.file(file).bytes())).toBe(!lost);
 		await withAccess(async (access) => {
 			expect(await access.resume("key", undefined)).toBeNull();
 			await expect(access.signIn("ada", before, "key")).rejects.toThrow("password");

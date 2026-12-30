@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { schemaId } from "./schema";
+import { createKey, readKey } from "./secrets";
 import { databaseFile, keyFile, lockFile, markerFile, openStorage } from "./storage";
 
 let directory: string;
@@ -107,6 +108,69 @@ test("a first start that was interrupted finishes on the next one", async () => 
 	const again = await openStorage(directory);
 	expect(again.id).toBe(id);
 	await again.close();
+});
+
+test("a key that cannot be written whole never appears", async () => {
+	const path = join(directory, keyFile);
+	const script = `import { createKey } from ${JSON.stringify(join(import.meta.dir, "secrets.ts"))};
+		await createKey(${JSON.stringify(directory)}, ${JSON.stringify(path)});`;
+	// No file may grow, so the first byte of the key already fails.
+	const child = Bun.spawnSync([
+		"sh",
+		"-c",
+		'ulimit -f 0; exec "$0" -e "$1"',
+		process.execPath,
+		script,
+	]);
+	expect(child.stderr.toString()).toContain("EFBIG");
+	expect(await readdir(directory)).toEqual([]);
+});
+
+test("a directory that never got its marker becomes a studio", async () => {
+	const partial = `${markerFile}.${crypto.randomUUID()}`;
+	for (const names of [[markerFile], [partial], [lockFile, `${lockFile}-journal`, partial]]) {
+		await rm(directory, { recursive: true, force: true });
+		directory = await createOwnerDirectory();
+		for (const name of names) await writeFile(join(directory, name), "");
+		await expect(openStorage(directory, "recovery")).rejects.toThrow("no Siluet studio");
+		expect((await readdir(directory)).sort()).toEqual(names.sort());
+		expect(await setUp(false)).toBe(await setUp(false));
+	}
+});
+
+test("an empty or unfinished key file counts as no key", async () => {
+	const path = join(directory, keyFile);
+	const id = await setUp(false);
+	await writeFile(path, "");
+	// Left by a stop between writing a key and moving it into place.
+	await writeFile(`${path}.${crypto.randomUUID()}`, "part");
+	expect(await setUp()).toBe(id);
+	expect(await readKey(path)).toHaveLength(32);
+
+	await writeFile(path, "");
+	await expect(openStorage(directory)).rejects.toThrow("studio.key is missing or empty");
+	const recovering = await openStorage(directory, "recovery");
+	expect(recovering.secrets).toBeFalsy();
+	await recovering.replaceKey();
+	await recovering.close();
+	await (await openStorage(directory)).close();
+
+	// The database existed before the key file, so it was lost.
+	await writeFile(path, "");
+	for (const file of await readdir(directory))
+		if (file.startsWith(databaseFile)) await unlink(join(directory, file));
+	await expect(openStorage(directory)).rejects.toThrow("studio.db is missing");
+});
+
+test("a new key never replaces a file that may hold one", async () => {
+	const path = join(directory, keyFile);
+	const key = Buffer.alloc(32, 7);
+	await writeFile(path, key, { mode: 0o600 });
+	expect(await createKey(directory, path)).toEqual(key);
+	await writeFile(path, key.subarray(1));
+	await expect(createKey(directory, path)).rejects.toThrow("damaged");
+	expect(await Bun.file(path).bytes()).toHaveLength(31);
+	expect(await readdir(directory)).toEqual([keyFile]);
 });
 
 test("a lost database or key is reported instead of replaced", async () => {

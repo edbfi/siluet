@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, rename, rm, writeFile } from "node:fs/promises";
 import { syncDirectory } from "./directory-sync";
 import { DirectoryError } from "./private-directory";
 
@@ -9,7 +9,7 @@ const keyBytes = 32;
 const nonceBytes = 12;
 const tagBytes = 16;
 
-/** The data directory's key, or null when it has none. */
+/** The data directory's key, or null when it has none. An empty file never held one. */
 export async function readKey(path: string) {
 	// O_NONBLOCK: opening a pipe left at this path must not hang.
 	const file = await open(
@@ -26,6 +26,7 @@ export async function readKey(path: string) {
 			throw new DirectoryError(
 				`The key file must be private. Run chmod 600 ${path}, then try again.`,
 			);
+		if (!info.size) return null;
 		if (info.size !== keyBytes)
 			throw new DirectoryError(`The key file ${path} is damaged. Restore it from your backup.`);
 		return await file.readFile();
@@ -34,14 +35,19 @@ export async function readKey(path: string) {
 	}
 }
 
+/** Give the directory a new key, whole or not at all, unless it has one by now. */
 export async function createKey(directory: string, path: string) {
 	const key = randomBytes(keyBytes);
-	const file = await open(path, "wx", 0o600);
+	const partial = `${path}.${crypto.randomUUID()}`;
 	try {
-		await file.writeFile(key);
-		await file.sync();
+		await writeFile(partial, key, { flag: "wx", mode: 0o600, flush: true });
+		// Renaming replaces what is there, so look as late as possible: the owner may have just
+		// restored the key from a backup.
+		const restored = await readKey(path);
+		if (restored) return restored;
+		await rename(partial, path);
 	} finally {
-		await file.close();
+		await rm(partial, { force: true });
 	}
 	await syncDirectory(directory);
 	return key;
