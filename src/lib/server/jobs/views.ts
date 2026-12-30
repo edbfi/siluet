@@ -4,7 +4,7 @@ import type { Activity, ActivityItem, JobDetail, JobSummary, Page } from "../../
 import { isUnsent, type JobState, jobStates } from "../../core/job";
 import { isSecureLink } from "../../core/link";
 import { filesOf } from "../gallery";
-import type { Storage } from "../storage/storage";
+import type { Connection, Storage } from "../storage/storage";
 import { actionsFor, cancelled } from "./actions";
 import { attachmentsOf } from "./attachments";
 import { catalogVersion, unreliablePrices } from "./price-check";
@@ -43,22 +43,21 @@ export function createViews({
 		createHmac("sha256", detailsKey).update(JSON.stringify(shown)).digest("base64url");
 
 	/** What pages show of these jobs, read together. */
-	async function summarize(jobs: Job[]): Promise<JobSummary[]> {
+	async function summarize(db: Connection, jobs: Job[]): Promise<JobSummary[]> {
 		if (!jobs.length) return [];
 		const ids = jobs.map(({ id }) => id);
-		const { files, deadlines, transfers } = await storage.use(async (db) => ({
-			files: await filesOf(db, ids),
-			deadlines: new Map(
-				(
-					await db.all<{ job: string; at: number | null }>(sql`SELECT job, min(expires_at) AS at
-						FROM result WHERE state='pending' AND expires_at>${now()} AND job IN (${listOf(ids)}) GROUP BY job`)
-				).map(({ job, at }) => [job, at]),
-			),
-			transfers: await readTransfers(db, jobs),
-		}));
+		const files = await filesOf(db, ids);
+		const rows = await db.all<{ job: string; saveBy: number | null; links: string }>(
+			sql`SELECT job, min(iif(state='pending', expires_at, NULL)) AS saveBy,
+				group_concat(sealed) AS links FROM result
+				WHERE state<>'gone' AND (expires_at IS NULL OR expires_at>${now()})
+				AND job IN (${listOf(ids)}) GROUP BY job`,
+		);
+		const results = new Map(rows.map((row) => [row.job, row]));
+		const transfers = await readTransfers(db, jobs);
 		return jobs.map((job) => {
 			const upload = transfers.get(job.id);
-			const saveBy = deadlines.get(job.id);
+			const { saveBy, links } = results.get(job.id) ?? {};
 			const message = [job.message, job.notice].filter(Boolean).join(" ");
 			const shown = {
 				job: job.id,
@@ -81,8 +80,9 @@ export function createViews({
 			};
 			return {
 				...shown,
-				// Without the progress, which Activity gives anyway.
-				details: digest(shown),
+				// Without the progress, which Activity gives anyway. The job's own page also shows its
+				// links and its prompt, which is gone once prompts are no longer saved.
+				details: digest([shown, links, job.requestKept]),
 				...(job.progress === null ? {} : { progress: job.progress }),
 				...(upload ? { upload } : {}),
 			};
@@ -93,7 +93,7 @@ export function createViews({
 		const { job, title, provider, state, paused, progress, upload, details } = summary;
 		return { job, title, provider, state, paused, progress, upload, details };
 	};
-	async function readTransfers(db: Parameters<typeof attachmentsOf>[0], jobs: Job[]) {
+	async function readTransfers(db: Connection, jobs: Job[]) {
 		const transfers = new Map<string, NonNullable<ReturnType<Uploads["progress"]>>>();
 		for (const { id, provider, state } of jobs) {
 			if (state !== "uploading") continue;
@@ -107,13 +107,13 @@ export function createViews({
 		/** Newest first. */
 		async list(cursor?: string): Promise<Page<JobSummary>> {
 			const before = cursor && /^\d{1,15}$/.test(cursor) ? Number(cursor) : null;
-			const rows = await storage.use((db) =>
-				readJobs(
+			const { rows, items } = await storage.use(async (db) => {
+				const rows = await readJobs(
 					db,
 					sql`(${before} IS NULL OR seq<${before}) ORDER BY seq DESC LIMIT ${pageSize + 1}`,
-				),
-			);
-			const items = await summarize(rows.slice(0, pageSize));
+				);
+				return { rows, items: await summarize(db, rows.slice(0, pageSize)) };
+			});
 			const last = rows[pageSize - 1];
 			return rows.length > pageSize && last ? { items, next: String(last.seq) } : { items };
 		},
@@ -129,11 +129,11 @@ export function createViews({
 					db,
 					sql`id=${job.continues} OR continues=${id} ORDER BY seq`,
 				);
-				return { job, sealed, related };
+				const [summary] = await summarize(db, [job]);
+				return { job, summary, sealed, related };
 			});
 			if (!found) return null;
-			const { job, sealed, related } = found;
-			const [summary] = await summarize([job]);
+			const { job, summary, sealed, related } = found;
 			const input = await requests.readKept(job);
 			const links = sealed.flatMap(({ position, sealed, expiresAt }) => {
 				const url = openLinks(storage, id, position, sealed)?.url;
@@ -154,7 +154,7 @@ export function createViews({
 			const ended: JobState[] = ["done", "continued", "failed", "not-sent"];
 			const open = jobStates.filter((state) => !ended.includes(state));
 			const builtAt = catalogBuiltAt();
-			const jobs = await storage.use(async (db) => {
+			return storage.use(async (db) => {
 				const rows = await readJobs(
 					db,
 					sql`state IN (${listOf(open)}) OR (state IN ('failed','not-sent')
@@ -171,14 +171,12 @@ export function createViews({
 					sql`SELECT id FROM job WHERE charge_at IS NOT NULL ORDER BY seq`,
 				);
 				return {
-					shown,
+					items: (await summarize(db, shown)).map(toActivity),
 					charging: charging.map(({ id }) => id),
 					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
 					more: items.length - shown.length,
 				};
 			});
-			const { shown, ...rest } = jobs;
-			return { items: (await summarize(shown)).map(toActivity), ...rest };
 		},
 	};
 }

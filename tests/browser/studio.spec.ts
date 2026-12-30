@@ -582,6 +582,9 @@ test("an open job shows why saving fails now, and each file as it is saved", asy
 	folder,
 	outside,
 }) => {
+	// Siluet waits longer after each failure.
+	test.slow();
+	const soon = { timeout: 30_000 };
 	const gallery = join(folder, "data", "gallery");
 	const file = await readFile(picture(folder));
 	await connect(page, studio);
@@ -601,10 +604,9 @@ test("an open job shows why saving fails now, and each file as it is saved", asy
 	// The second file is not at the provider any more.
 	outside.finish("task-1", [file, ""]);
 	await rename(`${gallery}-away`, gallery);
-	const soon = { timeout: 20_000 };
 	await expect(job.getByText("A file could not be downloaded.")).toBeVisible(soon);
 	await expect(job.getByText("A file could not be written.")).toHaveCount(0);
-	await expect(job.getByRole("region", { name: "Files" }).locator("img")).toBeVisible();
+	await expect(job.getByRole("region", { name: "Files" }).locator("img")).toBeVisible(soon);
 	await expect(job.getByText("Not saved", { exact: true })).toBeVisible();
 });
 

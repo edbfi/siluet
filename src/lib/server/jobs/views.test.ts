@@ -72,3 +72,26 @@ test("a running job's details follow the provider's words and what the owner can
 	await test.after(60 * minute);
 	expect((await readItem(test)).details).not.toBe(started.details);
 });
+
+test("a job's details follow its links and its kept prompt, which only its own page shows", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const gone = test.host("gone", () => new Response("", { status: 404 }));
+	const failing = test.host("failing", () => new Response("", { status: 500 }));
+	const files = [{ url: gone }, { url: failing }];
+	const id = await task(test, provider, { state: "finished", files });
+	const both = await readItem(test);
+	expect((await test.job(id)).links).toHaveLength(2);
+
+	// The provider did not say how long it keeps them, so a missing file is given up after a day.
+	await test.after(25 * 60 * minute);
+	const one = await readItem(test);
+	expect((await test.job(id)).links).toHaveLength(1);
+	expect(one).toEqual({ ...both, details: one.details });
+	expect(one.details).not.toBe(both.details);
+
+	expect((await test.job(id)).input).toBeDefined();
+	await test.studio.preferences.set("savePrompts", false);
+	expect((await test.job(id)).input).toBeUndefined();
+	expect((await readItem(test)).details).not.toBe(one.details);
+});
