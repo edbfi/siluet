@@ -166,7 +166,11 @@ export function createSessionClient(
 	 */
 	async function resume(): Promise<Renewal> {
 		const key = await storedKey();
-		if (key === "unreadable") return { kind: "unreadable" };
+		if (key === "unreadable") {
+			// `prepare` may have noted a key that no resume has settled: `/sign-in` still has to ask.
+			if (mode === "cold") lastSpki = undefined;
+			return { kind: "unreadable" };
+		}
 		noteKey(key);
 		if (!key) return { kind: "gone", location: "/sign-in" };
 		const result = await retiring(key);
@@ -464,8 +468,9 @@ export function createSessionClient(
 		async prepare() {
 			if (mode !== "cold") return true;
 			const key = await storedKey();
-			// Something else may have settled the tab during the read.
-			if (key === "unreadable") return mode !== "cold";
+			// A check or sign-in may have settled the tab during the read.
+			if (mode !== "cold") return true;
+			if (key === "unreadable") return false;
 			if (!noteKey(key)) mode = "keyless";
 			return true;
 		},
@@ -511,9 +516,9 @@ export function createSessionClient(
 		 * key the studio cannot be asked, so the tab stays as it is and the owner is told.
 		 */
 		async signOut(): Promise<SignOut> {
+			const login = bound?.loginId;
 			const key = await storedKey();
 			if (key === "unreadable") return "unreadable";
-			const login = bound?.loginId;
 			if (!login) {
 				leave({ kind: "gone", location: "/sign-in" }, null);
 				return "signed-out";

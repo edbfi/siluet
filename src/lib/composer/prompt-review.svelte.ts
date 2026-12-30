@@ -1,3 +1,4 @@
+import type { Refusal } from "#lib/core/contract.ts";
 import type { EnhanceInput, EnhanceResult } from "#lib/core/enhancer.ts";
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -54,9 +55,14 @@ export class PromptReview {
 				this.error = "Shorten the prompt or instructions before sending.";
 				return false;
 			}
-			if (!response.ok && response.status !== 400) throw new Error("No result.");
-			const result: EnhanceResult = await response.json();
+			const result: EnhanceResult | Refusal = await response.json();
 			if (signal.aborted) return false;
+			if ("isUnsent" in result) {
+				this.error = result.message;
+				return false;
+			}
+			if ("message" in result || (!response.ok && response.status !== 400))
+				throw new Error("No result.");
 			if ("error" in result) {
 				this.error = result.error;
 				// If that fails, the reason above still holds.

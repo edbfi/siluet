@@ -93,6 +93,23 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 	]);
 });
 
+test("a send that never left the browser says why, but not that an earlier try was not sent", async () => {
+	const unsent = () => Response.json({ message: "No key.", isUnsent: true }, { status: 503 });
+	const { workspace, pauses } = setUp([unsent, lost, unsent, unsent, () => refused("Too many.")]);
+	const failed = () => workspace.failedSends("image");
+	workspace.send("image", press("a"), builtAt);
+	await flush();
+	expect(failed()).toMatchObject({ unknown: 0, message: "No key." });
+	expect(pauses).toEqual([]);
+	// One lost answer, and the send stays unknown until the studio itself answers.
+	for (const unknown of [1, 1, 0]) {
+		failed()?.retry();
+		await flush();
+		expect(failed()).toMatchObject({ count: 1, unknown });
+	}
+	expect(failed()?.message).toBe("Too many.");
+});
+
 test("a refused send stays until it is repeated with its own ID or dismissed", async () => {
 	const { workspace, sent, pauses } = setUp([() => refused("No key."), () => refused("No key.")]);
 	workspace.send("image", press("a"), builtAt);

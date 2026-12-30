@@ -875,13 +875,17 @@ test("an unreadable key keeps the sign-in in progress, and Retry finishes it", a
 });
 
 test("/sign-in joins a session once its key can be read again", async () => {
-	const h = await harness({ stored: await newKey() });
-	h.store.unreadable = true;
-	await h.client.prepare();
-	await h.client.check(true);
-	expect(h.sent).toEqual([]);
-	h.store.unreadable = false;
-	h.queue("/owner/resume", session("s1"));
-	await h.client.check(true);
-	expect(h.navigations).toEqual(["assign /"]);
+	for (const failsAt of ["first read", "renewal"]) {
+		const h = await harness({ stored: await newKey() });
+		h.store.unreadable = failsAt === "first read";
+		await h.client.prepare();
+		h.store.unreadable = true;
+		await h.client.classify(await h.client.renew());
+		await h.client.check(true);
+		expect(h.sent).toEqual([]);
+		h.store.unreadable = false;
+		h.queue("/owner/resume", session("s1"));
+		await h.client.check(true);
+		expect(h.navigations).toEqual(["assign /"]);
+	}
 });

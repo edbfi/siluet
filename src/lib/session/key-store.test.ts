@@ -161,8 +161,12 @@ test("a failed read is not a missing key, and the next read works", async () => 
 	};
 	Object.assign(globalThis, { indexedDB: { open: blocked } });
 	expect(await readKey(installation)).toBe("unreadable");
-	Object.assign(globalThis, { indexedDB: undefined });
+	Object.defineProperty(globalThis, "indexedDB", { configurable: true, get: blocked });
+	expect(await readKey(installation)).toBe("unreadable");
+	await expect(createCandidate(installation)).rejects.toBeInstanceOf(KeyUnavailable);
+	Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true });
 	expect(await readKey(installation)).toBeNull();
+	await expect(createCandidate(installation)).rejects.toBeInstanceOf(KeyUnavailable);
 });
 
 test("a candidate is checked and held in memory only", async () => {

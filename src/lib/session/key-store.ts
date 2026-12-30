@@ -38,8 +38,10 @@ const valid = (value: unknown): value is BrowserKey =>
 
 /** The stored key, read-only. Never creates one, and never rejects. */
 export async function readKey(installation: string): Promise<StoredKey> {
-	if (!isInstallationId(installation) || typeof indexedDB === "undefined") return null;
+	if (!isInstallationId(installation)) return null;
 	try {
+		// Where site data is blocked, naming `indexedDB` can already throw.
+		if (typeof indexedDB === "undefined") return null;
 		const db = await open();
 		try {
 			return await new Promise((resolve, reject) => {
@@ -111,12 +113,7 @@ export async function readBase(
 
 /** A new candidate key, held only in this tab's memory until its commit. */
 export async function createCandidate(installation: string): Promise<BrowserKey> {
-	if (
-		!isInstallationId(installation) ||
-		!isSecureContext ||
-		!globalThis.crypto?.subtle ||
-		typeof indexedDB === "undefined"
-	)
+	if (!isInstallationId(installation) || !isSecureContext || !globalThis.crypto?.subtle)
 		throw new KeyUnavailable();
 	try {
 		(await open()).close();

@@ -1,3 +1,4 @@
+import type { Refusal } from "../core/contract";
 import { keyUnreadable } from "./key-store";
 import type { Row, SessionClient } from "./session-client";
 
@@ -122,8 +123,10 @@ export async function authenticatedRequest(
 				return pending();
 			case "unreadable":
 				// An answer, unlike a rejection, brings its message to the page.
-				if (!publicData) return Promise.resolve(jsonResponse({ message: keyUnreadable }, 503));
-				return send(null);
+				if (publicData) return send(null);
+				return Promise.resolve(
+					jsonResponse({ message: keyUnreadable, isUnsent: true } satisfies Refusal, 503),
+				);
 			default:
 				return publicData ? send(null) : fail("The studio is unavailable. Retry.");
 		}
@@ -174,7 +177,7 @@ export async function authenticatedRequest(
 	/** `again` reads an unreadable key once more before the refusal sends the tab to sign in. */
 	async function keyless(again: boolean): Promise<Response> {
 		const response = await send(null);
-		if (again && hookRefusal(response)) return begin(false);
+		if (again && hookRefusal(response) && (await client.prepare())) return begin(false);
 		if (!hookRefusal(response) || action || publicData) return response;
 		const body = await response
 			.clone()

@@ -35,7 +35,7 @@ function harness() {
 	const checks: Promise<Answer>[] = [];
 	const navigations: string[] = [];
 	/** What the next reads of the store find; without one they find `key`. */
-	const reads: StoredKey[] = [];
+	const reads: (StoredKey | Promise<StoredKey>)[] = [];
 	const requests: string[] = [];
 	/** Paths whose answer the client has read. What follows the read runs without a timer. */
 	const answered: string[] = [];
@@ -67,7 +67,7 @@ function harness() {
 			replace: (url) => navigations.push(`replace ${url}`),
 		},
 		{
-			read: async () => (reads.length ? (reads.shift() as StoredKey) : key),
+			read: async () => (reads.length ? (reads.shift() as StoredKey | Promise<StoredKey>) : key),
 			base: async () => ({ expected: key.spki, base: key }),
 			candidate: async () => key,
 			commit: async () => true,
@@ -364,8 +364,14 @@ test("a cold tab that cannot read its key stays cold, so a check can still bind 
 	h.reads.push("unreadable");
 	expect(await h.client.prepare()).toBe(false);
 	expect(h.client.mode).toBe("cold");
+	// A slower read that ends after the check has bound the tab changes nothing.
+	const slow = Promise.withResolvers<StoredKey>();
+	h.reads.push(slow.promise);
+	const prepared = h.client.prepare();
 	h.resumes.push(h.session("s1"));
 	await h.client.check();
+	slow.resolve(null);
+	expect(await prepared).toBe(true);
 	expect(h.client.mode).toBe("bound");
 });
 

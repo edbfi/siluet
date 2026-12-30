@@ -719,12 +719,9 @@ describe("other tabs and requests", () => {
 		// A browser that keeps failing, as where site data is blocked, goes where one without a key does.
 		const lasting = harness();
 		lasting.reads.push("unreadable", "unreadable");
-		lasting.routes.push(
-			() => refused(false),
-			() => refused(false),
-		);
+		lasting.routes.push(() => refused(false));
 		expect(await settled(lasting.fetch("/jobs/__data.json"))).toBe("pending");
-		expect(lasting.sent).toHaveLength(2);
+		expect(lasting.sent).toHaveLength(1);
 		expect(lasting.navigations).toEqual(["assign /sign-in"]);
 	});
 
