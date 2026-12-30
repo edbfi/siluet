@@ -43,7 +43,7 @@ const provider = (path: string) => /^src\/lib\/providers\/([^/]+)\//.exec(path)?
 const importsIn = (code: string) =>
 	[
 		...code.matchAll(
-			/(?:\b(?:import|export)\s+(type\s)?[^;"'`]*?\bfrom\s*|\bimport\s*\(?\s*)["'`]([^"'`{]+)["'`]/g,
+			/(?:\b(?:import|export)\s+(type\s)?[^;"'`]*?\bfrom\s*|\bimport\s*\(?\s*(?:\/\*.*?\*\/\s*)?)["'`]([^"'`{]+)["'`]/g,
 		),
 	].map(([, type, name = ""]) => ({ name, runs: !type }));
 const bare = (path: string) => path.replace(/\.[jt]s$/, "");
@@ -78,10 +78,13 @@ function broken(files: Map<string, string>) {
 		[...loaded.keys()].filter((path) => /^pipeline\/|\/providers\/[^/]+\/source$/.test(path)),
 	);
 	for (const path of reached)
-		for (const to of loaded.get(path) ?? [])
-			if (to.startsWith("package "))
+		for (const to of loaded.get(path) ?? []) {
+			const file = [to, `${to}/index`].find((name) => loaded.has(name));
+			if (file) reached.add(file);
+			else if (to.startsWith("package "))
 				found.push(`${path} loads ${to}, but the pipeline runs without packages`);
-			else reached.add(to);
+			else if (!/^node:|\.json$/.test(to)) found.push(`${path} loads ${to}, which leads nowhere`);
+		}
 	return found;
 }
 
@@ -100,7 +103,7 @@ test("a forbidden import is found however it is written", () => {
 		["src/lib/core/form/fields.ts", 'import { jobsKey } from "../../jobs/keys";'],
 		["src/lib/core/json.ts", 'export * from "svelte";'],
 		["src/lib/core/json.ts", "const fs = await import('node:fs');"],
-		["src/lib/core/json.ts", "await import(`../jobs/keys.ts`);"],
+		["src/lib/core/json.ts", "await import(/* later */ `../jobs/keys.ts`);"],
 		["src/lib/server/pages.ts", 'import {\n\ttype Value,\n} from "../composer/values";'],
 		["src/lib/server/jobs/send.ts", 'import type { Page } from "#lib/jobs/keys.ts";'],
 		["src/lib/composer/controls/List.svelte", 'import { ageText } from "../../jobs/words.ts";'],
@@ -116,7 +119,7 @@ test("a forbidden import is found however it is written", () => {
 	for (const [path, code] of [
 		["src/lib/server/jobs/save.ts", 'import { createMedia } from "../media/media";'],
 		["src/lib/providers/index.ts", 'import { driver } from "./poyo/driver";'],
-		["src/lib/providers/poyo/source.ts", 'import { get } from "../../../../pipeline/get";'],
+		["src/lib/providers/poyo/source.ts", 'import type { Get } from "../../../../pipeline/source";'],
 		["pipeline/build.ts", 'import { rm } from "node:fs/promises";'],
 	] as const)
 		expect([path, code, count(path, code)]).toEqual([path, code, 0]);
@@ -125,11 +128,16 @@ test("a forbidden import is found however it is written", () => {
 test("a package is found behind the files that the pipeline loads", () => {
 	const files = new Map([
 		["pipeline/copy.ts", 'import { a } from "../src/lib/server/a";'],
+		["pipeline/list.ts", 'import { drivers } from "../src/lib/providers";'],
+		["src/lib/providers/index.ts", 'import { driver } from "./poyo/driver";'],
+		["src/lib/providers/poyo/driver.ts", 'import ky from "ky";\nimport "./gone";'],
 		["src/lib/server/a.ts", 'import { b } from "./net/b";\nimport type { C } from "./c";'],
 		["src/lib/server/net/b.ts", 'import sharp from "sharp";'],
 		["src/lib/server/c.ts", 'import { sql } from "drizzle-orm";'],
 	]);
-	expect(broken(files)).toEqual([
+	expect(broken(files).sort()).toEqual([
+		"src/lib/providers/poyo/driver loads package ky, but the pipeline runs without packages",
+		"src/lib/providers/poyo/driver loads src/lib/providers/poyo/gone, which leads nowhere",
 		"src/lib/server/net/b loads package sharp, but the pipeline runs without packages",
 	]);
 });
