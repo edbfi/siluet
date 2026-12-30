@@ -124,7 +124,7 @@ export function scriptedProvider({ find = false } = {}) {
 	};
 	return Object.assign(script, { driver });
 }
-type ScriptedProvider = ReturnType<typeof scriptedProvider>;
+export type ScriptedProvider = ReturnType<typeof scriptedProvider>;
 
 export const sketchModel = spec("generate");
 const specs = [sketchModel, spec("referenced", { referenceField: "client_id" }), spec("mask")];
