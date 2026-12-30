@@ -44,7 +44,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 
 - `tests/imports.test.ts` holds the direction of imports. `core/` imports nothing outside itself, the server no page folder, a page folder never the server, the composer never `jobs/`, and the app never the pipeline. Move what two sides need into `core/`.
 - In the app, only a driver knows a provider's addresses, field names and errors. The form may recognize general names, such as `image_url`, but holds no rule for one provider. Drivers never import each other, and neither do the pipeline's page readers. A driver reaches the network only through the `fetch` it is given.
-- The pipeline, and the app code it loads, import no npm package, since its daily jobs install none. A refactor of it leaves the published catalog byte for byte the same: replay recorded pages on both versions.
+- The pipeline, and the app code it loads, import no npm package, since its daily jobs install none. A refactor of it leaves the published catalog byte for byte the same: record the pages once, then give them to `buildAll` as its `get` on both versions.
 - Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
 - A provider's limits count starts, also across a restart. Take one with `takeStart` in the transaction that records the request.
 - Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.

@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { arrange } from "../../composer/arrange";
 import { type Field, readForm } from "../../core/form/fields";
-import type { ModelSpec } from "../../core/model";
+import { type ModelSpec, reservedFor } from "../../core/model";
 import { validate } from "../../core/validate";
 import { drivers } from "../../providers";
 import { openCatalog, readFrom } from "./catalog";
@@ -27,9 +27,10 @@ test("the bundled catalog has models of every provider, and the app keeps them a
 
 test("a form can be made for every model of the bundled catalog", () => {
 	const names = (fields: Field[]) => fields.map(({ name }) => name).sort();
-	for (const { provider, id, input, referenceField } of models) {
+	for (const spec of models) {
+		const { provider, id, input } = spec;
 		const { reservedFields = [] } = drivers.find((driver) => driver.id === provider) ?? {};
-		const reserved = [...reservedFields, ...(referenceField ? [referenceField] : [])];
+		const reserved = reservedFor(spec, reservedFields);
 		const { common, more } = arrange(readForm(input, reserved));
 		const expected = Object.keys(input.properties ?? {}).filter((name) => !reserved.includes(name));
 		expect(common.length, id).toBeGreaterThan(0);

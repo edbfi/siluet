@@ -43,15 +43,16 @@ const provider = (path: string) => /^src\/lib\/providers\/([^/]+)\//.exec(path)?
 const importsIn = (code: string) =>
 	[
 		...code.matchAll(
-			/(?:\b(?:import|export)\s+(type\s)?[^;"'`]*?\bfrom\s*|\bimport\s*\(?\s*(?:\/\*.*?\*\/\s*)?)["'`]([^"'`{]+)["'`]/g,
+			/(?:\b(?:import|export)\s+(type\s)?(?:\/\*[\s\S]*?\*\/|\/\/.*\n|[^;"'`/])*?\bfrom\s*|\bimport\s*\(?\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/.*\n\s*)*)["'`]([^"'`{]+)["'`]/g,
 		),
 	].map(([, type, name = ""]) => ({ name, runs: !type }));
+const builtIn = /^(?:node:|bun(?::|$))/;
 const bare = (path: string) => path.replace(/\.[jt]s$/, "");
 /** The file an import leads to, without its extension, or `package` and its name. */
 function target(from: string, name: string) {
 	if (name.startsWith("#lib/")) return bare(posix.join("src/lib", name.slice(5)));
 	if (name.startsWith(".")) return bare(posix.join(posix.dirname(from), name));
-	return name.startsWith("node:") ? name : `package ${name}`;
+	return builtIn.test(name) ? name : `package ${name}`;
 }
 
 /** What breaks a rule in these files, given by path. */
@@ -83,7 +84,8 @@ function broken(files: Map<string, string>) {
 			if (file) reached.add(file);
 			else if (to.startsWith("package "))
 				found.push(`${path} loads ${to}, but the pipeline runs without packages`);
-			else if (!/^node:|\.json$/.test(to)) found.push(`${path} loads ${to}, which leads nowhere`);
+			else if (!builtIn.test(to) && !to.endsWith(".json"))
+				found.push(`${path} loads ${to}, which leads nowhere`);
 		}
 	return found;
 }
@@ -105,6 +107,8 @@ test("a forbidden import is found however it is written", () => {
 		["src/lib/core/json.ts", "const fs = await import('node:fs');"],
 		["src/lib/core/json.ts", "await import(/* later */ `../jobs/keys.ts`);"],
 		["src/lib/server/pages.ts", 'import {\n\ttype Value,\n} from "../composer/values";'],
+		["src/lib/server/pages.ts", 'import {\n\ta, // the page\'s; "a"\n\tb,\n} from "../jobs/keys";'],
+		["src/lib/core/json.ts", 'await import(\n\t// later\n\t"../jobs/keys.ts"\n);'],
 		["src/lib/server/jobs/send.ts", 'import type { Page } from "#lib/jobs/keys.ts";'],
 		["src/lib/composer/controls/List.svelte", 'import { ageText } from "../../jobs/words.ts";'],
 		["src/lib/session/upload.ts", 'import "#lib/server/pages.ts";'],
@@ -120,7 +124,7 @@ test("a forbidden import is found however it is written", () => {
 		["src/lib/server/jobs/save.ts", 'import { createMedia } from "../media/media";'],
 		["src/lib/providers/index.ts", 'import { driver } from "./poyo/driver";'],
 		["src/lib/providers/poyo/source.ts", 'import type { Get } from "../../../../pipeline/source";'],
-		["pipeline/build.ts", 'import { rm } from "node:fs/promises";'],
+		["pipeline/build.ts", 'import { rm } from "node:fs/promises";\nimport { $ } from "bun";'],
 	] as const)
 		expect([path, code, count(path, code)]).toEqual([path, code, 0]);
 });
