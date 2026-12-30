@@ -47,7 +47,7 @@ export function removalWarning({ state, provider }: JobSummary) {
 		case "running":
 			return `It may still finish at ${provider} and be charged. Siluet stops following it and does not save its files.`;
 		case "not-saved":
-			return "Some of its files are not saved yet. Siluet stops trying to save them.";
+			return "Siluet gives up any files that are not saved yet, and the links to its files.";
 		case "uncertain":
 			return "Siluet forgets that this job may have run and may have been charged.";
 		case "needs-input":
