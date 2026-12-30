@@ -1,11 +1,12 @@
 import { json } from "@sveltejs/kit";
 import {
+	type Issued,
 	isKeyPurpose,
 	type KeyPurpose,
 	type RefusalReason,
 	replacesBinding,
 } from "../../core/key-message";
-import type { Issued, OwnerAccess } from "./access";
+import type { OwnerAccess } from "./access";
 import { verifyKeySignature } from "./browser-key";
 import type { Challenges } from "./challenges";
 import { digestOf } from "./credentials";
@@ -36,7 +37,8 @@ export function createBrowserSessions(studio: {
 	installation: string;
 }) {
 	const { access, challenges } = studio;
-	const issued = ({ bearer, sessionId, loginId }: Issued) => reply({ bearer, sessionId, loginId });
+	const issued = ({ bearer, sessionId, loginId }: Issued) =>
+		reply({ bearer, sessionId, loginId } satisfies Issued);
 	async function body(request: Request) {
 		if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
 			throw new Refused(new Response(null, { status: 415, headers: noStore }));

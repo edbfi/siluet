@@ -27,6 +27,9 @@ export function keyMessage({ purpose, origin, installation, binding, nonce }: Ke
 /** What a sign-in's base key signs, so its signature names only the candidate that replaces it. */
 export const replacesBinding = (candidate: string) => `replaces:${candidate}`;
 
+/** A session as the browser receives it. */
+export type Issued = { bearer: string; sessionId: string; loginId: string };
+
 /** Why a claim, sign-in or code was refused. The browser branches on it, never on the message. */
 export type RefusalReason =
 	| "invalid-signature"

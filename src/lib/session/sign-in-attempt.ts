@@ -1,3 +1,4 @@
+import type { Issued } from "../core/key-message";
 import {
 	type BrowserKey,
 	type commitKey,
@@ -7,13 +8,7 @@ import {
 	type readKey,
 } from "./key-store";
 import type { NoticeKind } from "./notices";
-import {
-	type Answer,
-	type Credentials,
-	type Issued,
-	type OwnerRequests,
-	requestFailed,
-} from "./owner-requests";
+import { type Answer, type Credentials, type OwnerRequests, requestFailed } from "./owner-requests";
 
 /**
  * One tab's claim or sign-in with a new candidate key. The candidate, the base it replaces and the

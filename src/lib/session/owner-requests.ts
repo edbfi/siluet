@@ -1,8 +1,11 @@
-import { type KeyPurpose, type RefusalReason, replacesBinding } from "../core/key-message";
+import {
+	type Issued,
+	type KeyPurpose,
+	type RefusalReason,
+	replacesBinding,
+} from "../core/key-message";
 import { type BrowserKey, signWith } from "./key-store";
 
-/** A session the studio issued to a browser key. */
-export type Issued = { bearer: string; sessionId: string; loginId: string };
 export type Resumed =
 	({ kind: "session" } & Issued) | { kind: "gone"; location: string } | { kind: "failure" };
 export type Answer =
@@ -95,7 +98,7 @@ export function createOwnerRequests({
 	 */
 	async function resume(key: BrowserKey, previous: string | null): Promise<Resumed> {
 		try {
-			for (let attempt = 0; attempt < 2; attempt++) {
+			for (let tries = 0; tries < 2; tries++) {
 				const challenge = await ask("resume").catch((error: unknown) => {
 					// A reset after restart can lose the unsigned nonce request before this tab signs.
 					if (error instanceof TypeError) return ask("resume");

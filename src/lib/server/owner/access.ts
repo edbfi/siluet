@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import type { Issued } from "../../core/key-message";
 import type { Connection, Storage, Transaction } from "../storage/storage";
 import { type Bearers, createBearers } from "./bearers";
 import { digestOf, hashPassword, randomToken } from "./credentials";
@@ -24,8 +25,8 @@ const activityMs = 60_000;
 const codeLimit = 100;
 
 export type SecurityChange = "enable" | "replace" | "disable" | "regenerate";
-/** A session as the browser receives it. */
-export type Issued = SessionIds & { bearer: string };
+/** A new session. Only what `Issued` names leaves the server. */
+type NewSession = SessionIds & Issued;
 type Owner = {
 	username: string;
 	password_hash: string;
@@ -68,7 +69,7 @@ export function createOwnerAccess(
 	 */
 	function commit<T extends object>(
 		work: (tx: Transaction, ended: string[]) => Promise<T & { session?: SessionIds }>,
-	): Promise<T & { issued?: Issued }> {
+	): Promise<T & { issued?: NewSession }> {
 		return storage.use(async (db) => {
 			const ended: string[] = [];
 			const { session, ...result } = await db.transaction((tx) => work(tx, ended), {
@@ -215,7 +216,7 @@ export function createOwnerAccess(
 			claimToken = { digest: digestOf(token), expires: now() + claimMs };
 			return token;
 		},
-		async claim(token: string, name: string, password: string, key: string): Promise<Issued> {
+		async claim(token: string, name: string, password: string, key: string): Promise<NewSession> {
 			const attempt = await reserve("claim");
 			if (!isClaimToken(token)) throw invalidClaim();
 			await storage.use((db) => release(db, attempt));
@@ -230,7 +231,7 @@ export function createOwnerAccess(
 				return { session: await insertSession(tx, key, now()) };
 			});
 			claimToken = null;
-			return issued as Issued;
+			return issued as NewSession;
 		},
 		/** Sign in one browser key. With an authenticator, this gives a proof to finish with a code. */
 		async signIn(name: string, password: string, key: string, base: string | null = null) {
@@ -261,7 +262,7 @@ export function createOwnerAccess(
 				return { session: await signInKey(tx, key, base, ended) };
 			});
 			dropPending(key, base);
-			return issued as Issued;
+			return issued as NewSession;
 		},
 		cancelSignIn(proof: string, key: string) {
 			const digest = digestOf(proof);
@@ -289,7 +290,7 @@ export function createOwnerAccess(
 			storage.use(async (db) => !!(await liveSession(db, { digest }, now()))),
 		ended: bearers.ended,
 		/** A new bearer for this key's live session, replacing `previous`. */
-		resume(key: string, previous: unknown): Promise<Issued | null> {
+		resume(key: string, previous: unknown): Promise<NewSession | null> {
 			return storage.use(async (db) => {
 				const found = await liveSession(db, { key }, now());
 				if (!found) return null;
@@ -344,7 +345,7 @@ export function createOwnerAccess(
 					return changeSecurity(tx, session, kept, ended);
 				});
 				if (result.kind === "changed")
-					return { kind: result.kind, codes: result.codes, ...(result.issued as Issued) };
+					return { kind: result.kind, codes: result.codes, ...(result.issued as NewSession) };
 				const candidate: Candidate = {
 					digest: digestOf(randomToken()),
 					action: action === "enable" ? "enable" : "replace",
@@ -370,7 +371,7 @@ export function createOwnerAccess(
 					);
 					return changeSecurity(tx, session, { sealed, step }, ended);
 				});
-				return { kind: "changed" as const, codes, ...(issued as Issued) };
+				return { kind: "changed" as const, codes, ...(issued as NewSession) };
 			},
 		},
 	};

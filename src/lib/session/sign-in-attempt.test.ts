@@ -424,14 +424,14 @@ test("a failing put shows the key message, signs the candidate out and clears a 
 	await h.client.attempts.submit("sign-in", signIn);
 	h.store.failCommit = true;
 	h.queue("/owner/factor", session("s1", "login-1"));
-	h.queue("/owner/sign-out", "network");
+	h.queue("/owner/sign-out", refused(), { status: 200 });
 	expect(await h.client.attempts.factor("123456")).toBeNull();
 	expect(h.view()).toMatchObject({
 		factor: false,
 		message: expect.stringContaining("cannot keep"),
 	});
 	expect(h.to("/owner/sign-out").map((r) => r.body.key)).toEqual([h.candidates[0].spki]);
-	// A failed cleanup leaves the local record unchanged.
+	// A refused cleanup is not repeated, and leaves the local record unchanged.
 	expect(h.store.record).toBe(base);
 	expect(h.client.attempts.held).toBeNull();
 	expect(storage.has("siluet-sign-in-pending")).toBe(false);
@@ -759,6 +759,32 @@ test("sign-out applies against its start; a key stored since resumes and joins w
 	g.queue("/owner/resume", gone);
 	expect(await g.client.signOut()).toBe("signed-out");
 	expect(g.navigations).toEqual(["assign /sign-in"]);
+});
+
+test("a sign-out refused once is signed again with a fresh challenge", async () => {
+	const h = await harness({ stored: await newKey(), path: "/" });
+	h.queue("/owner/resume", session("s1"));
+	await h.client.classify(await h.client.renew());
+	h.queue("/owner/sign-out", refused(), { status: 200, body: { signedOut: true } });
+	expect(await h.client.signOut()).toBe("signed-out");
+	expect(h.to("/owner/sign-out")).toHaveLength(2);
+});
+
+test("a refused bearer is retired by the next resume that starts, and only once", async () => {
+	const h = await harness({ stored: await newKey(), path: "/" });
+	const answer = Promise.withResolvers<Answer>();
+	h.queue("/owner/resume", session("s1"), answer.promise, session("s1"), session("s1"));
+	await h.client.classify(await h.client.renew());
+	// This resume left before the refusal, so it does not name the bearer.
+	const early = h.client.renew();
+	await until(() => h.to("/owner/resume").length === 2);
+	h.client.refused("bearer-s1");
+	answer.resolve(session("s1"));
+	await early;
+	await h.client.renew();
+	await h.client.renew();
+	const named = h.to("/owner/resume").map(({ body }) => body.previous);
+	expect(named).toEqual([undefined, undefined, "bearer-s1", undefined]);
 });
 
 test("a 409 sign-out checks and carries the offer across the document load it starts", async () => {

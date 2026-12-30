@@ -1,6 +1,7 @@
+import type { Issued } from "../core/key-message";
 import { type BrowserKey, commitKey, createCandidate, readBase, readKey } from "./key-store";
 import { createNotices, type NoticeKind } from "./notices";
-import { createOwnerRequests, type Issued, type Resumed } from "./owner-requests";
+import { createOwnerRequests, type Resumed } from "./owner-requests";
 import { createSignInAttempts, markPendingSignIn } from "./sign-in-attempt";
 
 /**
