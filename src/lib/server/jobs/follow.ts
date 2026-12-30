@@ -192,11 +192,11 @@ export function createFollowing({
 	}
 
 	/**
-	 * Ask for the links of a finished task again, for files whose stored links do not open. This never
-	 * runs the task again. Null when they were replaced or have to wait, and otherwise why not:
-	 * `passing` when asking again later can help without the owner.
+	 * Ask for the links of a finished task again, when stored ones do not open. This never runs the
+	 * task again. Null when they were replaced or have to wait, and otherwise why not: `passing` when
+	 * asking again later can help without the owner.
 	 */
-	async function renewLinks(job: Job, driver: Driver, positions: readonly number[]) {
+	async function renewLinks(job: Job, driver: Driver, stop: AbortSignal) {
 		const { name } = driver;
 		const refuse = (reason: string, passing = false) => ({
 			passing,
@@ -215,7 +215,7 @@ export function createFollowing({
 			const context = status.contextFor(driver, credential.key, job);
 			task = await driver.status(context, job.operation, job.task);
 		} catch (error) {
-			if (signal.aborted) return null;
+			if (stop.aborted) return null;
 			await status.slowDown(driver, error);
 			note(job, "job.save", `Siluet could not ask ${name} for new links.`, "warning");
 			const reason = error instanceof ProviderError ? error.reason : "unavailable";
@@ -224,22 +224,20 @@ export function createFollowing({
 				? refuse(
 						`${name} did not accept your key. Check it in Settings, then choose Save now to get new links.`,
 					)
-				: refuse(`${name} has not answered yet.`, true);
+				: refuse(`${name} has not answered. Choose Save now to ask again.`, true);
 		}
+		if (stop.aborted) return null;
 		const files = task.state === "finished" ? task.files : [];
 		const renewed = await storage.transaction(async (tx) => {
 			const known = await tx.all(sql`SELECT position FROM result WHERE job=${job.id}`);
 			// With another number of files, nobody can tell which is which.
 			if (files.length !== known.length) return false;
-			for (const position of positions) {
-				const file = files[position];
-				if (!file) return false;
-				const { expiresAt, ...links } = file;
+			// Also for saved files. If the order changed, the details still link to every file.
+			for (const [position, { expiresAt, ...links }] of files.entries())
 				await tx.run(sql`UPDATE result SET sealed=${sealLinks(storage, job.id, position, links)},
 					expires_at=${expiresAt?.getTime() ?? null}
-					WHERE job=${job.id} AND position=${position} AND state='pending'`);
-			}
-			return true;
+					WHERE job=${job.id} AND position=${position}`);
+			return changeJob(tx, job.id, [job.state], { message: null });
 		});
 		if (renewed) note(job, "job.save", `${name} gave new links to the files.`);
 		else note(job, "job.save", `${name} gave no new links to the files.`, "warning");

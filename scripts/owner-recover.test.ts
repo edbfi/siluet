@@ -111,7 +111,10 @@ test.each([false, true])(
 		await recovery.type("Confirm password:", `${after}\r`);
 		expect(await recovery.finish()).toBe(0);
 		expect(recovery.output()).toContain("Access restored");
-		for (const text of ["connect your providers and the prompt enhancer again", "choose Save now"])
+		for (const text of [
+			"connect your providers and the prompt enhancer again",
+			"Save now for jobs marked Not saved",
+		])
 			expect(recovery.output().includes(text)).toBe(lost);
 		expect(recovery.output()).not.toContain(after);
 		await withAccess(async (access) => {

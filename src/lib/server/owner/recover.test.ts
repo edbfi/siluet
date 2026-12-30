@@ -78,7 +78,7 @@ test("results left unsaved when the key was lost are saved once the provider is 
 	await test.studio.jobs.act(id, "save");
 	await test.studio.settled();
 	const after = await test.job(id);
-	expect(after).toMatchObject({ state: "done", files: [{}, {}], links: [{}] });
+	expect(after).toMatchObject({ state: "done", files: [{}, {}], links: [{}, {}] });
 	expect(after.message).toBeUndefined();
 	expect(await gallery(test)).toHaveLength(3);
 	expect(provider.submissions).toHaveLength(2);
@@ -129,8 +129,31 @@ test("new links are asked for until the provider answers, and given up when it h
 		await test.after(hour);
 		expect(provider.checks).toHaveLength(checks);
 	}
+	// Once the provider may have deleted the file, silence is not waited out either.
+	answer(new ProviderError("unavailable", "Private words."));
+	await test.after(24 * hour);
+	await test.studio.jobs.act(id, "save");
+	await test.studio.settled();
+	const late = await test.job(id);
+	expect(late).toMatchObject({ state: "not-saved", paused: true });
+	expect(late.message).toEndWith("Acme has not answered. Choose Save now to ask again.");
+	expect(late.saveBy).toBeUndefined();
+
+	// The owner corrects the key and asks again while the old key is still being tried.
+	const { status } = provider.driver;
+	const [trying, told] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	provider.driver.status = async () => {
+		provider.driver.status = status;
+		trying.resolve();
+		await told.promise;
+		return { state: "missing" };
+	};
+	await test.studio.jobs.act(id, "save");
+	await trying.promise;
+	test.clock.now += 1000;
 	answer(finished([test.host("a", serve(image))]));
 	await test.studio.jobs.act(id, "save");
+	told.resolve();
 	await test.studio.settled();
 	expect(await test.job(id)).toMatchObject({ state: "done", files: [{}] });
 	expect(provider.submissions).toHaveLength(1);

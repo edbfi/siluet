@@ -8,7 +8,7 @@ import type { Storage } from "../storage/storage";
 import type { Following } from "./follow";
 import type { Journal } from "./journal";
 import { type Links, openLinks } from "./result-links";
-import { changeJob, type Job } from "./table";
+import { changeJob, type Job, readJob } from "./table";
 import { backoff, hour, minute, second } from "./timing";
 
 /** Assumed for a result link when the provider does not say. */
@@ -34,9 +34,9 @@ export function createSaving({
 
 	const saysGone = (error: unknown) =>
 		error instanceof DownloadError && [401, 403, 404, 410].includes(error.status ?? 0);
-	/** Whether the provider has really deleted the file. An early "not found" can still pass. */
-	const isGone = (error: unknown, job: Job, { expiresAt }: Pick<Pending, "expiresAt">) =>
-		saysGone(error) && now() >= (expiresAt ?? (job.endedAt ?? 0) + unstatedLinkMs);
+	/** Whether the provider may have deleted the file by now. */
+	const isOver = (job: Job, { expiresAt }: Pick<Pending, "expiresAt">) =>
+		now() >= (expiresAt ?? (job.endedAt ?? 0) + unstatedLinkMs);
 
 	async function saveFile(
 		job: Job,
@@ -74,8 +74,8 @@ export function createSaving({
 			links: openLinks(storage, job.id, file.position, file.sealed),
 		}));
 		// They were sealed with a key that is lost, so trying them again would never help.
-		const closed = files.filter(({ links }) => !links).map(({ position }) => position);
-		const refusal = closed.length ? await renewLinks(job, driver, closed) : null;
+		const closed = files.filter(({ links }) => !links);
+		const refusal = closed.length ? await renewLinks(job, driver, stop) : null;
 		// Still due, now with links that open, or put off until the provider may be asked.
 		if (closed.length && !refusal) return;
 		let failure: unknown;
@@ -94,7 +94,8 @@ export function createSaving({
 				);
 			} catch (error) {
 				if (stop.aborted) return;
-				if (isGone(error, job, file))
+				// An early "not found" can still pass.
+				if (saysGone(error) && isOver(job, file))
 					await storage.use((db) =>
 						db.run(
 							sql`UPDATE result SET state='gone' WHERE job=${job.id} AND position=${file.position}`,
@@ -106,7 +107,8 @@ export function createSaving({
 				note(job, "job.save", `File ${file.position + 1} could not be saved.`, "warning", { code });
 			}
 		}
-		if (failure || refusal?.passing) {
+		const isWaiting = refusal?.passing && closed.some((file) => !isOver(job, file));
+		if (failure || isWaiting) {
 			const attempts = job.attempts + 1;
 			// Space can be freed at any time.
 			const wait = failure instanceof DiskFull ? 30 * second : backoff(attempts, 5 * minute);
@@ -119,12 +121,11 @@ export function createSaving({
 			}));
 		}
 		await storage.transaction(async (tx) => {
-			const left = await tx.all<{ position: number; state: string }>(
-				sql`SELECT position, state FROM result WHERE job=${job.id} AND state<>'saved'`,
+			const left = await tx.all<{ state: string }>(
+				sql`SELECT state FROM result WHERE job=${job.id} AND state<>'saved'`,
 			);
-			// The owner asked for a deleted file again while this ran, so it goes round once more.
-			if (left.some(({ position, state }) => state === "pending" && !closed.includes(position)))
-				return changeJob(tx, job.id, [job.state], { actAt: now() });
+			// The owner chose Save now while this ran, so it goes round once more.
+			if (left.length && (await readJob(tx, job.id))?.actAt !== job.actAt) return;
 			const gone = left.filter(({ state }) => state === "gone").length;
 			const [what, them] = gone === 1 ? ["a file", "it"] : [`${gone} files`, "them"];
 			const deleted = gone && `The provider deleted ${what} before Siluet could save ${them}.`;

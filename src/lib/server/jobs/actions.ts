@@ -78,7 +78,7 @@ export function createAct({
 		check: (job) => storage.use((db) => changeJob(db, job.id, [job.state], { actAt: now() })),
 		save: (job) =>
 			storage.transaction(async (tx) => {
-				const changes = { paused: 0, attempts: 0, actAt: now() };
+				const changes = { paused: 0, attempts: 0, message: null, actAt: now() };
 				if (!(await changeJob(tx, job.id, ["not-saved"], changes))) return false;
 				await tx.run(sql`UPDATE result SET state='pending' WHERE job=${job.id} AND state='gone'`);
 				return true;
