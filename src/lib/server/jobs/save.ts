@@ -30,7 +30,7 @@ export function createSaving({
 	renewLinks: Following["renewLinks"];
 	now: () => number;
 }) {
-	const { change, note } = journal;
+	const { note } = journal;
 
 	const saysGone = (error: unknown) =>
 		error instanceof DownloadError && [401, 403, 404, 410].includes(error.status ?? 0);
@@ -108,24 +108,21 @@ export function createSaving({
 			}
 		}
 		const isWaiting = refusal?.passing && closed.some((file) => !isOver(job, file));
-		if (failure || isWaiting) {
-			const attempts = job.attempts + 1;
-			// Space can be freed at any time.
-			const wait = failure instanceof DiskFull ? 30 * second : backoff(attempts, 5 * minute);
-			const message = failure ? whyNotSaved(failure) : refusal?.message;
-			return void (await change(job, {
-				state: "not-saved",
-				attempts,
-				message,
-				actAt: now() + wait,
-			}));
-		}
 		await storage.transaction(async (tx) => {
+			// The owner chose Save now while this ran, so it goes round once more.
+			if ((await readJob(tx, job.id))?.actAt !== job.actAt) return;
+			if (failure || isWaiting) {
+				const attempts = job.attempts + 1;
+				// Space can be freed at any time.
+				const wait = failure instanceof DiskFull ? 30 * second : backoff(attempts, 5 * minute);
+				const message = failure ? whyNotSaved(failure) : refusal?.message;
+				const changes = { attempts, message, actAt: now() + wait };
+				return changeJob(tx, job.id, [job.state], { state: "not-saved", ...changes });
+			}
 			const left = await tx.all<{ state: string }>(
 				sql`SELECT state FROM result WHERE job=${job.id} AND state<>'saved'`,
 			);
-			// The owner chose Save now while this ran, so it goes round once more.
-			if (left.length && (await readJob(tx, job.id))?.actAt !== job.actAt) return;
+			if (!refusal && left.some(({ state }) => state === "pending")) return;
 			const gone = left.filter(({ state }) => state === "gone").length;
 			const [what, them] = gone === 1 ? ["a file", "it"] : [`${gone} files`, "them"];
 			const deleted = gone && `The provider deleted ${what} before Siluet could save ${them}.`;

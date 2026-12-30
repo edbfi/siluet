@@ -206,7 +206,7 @@ export function createFollowing({
 		if (!credential)
 			return refuse(`Add your ${name} key in Settings, then choose Save now to get new links.`);
 		const none = refuse(
-			`${name} gave no new links. Check that your key is from the same account, then choose Save now to ask again.`,
+			`${name} gave no new links to these files. Check that your key is from the same account, then choose Save now to ask again.`,
 		);
 		if (!job.task) return none;
 		if (!(await status.mayCheck(driver, job))) return null;
@@ -215,8 +215,8 @@ export function createFollowing({
 			const context = status.contextFor(driver, credential.key, job);
 			task = await driver.status(context, job.operation, job.task);
 		} catch (error) {
-			if (stop.aborted) return null;
 			await status.slowDown(driver, error);
+			if (stop.aborted) return null;
 			note(job, "job.save", `Siluet could not ask ${name} for new links.`, "warning");
 			const reason = error instanceof ProviderError ? error.reason : "unavailable";
 			if (reason === "refused") return none;
@@ -226,19 +226,19 @@ export function createFollowing({
 					)
 				: refuse(`${name} has not answered. Choose Save now to ask again.`, true);
 		}
-		if (stop.aborted) return null;
 		const files = task.state === "finished" ? task.files : [];
 		const renewed = await storage.transaction(async (tx) => {
 			const known = await tx.all(sql`SELECT position FROM result WHERE job=${job.id}`);
 			// With another number of files, nobody can tell which is which.
 			if (files.length !== known.length) return false;
-			// Also for saved files. If the order changed, the details still link to every file.
+			// Also for saved files, so the details link to every file, and for those that were gone.
 			for (const [position, { expiresAt, ...links }] of files.entries())
 				await tx.run(sql`UPDATE result SET sealed=${sealLinks(storage, job.id, position, links)},
-					expires_at=${expiresAt?.getTime() ?? null}
+					expires_at=${expiresAt?.getTime() ?? null}, state=iif(state='gone', 'pending', state)
 					WHERE job=${job.id} AND position=${position}`);
 			return changeJob(tx, job.id, [job.state], { message: null });
 		});
+		if (stop.aborted) return null;
 		if (renewed) note(job, "job.save", `${name} gave new links to the files.`);
 		else note(job, "job.save", `${name} gave no new links to the files.`, "warning");
 		return renewed ? null : none;

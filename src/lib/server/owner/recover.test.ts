@@ -167,6 +167,14 @@ test("files the provider deleted and files whose links are lost are told apart",
 	await before.after(25 * hour);
 	await using test = await recovered(before, provider);
 	await test.after(hour);
+	// Connected before the next try, new links also bring back a file that was given up.
+	await using connected = await recovered(before, provider);
+	await connect(connected, provider);
+	const both = finished([test.host("a", serve(image)), test.host("b", serve(image))]);
+	provider.tasks.set("task-1", both);
+	await connected.after(hour);
+	expect(await connected.job(id)).toMatchObject({ state: "done", files: [{}, {}] });
+
 	const { message, paused } = await test.job(id);
 	expect(paused).toBe(true);
 	expect(message).toStartWith(
@@ -174,10 +182,6 @@ test("files the provider deleted and files whose links are lost are told apart",
 	);
 
 	await connect(test, provider);
-	provider.tasks.set(
-		"task-1",
-		finished([test.host("a", serve(image)), test.host("b", serve(image))]),
-	);
 	await test.studio.jobs.act(id, "save");
 	await test.studio.settled();
 	expect(await test.job(id)).toMatchObject({ state: "done", files: [{}, {}] });
