@@ -43,14 +43,22 @@ const recentLimit = 12;
 let jobs = $state.raw<JobSummary[]>();
 let failed = $state(false);
 
+// Reads overlap, and their replies can come in any order. A list replaces only an older one, and only
+// the newest read says whether the list is up to date.
+let reads = 0;
+let shownRead = 0;
 async function refresh() {
+	const read = ++reads;
 	try {
 		const response = await fetch("/jobs/recent", { headers: { accept: "application/json" } });
 		if (!response.ok) throw new Error("No jobs.");
-		jobs = await response.json();
-		failed = false;
+		const next: JobSummary[] = await response.json();
+		if (read < shownRead) return;
+		shownRead = read;
+		jobs = next;
+		if (read === reads) failed = false;
 	} catch (error) {
-		failed = true;
+		if (read === reads) failed = true;
 		throw error;
 	}
 }
