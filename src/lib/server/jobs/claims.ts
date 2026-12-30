@@ -4,7 +4,7 @@ import type { Transaction } from "../storage/storage";
 import { Refused } from "./refused";
 import { changeJob, type Job, readJob } from "./table";
 
-// A task that asks for input is continued by a new job. Only one job follows a task at any time.
+// A task that asks for input is continued by a new job. Once that job has claimed it, only that job follows it.
 
 /** Give the task of a job that needs input to the job that answers it. */
 export async function claim(

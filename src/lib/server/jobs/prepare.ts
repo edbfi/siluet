@@ -4,6 +4,7 @@ import type { Storage } from "../storage/storage";
 import { type Attachments, attachmentsOf } from "./attachments";
 import { releaseClaim } from "./claims";
 import type { Journal } from "./journal";
+import type { Quote } from "./quote";
 import type { Requests } from "./requests";
 import { changeJob, type Job } from "./table";
 import { backoff, minute, second } from "./timing";
@@ -22,6 +23,7 @@ export function createPreparation({
 	attachments,
 	uploads,
 	journal,
+	quote,
 	now,
 	signal,
 }: {
@@ -31,10 +33,11 @@ export function createPreparation({
 	attachments: Attachments;
 	uploads: Uploads;
 	journal: Journal;
+	quote: Quote;
 	now: () => number;
 	signal: AbortSignal;
 }) {
-	const { change, note, quote } = journal;
+	const { change, note } = journal;
 
 	async function giveUpUnsent(job: Job, message: string) {
 		await storage.transaction(async (tx) => {
@@ -44,16 +47,16 @@ export function createPreparation({
 		});
 		requests.forget(job.id);
 	}
+	/** Give up a job whose request was held only in memory, before a restart. */
+	const giveUpForgotten = (job: Job) =>
+		giveUpUnsent(job, "Siluet restarted before this was sent, and its prompt was not saved.");
 	const pause = (job: Job, message: string) => change(job, { paused: 1, actAt: null, message });
 
 	/** What an unsent job needs to go on, or null after noting why it cannot. */
 	async function ready(job: Job, driver: Driver) {
 		const input = await requests.read(job);
 		if (!input) {
-			await giveUpUnsent(
-				job,
-				"Siluet restarted before this was sent, and its prompt was not saved.",
-			);
+			await giveUpForgotten(job);
 			return null;
 		}
 		const credential = await keys.credential(driver.id);
@@ -116,12 +119,10 @@ export function createPreparation({
 		if (error.reason === "throttled") return void (await change(job, { actAt: now() + second }));
 		const reason = `${driver.name} did not take a file${text ? `: ${text}` : "."}`;
 		if (error.reason !== "unavailable" || attempts >= uploadTries)
-			return void (await storage.use((db) =>
-				changeJob(db, job.id, [job.state], { paused: 1, attempts, actAt: null, message: reason }),
-			));
+			return void (await change(job, { paused: 1, attempts, actAt: null, message: reason }));
 		await change(job, { attempts, actAt: now() + backoff(attempts, minute), message: reason });
 	}
 
-	return { giveUpUnsent, ready, upload };
+	return { giveUpForgotten, ready, upload };
 }
 export type Preparation = ReturnType<typeof createPreparation>;

@@ -35,9 +35,9 @@ Paths are under `src/lib/`.
 - Only a driver knows a provider's addresses, field names and errors. Drivers never import each other, and they reach the network only through the `fetch` they are given.
 - Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
 - Requests may take part in a limit, so take a start with `takeStart` in the transaction that records the request.
-- Only `submit.ts` sends a job's request, and at most once. Its job is `submitting` in the database first, and a lost reply makes it `uncertain`, never sent again.
-- Only `changeJob` in `table.ts` changes a job's state, and `claims.ts` holds which job follows a task.
-- Request text never enters the database. It lives in `requests.ts`, and provider text passes `withoutRequest` before it is stored.
+- Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
+- Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
+- Request text never enters the database. It lives in `requests.ts`, and provider text about a job passes `quote.ts` before it is stored.
 - Seal secrets with `storage.secrets`. Pass provider text through `redact` before storing it.
 - Drafts, uploads and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID.
 

@@ -23,8 +23,15 @@ export function latest({ charge: known, estimate }: Job, charge: Charge = { stat
 	return comparable(known) && !comparable(charge) ? known : charge;
 }
 
-/** What a job really cost, which a provider may say long after the job has ended. */
-export function createCharges({
+/** A charge that is not final yet is asked for again later, apart from the job itself. */
+export function chargeChanges(job: Job, reported: Charge | undefined, now: number) {
+	const charge = latest(job, reported);
+	const isPending = (reported ?? charge).state === "pending";
+	return { charge, chargeAt: isPending ? now + chargeGap(0) : null };
+}
+
+/** Asks what a job really cost, which a provider may say long after the job has ended. */
+export function createFollowCharge({
 	storage,
 	keys,
 	status,
@@ -37,14 +44,7 @@ export function createCharges({
 	now: () => number;
 	signal: AbortSignal;
 }) {
-	/** A charge that is not final yet is asked for again later, apart from the job itself. */
-	function following(job: Job, reported: Charge | undefined) {
-		const charge = latest(job, reported);
-		const isPending = (reported ?? charge).state === "pending";
-		return { charge, chargeAt: isPending ? now() + chargeGap(0) : null };
-	}
-
-	async function followCharge(job: Job, driver: Driver) {
+	return async function followCharge(job: Job, driver: Driver) {
 		const age = now() - (job.endedAt ?? 0);
 		const again = () =>
 			storage.use((db) =>
@@ -72,8 +72,5 @@ export function createCharges({
 			await status.slowDown(driver, error);
 			await again();
 		}
-	}
-
-	return { following, followCharge };
+	};
 }
-export type Charges = ReturnType<typeof createCharges>;

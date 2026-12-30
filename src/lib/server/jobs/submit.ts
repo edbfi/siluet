@@ -8,8 +8,9 @@ import { holdStarts, returnStart, takeStart } from "../rate-limits";
 import type { Storage, Transaction } from "../storage/storage";
 import { attachmentsOf } from "./attachments";
 import { closeParent, releaseClaim } from "./claims";
-import { type Journal, withheld } from "./journal";
+import type { Journal } from "./journal";
 import type { Preparation } from "./prepare";
+import { type Quote, withheld } from "./quote";
 import type { Requests } from "./requests";
 import { type Changes, changeJob, type Job, readJob } from "./table";
 import { backoff, checkGap, minute, second } from "./timing";
@@ -33,6 +34,7 @@ export function createSubmission({
 	diagnostics,
 	network,
 	journal,
+	quote,
 	preparation,
 	now,
 	signal,
@@ -45,6 +47,7 @@ export function createSubmission({
 	diagnostics: Diagnostics;
 	network?: Network;
 	journal: Journal;
+	quote: Quote;
 	preparation: Preparation;
 	now: () => number;
 	/** Aborts when Siluet stops, after which nothing more is sent. */
@@ -54,7 +57,7 @@ export function createSubmission({
 	/** Aborts when nothing can be recorded any more. */
 	closed: AbortSignal;
 }) {
-	const { note, quote } = journal;
+	const { note } = journal;
 
 	/** Record a state that must not be lost, however long the disk refuses it. */
 	async function recordSurely(work: () => Promise<unknown>) {

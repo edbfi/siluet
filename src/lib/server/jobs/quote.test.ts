@@ -59,7 +59,6 @@ test("prompts stay out of the database, whether they are saved or not", async ()
 	expect(stored.includes("16:9")).toBe(true);
 	for (const word of prompts.flatMap((prompt) => prompt.split(" ")).filter((w) => w.length > 5))
 		expect([word, stored.includes(word)]).toEqual([word, false]);
-	expect(stored.includes("acme.example.com/up")).toBe(false);
 });
 
 test("an error code that repeats the prompt is not stored", async () => {

@@ -6,10 +6,11 @@ import type { Network } from "../net/network";
 import type { ProviderKeys } from "../provider-keys";
 import type { Storage } from "../storage/storage";
 import type { Attachments } from "./attachments";
-import { createCharges } from "./charges";
+import { createFollowCharge } from "./charges";
 import { createFollowing } from "./follow";
 import { createJournal } from "./journal";
 import { createPreparation } from "./prepare";
+import { createQuote } from "./quote";
 import type { Requests } from "./requests";
 import { createSaving } from "./save";
 import { createStatusRequests } from "./status-requests";
@@ -35,7 +36,10 @@ type Dependencies = {
 	diagnostics: Diagnostics;
 	network?: Network;
 	now: () => number;
-	/** Aborts when Siluet stops. Submissions get longer, since a lost reply cannot be repeated. */
+	/**
+	 * Aborts when Siluet stops, before `close` is called. Submissions get longer, since a lost reply
+	 * cannot be repeated.
+	 */
 	signal: AbortSignal;
 };
 
@@ -49,8 +53,12 @@ export function createWorker(dependencies: Dependencies) {
 	const driverOf = (job: Job) => drivers.find(({ id }) => id === job.provider);
 	const replies = new AbortController();
 	const closed = new AbortController();
-	const journal = createJournal(dependencies);
-	const shared = { ...dependencies, journal, status: createStatusRequests(dependencies) };
+	const shared = {
+		...dependencies,
+		journal: createJournal(dependencies),
+		quote: createQuote(dependencies),
+		status: createStatusRequests(dependencies),
+	};
 	const preparation = createPreparation(shared);
 	const { submit, loseReply } = createSubmission({
 		...shared,
@@ -58,8 +66,8 @@ export function createWorker(dependencies: Dependencies) {
 		replies: replies.signal,
 		closed: closed.signal,
 	});
-	const charges = createCharges(shared);
-	const { check, lookUp } = createFollowing({ ...shared, charges });
+	const followCharge = createFollowCharge(shared);
+	const { check, lookUp } = createFollowing(shared);
 	const { save } = createSaving(shared);
 
 	type Work = { stop: AbortController; saving: boolean; done: Promise<void> };
@@ -75,7 +83,7 @@ export function createWorker(dependencies: Dependencies) {
 	async function step(job: Job, forCharge: boolean, stop: AbortSignal) {
 		const driver = driverOf(job);
 		if (!driver) return void held.set(job.id, now() + hour);
-		if (forCharge) return charges.followCharge(job, driver);
+		if (forCharge) return followCharge(job, driver);
 		switch (job.state) {
 			case "uploading":
 				return preparation.upload(job, driver);
@@ -189,11 +197,7 @@ export function createWorker(dependencies: Dependencies) {
 			const unsent = await storage.use((db) =>
 				readJobs(db, sql`state IN ('uploading','waiting') AND request_kept=0`),
 			);
-			for (const job of unsent)
-				await preparation.giveUpUnsent(
-					job,
-					"Siluet restarted before this was sent, and its prompt was not saved.",
-				);
+			for (const job of unsent) await preparation.giveUpForgotten(job);
 			void gallery.completePreviews().catch(() => {});
 			wake();
 		},

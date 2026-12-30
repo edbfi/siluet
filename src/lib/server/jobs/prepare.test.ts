@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { first, hour, image } from "../../../../tests/fixtures/jobs";
+import { databaseBytes, first, hour, image } from "../../../../tests/fixtures/jobs";
 import { attachmentId, scriptedProvider, testStudio } from "../../../../tests/fixtures/studio";
 import { ProviderError } from "../../core/driver";
 
@@ -27,6 +27,10 @@ test("five quick Sends share one upload and wait for the rate limit", async () =
 	);
 	for (const { input } of provider.submissions)
 		expect(input.image_urls).toEqual(["https://acme.example.com/up/1"]);
+	// Anyone can open such a link, so it is stored sealed.
+	const stored = await databaseBytes(test);
+	expect(stored.includes(id)).toBe(true);
+	expect(stored.includes("acme.example.com/up")).toBe(false);
 	// Another job later still uses the link, although the file itself is gone.
 	await test.studio.attachments.release(id);
 	await test.after(10 * 60_000);

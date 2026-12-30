@@ -2,9 +2,10 @@ import { sql } from "drizzle-orm";
 import { type Driver, ProviderError, type TaskState } from "../../core/driver";
 import type { ProviderKeys } from "../provider-keys";
 import type { Storage } from "../storage/storage";
-import { type Charges, latest } from "./charges";
-import { type Journal, withheld } from "./journal";
+import { chargeChanges, latest } from "./charges";
+import type { Journal } from "./journal";
 import { checkPrice } from "./price-check";
+import { type Quote, withheld } from "./quote";
 import type { Requests } from "./requests";
 import { sealLinks } from "./result-links";
 import type { StatusRequests } from "./status-requests";
@@ -22,7 +23,7 @@ export function createFollowing({
 	keys,
 	requests,
 	journal,
-	charges,
+	quote,
 	status,
 	now,
 	signal,
@@ -31,13 +32,12 @@ export function createFollowing({
 	keys: Pick<ProviderKeys, "credential">;
 	requests: Requests;
 	journal: Journal;
-	charges: Charges;
+	quote: Quote;
 	status: StatusRequests;
 	now: () => number;
 	signal: AbortSignal;
 }) {
-	const { change, note, quote } = journal;
-	const { following } = charges;
+	const { change, note } = journal;
 
 	const silence = (driver: Driver) =>
 		`${driver.name} has not answered about this task. Siluet keeps asking.`;
@@ -94,7 +94,7 @@ export function createFollowing({
 			const reason = task.message ? `${driver.name} reported a failure. ${withheld}` : undefined;
 			await change(job, {
 				...seen,
-				...following(job, task.charge),
+				...chargeChanges(job, task.charge, now()),
 				state: "failed",
 				message: text ?? reason ?? `${driver.name} reported a failure without a reason.`,
 				actAt: null,
@@ -135,7 +135,7 @@ export function createFollowing({
 		message: string | null,
 	) {
 		const empty = files.length ? null : `${driver.name} returned no file.`;
-		const cost = following(job, charge);
+		const cost = chargeChanges(job, charge, now());
 		await storage.transaction(async (tx) => {
 			const moved = await changeJob(tx, job.id, [job.state], {
 				...cost,
