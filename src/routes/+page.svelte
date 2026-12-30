@@ -2,7 +2,8 @@
 import { onMount } from "svelte";
 import dusk from "#lib/assets/after-dusk.webp";
 import Icon from "#lib/components/Icon.svelte";
-import { sessionClient } from "#lib/session/session-client.ts";
+import { keyUnreadable } from "#lib/session/key-store.ts";
+import { type SignOut, sessionClient } from "#lib/session/session-client.ts";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -65,7 +66,14 @@ const account = css({
 });
 let { data } = $props();
 let signingOut = $state(false);
-let signOutProblem = $state<"other" | "retry" | null>(null);
+let signOutProblem = $state<Exclude<SignOut, "signed-out"> | null>(null);
+const signOutProblems = {
+	other: "This browser signed in again since. Sign out again to end that session.",
+	retry: "Sign-out did not finish. Retry.",
+	unreadable: `You are still signed in. ${keyUnreadable}`,
+	keyless:
+		"This browser no longer has the key for this session, so Siluet could not end it. It ends by itself after 7 days without use. Reload every Siluet tab to leave it, and sign out again if you are still signed in.",
+};
 async function signOut() {
 	signingOut = true;
 	signOutProblem = null;
@@ -105,9 +113,7 @@ onMount(() => {
 		</div>
 		{#if signOutProblem}
 			<p role="alert" class={css({ color: "danger" })}>
-				{signOutProblem === "other"
-					? "This browser signed in again since. Sign out again to end that session."
-					: "Sign-out did not finish. Retry."}
+				{signOutProblems[signOutProblem]}
 			</p>
 		{/if}
 		<a href="/settings/providers" class={textAction}>Manage providers</a>

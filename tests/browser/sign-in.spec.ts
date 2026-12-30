@@ -75,3 +75,19 @@ test("an authenticator is added, asked for at sign-in, and recovered with a code
 	await page.goto(`${studio.origin}/settings/security`);
 	await expect(page.getByText("9 recovery codes remaining")).toBeVisible();
 });
+
+test("a browser that blocks its storage still reaches sign-in, which says why it cannot finish", async ({
+	page,
+	studio,
+}) => {
+	await page.addInitScript(() => {
+		IDBFactory.prototype.open = () => {
+			throw new DOMException("Denied.", "SecurityError");
+		};
+	});
+	await page.goto(`${studio.origin}/gallery`);
+	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
+	await signIn(page);
+	await expect(page.getByRole("alert")).toContainText("This browser cannot keep a sign-in key");
+	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
+});

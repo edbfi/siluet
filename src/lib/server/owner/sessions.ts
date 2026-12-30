@@ -36,10 +36,15 @@ export const deleteExpired = (tx: Transaction, now: number) =>
 
 export async function liveSession(
 	db: Pick<Connection, "get">,
-	where: { digest: string } | { key: string },
+	where: { digest: string } | { key: string } | { login: string },
 	now: number,
 ) {
-	const match = "digest" in where ? sql`digest=${where.digest}` : sql`public_key=${where.key}`;
+	const match =
+		"digest" in where
+			? sql`digest=${where.digest}`
+			: "key" in where
+				? sql`public_key=${where.key}`
+				: sql`login_id=${where.login}`;
 	const row = await db.get<SessionIds & { key: string; lastActivity: number }>(
 		sql`SELECT digest, session_id AS sessionId, login_id AS loginId, public_key AS key,
 			last_activity AS lastActivity FROM session WHERE ${match} AND ${live(now)}`,

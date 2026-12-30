@@ -58,6 +58,8 @@ export type Refusal = {
 	message: string;
 	/** An attachment could not be cleaned. It is accepted when repeated with `unchangedHeader`. */
 	uncleaned?: true;
+	/** Written by the browser itself, with status 503: the request never reached its route. */
+	unsent?: true;
 };
 
 /** What the user can do about a job now. `POST /jobs/<id>/<action>` */

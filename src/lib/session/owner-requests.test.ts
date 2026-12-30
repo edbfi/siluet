@@ -137,6 +137,8 @@ test("sign-out names its login, and repeats a 403 once only when asked to", asyn
 	expect(cleanup.bodies).toHaveLength(1);
 	const other = studio([{ status: 409 }]);
 	expect(await other.requests.signOut(candidate, "login-1", { retry: true })).toBe("other");
+	const lost = studio([{ status: 409, body: { reason: "other-key" } }]);
+	expect(await lost.requests.signOut(candidate, "login-1", { retry: true })).toBe("keyless");
 });
 
 test("each step of a claim or sign-in sends its own fields, signatures and base", async () => {

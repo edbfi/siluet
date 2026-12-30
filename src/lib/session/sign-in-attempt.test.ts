@@ -68,6 +68,8 @@ async function harness({
 	if (!reload) storage.clear();
 	const store = {
 		record: stored,
+		/** Reads fail, as while the browser's storage does not answer. */
+		unreadable: false,
 		failCommit: false,
 		/** Holds the write once it began, as a transaction under way. */
 		hold: null as Promise<void> | null,
@@ -118,7 +120,7 @@ async function harness({
 			async read() {
 				store.reads++;
 				await store.readHold;
-				return store.record;
+				return store.unreadable ? "unreadable" : store.record;
 			},
 			base: async () => ({
 				expected: store.record?.spki ?? null,
@@ -761,6 +763,17 @@ test("sign-out applies against its start; a key stored since resumes and joins w
 	expect(g.navigations).toEqual(["assign /sign-in"]);
 });
 
+test("a newer key cannot sign out the login of a lost one, and the tab says so", async () => {
+	const h = await harness({ stored: await newKey(), path: "/" });
+	h.queue("/owner/resume", session("s1"));
+	await h.client.classify(await h.client.renew());
+	h.store.record = await newKey();
+	h.queue("/owner/sign-out", refused("other-key", 409));
+	expect(await h.client.signOut()).toBe("keyless");
+	expect(h.client.mode).toBe("bound");
+	expect(h.navigations).toEqual([]);
+});
+
 test("a sign-out refused once is signed again with a fresh challenge", async () => {
 	const h = await harness({ stored: await newKey(), path: "/" });
 	h.queue("/owner/resume", session("s1"));
@@ -844,4 +857,46 @@ test("a write that fails after pagehide does nothing more; the return restarts t
 	expect(h.view()).toMatchObject({ message: null });
 	h.client.pageshow(true);
 	await until(() => h.view().message === restartedMessage);
+});
+
+test("an unreadable key keeps the sign-in in progress, and Retry finishes it", async () => {
+	for (const step of ["factor", "retry"] as const) {
+		const h = await harness({ stored: await newKey() });
+		if (step === "factor") h.queue("/owner/sign-in", proof());
+		else h.queue("/owner/sign-in", "network", "network");
+		await h.client.attempts.submit("sign-in", signIn);
+		const sent = h.sent.length;
+		h.store.unreadable = true;
+		// Neither another tab's notice nor the owner's own step takes it for a new key.
+		await h.client.check(true);
+		expect(h.client.attempts.held).not.toBeNull();
+		await (step === "factor" ? h.client.attempts.factor("123456") : h.client.attempts.retry());
+		expect(h.view()).toMatchObject({
+			factor: step === "factor",
+			retry: true,
+			message: expect.stringContaining("could not read its sign-in key"),
+		});
+		expect(h.sent).toHaveLength(sent);
+		expect(h.navigations).toEqual([]);
+		h.store.unreadable = false;
+		h.queue(step === "factor" ? "/owner/factor" : "/owner/sign-in", session("s1"));
+		expect(await h.client.attempts.retry()).toBe("/");
+		expect(h.store.record).toBe(h.candidates[0]);
+	}
+});
+
+test("/sign-in joins a session once its key can be read again", async () => {
+	for (const failsAt of ["first read", "renewal"]) {
+		const h = await harness({ stored: await newKey() });
+		h.store.unreadable = failsAt === "first read";
+		await h.client.prepare();
+		h.store.unreadable = true;
+		await h.client.classify(await h.client.renew());
+		await h.client.check(true);
+		expect(h.sent).toEqual([]);
+		h.store.unreadable = false;
+		h.queue("/owner/resume", session("s1"));
+		await h.client.check(true);
+		expect(h.navigations).toEqual(["assign /"]);
+	}
 });

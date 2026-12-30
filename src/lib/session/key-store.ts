@@ -7,6 +7,13 @@ import { type KeyMessage, keyMessage, toBase64Url } from "../core/key-message";
  * replaces the stored key only once its session is issued.
  */
 export type BrowserKey = { key: CryptoKey; spki: string };
+/**
+ * What a read of the store found. `null` is a browser without a key. "unreadable" says nothing about
+ * the key: the read failed, and a later one may work.
+ */
+export type StoredKey = BrowserKey | null | "unreadable";
+export const keyUnreadable =
+	"This browser could not read its sign-in key. Try again, or check that it allows site data for this address.";
 
 const database = "siluet-owner";
 const store = "keys";
@@ -29,18 +36,24 @@ const valid = (value: unknown): value is BrowserKey =>
 	(value as BrowserKey).key instanceof CryptoKey &&
 	typeof (value as BrowserKey).spki === "string";
 
-/** The stored key, read-only. Never creates one. */
-export async function readKey(installation: string): Promise<BrowserKey | null> {
-	if (!isInstallationId(installation) || typeof indexedDB === "undefined") return null;
-	const db = await open();
+/** The stored key, read-only. Never creates one, and never rejects. */
+export async function readKey(installation: string): Promise<StoredKey> {
+	if (!isInstallationId(installation)) return null;
 	try {
-		return await new Promise((resolve, reject) => {
-			const request = db.transaction(store, "readonly").objectStore(store).get(installation);
-			request.onsuccess = () => resolve(valid(request.result) ? request.result : null);
-			request.onerror = () => reject(request.error);
-		});
-	} finally {
-		db.close();
+		// Where site data is blocked, naming `indexedDB` can already throw.
+		if (typeof indexedDB === "undefined") return null;
+		const db = await open();
+		try {
+			return await new Promise((resolve, reject) => {
+				const request = db.transaction(store, "readonly").objectStore(store).get(installation);
+				request.onsuccess = () => resolve(valid(request.result) ? request.result : null);
+				request.onerror = () => reject(request.error);
+			});
+		} finally {
+			db.close();
+		}
+	} catch {
+		return "unreadable";
 	}
 }
 
@@ -83,12 +96,13 @@ const signs = (installation: string, record: BrowserKey) =>
 
 /**
  * The tab's first read of the stored record: the SPKI a commit expects to replace (null if
- * none or malformed), and the record as the base only if it still signs.
+ * none or malformed), and the record as the base only if it still signs. Rejects if unreadable.
  */
 export async function readBase(
 	installation: string,
 ): Promise<{ expected: string | null; base: BrowserKey | null }> {
 	const record = await readKey(installation);
+	if (record === "unreadable") throw new KeyUnavailable();
 	if (!record) return { expected: null, base: null };
 	const usable = await signs(installation, record).then(
 		() => true,
@@ -99,12 +113,7 @@ export async function readBase(
 
 /** A new candidate key, held only in this tab's memory until its commit. */
 export async function createCandidate(installation: string): Promise<BrowserKey> {
-	if (
-		!isInstallationId(installation) ||
-		!isSecureContext ||
-		!globalThis.crypto?.subtle ||
-		typeof indexedDB === "undefined"
-	)
+	if (!isInstallationId(installation) || !isSecureContext || !globalThis.crypto?.subtle)
 		throw new KeyUnavailable();
 	try {
 		(await open()).close();

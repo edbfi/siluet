@@ -129,12 +129,15 @@ export function createOwnerRequests({
 		return { kind: "failure" };
 	}
 
-	/** End the key's session of this login. `retry` gives a 403 one fresh challenge. */
+	/**
+	 * End the key's session of this login. "keyless" is a login that another key holds. `retry` gives
+	 * a 403 one fresh challenge.
+	 */
 	async function signOut(
 		key: BrowserKey,
 		loginId: string,
 		{ retry }: { retry: boolean },
-	): Promise<"signed-out" | "other" | "failed"> {
+	): Promise<"signed-out" | "other" | "keyless" | "failed"> {
 		try {
 			const challenge = await ask("sign-out");
 			if (!challenge.ok) return "failed";
@@ -143,7 +146,9 @@ export function createOwnerRequests({
 			const response = await post("/owner/sign-out", { loginId, key: key.spki, nonce, signature });
 			if (response.status === 403 && retry) return signOut(key, loginId, { retry: false });
 			if (response.ok) return "signed-out";
-			return response.status === 409 ? "other" : "failed";
+			if (response.status !== 409) return "failed";
+			const reason: RefusalReason | undefined = (await readBody(response))?.reason;
+			return reason === "other-key" ? "keyless" : "other";
 		} catch {
 			return "failed";
 		}

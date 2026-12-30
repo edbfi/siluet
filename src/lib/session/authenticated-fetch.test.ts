@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { toBase64Url } from "../core/key-message";
 import { authenticatedFetch } from "./authenticated-fetch";
-import type { BrowserKey } from "./key-store";
+import type { BrowserKey, StoredKey } from "./key-store";
 import { createSessionClient } from "./session-client";
 import { authenticatedUpload } from "./upload";
 
@@ -108,6 +108,8 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 	const sent: Request[] = [];
 	const credentials: (RequestCredentials | undefined)[] = [];
 	const navigations: string[] = [];
+	/** What the next reads of the store find; without one they find `stored`. */
+	const reads: (StoredKey | Promise<StoredKey>)[] = [];
 	const native = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		// A Request input keeps its body, which this read consumes as the browser's fetch would.
 		const request =
@@ -135,7 +137,7 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 			replace: (url) => navigations.push(`replace ${url}`),
 		},
 		{
-			read: async () => stored,
+			read: async () => (reads.length ? (reads.shift() as StoredKey | Promise<StoredKey>) : stored),
 			base: async () => ({ expected: stored?.spki ?? null, base: stored }),
 			candidate: async () => key,
 			commit: async () => true,
@@ -163,6 +165,7 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 		inits,
 		credentials,
 		navigations,
+		reads,
 	};
 }
 
@@ -703,6 +706,59 @@ describe("other tabs and requests", () => {
 		expect(await settled(h.fetch("/jobs/__data.json"))).toBe("pending");
 		expect(h.sent[0].headers.has("authorization")).toBe(false);
 		expect(h.navigations).toEqual(["assign /sign-in"]);
+	});
+
+	test("a key that cannot be read at load is read once more before the tab goes to sign in", async () => {
+		const h = harness();
+		h.reads.push("unreadable");
+		h.resumes.push(session("s1"));
+		h.routes.push(() => refused(false));
+		expect((await h.fetch("/jobs/__data.json")).status).toBe(200);
+		expect(h.sent.map((r) => r.headers.get("authorization"))).toEqual([null, "Bearer bearer-s1"]);
+		expect(h.navigations).toEqual([]);
+		// A browser that keeps failing, as where site data is blocked, goes where one without a key does.
+		for (const second of ["unreadable", null] as const) {
+			const lasting = harness();
+			lasting.reads.push("unreadable", second);
+			lasting.routes.push(() => refused(false));
+			expect(await settled(lasting.fetch("/jobs/__data.json"))).toBe("pending");
+			expect(lasting.sent).toHaveLength(1);
+			expect(lasting.navigations).toEqual(["assign /sign-in"]);
+		}
+	});
+
+	test("a request aborted during the second read of the key does not leave the page", async () => {
+		const h = harness();
+		const second = Promise.withResolvers<StoredKey>();
+		const abort = new AbortController();
+		h.reads.push("unreadable", second.promise);
+		h.routes.push(() => refused(false));
+		const request = h.fetch("/jobs/__data.json", { signal: abort.signal });
+		// The second read has begun once it has taken its answer.
+		while (h.reads.length) await Bun.sleep(1);
+		abort.abort();
+		second.resolve("unreadable");
+		await expect(request).rejects.toMatchObject({ name: "AbortError" });
+		expect(h.navigations).toEqual([]);
+	});
+
+	test("a bound tab that cannot read its key answers with the reason and sends nothing", async () => {
+		const h = harness();
+		h.resumes.push(session("s1"), session("s1", "bearer-2"));
+		await h.fetch("/jobs/__data.json");
+		h.client.refused("bearer-s1");
+		for (const [path, init] of [
+			["/gallery/__data.json", {}],
+			["/settings/privacy", { method: "POST", headers: { "x-sveltekit-action": "true" } }],
+		] as const) {
+			h.reads.push("unreadable");
+			const response = await h.fetch(path, init);
+			expect(response.status).toBe(503);
+			expect((await response.json()).message).toContain("could not read its sign-in key");
+		}
+		expect(h.sent).toHaveLength(1);
+		expect(h.navigations).toEqual([]);
+		expect((await h.fetch("/gallery/__data.json")).status).toBe(200);
 	});
 
 	test("other origins pass through without a bearer", async () => {

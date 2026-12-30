@@ -30,14 +30,15 @@ export const replacesBinding = (candidate: string) => `replaces:${candidate}`;
 /** A session as the browser receives it. */
 export type Issued = { bearer: string; sessionId: string; loginId: string };
 
-/** Why a claim, sign-in or code was refused. The browser branches on it, never on the message. */
+/** Why a claim, sign-in, code or sign-out was refused. The browser branches on it, never on the message. */
 export type RefusalReason =
 	| "invalid-signature"
 	| "invalid-claim"
 	| "invalid-login"
 	| "stale-proof"
 	| "invalid-code"
-	| "session-live";
+	| "session-live"
+	| "other-key";
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 

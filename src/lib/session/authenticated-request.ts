@@ -1,3 +1,5 @@
+import type { Refusal } from "../core/contract";
+import { keyUnreadable } from "./key-store";
 import type { Row, SessionClient } from "./session-client";
 
 const dataSuffix = "/__data.json";
@@ -119,6 +121,12 @@ export async function authenticatedRequest(
 				}
 				client.leave(row, null);
 				return pending();
+			case "unreadable":
+				// An answer, unlike a rejection, brings its message to the page.
+				if (publicData) return send(null);
+				return Promise.resolve(
+					jsonResponse({ message: keyUnreadable, unsent: true } satisfies Refusal, 503),
+				);
 			default:
 				return publicData ? send(null) : fail("The studio is unavailable. Retry.");
 		}
@@ -166,13 +174,15 @@ export async function authenticatedRequest(
 		}
 	}
 
-	async function keyless(): Promise<Response> {
-		const response = await send(null);
+	/** The hook's refusal of a request without a key sends the tab to sign in. */
+	async function follow(response: Response): Promise<Response> {
 		if (!hookRefusal(response) || action || publicData) return response;
 		const body = await response
 			.clone()
 			.json()
 			.catch(() => null);
+		checkAbort(signal);
+		if (client.leaving) return pending();
 		if (typeof body?.location === "string" && location.pathname !== body.location) {
 			client.open(body.location);
 			return pending();
@@ -185,15 +195,25 @@ export async function authenticatedRequest(
 	if (client.mode === "bound" && live && (pinned === null || pinned === client.bound()?.sessionId))
 		return keyed(live);
 	if (client.mode === "held") return pending();
-	return (async () => {
-		await client.prepare();
+	return begin();
+
+	async function begin(): Promise<Response> {
+		const read = await client.prepare();
 		checkAbort(signal);
 		if (client.leaving) return pending();
-		if (client.mode === "keyless") return keyless();
+		if (!read || client.mode === "keyless") {
+			const response = await send(null);
+			checkAbort(signal);
+			// A key that could not be read is read once more before the tab gives up its page.
+			const found = !read && hookRefusal(response) && (await client.prepare());
+			checkAbort(signal);
+			if (client.leaving) return pending();
+			if (!found || client.mode === "keyless") return follow(response);
+		}
 		if (client.mode === "signed-out")
 			return publicData ? send(null) : fail("Sign in to open the studio.");
 		if (pinned !== null && client.bound()?.sessionId !== pinned)
 			return fail("This request belongs to an earlier session.");
 		return keyed(client.liveBearer());
-	})();
+	}
 }

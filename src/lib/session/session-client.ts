@@ -1,5 +1,12 @@
 import type { Issued } from "../core/key-message";
-import { type BrowserKey, commitKey, createCandidate, readBase, readKey } from "./key-store";
+import {
+	type BrowserKey,
+	commitKey,
+	createCandidate,
+	readBase,
+	readKey,
+	type StoredKey,
+} from "./key-store";
 import { createNotices, type NoticeKind } from "./notices";
 import { createOwnerRequests, type Resumed } from "./owner-requests";
 import { createSignInAttempts, markPendingSignIn } from "./sign-in-attempt";
@@ -15,11 +22,18 @@ export type Row =
 	| ({ kind: "other" } & Ids)
 	| { kind: "gone"; location: string }
 	| { kind: "failure" }
+	/** The browser could not read its key, so nothing was asked and nothing is known. */
+	| { kind: "unreadable" }
 	/** Answered for a session the tab has since left; nothing applies. */
 	| { kind: "stale" };
 /** The bound session and remount generation when a check or renewal started. */
 type Start = { sessionId: string | undefined; generation: number };
-type Renewal = Resumed & { start?: Start };
+type Renewal = (Resumed | { kind: "unreadable" }) & { start?: Start };
+/**
+ * How a sign-out ended. Only "signed-out" means that the login has ended. "unreadable" can be tried
+ * again. "keyless" cannot: the browser lost the key of this login, and may hold a newer one.
+ */
+export type SignOut = "signed-out" | "other" | "retry" | "unreadable" | "keyless";
 
 export type CodesNotice = "replaced" | "changed" | "signed-out" | null;
 export type CodesView = { codes: string[]; notice: CodesNotice };
@@ -144,18 +158,26 @@ export function createSessionClient(
 		})();
 		return renewal;
 	}
-	const storedKey = async () =>
-		installation ? await keys.read(installation).catch(() => null) : null;
+	const storedKey = async (): Promise<StoredKey> =>
+		installation ? await keys.read(installation) : null;
 	/**
 	 * One signed `resume` with the stored key. "Session gone" from a key no longer stored (another
 	 * tab rotated it meanwhile) resumes once more with the stored one.
 	 */
-	async function resume(): Promise<Resumed> {
-		const key = noteKey(await storedKey());
+	async function resume(): Promise<Renewal> {
+		const key = await storedKey();
+		if (key === "unreadable") {
+			// `prepare` may have noted a key that no resume has settled: `/sign-in` still has to ask.
+			if (mode === "cold") lastSpki = undefined;
+			return { kind: "unreadable" };
+		}
+		noteKey(key);
 		if (!key) return { kind: "gone", location: "/sign-in" };
 		const result = await retiring(key);
 		if (result.kind !== "gone") return result;
 		const stored = await storedKey();
+		// Another tab may have rotated the key, so its "Session gone" settles nothing yet.
+		if (stored === "unreadable") return { kind: "unreadable" };
 		if (!stored || stored.spki === key.spki) return result;
 		noteKey(stored);
 		return retiring(stored);
@@ -206,7 +228,7 @@ export function createSessionClient(
 	 */
 	async function classify(result: Renewal, wait = true): Promise<Row> {
 		if (isStale(result)) return { kind: "stale" };
-		if (result.kind === "failure") return result;
+		if (result.kind === "failure" || result.kind === "unreadable") return result;
 		let row: Row =
 			result.kind === "gone"
 				? result
@@ -356,7 +378,8 @@ export function createSessionClient(
 					break;
 				}
 				const stored = await storedKey();
-				if ((stored?.spki ?? null) === lastSpki) continue;
+				// An unreadable key is no change; the next check reads it again.
+				if (stored === "unreadable" || (stored?.spki ?? null) === lastSpki) continue;
 				if (!stored) {
 					noteKey(null);
 					continue;
@@ -438,9 +461,18 @@ export function createSessionClient(
 			navigate.assign(url);
 		},
 		liveBearer,
-		/** Make sure the tab knows whether it has a key. */
+		/**
+		 * Make sure the tab knows whether it has a key. False when the key could not be read: the tab
+		 * stays cold, and the next request or check reads it again.
+		 */
 		async prepare() {
-			if (mode === "cold" && !noteKey(await storedKey())) mode = "keyless";
+			if (mode !== "cold") return true;
+			const key = await storedKey();
+			// A check or sign-in may have settled the tab during the read.
+			if (mode !== "cold") return true;
+			if (key === "unreadable") return false;
+			if (!noteKey(key)) mode = "keyless";
+			return true;
 		},
 		renew,
 		classify,
@@ -480,20 +512,24 @@ export function createSessionClient(
 
 		/**
 		 * Sign out this browser's current login. Results apply against the key and login ID taken
-		 * when sign-out began; before success applies, a key stored since resumes instead.
+		 * when sign-out began; before success applies, a key stored since resumes instead. Without the
+		 * key the studio cannot be asked, so the tab stays as it is and the owner is told.
 		 */
-		async signOut(): Promise<"signed-out" | "other" | "retry"> {
-			const key = await storedKey();
+		async signOut(): Promise<SignOut> {
 			const login = bound?.loginId;
-			if (!key || !login) {
+			if (!login) {
 				leave({ kind: "gone", location: "/sign-in" }, null);
 				return "signed-out";
 			}
+			const key = await storedKey();
+			if (key === "unreadable") return "unreadable";
+			if (!key) return "keyless";
 			const outcome = await requests.signOut(key, login, { retry: true });
 			if (bound?.loginId !== login) return "retry";
 			if (outcome === "signed-out") {
 				const stored = await storedKey();
-				if (stored && stored.spki !== key.spki) {
+				// The login has ended either way. `/sign-in` joins a new key that is unreadable now.
+				if (stored && stored !== "unreadable" && stored.spki !== key.spki) {
 					// Another tab signed in with a new key, so its session decides.
 					const row = await classify(await renew());
 					if (row.kind === "other") {
@@ -501,12 +537,13 @@ export function createSessionClient(
 						leave(row, new URL("/", location.href).href);
 						return "other";
 					}
-					if (row.kind !== "gone") return "retry";
+					if (row.kind !== "gone" && row.kind !== "unreadable") return "retry";
 				}
 				notices?.post("sign-out", null);
 				leave({ kind: "gone", location: "/sign-in" }, null);
 				return "signed-out";
 			}
+			if (outcome === "keyless") return "keyless";
 			if (outcome === "other") {
 				offerOnLoad = true;
 				void check().finally(() => {

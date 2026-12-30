@@ -771,3 +771,50 @@ test("the studio compares saved images and reuses a result without sending", asy
 	await expect(prompt(page)).toHaveValue("Bright water");
 	expect(outside.submissions).toHaveLength(1);
 });
+
+test("a key the browser cannot read for a while costs no draft, and Sign out says that it failed", async ({
+	page,
+	start,
+	studio,
+}) => {
+	const unreadable = "This browser could not read its sign-in key.";
+	const setReadable = (readable: boolean) =>
+		page.evaluate((readable) => {
+			const { prototype } = IDBFactory as unknown as {
+				prototype: { open: unknown; working?: unknown };
+			};
+			prototype.working ??= prototype.open;
+			prototype.open = readable
+				? prototype.working
+				: () => {
+						throw new DOMException("Storage failed.", "UnknownError");
+					};
+		}, readable);
+	await connect(page, studio);
+	await visit(page, "Image Studio");
+	await choose(page, "sketch", "Sketch 1");
+	await prompt(page).fill("A tide pool at dusk");
+
+	// A restart forgets the tab's bearer, so its next request needs the key.
+	await studio.stop();
+	await start({ port: new URL(studio.origin).port });
+	await setReadable(false);
+	await page
+		.getByRole("navigation", { name: "Studio navigation" })
+		.getByRole("link", { name: "Gallery" })
+		.click();
+	await expect(page.getByRole("alert")).toContainText(unreadable);
+	await setReadable(true);
+	await page.getByRole("link", { name: "Open the studio" }).click();
+	await page.getByRole("link", { name: "Create an image" }).click();
+	await expect(prompt(page)).toHaveValue("A tide pool at dusk");
+
+	await page.getByRole("link", { name: "Studio home" }).click();
+	await setReadable(false);
+	await page.getByRole("button", { name: "Sign out" }).click();
+	await expect(page.getByRole("alert")).toContainText(`You are still signed in. ${unreadable}`);
+	await expect(page).toHaveURL(`${studio.origin}/`);
+	await setReadable(true);
+	await page.getByRole("button", { name: "Sign out" }).click();
+	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
+});

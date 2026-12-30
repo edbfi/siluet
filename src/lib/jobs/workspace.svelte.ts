@@ -37,7 +37,7 @@ type Send = {
 	request: SendRequest;
 	state: "sending" | "retrying" | "failed";
 	message?: string;
-	/** No answer came, so its jobs may exist all the same. */
+	/** No answer came to one of its tries, so its jobs may exist all the same. */
 	isUnknown?: boolean;
 };
 /** What stood in a studio before an earlier job filled it. */
@@ -315,7 +315,6 @@ export class Workspace {
 					this.#change(request.sendId, {
 						state: "sending",
 						message: undefined,
-						isUnknown: false,
 					});
 					void this.#deliver(request);
 				}
@@ -341,7 +340,7 @@ export class Workspace {
 		const login = this.#login;
 		for (const pause of [0, ...sendRetriesMs]) {
 			if (pause) {
-				this.#change(request.sendId, { state: "retrying" });
+				this.#change(request.sendId, { state: "retrying", isUnknown: true });
 				await this.#use.wait(pause);
 			}
 			if (login !== this.#login) return;
@@ -353,7 +352,12 @@ export class Workspace {
 				this.#use.onaccepted();
 				return;
 			}
-			if (answer) return this.#change(request.sendId, { state: "failed", message: answer.message });
+			if (answer) {
+				const { message, unsent } = answer;
+				// Only the studio's own answer settles what became of earlier tries.
+				const settled = unsent ? {} : { isUnknown: false };
+				return this.#change(request.sendId, { state: "failed", message, ...settled });
+			}
 		}
 		this.#change(request.sendId, {
 			state: "failed",
@@ -371,8 +375,10 @@ export class Workspace {
 				headers: { "content-type": "application/json", accept: "application/json" },
 				body: JSON.stringify(request),
 			});
-			if (response.status >= 500) return;
-			if (!response.ok) return await readRefusal(response);
+			if (!response.ok) {
+				const refusal = await readRefusal(response);
+				return response.status < 500 || refusal.unsent ? refusal : undefined;
+			}
 			const { jobs, awaited = [] }: SendReply = await response.json();
 			// An upload that has changed since then may have arrived after the studio wrote this.
 			for (const id of awaited) if (this.uploads[id] === before[id]) this.#uploadAgain(id);

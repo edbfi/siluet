@@ -164,6 +164,10 @@ test("claim, resume, sign-out and the session-gone answer, before and after clai
 	// Sign-out for another login is refused; for this login it ends the session.
 	const other = await s.call("sign-out", key, { loginId: "another" }, "another");
 	expect(other.status).toBe(409);
+	const newer = await browserKey();
+	const kept = await s.call("sign-out", newer, { loginId: issued.loginId }, issued.loginId);
+	expect(kept.status).toBe(409);
+	expect(await kept.json()).toMatchObject({ reason: "other-key" });
 	const out = await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId);
 	expect(out.status).toBe(200);
 	expect(await s.access.session(resumed.bearer)).toBeNull();
