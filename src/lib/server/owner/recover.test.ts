@@ -271,11 +271,27 @@ test("a job says that it cannot tell what is missing once a saved file was delet
 		expect(await test.job(id)).toMatchObject({ state: "not-saved", message: job.message });
 	}
 
+	// The owner changes the first file while it is downloaded again to compare it.
+	await using during = await recovered(before, provider);
+	await connect(during, provider);
+	const again = during.host("a", async () => {
+		await change(during);
+		return new Response("A");
+	});
+	provider.tasks.set("task-1", finished([during.host("b", serve("B")), again]));
+	await during.after(hour);
+	await during.after(hour);
+	expect(await during.job(id)).toMatchObject({ state: "not-saved", paused: true });
+
 	// The provider deleted the file that is already saved, and lists the other one in its place.
 	await using test = await recovered(before, provider);
 	await connect(test, provider);
 	const gone = test.host("a", () => new Response("", { status: 404 }));
 	provider.tasks.set("task-1", finished([test.host("b", serve("B")), gone]));
+	await test.after(hour);
+	expect((await test.job(id)).message).toStartWith(
+		"A file could not be downloaded. Siluet cannot tell",
+	);
 	await test.after(25 * hour);
 	expect((await test.job(id)).message).toStartWith(
 		"The provider deleted a file of this job. Siluet cannot tell",

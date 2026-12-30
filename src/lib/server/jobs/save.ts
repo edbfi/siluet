@@ -14,8 +14,9 @@ import { backoff, hour, minute, second } from "./timing";
 /** Assumed for a result link when the provider does not say. */
 const unstatedLinkMs = 24 * hour;
 
+/** Stored notices are recognized by this exact text. */
 const cannotTell =
-	"Siluet cannot tell whether every file of this job is saved, because its new links may be in another order. Compare your files with the links in the details while they last, then remove this job. Saved files stay in Gallery.";
+	"Siluet cannot tell whether every file of this job is saved, because its new links may be in another order. Compare your files with the links in the details while they last, and remove this job once you have every file.";
 
 type Stored = { position: number; sealed: string; expiresAt: number | null };
 type Pending = { position: number; links: Links | null; expiresAt: number | null };
@@ -115,6 +116,7 @@ export function createSaving({
 		if (
 			isRenewed &&
 			!isUnsure &&
+			files.some(({ links }) => links) &&
 			stored.some(({ state, position }) => state === "saved" && !isKnown(position))
 		) {
 			isUnsure = true;
@@ -122,6 +124,8 @@ export function createSaving({
 			await journal.change(job, { notice });
 		}
 		let failure: unknown;
+		// A dead link can also be the one of a saved file, and then another link leads to the missing one.
+		let isDeadLinkUnclear = false;
 		const ended: number[] = [];
 		for (const { links, ...file } of files) {
 			if (!links) continue;
@@ -144,6 +148,7 @@ export function createSaving({
 				);
 			} catch (error) {
 				if (stop.aborted) return;
+				if (saysGone(error) && known.length) isDeadLinkUnclear = true;
 				// An early "not found" can still pass.
 				if (saysGone(error) && isOver(job, file)) ended.push(file.position);
 				else failure = error;
@@ -164,7 +169,9 @@ export function createSaving({
 				const attempts = job.attempts + 1;
 				// Space can be freed at any time.
 				const wait = failure instanceof DiskFull ? 30 * second : backoff(attempts, 5 * minute);
-				const message = failure ? whyNotSaved(failure) : refusal?.message;
+				const reason = failure ? whyNotSaved(failure) : refusal?.message;
+				const unclear = isDeadLinkUnclear && !isUnsure && cannotTell;
+				const message = [reason, unclear].filter(Boolean).join(" ");
 				const changes = { attempts, message, actAt: now() + wait };
 				return changeJob(tx, job.id, [job.state], { state: "not-saved", ...changes });
 			}
@@ -174,8 +181,7 @@ export function createSaving({
 			if (!refusal && left.some(({ state }) => state === "pending")) return;
 			const gone = left.filter(({ state }) => state === "gone").length;
 			const [what, them] = gone === 1 ? ["a file", "it"] : [`${gone} files`, "them"];
-			// That can also be one of the saved files whose links were not found.
-			const isAnyones = gone > 0 && known.length > 0;
+			const isAnyones = gone > 0 && (known.length > 0 || isUnsure);
 			const deleted =
 				gone &&
 				`The provider deleted ${what} ${isAnyones ? "of this job" : `before Siluet could save ${them}`}.`;

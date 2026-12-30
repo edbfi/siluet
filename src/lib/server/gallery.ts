@@ -1,5 +1,14 @@
 import { constants } from "node:fs";
-import { mkdir, open, readdir, rename, rm, stat, writeFile as write } from "node:fs/promises";
+import {
+	access,
+	mkdir,
+	open,
+	readdir,
+	rename,
+	rm,
+	stat,
+	writeFile as write,
+} from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { GalleryItem, Page } from "../core/contract";
@@ -228,17 +237,19 @@ export async function createGallery({
 			if (!asset.preview && !(await storePreview(id, image)))
 				throw new Refused(415, "The poster is not an image.");
 		},
-		/** The files of a job that are still there with the size they were saved with. */
+		/** The files of a job that can still be read and have the size they were saved with. */
 		async unchanged(job: string) {
 			const files = await storage.use((db) =>
 				db.all<SavedFile>(sql`SELECT position, file, size FROM asset WHERE job=${job}`),
 			);
 			const sizes = await Promise.all(
 				files.map(({ file }) =>
-					stat(join(folder, file)).then(
-						({ size }) => size,
-						() => null,
-					),
+					access(join(folder, file), constants.R_OK)
+						.then(() => stat(join(folder, file)))
+						.then(
+							({ size }) => size,
+							() => null,
+						),
 				),
 			);
 			return files.filter(({ size }, index) => size === sizes[index]);
@@ -262,9 +273,12 @@ export async function createGallery({
 					disk,
 					signal,
 				});
-				for (const same of known)
-					if (same.size === size && (await hashFile(join(folder, same.file), signal)) === sha256)
-						return { size, same };
+				for (const same of known) {
+					if (same.size !== size) continue;
+					const now = await hashFile(join(folder, same.file), signal);
+					if (now.size !== size) throw new Error("A saved file changed while it was compared.");
+					if (now.sha256 === sha256) return { size, same };
+				}
 				const type = detectType(head);
 				// Nothing here changes between attempts, so saving again after a crash replaces the same file.
 				const name = basename(
