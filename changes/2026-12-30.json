@@ -1,95 +1,8 @@
 [
 	{
 		"provider": "poyo",
-		"added": [
-			{
-				"provider": "poyo",
-				"operation": "generate",
-				"id": "magi-2.5"
-			}
-		],
-		"changed": [
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "seedream-4"
-				},
-				"what": [
-					"Changed the price"
-				]
-			},
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "seedream-4-edit"
-				},
-				"what": [
-					"Changed the price"
-				]
-			},
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "seedream-4.5"
-				},
-				"what": [
-					"Changed the price"
-				]
-			},
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "seedream-4.5-edit"
-				},
-				"what": [
-					"Changed the price"
-				]
-			},
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "seedream-5.0-lite"
-				},
-				"what": [
-					"Changed the price"
-				]
-			},
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "seedream-5.0-lite-edit"
-				},
-				"what": [
-					"Changed the price"
-				]
-			},
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "wan-2.7-image"
-				},
-				"what": [
-					"Changed the price"
-				]
-			},
-			{
-				"model": {
-					"provider": "poyo",
-					"operation": "generate",
-					"id": "wan-2.7-image-pro"
-				},
-				"what": [
-					"Changed the price"
-				]
-			}
-		],
+		"added": [],
+		"changed": [],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
@@ -217,20 +130,104 @@
 	},
 	{
 		"provider": "toapis",
-		"added": [],
+		"added": [
+			{
+				"provider": "toapis",
+				"operation": "video.generate",
+				"id": "bach-1.0-pro"
+			},
+			{
+				"provider": "toapis",
+				"operation": "video.generate",
+				"id": "bach-1.0-pro-ads"
+			},
+			{
+				"provider": "toapis",
+				"operation": "video.generate",
+				"id": "bach-1.0-pro-film"
+			}
+		],
 		"changed": [
 			{
 				"model": {
 					"provider": "toapis",
 					"operation": "video.generate",
-					"id": "magi-2.5"
+					"id": "MiniMax-H3"
 				},
 				"what": [
-					"Changed the price"
+					"Changed duration",
+					"Changed resolution",
+					"Changed aspect_ratio",
+					"Changed image_urls",
+					"Changed image_with_roles.role",
+					"Changed video_with_roles",
+					"Changed audio_with_roles",
+					"Changed metadata.extra.prompt_expansion_mode",
+					"Changed disable_nsfw"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-H3-Highspeed"
+				},
+				"what": [
+					"Changed duration",
+					"Changed resolution",
+					"Changed aspect_ratio",
+					"Changed image_urls",
+					"Changed image_with_roles.role",
+					"Changed video_with_roles",
+					"Changed audio_with_roles",
+					"Changed metadata.extra.prompt_expansion_mode",
+					"Changed disable_nsfw"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-H3-Lite"
+				},
+				"what": [
+					"Changed duration",
+					"Changed resolution",
+					"Changed aspect_ratio",
+					"Changed image_urls",
+					"Changed image_with_roles.role",
+					"Changed video_with_roles",
+					"Changed audio_with_roles",
+					"Changed metadata.extra.prompt_expansion_mode",
+					"Changed disable_nsfw"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-H3-Max"
+				},
+				"what": [
+					"Changed duration",
+					"Changed resolution",
+					"Changed aspect_ratio",
+					"Changed image_urls",
+					"Changed image_with_roles.role",
+					"Changed video_with_roles",
+					"Changed audio_with_roles",
+					"Changed metadata.extra.prompt_expansion_mode",
+					"Changed disable_nsfw"
 				]
 			}
 		],
-		"withdrawn": [],
+		"withdrawn": [
+			{
+				"provider": "toapis",
+				"operation": "video.generate",
+				"id": "MiniMax-H3-Max-Turbo"
+			}
+		],
 		"kept": [],
 		"notes": [
 			{
@@ -317,6 +314,21 @@
 				"about": "model",
 				"subject": "seedance-2-mini-global",
 				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro-ads",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro-film",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
 			},
 			{
 				"about": "price",
