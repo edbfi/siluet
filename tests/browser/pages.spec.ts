@@ -158,6 +158,8 @@ test.describe("without a service worker", () => {
 			document.documentElement.style.fontSize = "24px";
 		});
 		await expect(activity.getByRole("list")).toBeHidden();
+		const wordmark = page.getByRole("link", { name: "Studio home" }).getByText("Siluet");
+		await expect(wordmark).toBeHidden();
 		const trigger = activity.getByRole("button");
 		await trigger.click();
 		await expect(activity.getByRole("list")).toBeVisible();
@@ -168,6 +170,7 @@ test.describe("without a service worker", () => {
 		await page.keyboard.press("Tab");
 		await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
 		await expect(trigger).toBeHidden();
+		await expect(wordmark).toBeVisible();
 	});
 });
 

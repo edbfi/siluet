@@ -40,6 +40,9 @@ export const brandGroup = css({
 	minWidth: "12rem",
 	containerType: "inline-size",
 	containerName: "brand",
+	"@container brand (max-width: 15rem)": {
+		"&:has(button) [data-wordmark]": { display: "none" },
+	},
 	[mobile]: { minWidth: 0, flex: 1 },
 });
 export const identity = css({

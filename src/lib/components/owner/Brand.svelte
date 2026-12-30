@@ -14,7 +14,6 @@ const brand = css({
 	alignItems: "center",
 	gap: "0.7rem",
 	"& span": { paddingBlockStart: "0.32rem" },
-	"@container brand (max-width: 15rem)": { "& span": { display: "none" } },
 	"@media (max-width:760px)": {
 		fontSize: "1.65rem",
 		gap: "0.45rem",
@@ -23,4 +22,6 @@ const brand = css({
 	color: "ink",
 });
 </script>
-<span class={brand}><img src={icon} width="34" height="34" alt=""><span>Siluet</span></span>
+<span class={brand}
+	><img src={icon} width="34" height="34" alt=""><span data-wordmark>Siluet</span></span
+>
