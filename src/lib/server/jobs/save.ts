@@ -181,11 +181,11 @@ export function createSaving({
 			if (!refusal && left.some(({ state }) => state === "pending")) return;
 			const gone = left.filter(({ state }) => state === "gone").length;
 			const [what, them] = gone === 1 ? ["a file", "it"] : [`${gone} files`, "them"];
-			const isAnyones = gone > 0 && (known.length > 0 || isUnsure);
+			const mayBeSavedFile = gone > 0 && (known.length > 0 || isUnsure);
 			const deleted =
 				gone &&
-				`The provider deleted ${what} ${isAnyones ? "of this job" : `before Siluet could save ${them}`}.`;
-			const unsure = isAnyones && !isUnsure && cannotTell;
+				`The provider deleted ${what} ${mayBeSavedFile ? "of this job" : `before Siluet could save ${them}`}.`;
+			const unsure = mayBeSavedFile && !isUnsure && cannotTell;
 			const message = [deleted, refusal?.message, unsure].filter(Boolean).join(" ") || null;
 			return changeJob(
 				tx,
