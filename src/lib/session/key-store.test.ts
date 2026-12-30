@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import { toBase64Url } from "../core/key-message";
-import { type BrowserKey, browserName, commitKey, createCandidate, readBase } from "./key-store";
+import {
+	type BrowserKey,
+	browserName,
+	commitKey,
+	createCandidate,
+	KeyUnavailable,
+	readBase,
+	readKey,
+} from "./key-store";
 
 // The key error names the browser by its most specific product token, not the last one.
 test("the key error names the browser the owner is using", () => {
@@ -23,7 +31,7 @@ test("the key error names the browser the owner is using", () => {
 function fakeIndexedDB() {
 	const data = new Map<string, unknown>();
 	const events: string[] = [];
-	const control = { failPut: false };
+	const control = { failPut: false, failOpen: false, failGet: false };
 	const later = (step: () => void) => setTimeout(step, 0);
 	const db = {
 		close() {},
@@ -51,13 +59,19 @@ function fakeIndexedDB() {
 					transaction.oncomplete?.();
 				});
 			const request = (run: () => unknown, fail = false) => {
-				const req: { result?: unknown; error?: unknown; onsuccess?: () => void } = {};
+				const req: {
+					result?: unknown;
+					error?: unknown;
+					onsuccess?: () => void;
+					onerror?: () => void;
+				} = {};
 				open++;
 				later(() => {
 					open--;
 					if (fail) {
 						failed = true;
 						transaction.error = new DOMException("Quota exceeded.", "QuotaExceededError");
+						req.onerror?.();
 					} else {
 						req.result = run();
 						req.onsuccess?.();
@@ -67,7 +81,8 @@ function fakeIndexedDB() {
 				return req;
 			};
 			transaction.objectStore = () => ({
-				get: (key: string) => request(() => (writes.has(key) ? writes.get(key) : data.get(key))),
+				get: (key: string) =>
+					request(() => (writes.has(key) ? writes.get(key) : data.get(key)), control.failGet),
 				put: (value: unknown, key: string) => {
 					events.push("put");
 					return request(() => writes.set(key, value), control.failPut);
@@ -78,8 +93,14 @@ function fakeIndexedDB() {
 	};
 	const indexedDB = {
 		open() {
-			const req: { result?: unknown; onsuccess?: () => void; onupgradeneeded?: () => void } = {};
+			const req: {
+				result?: unknown;
+				onsuccess?: () => void;
+				onerror?: () => void;
+				onupgradeneeded?: () => void;
+			} = {};
 			later(() => {
+				if (control.failOpen) return req.onerror?.();
 				req.result = db;
 				req.onsuccess?.();
 			});
@@ -120,6 +141,28 @@ test("the first read gives the expected SPKI and a base only when the record sig
 	const usable = await key();
 	fake.data.set(installation, usable);
 	expect(await readBase(installation)).toEqual({ expected: usable.spki, base: usable });
+});
+
+test("a failed read is not a missing key, and the next read works", async () => {
+	const fake = install();
+	expect(await readKey(installation)).toBeNull();
+	const stored = await key();
+	fake.data.set(installation, stored);
+	for (const failure of ["failOpen", "failGet"] as const) {
+		fake.control[failure] = true;
+		expect(await readKey(installation)).toBe("unreadable");
+		await expect(readBase(installation)).rejects.toBeInstanceOf(KeyUnavailable);
+		fake.control[failure] = false;
+		expect(await readKey(installation)).toBe(stored);
+	}
+	// Some browsers throw at once where site data is blocked. One without IndexedDB has no key.
+	const blocked = () => {
+		throw new DOMException("Denied.", "SecurityError");
+	};
+	Object.assign(globalThis, { indexedDB: { open: blocked } });
+	expect(await readKey(installation)).toBe("unreadable");
+	Object.assign(globalThis, { indexedDB: undefined });
+	expect(await readKey(installation)).toBeNull();
 });
 
 test("a candidate is checked and held in memory only", async () => {

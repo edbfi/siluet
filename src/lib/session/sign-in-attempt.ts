@@ -4,6 +4,7 @@ import {
 	type commitKey,
 	type createCandidate,
 	KeyUnavailable,
+	keyUnreadable,
 	type readBase,
 	type readKey,
 } from "./key-store";
@@ -93,9 +94,6 @@ export function createSignInAttempts(owner: {
 	function drop() {
 		attempt = null;
 		markPendingSignIn(false);
-	}
-	async function storedSpki() {
-		return (await owner.keys.read(installation()).catch(() => null))?.spki ?? null;
 	}
 
 	/** Best-effort sign-out of a session the candidate will never store. */
@@ -246,8 +244,9 @@ export function createSignInAttempts(owner: {
 		}
 	}
 	/** Before a retry or factor step: has another tab stored a key since the first read? */
-	async function moved(current: Attempt) {
-		return (await storedSpki()) !== current.expected;
+	async function moved(current: Attempt): Promise<boolean | "unreadable"> {
+		const stored = await owner.keys.read(installation());
+		return stored === "unreadable" ? stored : (stored?.spki ?? null) !== current.expected;
 	}
 
 	/** A notice or check found a stored-key change: act on it once this tab's request settles. */
@@ -258,7 +257,7 @@ export function createSignInAttempts(owner: {
 		}
 		await run(async (alive) => {
 			const current = attempt;
-			if (current && (await moved(current)) && alive() && attempt === current)
+			if (current && (await moved(current)) === true && alive() && attempt === current)
 				await joinStored(current, alive);
 			return null;
 		}, true);
@@ -328,8 +327,10 @@ export function createSignInAttempts(owner: {
 				}
 				const another = await moved(current);
 				if (!alive()) return null;
-				if (another) return joinStored(current, alive);
 				current.fields = { code };
+				// The commit would probably fail too: keep the code, which may work only once, for Retry.
+				if (another === "unreadable") return offerRetry(keyUnreadable);
+				if (another) return joinStored(current, alive);
 				return settle(current, await requests.attempt("factor", current, alive), false, alive);
 			});
 		},
@@ -354,6 +355,7 @@ export function createSignInAttempts(owner: {
 				}
 				const another = await moved(current);
 				if (!alive()) return null;
+				if (another === "unreadable") return offerRetry(keyUnreadable);
 				if (another) return joinStored(current, alive);
 				changed({ retry: false });
 				return recover(current, alive);

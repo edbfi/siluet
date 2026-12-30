@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { toBase64Url } from "../core/key-message";
-import type { BrowserKey } from "./key-store";
+import type { BrowserKey, StoredKey } from "./key-store";
 import { createSessionClient } from "./session-client";
 
 // Unread-codes and Security settlement rules, against a fake studio.
@@ -34,6 +34,8 @@ function harness() {
 	/** Answers to `GET /owner/session`; without one it finds no session ID. */
 	const checks: Promise<Answer>[] = [];
 	const navigations: string[] = [];
+	/** What the next reads of the store find; without one they find `key`. */
+	const reads: StoredKey[] = [];
 	const requests: string[] = [];
 	/** Paths whose answer the client has read. What follows the read runs without a timer. */
 	const answered: string[] = [];
@@ -65,7 +67,7 @@ function harness() {
 			replace: (url) => navigations.push(`replace ${url}`),
 		},
 		{
-			read: async () => key,
+			read: async () => (reads.length ? (reads.shift() as StoredKey) : key),
 			base: async () => ({ expected: key.spki, base: key }),
 			candidate: async () => key,
 			commit: async () => true,
@@ -77,7 +79,7 @@ function harness() {
 		status: 200,
 		body: { bearer: `bearer-${sessionId}`, sessionId, loginId },
 	});
-	return { client, resumes, checks, navigations, requests, answered, states, session };
+	return { client, resumes, checks, navigations, reads, requests, answered, states, session };
 }
 const count = (paths: string[], path: string) => paths.filter((p) => p === path).length;
 /** Wait for observable state; a timer drains every promise step the client queued first. */
@@ -335,4 +337,59 @@ test("a second Security change releases what waited on the first", async () => {
 	h.client.beginSecurity();
 	await until(() => settled);
 	await check;
+});
+
+test("a bound tab that cannot read its key keeps its session and drafts, and the next check works", async () => {
+	const gone = { status: 401, body: { message: "Gone", location: "/sign-in" } };
+	// Before the resume, or after its "Session gone", which another tab's new key may explain.
+	for (const reads of [["unreadable"], [key, "unreadable"]] as StoredKey[][]) {
+		const h = harness();
+		await bound(h);
+		h.client.refused("bearer-s1");
+		h.reads.push(...reads);
+		if (reads.length === 2) h.resumes.push(gone);
+		await h.client.check();
+		expect(h.client.mode).toBe("bound");
+		expect(h.states.at(-1)).toMatchObject({ loginKey: 0, remountKey: 0 });
+		expect(h.navigations).toEqual([]);
+		h.resumes.push(h.session("s1"));
+		await h.client.check();
+		expect(h.client.liveBearer()).toBe("bearer-s1");
+		expect(h.navigations).toEqual([]);
+	}
+});
+
+test("a cold tab that cannot read its key stays cold, so a check can still bind it", async () => {
+	const h = harness();
+	h.reads.push("unreadable");
+	expect(await h.client.prepare()).toBe(false);
+	expect(h.client.mode).toBe("cold");
+	h.resumes.push(h.session("s1"));
+	await h.client.check();
+	expect(h.client.mode).toBe("bound");
+});
+
+test("sign-out without the key says so and keeps the tab, since the studio was not asked", async () => {
+	for (const [stored, outcome] of [
+		["unreadable", "unreadable"],
+		[null, "keyless"],
+	] as const) {
+		const h = harness();
+		await bound(h);
+		h.reads.push(stored);
+		expect(await h.client.signOut()).toBe(outcome);
+		expect(h.requests).not.toContain("/owner/sign-out");
+		expect(h.client.mode).toBe("bound");
+		expect(h.states.at(-1)).toMatchObject({ loginKey: 0 });
+		expect(h.navigations).toEqual([]);
+		expect(await h.client.signOut()).toBe("signed-out");
+		expect(h.requests).toContain("/owner/sign-out");
+		expect(h.navigations).toEqual(["assign /sign-in"]);
+	}
+	// The studio has ended the login before the second read fails.
+	const h = harness();
+	await bound(h);
+	h.reads.push(key, "unreadable");
+	expect(await h.client.signOut()).toBe("signed-out");
+	expect(h.navigations).toEqual(["assign /sign-in"]);
 });
