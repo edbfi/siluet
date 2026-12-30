@@ -129,7 +129,10 @@ export function createOwnerRequests({
 		return { kind: "failure" };
 	}
 
-	/** End the key's session of this login. "keyless" is a login that another key holds. `retry` gives a 403 one fresh challenge. */
+	/**
+	 * End the key's session of this login. "keyless" is a login that another key holds. `retry` gives
+	 * a 403 one fresh challenge.
+	 */
 	async function signOut(
 		key: BrowserKey,
 		loginId: string,

@@ -730,16 +730,12 @@ describe("other tabs and requests", () => {
 	test("a request aborted during the second read of the key does not leave the page", async () => {
 		const h = harness();
 		const second = Promise.withResolvers<StoredKey>();
-		const reading = Promise.withResolvers<void>();
 		const abort = new AbortController();
-		h.reads.push("unreadable");
-		h.routes.push(() => {
-			h.reads.push(second.promise);
-			reading.resolve();
-			return refused(false);
-		});
+		h.reads.push("unreadable", second.promise);
+		h.routes.push(() => refused(false));
 		const request = h.fetch("/jobs/__data.json", { signal: abort.signal });
-		await reading.promise;
+		// The second read has begun once it has taken its answer.
+		while (h.reads.length) await Bun.sleep(1);
 		abort.abort();
 		second.resolve("unreadable");
 		await expect(request).rejects.toMatchObject({ name: "AbortError" });

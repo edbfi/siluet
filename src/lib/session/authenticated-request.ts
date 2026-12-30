@@ -203,11 +203,12 @@ export async function authenticatedRequest(
 		if (client.leaving) return pending();
 		if (!read || client.mode === "keyless") {
 			const response = await send(null);
+			checkAbort(signal);
 			// A key that could not be read is read once more before the tab gives up its page.
 			const found = !read && hookRefusal(response) && (await client.prepare());
-			if (!found || client.mode === "keyless") return follow(response);
 			checkAbort(signal);
 			if (client.leaving) return pending();
+			if (!found || client.mode === "keyless") return follow(response);
 		}
 		if (client.mode === "signed-out")
 			return publicData ? send(null) : fail("Sign in to open the studio.");
