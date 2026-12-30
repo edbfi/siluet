@@ -135,7 +135,8 @@ export function createFollowing({
 		message: string | null,
 	) {
 		const empty = files.length ? null : `${driver.name} returned no file.`;
-		const cost = chargeChanges(job, charge, now());
+		const at = now();
+		const cost = chargeChanges(job, charge, at);
 		await storage.transaction(async (tx) => {
 			const moved = await changeJob(tx, job.id, [job.state], {
 				...cost,
@@ -145,9 +146,9 @@ export function createFollowing({
 				progress: null,
 				next: null,
 				attempts: 0,
-				answeredAt: now(),
-				endedAt: now(),
-				actAt: files.length ? now() : null,
+				answeredAt: at,
+				endedAt: at,
+				actAt: files.length ? at : null,
 			});
 			if (!moved) return;
 			if (cost.chargeAt === null) await checkPrice(tx, job, cost.charge);
@@ -228,7 +229,9 @@ export function createFollowing({
 		}
 		const files = task.state === "finished" ? task.files : [];
 		const renewed = await storage.transaction(async (tx) => {
-			const known = await tx.all(sql`SELECT position FROM result WHERE job=${job.id}`);
+			const known = await tx.all<{ state: string }>(
+				sql`SELECT state FROM result WHERE job=${job.id}`,
+			);
 			// With another number of files, nobody can tell which is which.
 			if (files.length !== known.length) return false;
 			// Also for saved files, so the details link to every file, and for those that were gone.
@@ -236,9 +239,15 @@ export function createFollowing({
 				await tx.run(sql`UPDATE result SET sealed=${sealLinks(storage, job.id, position, links)},
 					expires_at=${expiresAt?.getTime() ?? null}, state=iif(state='gone', 'pending', state)
 					WHERE job=${job.id} AND position=${position}`);
-			// An answer after the end tells `save.ts` that these links are new.
-			const changes = { state: "saving", message: null, answeredAt: now() } as const;
-			return changeJob(tx, job.id, [job.state], changes);
+			// These can be in another order. An answer after the end tells `save.ts` to look out for the
+			// files that are already saved, so it is after the end even if the clock was set back.
+			const isPartlySaved = known.some(({ state }) => state === "saved");
+			const answeredAt = Math.max(now(), (job.endedAt ?? 0) + 1);
+			return changeJob(tx, job.id, [job.state], {
+				state: "saving",
+				message: null,
+				...(isPartlySaved ? { answeredAt } : {}),
+			});
 		});
 		if (stop.aborted) return null;
 		if (renewed) note(job, "job.save", `${name} gave new links to the files.`);

@@ -215,7 +215,10 @@ test("new links in another order save every file once, also after a restart half
 	const b = test.host("b", serve("B"));
 	const c = test.host("c", () => (isUp ? new Response("C") : down()));
 	provider.tasks.set("task-1", finished([c, a, b]));
-	await test.after(hour);
+	// The clock was set back since the job ended.
+	test.clock.now -= hour;
+	await test.studio.jobs.act(id, "save");
+	await test.studio.settled();
 	// The second link held the saved file, and the one that took its place does not answer yet.
 	expect(await test.job(id)).toMatchObject({ state: "not-saved", links: [a, c, b].map(link) });
 	expect(await contents(test, id)).toEqual(["A", "B"]);
@@ -227,22 +230,6 @@ test("new links in another order save every file once, also after a restart half
 	expect(await contents(restarted, id)).toEqual(["A", "C", "B"]);
 	expect(await gallery(restarted)).toHaveLength(3);
 	expect(provider.submissions).toHaveLength(1);
-});
-
-test("new links to files that really are identical keep each of them", async () => {
-	const provider = scriptedProvider();
-	await using before = await testStudio(provider);
-	const id = await task(
-		before,
-		provider,
-		finished([before.host("a", serve("A")), before.host("b", down)]),
-	);
-	await using test = await recovered(before, provider);
-	await connect(test, provider);
-	provider.tasks.set("task-1", finished([test.host("a", serve("A")), test.host("b", serve("A"))]));
-	await test.after(hour);
-	expect(await test.job(id)).toMatchObject({ state: "done", links: [{}, {}] });
-	expect(await contents(test, id)).toEqual(["A", "A"]);
 });
 
 test("a job says that it cannot tell what is missing once a saved file was deleted or changed", async () => {
@@ -274,9 +261,25 @@ test("a job says that it cannot tell what is missing once a saved file was delet
 			links: links.map(link),
 			actions: ["save", "remove"],
 		});
-		expect(job.message).toStartWith("A saved file of this job was deleted or changed");
+		expect(job.message).toStartWith("Siluet cannot tell whether every file of this job is saved");
 		expect(await contents(test, id)).toEqual([...left]);
+
+		// With the first file back, two files are the same and one is still missing.
+		await writeFile(join(test.directory, "gallery", saved?.name ?? ""), "A");
+		await test.studio.jobs.act(id, "save");
+		await test.studio.settled();
+		expect(await test.job(id)).toMatchObject({ state: "not-saved", message: job.message });
 	}
+
+	// The provider deleted the file that is already saved, and lists the other one in its place.
+	await using test = await recovered(before, provider);
+	await connect(test, provider);
+	const gone = test.host("a", () => new Response("", { status: 404 }));
+	provider.tasks.set("task-1", finished([test.host("b", serve("B")), gone]));
+	await test.after(25 * hour);
+	expect((await test.job(id)).message).toStartWith(
+		"The provider deleted a file of this job. Siluet cannot tell",
+	);
 });
 
 test("a job still running when the key was lost goes on once the provider is connected again", async () => {

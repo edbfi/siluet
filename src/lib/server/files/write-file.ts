@@ -16,9 +16,9 @@ export class FileError extends Error {
 }
 
 /** The SHA-256 of a file, which is read in parts because it can be very large. */
-export async function hashFile(path: string) {
+export async function hashFile(path: string, signal: AbortSignal) {
 	const hash = createHash("sha256");
-	for await (const part of createReadStream(path)) hash.update(part);
+	for await (const part of createReadStream(path, { signal })) hash.update(part);
 	return hash.digest("hex");
 }
 

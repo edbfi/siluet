@@ -228,7 +228,7 @@ export async function createGallery({
 			if (!asset.preview && !(await storePreview(id, image)))
 				throw new Refused(415, "The poster is not an image.");
 		},
-		/** The files of a job that were neither deleted nor changed since they were saved. */
+		/** The files of a job that are still there with the size they were saved with. */
 		async unchanged(job: string) {
 			const files = await storage.use((db) =>
 				db.all<SavedFile>(sql`SELECT position, file, size FROM asset WHERE job=${job}`),
@@ -263,7 +263,7 @@ export async function createGallery({
 					signal,
 				});
 				for (const same of known)
-					if (same.size === size && (await hashFile(join(folder, same.file))) === sha256)
+					if (same.size === size && (await hashFile(join(folder, same.file), signal)) === sha256)
 						return { size, same };
 				const type = detectType(head);
 				// Nothing here changes between attempts, so saving again after a crash replaces the same file.

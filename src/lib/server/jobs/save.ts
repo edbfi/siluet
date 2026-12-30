@@ -14,6 +14,9 @@ import { backoff, hour, minute, second } from "./timing";
 /** Assumed for a result link when the provider does not say. */
 const unstatedLinkMs = 24 * hour;
 
+const cannotTell =
+	"Siluet cannot tell whether every file of this job is saved, because its new links may be in another order. Compare your files with the links in the details while they last, then remove this job. Saved files stay in Gallery.";
+
 type Stored = { position: number; sealed: string; expiresAt: number | null };
 type Pending = { position: number; links: Links | null; expiresAt: number | null };
 
@@ -105,13 +108,19 @@ export function createSaving({
 		// Links that were renewed can be in another order, so one of them may lead to a saved file.
 		const isRenewed = (job.answeredAt ?? 0) > (job.endedAt ?? 0);
 		let known = isRenewed ? await gallery.unchanged(job.id) : [];
-		// The link of a saved file that is not there to compare with cannot be recognized.
-		const isUnsure =
+		// Without a saved file to compare with, its link is not recognized and may be saved as another
+		// file. The notice stays, since later nothing shows which file that was.
+		let isUnsure = !!job.notice?.includes(cannotTell);
+		const isKnown = (position: number) => known.some((file) => file.position === position);
+		if (
 			isRenewed &&
-			stored.some(
-				({ state, position }) =>
-					state === "saved" && !known.some((file) => file.position === position),
-			);
+			!isUnsure &&
+			stored.some(({ state, position }) => state === "saved" && !isKnown(position))
+		) {
+			isUnsure = true;
+			const notice = [job.notice, cannotTell].filter(Boolean).join(" ");
+			await journal.change(job, { notice });
+		}
 		let failure: unknown;
 		const ended: number[] = [];
 		for (const { links, ...file } of files) {
@@ -165,17 +174,18 @@ export function createSaving({
 			if (!refusal && left.some(({ state }) => state === "pending")) return;
 			const gone = left.filter(({ state }) => state === "gone").length;
 			const [what, them] = gone === 1 ? ["a file", "it"] : [`${gone} files`, "them"];
-			const deleted = gone && `The provider deleted ${what} before Siluet could save ${them}.`;
-			const unsure =
-				isUnsure &&
-				!refusal &&
-				"A saved file of this job was deleted or changed, so Siluet cannot tell whether another one is missing. Compare your files with the links in the details.";
-			const message = [deleted, refusal?.message, unsure].filter(Boolean).join(" ");
+			// That can also be one of the saved files whose links were not found.
+			const isAnyones = gone > 0 && known.length > 0;
+			const deleted =
+				gone &&
+				`The provider deleted ${what} ${isAnyones ? "of this job" : `before Siluet could save ${them}`}.`;
+			const unsure = isAnyones && !isUnsure && cannotTell;
+			const message = [deleted, refusal?.message, unsure].filter(Boolean).join(" ") || null;
 			return changeJob(
 				tx,
 				job.id,
 				[job.state],
-				left.length || unsure
+				left.length || isUnsure
 					? { state: "not-saved", paused: 1, actAt: null, message }
 					: { state: "done", attempts: 0, message: null, actAt: null },
 			);
