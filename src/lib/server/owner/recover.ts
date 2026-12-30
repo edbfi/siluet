@@ -1,11 +1,8 @@
 import { sql } from "drizzle-orm";
-import type { openStorage } from "../storage/storage";
+import type { Opened } from "../storage/storage";
 
 /** Set a new password, turn off the authenticator and end every session. */
-export async function recoverOwner(
-	storage: Awaited<ReturnType<typeof openStorage>>,
-	passwordHash: string,
-) {
+export async function recoverOwner(storage: Opened, passwordHash: string) {
 	await storage.transaction(async (tx) => {
 		await tx.run(sql`UPDATE owner SET password_hash=${passwordHash}, revision=revision+1,
 			factor=NULL, factor_step=-1, factor_failures=0`);

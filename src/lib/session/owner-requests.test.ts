@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { type KeyPurpose, toBase64Url } from "../core/key-message";
 import { verifyKeySignature } from "../server/owner/browser-key";
 import type { BrowserKey } from "./key-store";
@@ -73,7 +73,7 @@ test("only resume repeats a lost challenge, and only once", async () => {
 	expect(claim.paths).toEqual(["/owner/challenge"]);
 });
 
-test("a signed request whose answer is lost is never repeated", async () => {
+test("no request here repeats a signed one whose answer is lost", async () => {
 	const { requests, paths } = studio([lost, lost, lost]);
 	expect(await requests.resume(candidate, null)).toEqual({ kind: "failure" });
 	expect(await requests.signOut(candidate, "login-1", { retry: true })).toBe("failed");
@@ -116,7 +116,9 @@ test("resume tells a session that ended from an answer that settles nothing", as
 	const partial = { status: 200, body: { ...issued, loginId: undefined } };
 	for (const answer of [partial, { status: 429 }, { status: 503 }, { status: 500 }])
 		expect(await resume([answer])).toEqual({ kind: "failure" });
-	expect(await resume([], [{ status: 429 }])).toEqual({ kind: "failure" });
+	const limited = studio([], [{ status: 429 }]);
+	expect(await limited.requests.resume(candidate, null)).toEqual({ kind: "failure" });
+	expect(limited.paths).toEqual(["/owner/challenge"]);
 });
 
 test("sign-out names its login, and repeats a 403 once only when asked to", async () => {
@@ -168,7 +170,13 @@ test("each step of a claim or sign-in sends its own fields, signatures and base"
 test("a tab that left while the step was signed sends no credentials", async () => {
 	const { requests, paths } = studio([{ status: 200, body: issued }]);
 	const credentials: Credentials = { kind: "sign-in", candidate, base, proof: null, fields: {} };
-	expect(await requests.attempt("primary", credentials, () => false)).toEqual({ kind: "lost" });
+	let left = false;
+	const sign = crypto.subtle.sign.bind(crypto.subtle);
+	using _signing = spyOn(crypto.subtle, "sign").mockImplementation((...args) => {
+		left = true;
+		return sign(...args);
+	});
+	expect(await requests.attempt("primary", credentials, () => !left)).toEqual({ kind: "lost" });
 	expect(paths).toEqual(["/owner/challenge"]);
 });
 

@@ -74,7 +74,7 @@ const exists = (path: string) =>
 	);
 
 /** Open the data directory. Recovery needs one that an owner has already set up. */
-export function openStorage(path: string): Promise<Storage>;
+export function openStorage(path: string, mode?: "studio"): Promise<Storage>;
 export function openStorage(path: string, mode: Mode): Promise<Opened>;
 export function openStorage(path: string, mode: Mode = "studio"): Promise<Opened> {
 	return openDirectory(path, mode === "recovery");
@@ -177,7 +177,7 @@ async function openDirectory(path: string, recovery: boolean) {
 }
 
 type Mode = "studio" | "recovery";
-type Opened = Awaited<ReturnType<typeof openDirectory>>;
+export type Opened = Awaited<ReturnType<typeof openDirectory>>;
 export type Storage = Opened & { secrets: Secrets };
 export type Connection = Parameters<Parameters<Opened["use"]>[0]>[0];
 export type Transaction = Parameters<Parameters<Opened["transaction"]>[0]>[0];

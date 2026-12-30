@@ -51,7 +51,11 @@ async function answerOf(response: Response | null): Promise<Answer> {
 		return { kind: "lost" };
 	}
 	if (response.status === 403 || response.status === 409)
-		return { kind: "refused", reason: body?.reason, message };
+		return {
+			kind: "refused",
+			reason: typeof body?.reason === "string" ? (body.reason as RefusalReason) : undefined,
+			message,
+		};
 	if (response.status === 429 || response.status === 503) return { kind: "retry", message };
 	if (response.status === 400) return { kind: "invalid", message };
 	return { kind: "lost" };
