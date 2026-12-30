@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cp, rm } from "node:fs/promises";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	finished,
@@ -44,6 +44,7 @@ async function recovered(test: TestStudio, provider: ScriptedProvider) {
 	await storage.close();
 	return testStudio(provider, { directory, at: test.clock.now });
 }
+const link = (url: string) => ({ url });
 const connect = (test: TestStudio, provider: ScriptedProvider) =>
 	test.studio.providerKeys.connect(provider.driver, "key-two");
 
@@ -189,6 +190,93 @@ test("files the provider deleted and files whose links are lost are told apart",
 	await test.studio.jobs.act(id, "save");
 	await test.studio.settled();
 	expect(await test.job(id)).toMatchObject({ state: "done", files: [{}, {}] });
+});
+
+/** What the job's files hold, in the order the page shows them. */
+const contents = async (test: TestStudio, id: string) =>
+	Promise.all(
+		(await test.job(id)).files.map(({ name }) =>
+			readFile(join(test.directory, "gallery", name), "utf8"),
+		),
+	);
+
+test("new links in another order save every file once, also after a restart half way", async () => {
+	const provider = scriptedProvider();
+	await using before = await testStudio(provider);
+	const a = before.host("a", serve("A"));
+	const id = await task(
+		before,
+		provider,
+		finished([a, before.host("b", down), before.host("c", down)]),
+	);
+	await using test = await recovered(before, provider);
+	await connect(test, provider);
+	let isUp = false;
+	const b = test.host("b", serve("B"));
+	const c = test.host("c", () => (isUp ? new Response("C") : down()));
+	provider.tasks.set("task-1", finished([c, a, b]));
+	await test.after(hour);
+	// The second link held the saved file, and the one that took its place does not answer yet.
+	expect(await test.job(id)).toMatchObject({ state: "not-saved", links: [a, c, b].map(link) });
+	expect(await contents(test, id)).toEqual(["A", "B"]);
+
+	isUp = true;
+	await using restarted = await test.crash();
+	await restarted.after(hour);
+	expect(await restarted.job(id)).toMatchObject({ state: "done", links: [a, c, b].map(link) });
+	expect(await contents(restarted, id)).toEqual(["A", "C", "B"]);
+	expect(await gallery(restarted)).toHaveLength(3);
+	expect(provider.submissions).toHaveLength(1);
+});
+
+test("new links to files that really are identical keep each of them", async () => {
+	const provider = scriptedProvider();
+	await using before = await testStudio(provider);
+	const id = await task(
+		before,
+		provider,
+		finished([before.host("a", serve("A")), before.host("b", down)]),
+	);
+	await using test = await recovered(before, provider);
+	await connect(test, provider);
+	provider.tasks.set("task-1", finished([test.host("a", serve("A")), test.host("b", serve("A"))]));
+	await test.after(hour);
+	expect(await test.job(id)).toMatchObject({ state: "done", links: [{}, {}] });
+	expect(await contents(test, id)).toEqual(["A", "A"]);
+});
+
+test("a job says that it cannot tell what is missing once a saved file was deleted or changed", async () => {
+	const provider = scriptedProvider();
+	await using before = await testStudio(provider);
+	const id = await task(
+		before,
+		provider,
+		finished([before.host("a", serve("A")), before.host("b", down)]),
+	);
+	const [saved] = (await before.job(id)).files;
+	const change = (test: TestStudio) =>
+		writeFile(join(test.directory, "gallery", saved?.name ?? ""), "Changed");
+	const remove = (test: TestStudio) => test.studio.gallery.remove(saved?.id ?? "");
+	for (const [touch, left] of [
+		[change, ["Changed", "A"]],
+		[remove, ["A"]],
+	] as const) {
+		await using test = await recovered(before, provider);
+		await touch(test);
+		await connect(test, provider);
+		const links = [test.host("b", serve("B")), test.host("a", serve("A"))];
+		provider.tasks.set("task-1", finished(links));
+		await test.after(hour);
+		const job = await test.job(id);
+		expect(job).toMatchObject({
+			state: "not-saved",
+			paused: true,
+			links: links.map(link),
+			actions: ["save", "remove"],
+		});
+		expect(job.message).toStartWith("A saved file of this job was deleted or changed");
+		expect(await contents(test, id)).toEqual([...left]);
+	}
 });
 
 test("a job still running when the key was lost goes on once the provider is connected again", async () => {

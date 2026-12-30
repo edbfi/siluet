@@ -2,19 +2,20 @@ import { sql } from "drizzle-orm";
 import type { Driver } from "../../core/driver";
 import { DiskFull } from "../files/disk";
 import { FileError } from "../files/write-file";
-import type { Gallery } from "../gallery";
+import type { Gallery, SavedFile } from "../gallery";
 import { DownloadError } from "../net/download";
 import type { Storage } from "../storage/storage";
 import type { Following } from "./follow";
 import type { Journal } from "./journal";
-import { type Links, openLinks } from "./result-links";
+import { type Links, openLinks, sealLinks } from "./result-links";
 import { changeJob, type Job, readJob } from "./table";
 import { backoff, hour, minute, second } from "./timing";
 
 /** Assumed for a result link when the provider does not say. */
 const unstatedLinkMs = 24 * hour;
 
-type Pending = { position: number; sealed: string; expiresAt: number | null };
+type Stored = { position: number; sealed: string; expiresAt: number | null };
+type Pending = { position: number; links: Links | null; expiresAt: number | null };
 
 /** The finished files, from the provider's links to Gallery. */
 export function createSaving({
@@ -42,17 +43,35 @@ export function createSaving({
 		job: Job,
 		position: number,
 		{ url, fallbackUrl }: Links,
+		known: readonly SavedFile[],
 		stop: AbortSignal,
 	) {
 		try {
-			return await gallery.save({ job, position, url }, stop);
+			return await gallery.save({ job, position, url, known }, stop);
 		} catch (error) {
 			if (!fallbackUrl || stop.aborted || error instanceof DiskFull) throw error;
-			return await gallery.save({ job, position, url: fallbackUrl }, stop).catch((second) => {
-				// The file is gone only when both addresses say so.
-				throw saysGone(second) ? error : second;
-			});
+			return await gallery
+				.save({ job, position, url: fallbackUrl, known }, stop)
+				.catch((second) => {
+					// The file is gone only when both addresses say so.
+					throw saysGone(second) ? error : second;
+				});
 		}
+	}
+
+	/** Give a saved file the link that led to it, and return the pending one with the other link. */
+	function swapLinks(job: Job, pending: Pending & { links: Links }, saved: number) {
+		return storage.transaction(async (tx) => {
+			const other = await tx.get<Stored>(sql`SELECT position, sealed, expires_at AS expiresAt
+				FROM result WHERE job=${job.id} AND position=${saved}`);
+			const links = other && openLinks(storage, job.id, saved, other.sealed);
+			if (!links) throw new Error("The link of a saved file does not open.");
+			const swapped = { position: pending.position, links, expiresAt: other.expiresAt };
+			for (const { position, links, expiresAt } of [swapped, { ...pending, position: saved }])
+				await tx.run(sql`UPDATE result SET sealed=${sealLinks(storage, job.id, position, links)},
+					expires_at=${expiresAt} WHERE job=${job.id} AND position=${position}`);
+			return swapped;
+		});
 	}
 
 	function whyNotSaved(error: unknown) {
@@ -65,26 +84,47 @@ export function createSaving({
 	}
 
 	async function save(job: Job, driver: Driver, stop: AbortSignal) {
-		const pending = await storage.use((db) =>
-			db.all<Pending>(sql`SELECT position, sealed, expires_at AS expiresAt FROM result
-				WHERE job=${job.id} AND state='pending' ORDER BY position`),
+		const stored = await storage.use((db) =>
+			db.all<Stored & { state: string }>(
+				sql`SELECT position, sealed, expires_at AS expiresAt, state FROM result
+					WHERE job=${job.id} ORDER BY position`,
+			),
 		);
-		const files = pending.map((file) => ({
-			...file,
-			links: openLinks(storage, job.id, file.position, file.sealed),
-		}));
+		const files: Pending[] = stored
+			.filter(({ state }) => state === "pending")
+			.map(({ position, sealed, expiresAt }) => ({
+				position,
+				expiresAt,
+				links: openLinks(storage, job.id, position, sealed),
+			}));
 		// They were sealed with a key that is lost, so trying them again would never help.
 		const closed = files.filter(({ links }) => !links);
 		const refusal = closed.length ? await renewLinks(job, driver, stop) : null;
 		// Still due, now with links that open, or put off until the provider may be asked.
 		if (closed.length && !refusal) return;
+		// Links that were renewed can be in another order, so one of them may lead to a saved file.
+		const isRenewed = (job.answeredAt ?? 0) > (job.endedAt ?? 0);
+		let known = isRenewed ? await gallery.unchanged(job.id) : [];
+		// The link of a saved file that is not there to compare with cannot be recognized.
+		const isUnsure =
+			isRenewed &&
+			stored.some(
+				({ state, position }) =>
+					state === "saved" && !known.some((file) => file.position === position),
+			);
 		let failure: unknown;
 		const ended: number[] = [];
 		for (const { links, ...file } of files) {
 			if (!links) continue;
 			const began = performance.now();
 			try {
-				const { size } = await saveFile(job, file.position, links, stop);
+				const { size, same } = await saveFile(job, file.position, links, known, stop);
+				if (same) {
+					// That file has its link now. If another link leads to the same bytes, it is another file.
+					known = known.filter((other) => other !== same);
+					files.push(await swapLinks(job, { ...file, links }, same.position));
+					continue;
+				}
 				const ms = Math.round(performance.now() - began);
 				note(
 					job,
@@ -126,12 +166,16 @@ export function createSaving({
 			const gone = left.filter(({ state }) => state === "gone").length;
 			const [what, them] = gone === 1 ? ["a file", "it"] : [`${gone} files`, "them"];
 			const deleted = gone && `The provider deleted ${what} before Siluet could save ${them}.`;
-			const message = [deleted, refusal?.message].filter(Boolean).join(" ");
+			const unsure =
+				isUnsure &&
+				!refusal &&
+				"A saved file of this job was deleted or changed, so Siluet cannot tell whether another one is missing. Compare your files with the links in the details.";
+			const message = [deleted, refusal?.message, unsure].filter(Boolean).join(" ");
 			return changeJob(
 				tx,
 				job.id,
 				[job.state],
-				left.length
+				left.length || unsure
 					? { state: "not-saved", paused: 1, actAt: null, message }
 					: { state: "done", attempts: 0, message: null, actAt: null },
 			);

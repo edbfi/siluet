@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, open, readdir, rename, rm, writeFile as write } from "node:fs/promises";
+import { mkdir, open, readdir, rename, rm, stat, writeFile as write } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { GalleryItem, Page } from "../core/contract";
@@ -7,7 +7,7 @@ import { type MediaItem, mediaUrl, shownAs } from "../core/media";
 import type { Diagnostics } from "./diagnostics";
 import type { Disk } from "./files/disk";
 import { detectType, extensionOf } from "./files/file-type";
-import { headBytes, writeFile } from "./files/write-file";
+import { hashFile, headBytes, writeFile } from "./files/write-file";
 import { type Job, list as listOf } from "./jobs/table";
 import type { MediaSource } from "./media/media";
 import { createThumbnail } from "./media/thumbnail";
@@ -39,7 +39,11 @@ type ResultLink = {
 	job: Pick<Job, "id" | "title" | "model" | "endedAt">;
 	position: number;
 	url: string;
+	/** Saved files of the job that this link may lead to as well. */
+	known: readonly SavedFile[];
 };
+/** A file of a job, by the position of its result. */
+export type SavedFile = { position: number; file: string; size: number };
 
 const toItem = ({ id, file, type, preview }: Asset): MediaItem => ({
 	id,
@@ -224,11 +228,27 @@ export async function createGallery({
 			if (!asset.preview && !(await storePreview(id, image)))
 				throw new Refused(415, "The poster is not an image.");
 		},
+		/** The files of a job that were neither deleted nor changed since they were saved. */
+		async unchanged(job: string) {
+			const files = await storage.use((db) =>
+				db.all<SavedFile>(sql`SELECT position, file, size FROM asset WHERE job=${job}`),
+			);
+			const sizes = await Promise.all(
+				files.map(({ file }) =>
+					stat(join(folder, file)).then(
+						({ size }) => size,
+						() => null,
+					),
+				),
+			);
+			return files.filter(({ size }, index) => size === sizes[index]);
+		},
 		/**
 		 * Download one result and add it to Gallery. The file is complete, flushed and in place before
-		 * its row says so, and the same row marks the result as saved.
+		 * its row says so, and the same row marks the result as saved. A file with the same bytes as a
+		 * known one is not added, and that one is returned as `same`.
 		 */
-		async save({ job, position, url }: ResultLink, signal: AbortSignal) {
+		async save({ job, position, url, known }: ResultLink, signal: AbortSignal) {
 			const partial = join(folder, `.${crypto.randomUUID()}.partial`);
 			const stop = new AbortController();
 			try {
@@ -236,12 +256,15 @@ export async function createGallery({
 					signal: AbortSignal.any([signal, stop.signal]),
 					network,
 				});
-				const { size, head } = await writeFile(download.body, partial, {
+				const { size, sha256, head } = await writeFile(download.body, partial, {
 					limit: maxResultBytes,
 					size: download.size,
 					disk,
 					signal,
 				});
+				for (const same of known)
+					if (same.size === size && (await hashFile(join(folder, same.file))) === sha256)
+						return { size, same };
 				const type = detectType(head);
 				// Nothing here changes between attempts, so saving again after a crash replaces the same file.
 				const name = basename(

@@ -190,6 +190,25 @@ test("results with the same link are each saved, and only secure links reach a p
 	expect((await test.job(unsafe)).links).toMatchObject([{ url }]);
 });
 
+test("an ordinary save fetches each file once, also when a saved file was identical or deleted", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	let fetched = 0;
+	let isUp = false;
+	const a = test.host("a", () => {
+		fetched++;
+		return new Response(image as BodyInit);
+	});
+	const b = test.host("b", () => new Response(isUp ? image : "", { status: isUp ? 200 : 500 }));
+	const id = await task(test, provider, finished([a, a, b]));
+	const [saved] = (await test.job(id)).files;
+	await test.studio.gallery.remove(saved?.id ?? "");
+	isUp = true;
+	await test.after(hour);
+	expect(await test.job(id)).toMatchObject({ state: "done", files: [{}, {}] });
+	expect(fetched).toBe(2);
+});
+
 test("files that a page cannot show are kept and only ever downloaded", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);

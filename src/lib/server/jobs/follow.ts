@@ -236,7 +236,9 @@ export function createFollowing({
 				await tx.run(sql`UPDATE result SET sealed=${sealLinks(storage, job.id, position, links)},
 					expires_at=${expiresAt?.getTime() ?? null}, state=iif(state='gone', 'pending', state)
 					WHERE job=${job.id} AND position=${position}`);
-			return changeJob(tx, job.id, [job.state], { state: "saving", message: null });
+			// An answer after the end tells `save.ts` that these links are new.
+			const changes = { state: "saving", message: null, answeredAt: now() } as const;
+			return changeJob(tx, job.id, [job.state], changes);
 		});
 		if (stop.aborted) return null;
 		if (renewed) note(job, "job.save", `${name} gave new links to the files.`);
