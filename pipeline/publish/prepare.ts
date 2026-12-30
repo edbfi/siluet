@@ -8,18 +8,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildAll, loadProviders, summarize } from "../build";
+import { buildAll, summarize } from "../build";
+import { loadProviders } from "../providers";
 import { writeCatalog } from "../write";
-import { bundledCopy, openGit, type Published, readBranch, remote } from "./branch";
-
-async function readPublished() {
-	const { git, folder } = await openGit();
-	try {
-		return await readBranch(git, remote);
-	} finally {
-		await rm(folder, { recursive: true, force: true });
-	}
-}
+import { bundledCopy, type Published, readPublished } from "./branch";
 
 async function build(out: string, published: Published | undefined) {
 	const previous = published && (await mkdtemp(join(tmpdir(), "catalog-previous-")));

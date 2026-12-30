@@ -2,9 +2,9 @@ import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { OutputKind } from "../../src/lib/core/model";
 import { sha256 } from "../fingerprint";
 import { FinalError } from "../get";
+import { isExcluded, matchOperation } from "../routes";
 import { asObject, cleanSchema } from "../schema";
 import type { Context, Draft, ModelReader, Note, Reading } from "../source";
-import { isExcluded, matchOperation } from "./doc-pages";
 import { evidenceOf } from "./evidence";
 import { links } from "./markdown";
 

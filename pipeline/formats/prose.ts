@@ -1,32 +1,9 @@
 import type { Json } from "../../src/lib/core/json";
 import type { JsonSchema, SchemaType } from "../../src/lib/core/schema";
-import { type HtmlNode, hasClass, textOf } from "./html";
 
-const isField = (node: HtmlNode) => hasClass(node, "docs-field");
 const code = "`[^`\n]+`";
 const separator = "(?:\\s*(?:,|/|·|、)\\s*(?:and |or )?|\\s+(?:and|or)\\s+)";
 const codeRun = `${code}(?:${separator}${code})*`;
-
-/** The text of a field with code in backticks and lists as `- ` lines. Nested fields are left out. */
-export function prose(node: HtmlNode): string {
-	return lines(node, 0)
-		.replace(/[ \t]+\n/g, "\n")
-		.replace(/\n{2,}/g, "\n")
-		.trim();
-}
-
-function lines(node: HtmlNode | string, depth: number): string {
-	if (typeof node === "string") return node.replace(/\s+/g, " ");
-	if (isField(node) || node.tag === "summary") return "";
-	if (node.tag === "pre") return `\n${textOf(node).trim()}\n`;
-	if (node.tag === "code") return `\`${textOf(node)}\``;
-	const deeper = node.tag === "ul" || node.tag === "ol" ? depth + 1 : depth;
-	const inner = node.children.map((child) => lines(child, deeper)).join("");
-	if (node.tag === "li") return `\n${"  ".repeat(depth - 1)}- ${inner.trim()}`;
-	if (node.tag === "td" || node.tag === "th") return `${inner.trim()} | `;
-	if (node.tag === "tr") return `\n| ${inner.trim()}`;
-	return ["p", "div", "ul", "ol", "table", "br"].includes(node.tag) ? `\n${inner}\n` : inner;
-}
 
 export const codes = (text: string) =>
 	[...text.matchAll(/`([^`\n]+)`/g)].map(([, value = ""]) => value.replace(/^"(.*)"$/, "$1"));

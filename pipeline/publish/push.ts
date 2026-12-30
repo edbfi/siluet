@@ -16,7 +16,7 @@ import {
 	type ProviderCatalog,
 } from "../../src/lib/core/model";
 import { parseJson } from "../../src/lib/server/catalog/check";
-import { loadProviders } from "../build";
+import { loadProviders } from "../providers";
 import { branchRef, bundledCopy, type Files, findTip, openGit, readBranch, remote } from "./branch";
 import { type Provider, receive, trusted } from "./receive";
 

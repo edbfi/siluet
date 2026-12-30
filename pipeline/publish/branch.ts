@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,4 +62,14 @@ export async function readBranch(git: Git, from: string): Promise<Published | un
 	for (const path of paths.split("\0").filter(Boolean))
 		files.set(path, await git(["cat-file", "blob", `${commit}:${path}`]));
 	return { commit, files };
+}
+
+/** The catalog that users have now, or nothing before the first run. */
+export async function readPublished() {
+	const { git, folder } = await openGit();
+	try {
+		return await readBranch(git, remote);
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
 }

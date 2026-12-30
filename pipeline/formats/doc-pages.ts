@@ -2,17 +2,9 @@ import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { ModelKey, ModelSpec, OutputKind } from "../../src/lib/core/model";
 import type { JsonSchema, SchemaType } from "../../src/lib/core/schema";
 import { validate } from "../../src/lib/core/validate";
+import { isExcluded, matchOperation } from "../routes";
 import { cleanSchema, mergeSchemas, onlyInExample } from "../schema";
-import type {
-	Context,
-	Corrections,
-	Draft,
-	Get,
-	ModelReader,
-	Note,
-	Reading,
-	Source,
-} from "../source";
+import type { Context, Draft, Get, ModelReader, Note, Reading } from "../source";
 import { type Field, type Page, readPage } from "./doc-page";
 import { links, tableCodes } from "./markdown";
 import { codes, describedKeys, markedDefault, offeredValues, onlyMark, textFor } from "./prose";
@@ -156,9 +148,6 @@ function shapeOf(value: Json): JsonSchema {
 	return { type, ...(kinds.size === 1 ? { items: shapeOf(value[0]) } : {}) };
 }
 
-export const isExcluded = (route: string, { exclude = {} }: Corrections) =>
-	Object.hasOwn(exclude, `POST ${route}`);
-
 /** The operations a page describes, by the routes printed on it. */
 function pageOperations(page: Page, { operations, corrections }: Context, note: AddNote) {
 	const found = new Map<string, string>();
@@ -173,21 +162,6 @@ function pageOperations(page: Page, { operations, corrections }: Context, note: 
 			note("route", `POST ${route}`, `Unknown route on ${page.url}`);
 	}
 	return [...found].map(([operation, route]) => ({ operation, route }));
-}
-
-export function matchOperation(operations: Source["operations"], route: string) {
-	for (const [name, { route: pattern, output }] of Object.entries(operations)) {
-		// A placeholder in the operation's name stands for any action. Others are printed as they are.
-		const placeholder = /\{(\w+)\}/.exec(name)?.[0];
-		const [before = "", after = ""] = pattern.replace("POST ", "").split(placeholder ?? "\n");
-		if (!placeholder) {
-			if (before === route) return { name, output, isTemplate: false };
-			continue;
-		}
-		const action = route.slice(before.length, after ? -after.length : undefined);
-		if (route.startsWith(before) && route.endsWith(after) && /^[a-z-]{1,40}$/.test(action))
-			return { name: name.replace(placeholder, action), output, isTemplate: true };
-	}
 }
 
 function readModel(

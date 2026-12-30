@@ -5,7 +5,7 @@
  *
  * The folder is missing if the run stopped before it had a catalog.
  */
-import { loadProviders } from "../build";
+import { loadProviders } from "../providers";
 import type { Note } from "../source";
 import { type Findings, receive, trusted } from "./receive";
 

@@ -2,20 +2,11 @@ import { estimate } from "../../src/lib/core/estimate";
 import { isObject, type Json, type JsonObject } from "../../src/lib/core/json";
 import type { Price, PriceRule } from "../../src/lib/core/price";
 import type { JsonSchema } from "../../src/lib/core/schema";
-import { fingerprint } from "../fingerprint";
-import { mediaPaths, options } from "../schema";
+import { findOption, leaves, listsOfLengths, mediaPaths, options } from "../schema";
 import type { Corrections, PriceReader } from "../source";
-import {
-	acceptsFlags,
-	findOption,
-	leaves,
-	listsOfLengths,
-	onlyWith,
-	readFormula,
-	unlessFlagged,
-	unlessSet,
-	usedValues,
-} from "./formula";
+import { readFormula } from "./formula";
+import { correctionFor, type PriceReading, readReviewed, usedValues } from "./review";
+import { acceptsFlags, onlyWith, unlessFlagged, unlessSet } from "./rules";
 
 type Model = { id: string; description?: string; input: JsonSchema; rawInput: Json };
 
@@ -58,10 +49,10 @@ export function readBilling(
 	model: Model,
 	corrections: Corrections,
 	readAt: string,
-): { price: Price; problem?: string; needsReview?: true } {
+): PriceReading {
 	const price: Price = { currency: "credits", basis: "exact", text: describe(billing), readAt };
 	const clauses = priceClauses(billing, model);
-	const reviewed = corrections.prices?.find(({ models }) => Object.hasOwn(models, model.id));
+	const reviewed = correctionFor(corrections, model.id);
 	const drivers = priceDrivers(model.input);
 	const formula = reviewed?.formula ?? mainFormula(billing);
 	const terms = { ...corrections.priceTerms, ...reviewed?.terms };
@@ -76,11 +67,7 @@ export function readBilling(
 		...drivers.map(({ path }) => path.join(".")),
 		...usedValues(formula, terms, model.input),
 	];
-	const print = fingerprint(basis.sort().join("\n"));
-	const needsReview = reviewed && reviewed.models[model.id] !== print;
-	try {
-		if (needsReview)
-			throw new Error(`The price text changed since it was reviewed. It is now ${print}.`);
+	return readReviewed(price, { id: model.id, reviewed, basis, source: "price text" }, () => {
 		const defaults = reviewed ? {} : understand(clauses, billing, model.input);
 		const parameters = asEntries(billing.parameters);
 		const { rule, used } = readFormula(formula, {
@@ -92,20 +79,18 @@ export function readBilling(
 		});
 		checkRates(billing, parameters, used, reviewed?.ignore ?? []);
 		const known = reviewed ? rule : guard(rule, drivers, used, clauses);
-		price.rule = unlessFlagged(known, used, model.input, acceptsFlags(model, corrections));
-		if (reviewed?.basis) price.basis = reviewed.basis;
+		const total: Price = {
+			...price,
+			basis: reviewed?.basis ?? price.basis,
+			rule: unlessFlagged(known, used, model.input, acceptsFlags(model, corrections)),
+		};
 		if (typeof billing.default_credits === "number") {
-			const usual = estimate(price, { input: {}, schema: withDefaults(model.input, parameters) });
+			const usual = estimate(total, { input: {}, schema: withDefaults(model.input, parameters) });
 			if (!usual.known || usual.amount !== billing.default_credits)
 				throw new Error("The formula does not give the documented default price.");
 		}
-		return { price };
-	} catch (error) {
-		delete price.rule;
-		price.basis = "exact";
-		const problem = `${(error as Error).message} [${print}]`;
-		return { price, problem, ...(needsReview && { needsReview }) };
-	}
+		return total;
+	});
 }
 
 /**

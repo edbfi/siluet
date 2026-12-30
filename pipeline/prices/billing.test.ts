@@ -183,6 +183,19 @@ test("uses a reviewed reading only while the text stays the same", () => {
 	expect(read(billing, wider, corrections).problem).toContain("changed since it was reviewed");
 });
 
+test("a reviewed reading that misses the documented default leaves only the words", () => {
+	const schema = only("duration");
+	const billing = { formula: "billed_seconds * rate", rate: 3, default_credits: 14 };
+	const corrections = review(billing, schema, {
+		terms: { billed_seconds: "duration" },
+		basis: "maximum",
+	});
+	const { price, problem } = read(billing, schema, corrections);
+	expect(problem).toContain("default price");
+	expect(price.basis).toBe("exact");
+	expect(price.rule).toBeUndefined();
+});
+
 test("a review ends with a new rate or a new value of an option, not with a new amount", () => {
 	const schema = only("duration", "resolution");
 	const billing = { ...perSecond, formula: "length * resolution_credits[tier]" };
