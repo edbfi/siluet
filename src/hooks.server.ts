@@ -70,7 +70,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 			response = new Response(`Open the studio at ${studio.origin.origin}/.`, { status: 403 });
 		else if (isTooLarge(event))
 			response = Response.json({ message: "This is too large." }, { status: 413 });
-		else response = await admit(event, resolve, studio);
+		else {
+			event.locals.studio = studio;
+			response = await admit(event, resolve, studio);
+		}
 	} catch (error) {
 		reportFailure(event, error);
 		response = new Response(failure, { status: 500 });

@@ -1,6 +1,5 @@
 import type { Row, SessionClient } from "./session-client";
 
-const signedPaths = /^\/owner\/(?:challenge|claim|sign-in|factor|resume|sign-out)$/;
 const dataSuffix = "/__data.json";
 const fail = (message: string) => Promise.reject(new TypeError(message));
 const jsonResponse = (body: unknown, status = 200) =>
@@ -24,13 +23,13 @@ type SessionRequest = {
 	onRefused?: () => void;
 };
 
-type Sender = { headers: Headers; transport: (headers?: Headers) => Promise<Response> };
+type Sender = { headers: Headers; transport: (headers: Headers) => Promise<Response> };
 
 /** Browser-key policy for same-origin requests. Senders create a fresh body for each attempt. */
 export async function authenticatedRequest(
 	client: SessionClient,
 	{ url, method, signal, onRefused }: SessionRequest,
-	prepare: (signed: boolean) => Sender,
+	prepare: () => Sender,
 ): Promise<Response> {
 	/** The wrapper navigates or defers to the codes dialog. A departing caller can still abort. */
 	const pending = () =>
@@ -47,9 +46,7 @@ export async function authenticatedRequest(
 	if (!client.installation) throw new TypeError("Siluet could not identify this installation.");
 	// The document is being replaced; nothing more goes out from this page.
 	if (client.leaving) return pending();
-	const signed = method === "POST" && signedPaths.test(url.pathname);
-	const { headers, transport } = prepare(signed);
-	if (signed) return transport();
+	const { headers, transport } = prepare();
 
 	const data = url.pathname.endsWith(dataSuffix);
 	const page = data ? url.pathname.slice(0, -dataSuffix.length) || "/" : url.pathname;

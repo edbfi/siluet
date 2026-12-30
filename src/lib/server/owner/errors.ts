@@ -1,11 +1,4 @@
-/** Why a claim, sign-in or code was refused. The browser branches on it, never on the message. */
-export type RefusalReason =
-	| "invalid-signature"
-	| "invalid-claim"
-	| "invalid-login"
-	| "stale-proof"
-	| "invalid-code"
-	| "session-live";
+import type { RefusalReason } from "../../core/key-message";
 
 export class AccessError extends Error {
 	override name = "AccessError";

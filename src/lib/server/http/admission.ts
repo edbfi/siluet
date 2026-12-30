@@ -1,6 +1,6 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
-import type { Studio } from "../studio";
+import type { OwnerAccess } from "../owner/access";
 
 /** Every route with a `+page.svelte`. Anything not listed needs a bearer. */
 export const pageRoutes: ReadonlySet<string> = new Set([
@@ -74,9 +74,7 @@ export function isTooLarge({ request, route }: RequestEvent) {
 }
 
 type Resolve = (event: RequestEvent, options?: ResolveOptions) => Response | Promise<Response>;
-type Gate = Pick<Studio, "id"> & {
-	access: Pick<Studio["access"], "hasOwner" | "session">;
-};
+type Gate = { id: string; access: Pick<OwnerAccess, "hasOwner" | "session"> };
 
 /** Let a request through to its route, with its session, or answer it here. */
 export async function admit(event: RequestEvent, resolve: Resolve, studio: Gate) {
@@ -84,7 +82,6 @@ export async function admit(event: RequestEvent, resolve: Resolve, studio: Gate)
 	const { access } = studio;
 	const json = (body: unknown, status: number, headers: Record<string, string> = {}) =>
 		Response.json(body, { status, headers });
-	locals.studio = studio as Studio;
 	locals.session = null;
 
 	const kind = classify(request.method, route.id, event.isDataRequest);

@@ -1,10 +1,15 @@
 import { json } from "@sveltejs/kit";
-import { isKeyPurpose, type KeyPurpose } from "../../session/key-message";
+import {
+	isKeyPurpose,
+	type KeyPurpose,
+	type RefusalReason,
+	replacesBinding,
+} from "../../core/key-message";
 import type { Issued, OwnerAccess } from "./access";
 import { verifyKeySignature } from "./browser-key";
 import type { Challenges } from "./challenges";
 import { digestOf } from "./credentials";
-import { AccessError, type RefusalReason, staleProof } from "./errors";
+import { AccessError, staleProof } from "./errors";
 
 const noStore = { "cache-control": "no-store" };
 const reply = (body: unknown, status = 200) => json(body, { status, headers: noStore });
@@ -66,7 +71,7 @@ export function createBrowserSessions(studio: {
 		const { key: old, signature } = replaces as Record<string, unknown>;
 		const spki = string(old, 256);
 		if (spki === null || spki === key) return false;
-		return (await signs(spki, signature, purpose, `replaces:${key}`, fields.nonce as string))
+		return (await signs(spki, signature, purpose, replacesBinding(key), fields.nonce as string))
 			? spki
 			: false;
 	}

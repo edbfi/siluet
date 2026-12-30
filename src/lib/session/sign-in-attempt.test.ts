@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { toBase64Url } from "./key-message";
+import { toBase64Url } from "../core/key-message";
 import type { BrowserKey } from "./key-store";
 import { createSessionClient } from "./session-client";
 

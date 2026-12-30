@@ -17,7 +17,7 @@ let time: number;
 let access: OwnerAccess;
 
 async function open() {
-	storage = (await openStorage(directory)) as Storage;
+	storage = await openStorage(directory);
 	access = createOwnerAccess(storage, { now: () => time });
 }
 beforeEach(async () => {

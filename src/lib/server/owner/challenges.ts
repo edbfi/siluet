@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { type KeyPurpose, toBase64Url } from "../../session/key-message";
+import type { KeyPurpose } from "../../core/key-message";
+import { randomToken } from "./credentials";
 
 const challengeMs = 60000;
 /** Outstanding and per-minute issue limits. Restored tabs resume at once, so `resume` gets more. */
@@ -27,7 +27,7 @@ export function createChallenges(monotonic = () => performance.now()) {
 			for (const [nonce, expires] of nonces) if (expires <= now) nonces.delete(nonce);
 			// Maps keep insertion order, so the first entry is the oldest.
 			while (nonces.size >= cap) nonces.delete(nonces.keys().next().value as string);
-			const nonce = toBase64Url(randomBytes(32));
+			const nonce = randomToken();
 			nonces.set(nonce, now + challengeMs);
 			return nonce;
 		},

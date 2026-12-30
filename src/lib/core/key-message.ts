@@ -24,6 +24,18 @@ export function keyMessage({ purpose, origin, installation, binding, nonce }: Ke
 	);
 }
 
+/** What a sign-in's base key signs, so its signature names only the candidate that replaces it. */
+export const replacesBinding = (candidate: string) => `replaces:${candidate}`;
+
+/** Why a claim, sign-in or code was refused. The browser branches on it, never on the message. */
+export type RefusalReason =
+	| "invalid-signature"
+	| "invalid-claim"
+	| "invalid-login"
+	| "stale-proof"
+	| "invalid-code"
+	| "session-live";
+
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /** Unpadded base64url. */

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { toBase64Url } from "./key-message";
+import { toBase64Url } from "../core/key-message";
 import { type BrowserKey, browserName, commitKey, createCandidate, readBase } from "./key-store";
 
 // The key error names the browser by its most specific product token, not the last one.

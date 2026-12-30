@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerAccess } from "../src/lib/server/owner/access";
-import { openStorage, type Storage } from "../src/lib/server/storage/storage";
+import { openStorage } from "../src/lib/server/storage/storage";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
 
 const before = "the first long passphrase";
@@ -14,7 +14,7 @@ beforeEach(async () => {
 afterEach(() => rm(directory, { recursive: true, force: true }));
 
 async function withAccess<T>(work: (access: ReturnType<typeof createOwnerAccess>) => Promise<T>) {
-	const storage = (await openStorage(directory)) as Storage;
+	const storage = await openStorage(directory);
 	try {
 		return await work(createOwnerAccess(storage));
 	} finally {

@@ -74,9 +74,14 @@ const exists = (path: string) =>
 	);
 
 /** Open the data directory. Recovery needs one that an owner has already set up. */
-export async function openStorage(path: string, mode: "studio" | "recovery" = "studio") {
+export function openStorage(path: string): Promise<Storage>;
+export function openStorage(path: string, mode: Mode): Promise<Opened>;
+export function openStorage(path: string, mode: Mode = "studio"): Promise<Opened> {
+	return openDirectory(path, mode === "recovery");
+}
+
+async function openDirectory(path: string, recovery: boolean) {
 	requireSupportedPlatform();
-	const recovery = mode === "recovery";
 	const directory = await preparePrivateDirectory(path, { create: !recovery });
 	const marked = await readMarker(directory);
 	if (!marked && recovery)
@@ -171,7 +176,8 @@ export async function openStorage(path: string, mode: "studio" | "recovery" = "s
 	}
 }
 
-type Opened = Awaited<ReturnType<typeof openStorage>>;
+type Mode = "studio" | "recovery";
+type Opened = Awaited<ReturnType<typeof openDirectory>>;
 export type Storage = Opened & { secrets: Secrets };
 export type Connection = Parameters<Parameters<Opened["use"]>[0]>[0];
 export type Transaction = Parameters<Parameters<Opened["transaction"]>[0]>[0];

@@ -28,12 +28,11 @@ export function authenticatedFetch(client: SessionClient, native: typeof fetch) 
 				method,
 				signal: init.signal !== undefined ? init.signal : request?.signal,
 			},
-			(signed) => {
+			() => {
 				// A body is applied once, to a request each send clones. `init.body` replaces
 				// the caller's Request body, even a consumed one.
 				const { body, ...bodiless } = init;
-				const base =
-					!signed && (request || body != null) ? new Request(request ?? url, init) : null;
+				const base = request || body != null ? new Request(request ?? url, init) : null;
 				// The base includes any Content-Type its body implies, such as a form boundary.
 				const headers = new Headers(base?.headers ?? init.headers ?? request?.headers);
 				return {
@@ -41,7 +40,7 @@ export function authenticatedFetch(client: SessionClient, native: typeof fetch) 
 					transport(headers) {
 						const options = flagged({
 							...(base ? bodiless : init),
-							...(headers ? { headers } : {}),
+							headers,
 							credentials: "omit",
 						});
 						const outgoing = base ? new Request(base.clone(), options) : input;
