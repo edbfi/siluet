@@ -22,7 +22,7 @@ Paths are under `src/lib/`.
 | --- | --- |
 | `core/` | Shared types and pure rules. Everything may import it, and it does no input or output. |
 | `server/` | `studio.ts` opens everything from one data directory. `sources.ts` names the providers it uses. |
-| `server/jobs/` | From Send to a saved file. `worker.ts` does every step, and `table.ts` holds the one way to change a job. |
+| `server/jobs/` | From Send to a saved file. `worker.ts` decides which job is due and hands it to one step: `prepare.ts`, `submit.ts`, `follow.ts`, `charges.ts` or `save.ts`. `send.ts`, `actions.ts` and `views.ts` answer pages. |
 | `server/storage/` | The data directory, its marker, lock and key, and the schema |
 | `server/owner/` | Claiming, sign-in, the authenticator, sessions and recovery |
 | `server/net/` | The only ways out to the network: pinned to public addresses, with limits |
@@ -35,8 +35,9 @@ Paths are under `src/lib/`.
 - Only a driver knows a provider's addresses, field names and errors. Drivers never import each other, and they reach the network only through the `fetch` they are given.
 - Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
 - Requests may take part in a limit, so take a start with `takeStart` in the transaction that records the request.
-- A submission leaves at most once. Its job is `submitting` in the database first, and a lost reply makes it `uncertain`, never sent again.
-- Request text never enters the database. It lives in `requests.ts`, and provider text passes `withoutRequest` before it is stored.
+- Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
+- Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
+- Request text never enters the database. It lives in `requests.ts`, and provider text about a job passes `quote.ts` before it is stored.
 - Seal secrets with `storage.secrets`. Pass provider text through `redact` before storing it.
 - Drafts, uploads and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID.
 

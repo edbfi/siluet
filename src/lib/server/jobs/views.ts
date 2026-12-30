@@ -1,0 +1,176 @@
+import { sql } from "drizzle-orm";
+import type { Activity } from "../../activity/activity";
+import { isUnsent, type JobState, jobStates } from "../../core/job";
+import { isSecureLink } from "../../core/link";
+import type { JobDetail, JobSummary, Page } from "../../jobs/types";
+import { filesOf } from "../gallery";
+import type { Storage } from "../storage/storage";
+import { actionsFor, cancelled } from "./actions";
+import { attachmentsOf } from "./attachments";
+import { catalogVersion, unreliablePrices } from "./price-check";
+import type { Requests } from "./requests";
+import { openLinks } from "./result-links";
+import { type Job, list as listOf, readJob, readJobs } from "./table";
+import { minute } from "./timing";
+import type { Uploads } from "./uploads";
+
+const pageSize = 40;
+const activitySize = 20;
+/** How long Activity shows a job that ended badly. */
+const recentMs = 10 * minute;
+/** Jobs that need the owner come first, then those that ended badly, then those under way. */
+const urgency: JobState[] = ["needs-input", "uncertain", "not-saved", "failed", "not-sent"];
+
+/** What pages show of jobs. Nothing here changes one. */
+export function createViews({
+	storage,
+	nameOf,
+	catalogBuiltAt,
+	requests,
+	uploads,
+	now,
+}: {
+	storage: Storage;
+	nameOf: (provider: string) => string;
+	catalogBuiltAt: () => string;
+	requests: Requests;
+	uploads: Uploads;
+	now: () => number;
+}) {
+	/** What pages show of these jobs, read together. */
+	async function summarize(jobs: Job[]): Promise<JobSummary[]> {
+		if (!jobs.length) return [];
+		const ids = jobs.map(({ id }) => id);
+		const { files, deadlines, transfers } = await storage.use(async (db) => ({
+			files: await filesOf(db, ids),
+			deadlines: new Map(
+				(
+					await db.all<{ job: string; at: number | null }>(sql`SELECT job, min(expires_at) AS at
+						FROM result WHERE state='pending' AND job IN (${listOf(ids)}) GROUP BY job`)
+				).map(({ job, at }) => [job, at]),
+			),
+			transfers: await readTransfers(db, jobs),
+		}));
+		return jobs.map((job) => {
+			const upload = transfers.get(job.id);
+			const saveBy = deadlines.get(job.id);
+			const message = [job.message, job.notice].filter(Boolean).join(" ");
+			return {
+				...toActivity(job),
+				...(upload ? { upload } : {}),
+				model: { provider: job.provider, operation: job.operation, id: job.model },
+				output: job.output,
+				createdAt: job.createdAt,
+				batch: { id: job.send, position: job.position, jobs: job.batchJobs },
+				...(job.task ? { task: job.task } : {}),
+				files: files.get(job.id) ?? [],
+				...(saveBy ? { saveBy } : {}),
+				estimate: job.estimate,
+				...(job.continues ? { continues: true as const } : {}),
+				...(job.charge ? { charge: job.charge } : {}),
+				...(message ? { message } : {}),
+				actions: actionsFor(job, now()),
+			};
+		});
+	}
+	const toActivity = (job: Job) => ({
+		job: job.id,
+		title: job.title,
+		provider: nameOf(job.provider),
+		state: job.state,
+		...(job.paused ? { paused: true as const } : {}),
+		...(job.progress === null ? {} : { progress: job.progress }),
+	});
+	async function readTransfers(db: Parameters<typeof attachmentsOf>[0], jobs: Job[]) {
+		const transfers = new Map<string, NonNullable<ReturnType<Uploads["progress"]>>>();
+		for (const { id, provider, state } of jobs) {
+			if (state !== "uploading") continue;
+			const transfer = uploads.progress(provider, await attachmentsOf(db, id));
+			if (transfer) transfers.set(id, transfer);
+		}
+		return transfers;
+	}
+
+	return {
+		/** Newest first. */
+		async list(cursor?: string): Promise<Page<JobSummary>> {
+			const before = cursor && /^\d{1,15}$/.test(cursor) ? Number(cursor) : null;
+			const rows = await storage.use((db) =>
+				readJobs(
+					db,
+					sql`(${before} IS NULL OR seq<${before}) ORDER BY seq DESC LIMIT ${pageSize + 1}`,
+				),
+			);
+			const items = await summarize(rows.slice(0, pageSize));
+			const last = rows[pageSize - 1];
+			return rows.length > pageSize && last ? { items, next: String(last.seq) } : { items };
+		},
+		async detail(id: string): Promise<JobDetail | null> {
+			const found = await storage.use(async (db) => {
+				const job = await readJob(db, id);
+				if (!job) return null;
+				const sealed = await db.all<{ position: number; sealed: string; expiresAt: number | null }>(
+					sql`SELECT position, sealed, expires_at AS expiresAt FROM result WHERE job=${id}
+						AND state<>'gone' AND (expires_at IS NULL OR expires_at>${now()}) ORDER BY position`,
+				);
+				const related = await readJobs(
+					db,
+					sql`id=${job.continues} OR continues=${id} ORDER BY seq`,
+				);
+				return { job, sealed, related };
+			});
+			if (!found) return null;
+			const { job, sealed, related } = found;
+			const [summary] = await summarize([job]);
+			const input = await requests.readKept(job);
+			const links = sealed.flatMap(({ position, sealed, expiresAt }) => {
+				const url = openLinks(storage, id, position, sealed)?.url;
+				return url && isSecureLink(url) ? [{ url, ...(expiresAt ? { expiresAt } : {}) }] : [];
+			});
+			return {
+				...(summary as JobSummary),
+				...(input ? { input } : {}),
+				options: job.options,
+				links,
+				...(job.next && job.state === "needs-input" && !job.claimedBy ? { next: job.next } : {}),
+				related: related.map(({ id }) => id),
+			};
+		},
+		/** The models, by key, whose estimates cannot be trusted until the next catalog. */
+		unreliablePrices: (builtAt: string) => storage.use((db) => unreliablePrices(db, builtAt)),
+		async activity(): Promise<Activity> {
+			const ended: JobState[] = ["done", "continued", "failed", "not-sent"];
+			const open = jobStates.filter((state) => !ended.includes(state));
+			const builtAt = catalogBuiltAt();
+			const jobs = await storage.use(async (db) => {
+				const rows = await readJobs(
+					db,
+					sql`state IN (${listOf(open)}) OR (state IN ('failed','not-sent')
+						AND ended_at>${now() - recentMs} AND message IS NOT ${cancelled}) ORDER BY created_at, position`,
+				);
+				const rank = (job: Job) => {
+					if (job.paused && isUnsent(job.state)) return 0;
+					const at = urgency.indexOf(job.state);
+					return at < 0 ? urgency.length : at;
+				};
+				const items = rows.filter(({ claimedBy }) => !claimedBy).sort((a, b) => rank(a) - rank(b));
+				const shown = items.slice(0, activitySize);
+				const charging = await db.all<{ id: string }>(
+					sql`SELECT id FROM job WHERE charge_at IS NOT NULL ORDER BY seq`,
+				);
+				return {
+					shown,
+					charging: charging.map(({ id }) => id),
+					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
+					more: items.length - shown.length,
+					transfers: await readTransfers(db, shown),
+				};
+			});
+			const items = jobs.shown.map((job) => {
+				const upload = jobs.transfers.get(job.id);
+				return { ...toActivity(job), ...(upload ? { upload } : {}) };
+			});
+			return { items, more: jobs.more, charging: jobs.charging, catalog: jobs.catalog };
+		},
+	};
+}

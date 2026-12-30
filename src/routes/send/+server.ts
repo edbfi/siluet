@@ -1,6 +1,6 @@
 import { json } from "@sveltejs/kit";
-import { parseSend } from "#lib/server/jobs/jobs.ts";
 import { refuse } from "#lib/server/jobs/refused.ts";
+import { parseSend } from "#lib/server/jobs/send.ts";
 import type { RequestHandler } from "./$types";
 
 export const POST: RequestHandler = async ({ locals, request }) => {

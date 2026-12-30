@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
-import { type Driver, type DriverContext, ProviderError } from "../core/driver";
+import { type Driver, ProviderError } from "../core/driver";
 import type { Diagnostics } from "./diagnostics";
-import { type Network, network } from "./net/network";
-import { createProviderFetch } from "./net/provider-fetch";
+import { driverContext } from "./driver-context";
+import type { Network } from "./net/network";
 import { takeStart } from "./rate-limits";
 import { redact } from "./redact";
 import type { Storage } from "./storage/storage";
@@ -40,7 +40,7 @@ export function createProviderKeys(
 	diagnostics: Diagnostics,
 	{
 		signal,
-		network: net = network,
+		network,
 		now = Date.now,
 	}: { signal?: AbortSignal; network?: Network; now?: () => number } = {},
 ) {
@@ -57,18 +57,10 @@ export function createProviderKeys(
 	const unseal = (id: string, { revision, sealed }: Row) =>
 		sealed && storage.secrets.open("provider-key", [id, revision], sealed);
 
-	function contextFor(driver: Driver, key: string, ms: number): DriverContext {
+	function contextFor(driver: Driver, key: string, ms: number) {
 		const deadline = AbortSignal.timeout(ms);
 		const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-		return {
-			key,
-			signal: stop,
-			fetch: createProviderFetch({
-				network: net,
-				signal: stop,
-				onExchange: (exchange) => diagnostics.recordExchange(driver, exchange),
-			}),
-		};
+		return driverContext(driver, { key, signal: stop, network, diagnostics });
 	}
 
 	/** Ask the provider about a key. One check at a time, and only a few each minute. */

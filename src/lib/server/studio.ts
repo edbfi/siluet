@@ -7,10 +7,12 @@ import { createDiagnostics } from "./diagnostics";
 import { createDisk } from "./disk";
 import { createEnhancer } from "./enhancer";
 import { createGallery } from "./gallery";
+import { createAct } from "./jobs/actions";
 import { createAttachments } from "./jobs/attachments";
-import { createJobs } from "./jobs/jobs";
 import { createRequests } from "./jobs/requests";
+import { createSend } from "./jobs/send";
 import { createUploads } from "./jobs/uploads";
+import { createViews } from "./jobs/views";
 import { createWorker } from "./jobs/worker";
 import type { Disk } from "./jobs/write-file";
 import { createMedia } from "./media/media";
@@ -91,16 +93,19 @@ export async function openStudio({
 			onStored: () => worker.wake(),
 		});
 		const uploads = createUploads({ storage, attachments, diagnostics, network, now, signal });
-		const parts = { storage, drivers, keys: providerKeys, requests, uploads, now };
+		const nameOf = (provider: string) =>
+			drivers.find(({ id }) => id === provider)?.name ?? provider;
+		const parts = { storage, drivers, nameOf, keys: providerKeys, requests, uploads, now };
 		const worker = createWorker({ ...parts, attachments, gallery, diagnostics, network, signal });
-		const jobs = createJobs({
-			...parts,
-			catalog: {
-				find: (key) => catalog.models.find((spec) => modelKey(spec) === modelKey(key)),
-				builtAt: () => catalog.builtAt,
-			},
-			worker,
-		});
+		const jobs = {
+			send: createSend({
+				...parts,
+				worker,
+				findModel: (key) => catalog.models.find((spec) => modelKey(spec) === modelKey(key)),
+			}),
+			act: createAct({ ...parts, worker }),
+			...createViews({ ...parts, catalogBuiltAt: () => catalog.builtAt }),
+		};
 
 		let claimTimer: ReturnType<typeof setTimeout> | undefined;
 		/** Until the studio has an owner, print where to set it up and a fresh token. */
