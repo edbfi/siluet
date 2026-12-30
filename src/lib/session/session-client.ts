@@ -537,7 +537,7 @@ export function createSessionClient(
 						leave(row, new URL("/", location.href).href);
 						return "other";
 					}
-					if (row.kind !== "gone") return "retry";
+					if (row.kind !== "gone" && row.kind !== "unreadable") return "retry";
 				}
 				notices?.post("sign-out", null);
 				leave({ kind: "gone", location: "/sign-in" }, null);

@@ -392,10 +392,15 @@ test("sign-out without the key says so and keeps the tab, since the studio was n
 		expect(h.requests).toContain("/owner/sign-out");
 		expect(h.navigations).toEqual(["assign /sign-in"]);
 	}
-	// The studio has ended the login before the second read fails.
-	const h = harness();
-	await bound(h);
-	h.reads.push(key, "unreadable");
-	expect(await h.client.signOut()).toBe("signed-out");
-	expect(h.navigations).toEqual(["assign /sign-in"]);
+	// The studio has ended the login before a later read fails, also one of another tab's new key.
+	for (const later of [
+		["unreadable"],
+		[{ ...key, spki: "newer" }, "unreadable"],
+	] as StoredKey[][]) {
+		const h = harness();
+		await bound(h);
+		h.reads.push(key, ...later);
+		expect(await h.client.signOut()).toBe("signed-out");
+		expect(h.navigations).toEqual(["assign /sign-in"]);
+	}
 });
