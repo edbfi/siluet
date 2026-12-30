@@ -1,10 +1,10 @@
 # Siluet
 
-A local studio for image and video models. [README.md](README.md) covers running and checking it, [docs/architecture.md](docs/architecture.md) how a job and a model travel through it, and [docs/decisions.md](docs/decisions.md) why it is built this way.
+A local studio for image and video models. [README.md](README.md) covers running and checking it.
 
 ## Released
 
-People keep their pictures, jobs and keys in Siluet. A change to what it stores comes with a conversion from every released version and a new schema name, as [docs/decisions.md](docs/decisions.md) says. Released versions also read the published catalog, so raise `catalogFormat` for a change that they could not read, and release that version as soon as it is merged: the catalog is published every day. Apart from that, write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
+People keep their pictures, jobs and keys in Siluet. A change to what it stores comes with a conversion from every released version and a new schema name. The name is a hash of the SQL statements, comments included, so a change to what a column holds, to the files beside the database or to how secrets are sealed needs one too, for example through a comment in the schema. Released versions also read the published catalog, so raise `catalogFormat` for a change that they could not read, and release that version as soon as it is merged: the catalog is published every day. Apart from that, write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
 
 ## Rules
 
