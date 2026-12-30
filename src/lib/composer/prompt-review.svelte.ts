@@ -89,10 +89,10 @@ export class PromptReview {
 		this.#pending = undefined;
 	}
 
-	/** The user waits no longer. The request may still cost money, and `error` says so. */
+	/** The user waits no longer. Unless Siluet already refused the request, it may still cost money. */
 	stop() {
 		this.#abort();
-		this.error = "Stopped waiting. The provider may still process the request.";
+		this.error ||= "Stopped waiting. The provider may still process the request.";
 	}
 
 	clear() {
