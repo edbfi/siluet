@@ -193,8 +193,8 @@ export function createFollowing({
 
 	/**
 	 * Ask for the links of a finished task again, when stored ones do not open. This never runs the
-	 * task again. Null when they were replaced or have to wait, and otherwise why not: `passing` when
-	 * asking again later can help without the owner.
+	 * task again. Null when they were replaced, have to wait or are not wanted now, and otherwise why
+	 * not: `passing` when asking again later can help without the owner.
 	 */
 	async function renewLinks(job: Job, driver: Driver, stop: AbortSignal) {
 		const { name } = driver;
@@ -236,7 +236,7 @@ export function createFollowing({
 				await tx.run(sql`UPDATE result SET sealed=${sealLinks(storage, job.id, position, links)},
 					expires_at=${expiresAt?.getTime() ?? null}, state=iif(state='gone', 'pending', state)
 					WHERE job=${job.id} AND position=${position}`);
-			return changeJob(tx, job.id, [job.state], { message: null });
+			return changeJob(tx, job.id, [job.state], { state: "saving", message: null });
 		});
 		if (stop.aborted) return null;
 		if (renewed) note(job, "job.save", `${name} gave new links to the files.`);

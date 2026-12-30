@@ -79,6 +79,7 @@ export function createSaving({
 		// Still due, now with links that open, or put off until the provider may be asked.
 		if (closed.length && !refusal) return;
 		let failure: unknown;
+		const ended: number[] = [];
 		for (const { links, ...file } of files) {
 			if (!links) continue;
 			const began = performance.now();
@@ -95,12 +96,7 @@ export function createSaving({
 			} catch (error) {
 				if (stop.aborted) return;
 				// An early "not found" can still pass.
-				if (saysGone(error) && isOver(job, file))
-					await storage.use((db) =>
-						db.run(
-							sql`UPDATE result SET state='gone' WHERE job=${job.id} AND position=${file.position}`,
-						),
-					);
+				if (saysGone(error) && isOver(job, file)) ended.push(file.position);
 				else failure = error;
 				const code =
 					error instanceof DownloadError || error instanceof FileError ? error.reason : "";
@@ -111,6 +107,10 @@ export function createSaving({
 		await storage.transaction(async (tx) => {
 			// The owner chose Save now while this ran, so it goes round once more.
 			if ((await readJob(tx, job.id))?.actAt !== job.actAt) return;
+			for (const position of ended)
+				await tx.run(
+					sql`UPDATE result SET state='gone' WHERE job=${job.id} AND position=${position}`,
+				);
 			if (failure || isWaiting) {
 				const attempts = job.attempts + 1;
 				// Space can be freed at any time.
