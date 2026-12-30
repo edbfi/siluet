@@ -2,9 +2,10 @@ import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { isObject } from "../../src/lib/core/json";
 import type { ModelKey } from "../../src/lib/core/model";
-import { parseJson, readFiles, readIndex } from "../../src/lib/server/catalog/check";
+import { parseJson, type ReadFile, readFiles, readIndex } from "../../src/lib/server/catalog/check";
 import type { Entry } from "../providers";
 import type { Note } from "../source";
+import type { Files } from "./branch";
 
 const sizeLimit = 10_000_000;
 const clockSlackMs = 5 * 60_000;
@@ -32,15 +33,9 @@ export async function receive(folder: string, providers: Provider[]) {
 			throw new Error(`${JSON.stringify(path)} does not belong in a catalog.`);
 		files.set(path, await readFile(file));
 	}
-	const read = async (path: string, limit: number) => {
-		const content = files.get(path);
-		if (!content || content.byteLength > limit) throw new Error(`${path} is missing or too large.`);
-		return content;
-	};
-	const { index } = await readIndex(read);
+	const read = readerOf(files);
+	const index = await readPastIndex(read);
 	const { builtAt } = index;
-	if (Date.parse(builtAt) > Date.now() + clockSlackMs)
-		throw new Error("The catalog was built in the future.");
 
 	const changes = `changes/${builtAt.slice(0, 10)}.json`;
 	const expected = providers.flatMap(({ provider, license }) => [
@@ -57,15 +52,40 @@ export async function receive(folder: string, providers: Provider[]) {
 		if (license && !files.get(`${provider}/LICENSE`)?.equals(Buffer.from(license)))
 			throw new Error(`${provider}/LICENSE is not the license in this checkout.`);
 
-	const rows = (path: string, fits: (row: unknown) => boolean) => {
-		const list = parseJson(files.get(path) ?? new Uint8Array());
-		if (!Array.isArray(list) || !list.every(fits))
-			throw new Error(`${path} has an unexpected shape.`);
-		return list;
-	};
-	for (const { provider } of providers) rows(`${provider}/evidence.json`, isEvidence);
-	return { files, models, builtAt, findings: rows(changes, isFindingsOf(providers)) as Findings[] };
+	const contentOf = (path: string) => files.get(path) ?? new Uint8Array();
+	for (const { provider } of providers) {
+		const path = `${provider}/evidence.json`;
+		parseEvidence(contentOf(path), path);
+	}
+	const findings = parseRows(contentOf(changes), changes, isFindingsOf(providers)) as Findings[];
+	return { files, models, builtAt, findings };
 }
+
+export const readerOf =
+	(files: Files): ReadFile =>
+	async (path, limit) => {
+		const content = files.get(path);
+		if (!content || content.byteLength > limit) throw new Error(`${path} is missing or too large.`);
+		return content;
+	};
+
+/** An app that has a catalog from the future would never take another one. */
+export async function readPastIndex(read: ReadFile) {
+	const { index } = await readIndex(read);
+	if (Date.parse(index.builtAt) > Date.now() + clockSlackMs)
+		throw new Error("The catalog was built in the future.");
+	return index;
+}
+
+function parseRows(content: Uint8Array, path: string, fits: (row: unknown) => boolean) {
+	const list = parseJson(content);
+	if (!Array.isArray(list) || !list.every(fits))
+		throw new Error(`${path} has an unexpected shape.`);
+	return list;
+}
+
+export const parseEvidence = (content: Uint8Array, path: string) =>
+	parseRows(content, path, isEvidence);
 
 function requireSame(names: string[], expected: string[]) {
 	const wrong = new Set(names).symmetricDifference(new Set(expected));
