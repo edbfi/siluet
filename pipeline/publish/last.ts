@@ -1,5 +1,10 @@
 import { type CatalogIndex, catalogFormat } from "../../src/lib/core/model";
-import { NewerFormatError, parseModels, readNamed } from "../../src/lib/server/catalog/check";
+import {
+	NewerFormatError,
+	OlderFormatError,
+	parseModels,
+	readNamed,
+} from "../../src/lib/server/catalog/check";
 import type { Note } from "../source";
 import { type Files, type Git, listEarlier, type Published, readCommit } from "./branch";
 import { type Provider, parseEvidence, readerOf, readPastIndex } from "./receive";
@@ -17,14 +22,18 @@ type Good = { content: Uint8Array; entry: CatalogIndex["files"][string]; builtAt
  * Takes the models and the evidence of each provider from the newest commit where they are good, so
  * damage to one costs no other its last version. Only what a commit contains can be damage: a failure
  * of Git, or a catalog in a newer format, stops the run.
+ *
+ * If the published catalog is in an older format, there is nothing to start from or to repair. The
+ * build then starts from the copy that comes with Siluet, as on the first run.
  */
 export async function findLast(
 	git: Git,
 	from: string,
 	{ commit, files }: Published,
 	providers: Provider[],
-): Promise<Last> {
+): Promise<Last | undefined> {
 	const tip = await check(files);
+	if (tip.isOlder) return undefined;
 	const named = Object.keys(tip.index?.files ?? {});
 	const present = [...files.keys(), ...named];
 	const isPublished = ({ provider }: Provider) =>
@@ -88,8 +97,10 @@ export async function findLast(
 /** The files of one commit that its index names and that are as a build writes them. */
 async function check(files: Files) {
 	const read = readerOf(files);
+	let isOlder = false;
 	const index = await readPastIndex(read).catch((error) => {
 		if (error instanceof NewerFormatError) throw error;
+		isOlder = error instanceof OlderFormatError;
 	});
 	const builtAt = index?.builtAt ?? "";
 	const good = new Map<string, Good>();
@@ -106,5 +117,5 @@ async function check(files: Files) {
 		} catch {
 			// It is damaged, so it is left out.
 		}
-	return { index, good };
+	return { index, good, isOlder };
 }
