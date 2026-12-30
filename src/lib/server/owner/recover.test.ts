@@ -106,6 +106,10 @@ test("new links are asked for until the provider answers, and given up when it h
 	await test.after(hour / 2);
 	expect(provider.checks).toHaveLength(asked);
 	expect((await test.job(id)).paused).toBeUndefined();
+	// Asking has to wait, so the reason stays.
+	await test.studio.jobs.act(id, "save");
+	await test.studio.settled();
+	expect((await test.job(id)).message).toBe(waiting.message);
 	await test.after(hour);
 	expect(provider.checks.length).toBeGreaterThan(asked);
 
