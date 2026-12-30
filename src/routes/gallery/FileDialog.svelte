@@ -2,7 +2,7 @@
 import { useDialog } from "@ark-ui/svelte/dialog";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
-import type { GalleryItem } from "#lib/jobs/types.ts";
+import type { GalleryItem } from "#lib/core/contract.ts";
 import { sizeText, timeText } from "#lib/jobs/words.ts";
 import FileActions from "#lib/media/FileActions.svelte";
 import MediaView from "#lib/media/MediaView.svelte";

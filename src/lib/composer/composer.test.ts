@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import type { ModelSpec } from "#lib/core/model.ts";
+import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
 import { validate } from "#lib/core/validate.ts";
 import type { Attachment } from "./attachments.ts";
 import type { Sending, Validator } from "./composer.svelte.ts";
-import { reel, reserved, sketch } from "./models.fixture.ts";
 import "./runes.fixture.ts";
 
 const { Composer } = await import("./composer.svelte.ts");

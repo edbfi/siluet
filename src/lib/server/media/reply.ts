@@ -1,6 +1,6 @@
-import { byteRange } from "../../media/range";
-import { shownAs } from "../../media/types";
+import { shownAs } from "../../core/media";
 import { mediaHeaders } from "../http/security-headers";
+import { byteRange } from "./range";
 
 export type MediaFile = {
 	name: string;

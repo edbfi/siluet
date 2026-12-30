@@ -1,10 +1,11 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import { startValue, type Value } from "#lib/core/form/request.ts";
 import { addAction, iconAction, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "../composer.svelte.ts";
 import FieldRow from "../FieldRow.svelte";
-import { mediaEntry, startValue, type Value, withPath } from "../values.ts";
+import { mediaEntry, withPath } from "../values.ts";
 import DropZone from "./DropZone.svelte";
 import FileInput from "./FileInput.svelte";
 import type { ControlProps } from "./props.ts";

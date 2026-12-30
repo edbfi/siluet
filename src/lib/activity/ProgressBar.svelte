@@ -1,5 +1,6 @@
 <script lang="ts">
-import { type ActivityItem, percent } from "./activity.ts";
+import type { ActivityItem } from "#lib/core/contract.ts";
+import { percent } from "./activity.ts";
 import * as styles from "./activity-styles.ts";
 
 let { item }: { item: ActivityItem } = $props();

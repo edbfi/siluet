@@ -1,4 +1,4 @@
-import type { Refusal } from "./types.ts";
+import type { Refusal } from "#lib/core/contract.ts";
 
 export async function readRefusal(response: Response): Promise<Refusal> {
 	const body = await response.json().catch(() => null);

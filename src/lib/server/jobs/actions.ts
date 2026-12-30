@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
-import type { JobAction } from "../../jobs/types";
+import type { JobAction } from "../../core/contract";
 import type { ProviderKeys } from "../provider-keys";
+import { Refused } from "../refused";
 import type { Storage } from "../storage/storage";
 import { releaseClaim } from "./claims";
-import { Refused } from "./refused";
 import type { Requests } from "./requests";
 import { changeJob, type Job, readJob } from "./table";
 import { hour, minute } from "./timing";

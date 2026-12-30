@@ -1,5 +1,5 @@
+import { type MediaItem, mediaUrl } from "#lib/core/media.ts";
 import { capturePoster } from "./poster.ts";
-import { type MediaItem, mediaUrl } from "./types.ts";
 import { mediaReady } from "./worker-client.ts";
 
 const posters = new Map<string, Promise<string | null>>();

@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
-import { arrange, type Field, readForm } from "../../composer/fields";
+import { arrange } from "../../composer/arrange";
+import { type Field, readForm } from "../../core/form/fields";
 import type { ModelSpec } from "../../core/model";
 import { validate } from "../../core/validate";
 import { drivers } from "../../providers";

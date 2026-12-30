@@ -1,4 +1,4 @@
-import { refuse } from "#lib/server/jobs/refused.ts";
+import { refuse } from "#lib/server/refused.ts";
 import type { RequestHandler } from "./$types";
 
 export const POST: RequestHandler = ({ locals, params }) =>

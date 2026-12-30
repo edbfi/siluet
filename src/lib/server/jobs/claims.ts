@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
-import type { SendRequest } from "../../jobs/types";
+import type { SendRequest } from "../../core/contract";
+import { Refused } from "../refused";
 import type { Transaction } from "../storage/storage";
-import { Refused } from "./refused";
 import { changeJob, type Job, readJob } from "./table";
 
 // A task that asks for input is continued by a new job. Once that job has claimed it, only that job follows it.

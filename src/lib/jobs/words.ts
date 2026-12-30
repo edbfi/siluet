@@ -1,5 +1,5 @@
+import type { JobSummary } from "#lib/core/contract.ts";
 import { amountText, priceText } from "#lib/core/price-text.ts";
-import type { JobSummary } from "./types.ts";
 
 const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const timeText = (at: number) => moment.format(at);

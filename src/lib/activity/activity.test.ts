@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import type { ActivityItem } from "../core/contract";
 import type { JobState } from "../core/job";
-import { type ActivityItem, isMoving, percent, stateTone, statusText } from "./activity";
+import { isMoving, percent, stateTone, statusText } from "./activity";
 
 const item = (state: JobState, more: Partial<ActivityItem> = {}): ActivityItem => ({
 	job: "j",

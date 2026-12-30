@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { reel, reserved, sketch } from "#lib/composer/models.fixture.ts";
-import type { ModelSpec } from "#lib/core/model.ts";
-import { reuse } from "./reuse.ts";
-import type { JobDetail } from "./types.ts";
+import type { JobDetail } from "../core/contract";
+import type { ModelSpec } from "../core/model";
+import { reel, reserved, sketch } from "../core/models.fixture";
+import { reuse } from "./reuse";
 
 const extend: ModelSpec = { ...reel, operation: "video.extend" };
 const elsewhere: ModelSpec = { ...reel, provider: "south" };

@@ -8,6 +8,7 @@ import {
 	instructionLimit,
 	promptLimit,
 } from "#lib/core/enhancer.ts";
+import { attachmentIds } from "#lib/core/form/request.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { caution, controlBase, label, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
@@ -17,7 +18,6 @@ import { page } from "$app/state";
 import formats from "../../../prompts/formats.json";
 import { changes } from "./changes.ts";
 import { getComposer } from "./composer.svelte.ts";
-import { attachmentIds } from "./values.ts";
 
 let {
 	original,

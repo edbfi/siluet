@@ -1,9 +1,21 @@
-import type { ActivityItem } from "../activity/activity";
-import type { Charge } from "../core/driver";
-import type { Json, JsonObject } from "../core/json";
-import type { ModelKey, OutputKind } from "../core/model";
-import type { Estimate } from "../core/price";
-import type { MediaItem } from "../media/types";
+import type { Charge } from "./driver";
+import type { JobState } from "./job";
+import type { Json, JsonObject } from "./json";
+import type { MediaItem } from "./media";
+import type { ModelKey, OutputKind } from "./model";
+import type { Estimate } from "./price";
+
+// What pages and the server tell each other.
+
+/** A provider as a studio page knows it. */
+export type Provider = {
+	id: string;
+	name: string;
+	/** Fields that Siluet sets itself. */
+	reservedFields: string[];
+	/** A key is saved, so jobs can be sent. */
+	connected: boolean;
+};
 
 /** `POST /attachments/<id>` takes the file as its body, with its name in this header, URI-encoded. */
 export const fileNameHeader = "x-file-name";
@@ -38,6 +50,9 @@ export type SendReply = {
 	awaited?: string[];
 };
 
+/** Jobs that one press of Send can make. */
+export const jobLimit = 20;
+
 /** Any refusal of a request on these routes, as `{ message }` with a 4xx status. */
 export type Refusal = {
 	message: string;
@@ -57,6 +72,35 @@ export type JobAction =
 	| "save"
 	/** Forget the job. Its saved files stay in Gallery. */
 	| "remove";
+
+/** Bytes of a file handed over so far. */
+export type Transfer = { sent: number; total: number };
+
+export type ActivityItem = {
+	job: string;
+	/** The model's name. */
+	title: string;
+	/** The provider's name. */
+	provider: string;
+	state: JobState;
+	/** Percent, as the provider reports it. */
+	progress?: number;
+	upload?: Transfer;
+	/** Nothing more happens until the owner acts. */
+	paused?: true;
+};
+
+/** What `GET /activity` answers. It never holds a prompt, file name, link or provider text. */
+export type Activity = {
+	/** Jobs that are under way or need the owner, most urgent first. */
+	items: ActivityItem[];
+	/** How many more there are. */
+	more: number;
+	/** Ended jobs whose charge is still awaited. */
+	charging: string[];
+	/** The version of the models and prices, as a studio page shows it. */
+	catalog: string;
+};
 
 export type JobSummary = ActivityItem & {
 	model: ModelKey;
@@ -100,4 +144,16 @@ export type GalleryItem = MediaItem & {
 	title: string;
 	savedAt: number;
 	size: number;
+};
+
+/** A request that waits in a studio until the user sends it. */
+export type Filling = {
+	/** The model it uses, or the job it continues. */
+	name: string;
+	output: OutputKind;
+	model: ModelKey;
+	input: JsonObject;
+	optionsOnly?: boolean;
+	/** The job whose task it continues. */
+	continues?: string;
 };

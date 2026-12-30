@@ -1,4 +1,4 @@
-import type { MediaKind } from "./media.ts";
+import type { MediaKind } from "#lib/core/form/media.ts";
 
 /** A local file in a draft. Its ID stands in the request until the server has a link for it. */
 export type Attachment = {
@@ -17,11 +17,6 @@ export type Upload =
 	| { state: "done"; treatment: "cleaned" | "as-is" }
 	/** `uncleaned`: metadata could not be removed, so the user decides whether to send the file. */
 	| { state: "failed"; message: string; uncleaned?: boolean };
-
-const prefix = "attachment:";
-export const newAttachmentId = () => prefix + crypto.randomUUID();
-export const isAttachmentId = (value: unknown): value is string =>
-	typeof value === "string" && value.startsWith(prefix);
 
 /** Reads how long a clip is. Nothing is returned when the browser cannot tell. */
 export async function readSeconds(file: File, kind: "video" | "audio") {

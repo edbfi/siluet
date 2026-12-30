@@ -1,4 +1,5 @@
 <script lang="ts">
+import { attachmentIds } from "#lib/core/form/request.ts";
 import {
 	caution,
 	controlBase,
@@ -9,7 +10,6 @@ import {
 } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
-import { attachmentIds } from "./values.ts";
 
 let { id }: { id: string } = $props();
 

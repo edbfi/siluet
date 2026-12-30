@@ -2,9 +2,10 @@
 import { usePopover } from "@ark-ui/svelte/popover";
 import { onMount } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
+import type { Activity } from "#lib/core/contract.ts";
 import { css } from "#styled-system/css";
 import { afterNavigate } from "$app/navigation";
-import { type Activity, isMoving, stateTone, statusText } from "./activity.ts";
+import { isMoving, stateTone, statusText } from "./activity.ts";
 import * as styles from "./activity-styles.ts";
 import ProgressBar from "./ProgressBar.svelte";
 import { activityPoller } from "./poller.ts";

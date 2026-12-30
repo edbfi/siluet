@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { DiskFull } from "../disk";
+import { DiskFull } from "../files/disk";
+import { FileError } from "../files/write-file";
 import type { Gallery } from "../gallery";
 import { DownloadError } from "../net/download";
 import type { Storage } from "../storage/storage";
@@ -7,7 +8,6 @@ import type { Journal } from "./journal";
 import { openLinks } from "./result-links";
 import { changeJob, type Job } from "./table";
 import { backoff, hour, minute, second } from "./timing";
-import { FileError } from "./write-file";
 
 /** Assumed for a result link when the provider does not say. */
 const unstatedLinkMs = 24 * hour;

@@ -1,4 +1,5 @@
 import { cp, rm } from "node:fs/promises";
+import type { AttachmentReply, SendRequest } from "../../src/lib/core/contract";
 import type {
 	Driver,
 	DriverContext,
@@ -8,9 +9,8 @@ import type {
 } from "../../src/lib/core/driver";
 import type { JsonObject } from "../../src/lib/core/json";
 import type { ModelSpec } from "../../src/lib/core/model";
-import type { AttachmentReply, SendRequest } from "../../src/lib/jobs/types";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
-import { createDisk } from "../../src/lib/server/disk";
+import { createDisk } from "../../src/lib/server/files/disk";
 import type { Network } from "../../src/lib/server/net/network";
 import { openStudio } from "../../src/lib/server/studio";
 import { createOwnerDirectory } from "./owner-directory";

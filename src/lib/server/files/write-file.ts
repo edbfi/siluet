@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 import { open, rm } from "node:fs/promises";
-import type { createDisk } from "../disk";
-
-export type Disk = ReturnType<typeof createDisk>;
+import type { Disk } from "./disk";
 
 /** Enough to tell what type a file has. */
 export const headBytes = 1024;

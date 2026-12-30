@@ -1,4 +1,4 @@
-import { refuse } from "#lib/server/jobs/refused.ts";
+import { refuse } from "#lib/server/refused.ts";
 import type { RequestHandler } from "./$types";
 
 /** Takes a still that the page made from a video, since the server cannot read video. */

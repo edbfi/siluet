@@ -1,8 +1,8 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import { kindList, kindOfFile, type MediaKind } from "#lib/core/form/media.ts";
 import { addAction, caution } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { kindList, kindOfFile, type MediaKind } from "../media.ts";
 
 let {
 	label,

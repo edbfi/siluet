@@ -1,11 +1,11 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import type { JobSummary } from "#lib/core/contract.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { note, panel, panelHeading, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import JobActions from "./JobActions.svelte";
 import JobState from "./JobState.svelte";
-import type { JobSummary } from "./types.ts";
 import { costText, timeText } from "./words.ts";
 
 let {

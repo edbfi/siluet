@@ -1,4 +1,4 @@
-import type { Field } from "../../composer/fields";
+import type { Field } from "../../core/form/fields";
 import { isObject, type Json, type JsonObject } from "../../core/json";
 import type { JsonSchema } from "../../core/schema";
 import { redact } from "../redact";

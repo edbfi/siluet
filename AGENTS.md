@@ -4,48 +4,60 @@ A local studio for image and video models. [README.md](README.md) covers running
 
 ## Released
 
-People keep their pictures, jobs and keys in Siluet. A change to what it stores comes with a conversion from every released version and a new schema name. The name is a hash of the SQL statements, comments included, so a change to what a column holds, to the files beside the database or to how secrets are sealed needs one too, for example through a comment in the schema. Released versions also read the published catalog, so raise `catalogFormat` for a change that they could not read, and release that version as soon as it is merged: the catalog is published every day. Apart from that, write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
+People keep their pictures, jobs and keys in Siluet.
+
+- **Stored data.** A change to what Siluet stores comes with a conversion from every released version, in `server/storage/storage.ts`, and a new schema name. The name is a hash of the SQL statements, comments included, so a change to what a column holds, to the files beside the database or to how secrets are sealed needs one too, for example through a comment in the schema.
+- **The catalog.** Released versions read the catalog, which is published every day. Raise `catalogFormat` for a change that they could not read, and release that version as soon as it is merged.
+- Apart from that, write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
 
 ## Rules
 
-- **The provider is the authority on its models.** Show what it publishes, send what the user chose and show its answer. Models are data, so no model name or ID appears in application code.
+- **The provider is the authority on its models.** Show what it publishes, send what the user chose and show its answer. Models are data, so no model name or ID appears in application code. The prompt styles in `prompts/` are data too, and name the models they suit.
 - **Be strict about money and secrets, and lenient about everything else.** Never repeat a request that may cost money when its outcome is unknown.
 - **Calls that cost credits need the owner's approval.** Tests never contact a provider or the internet.
-- Prefer few, plain, readable files. Add no abstraction without two real users, and no speculative options.
+- **Give each module one reason to change.** Split a file where unrelated changes meet, not because it is long, and keep a state machine or a parser whole. Write each rule about money, secrets or privacy in one place, where a test can reach it alone.
+- Keep files plain and readable. An interface or layer needs two real users, and an option needs one now.
 - Text the user sees is plain, short and specific. Comments explain what the code cannot show.
 
 ## Layout
 
-Paths are under `src/lib/`.
+Paths are under `src/lib/`, except those of the last two rows.
 
 | Folder | Holds |
 | --- | --- |
-| `core/` | Shared types and pure rules. Everything may import it, and it does no input or output. |
+| `core/` | Shared types and pure rules, without input or output. `contract.ts` is what pages and server tell each other, and `form/` reads a model's schema as a form. |
+| `providers/` | One folder for each provider: its driver, and the `source.ts` and corrections that the pipeline reads. A new one is added to `index.ts`. |
 | `server/` | `studio.ts` opens everything from one data directory. `sources.ts` names the providers it uses. |
 | `server/jobs/` | From Send to a saved file. `worker.ts` decides which job is due and hands it to one step: `prepare.ts`, `submit.ts`, `follow.ts`, `charges.ts` or `save.ts`. `send.ts`, `actions.ts` and `views.ts` answer pages. |
+| `server/catalog/` | Checking a catalog and keeping it up to date. The pipeline checks its output with the same code. |
 | `server/storage/` | The data directory, its marker, lock and key, and the schema |
+| `server/files/` | Writing a file without filling the disk, and telling its type |
 | `server/owner/` | Claiming, sign-in, the authenticator, sessions and recovery |
-| `server/net/` | The only ways out to the network: pinned to public addresses, with limits |
+| `server/http/`, `server/net/` | What comes in, and the only ways out to the network: pinned to public addresses, with limits |
 | `server/media/`, `media/` | Private files: serving them, and showing them in a page |
-| `session/` | The browser's half of the session |
-| `composer/` | The form that a model's schema describes, one file for each kind of control |
-| `jobs/` | The contract between pages and server, what a tab keeps between pages, and how jobs are shown |
-| `activity/`, `components/`, `styles/` | What pages are built from |
+| `session/` | The browser's half of the session. `owner-requests.ts` signs its requests, and only `session-client.ts` changes the tab's session. |
+| `composer/` | The form in a studio, one file for each kind of control. Jobs, uploads and sending reach it through its props. |
+| `jobs/` | What a tab keeps between pages, and how jobs are shown |
+| `activity/`, `components/`, `styles/`, `assets/` | What pages are built from |
+| `pipeline/` | Builds the catalog from the providers' public pages and publishes it |
+| `catalog/`, `prompts/` | The catalog that comes with a release, and the prompt styles of the enhancer |
 
-- Only a driver knows a provider's addresses, field names and errors. Drivers never import each other, and they reach the network only through the `fetch` they are given.
+- `tests/imports.test.ts` holds the direction of imports. `core/` imports nothing outside itself, the server no page folder, a page folder never the server, the composer never `jobs/`, and the app never the pipeline. Move what two sides need into `core/`.
+- In the app, only a driver knows a provider's addresses, field names and errors. The form may recognize general names, such as `image_url`, but holds no rule for one provider. Drivers never import each other, and neither do the pipeline's page readers. A driver reaches the network only through the `fetch` it is given.
+- The pipeline, and the app code it loads, import no npm package, since its daily jobs install none. A refactor of it leaves the published catalog byte for byte the same: replay recorded pages on both versions.
 - Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
-- Requests may take part in a limit, so take a start with `takeStart` in the transaction that records the request.
+- A provider's limits count starts, also across a restart. Take one with `takeStart` in the transaction that records the request.
 - Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
 - Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
 - Request text never enters the database. It lives in `requests.ts`, and provider text about a job passes `quote.ts` before it is stored.
-- Seal secrets with `storage.secrets`. Pass provider text through `redact` before storing it.
-- Drafts, uploads and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID.
+- Seal secrets with `storage.secrets`, and decide in `owner/recover.ts` what happens to them when the key is lost. Pass provider text through `redact` before storing it.
+- Drafts, uploads, prompt reviews and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID, and a prompt review never repeats a request.
 
 ## Working here
 
-- Use Bun and Bunx, never Node, npm or npx, and no native helper programs.
+- Use Bun and Bunx, never the Node runtime, npm or npx, and no native helper programs. `node:` modules are fine.
 - Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs a whole studio with a scripted provider and clock.
-- While working, run focused tests. Run the manual prek hooks, the build and the journeys once before you push.
+- While working, run focused tests. Run the manual prek hooks, the build, the smoke test and the journeys once before you push.
 - Use signed-off Conventional Commits (`git commit -s`) and Conventional PR titles. Changes reach `main` through pull requests.
 - The last pull request before a tag sets the new version in `package.json` and in the README's `git clone` command. The tag is the plain version, such as `0.1.0`, and the GitHub release is titled `v0.1.0`.
 - Take workflow changes from the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/shared_ci/templates).

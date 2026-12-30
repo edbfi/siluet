@@ -1,5 +1,5 @@
-import type { Control, FieldOf } from "../fields.ts";
-import type { Path, Value } from "../values.ts";
+import type { Control, FieldOf } from "#lib/core/form/fields.ts";
+import type { Path, Value } from "#lib/core/form/request.ts";
 
 /** What every control receives. `value` is `undefined` while the field is not set. */
 export type ControlProps<Kind extends Control["kind"] = Control["kind"]> = {

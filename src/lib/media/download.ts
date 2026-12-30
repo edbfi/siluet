@@ -1,4 +1,4 @@
-import { mediaUrl } from "./types";
+import { mediaUrl } from "../core/media";
 
 let starting = false;
 /** Whether a download caused this `beforeunload`. It fires once for the form, though the page stays. */

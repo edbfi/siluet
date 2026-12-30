@@ -1,4 +1,4 @@
-import type { GalleryItem } from "./types.ts";
+import type { GalleryItem } from "#lib/core/contract.ts";
 
 /** Joins pages that were read at different times, newest first. A later reading wins. */
 export function joinItems(...pages: GalleryItem[][]) {

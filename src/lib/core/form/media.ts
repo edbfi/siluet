@@ -1,5 +1,5 @@
-import type { JsonSchema } from "#lib/core/schema.ts";
-import { wordsOf } from "./names.ts";
+import type { JsonSchema } from "../schema";
+import { wordsOf } from "./names";
 
 export const mediaKinds = ["image", "video", "audio"] as const;
 export type MediaKind = (typeof mediaKinds)[number];

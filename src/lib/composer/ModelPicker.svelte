@@ -2,10 +2,12 @@
 import { createListCollection, useCombobox } from "@ark-ui/svelte/combobox";
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
+import type { Provider } from "#lib/core/contract.ts";
 import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
+import { namesOf, operationName } from "#lib/core/model-names.ts";
 import { controlBase, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { groupModels, namesOf, operationName, type Provider } from "./models.ts";
+import { groupModels } from "./models.ts";
 
 let {
 	models,

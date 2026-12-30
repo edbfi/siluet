@@ -1,10 +1,10 @@
 <script lang="ts">
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
+import type { GalleryItem } from "#lib/core/contract.ts";
 import { byDay, joinItems } from "#lib/jobs/gallery.ts";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
-import type { GalleryItem } from "#lib/jobs/types.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";

@@ -1,5 +1,7 @@
 <script lang="ts">
 import type { Component } from "svelte";
+import { type Control, type Field, shows } from "#lib/core/form/fields.ts";
+import type { Path, Value } from "#lib/core/form/request.ts";
 import { modelKey } from "#lib/core/model.ts";
 import { caution, headingAction, label } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
@@ -16,10 +18,8 @@ import type { ControlProps } from "./controls/props.ts";
 import Switch from "./controls/Switch.svelte";
 import Task from "./controls/Task.svelte";
 import Text from "./controls/Text.svelte";
-import { type Control, type Field, shows } from "./fields.ts";
 import Help from "./Help.svelte";
 import PromptEnhancer from "./PromptEnhancer.svelte";
-import type { Path, Value } from "./values.ts";
 
 let {
 	field,

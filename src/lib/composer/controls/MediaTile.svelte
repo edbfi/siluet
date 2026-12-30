@@ -1,10 +1,10 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import { isAttachmentId } from "#lib/core/attachment.ts";
+import type { MediaKind } from "#lib/core/form/media.ts";
 import { caution, iconAction, note, panelHeading, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { isAttachmentId } from "../attachments.ts";
 import { getComposer } from "../composer.svelte.ts";
-import type { MediaKind } from "../media.ts";
 
 let {
 	address,

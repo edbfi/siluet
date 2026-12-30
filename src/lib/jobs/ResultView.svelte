@@ -1,7 +1,7 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import type { MediaItem } from "#lib/core/media.ts";
 import MediaView from "#lib/media/MediaView.svelte";
-import type { MediaItem } from "#lib/media/types.ts";
 import { iconAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 

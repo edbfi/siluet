@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { TOTP } from "otpauth";
-import type { SendRequest } from "../../src/lib/jobs/types";
+import type { SendRequest } from "../../src/lib/core/contract";
 import { fixtureHost, fixtureKeys } from "../fixtures/driver";
 import type { BuiltStudio } from "./built-studio";
 import { openFile, password, test } from "./studio-test";

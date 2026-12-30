@@ -18,7 +18,7 @@ import {
 	testStart,
 	testStudio,
 } from "../../../../tests/fixtures/studio";
-import { DiskFull } from "../disk";
+import { DiskFull } from "../files/disk";
 
 test("a failed or cut-off download is tried again until every file is saved, also after a restart", async () => {
 	const provider = scriptedProvider();

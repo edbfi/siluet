@@ -1,4 +1,4 @@
-import type { OutputKind } from "../core/model";
+import type { OutputKind } from "./model";
 
 /** The only file types a page shows. Anything else is offered as a download. */
 const shown: Record<string, OutputKind> = {

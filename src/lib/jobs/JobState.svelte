@@ -1,9 +1,9 @@
 <script lang="ts">
 import { isMoving, stateTone, statusText } from "#lib/activity/activity.ts";
 import ProgressBar from "#lib/activity/ProgressBar.svelte";
+import type { JobSummary } from "#lib/core/contract.ts";
 import { note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import type { JobSummary } from "./types.ts";
 import { sizeText, stateHelp, timeText } from "./words.ts";
 
 /** How a job is doing, in words. */
