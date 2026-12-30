@@ -53,8 +53,8 @@ function move(at: number, by: -1 | 1) {
 	{#if entries.length}
 		<ol
 			class={css({
-				display: "flex",
-				flexWrap: "wrap",
+				display: "grid",
+				gridTemplateColumns: "minmax(0, 1fr)",
 				gap: "0.6rem",
 				margin: 0,
 				padding: 0,
@@ -62,7 +62,7 @@ function move(at: number, by: -1 | 1) {
 			})}
 		>
 			{#each entries as address, at (`${at} ${address}`)}
-				<li>
+				<li class={css({ minWidth: 0 })}>
 					<MediaTile
 						{address}
 						{accepts}

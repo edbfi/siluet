@@ -79,7 +79,15 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 	{/if}
 {/snippet}
 
-<div class={css({ display: "grid", width: "8.5rem", gap: "0.25rem" })}>
+<div
+	class={css({
+		display: "grid",
+		gridTemplateColumns: "4.5rem minmax(0, 1fr) auto",
+		gap: "0.65rem",
+		alignItems: "center",
+		minWidth: 0,
+	})}
+>
 	<svelte:element
 		this={preview ? "button" : "div"}
 		role={preview ? undefined : "presentation"}
@@ -87,9 +95,10 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 		class={css({
 			position: "relative",
 			display: "grid",
+			gridTemplate: "minmax(0, 1fr) / minmax(0, 1fr)",
 			placeItems: "center",
 			width: "100%",
-			height: "6rem",
+			height: "3.25rem",
 			padding: 0,
 			overflow: "hidden",
 			border: "1px solid {colors.line}",
@@ -114,51 +123,54 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 	>
 		{@render picture()}
 	</svelte:element>
-	{#if upload?.state === "sending"}
-		<div
-			class={css({
-				height: "0.3rem",
-				borderRadius: "999px",
-				background: "line",
-				overflow: "hidden",
-			})}
-			role="progressbar"
-			aria-label={`Upload of ${name}`}
-			aria-valuemin="0"
-			aria-valuemax="100"
-			aria-valuenow={share}
-		>
-			<div
-				class={css({ height: "100%", background: "accent" })}
-				style:width={`${share ?? 100}%`}
-				style:opacity={share === undefined ? 0.4 : undefined}
-			></div>
-		</div>
-	{/if}
-	<p
-		class={[note, css({ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" })]}
-		title={name}
+	<div
+		class={css({
+			minWidth: 0,
+			display: "grid",
+			gridTemplateColumns: "minmax(0, 1fr)",
+			gap: "0.2rem",
+		})}
 	>
-		{share === undefined ? name : `${share}% · ${name}`}
-	</p>
-	{#if upload?.state === "failed"}
-		<p class={caution} role="alert">
-			{upload.uncleaned ? upload.message : `Upload failed. ${upload.message}`}
-		</p>
-		<button
-			type="button"
-			class={[textAction, css({ marginBlock: "-0.4rem" })]}
-			aria-label={`${upload.uncleaned ? "Send unchanged" : "Retry"}: ${name}`}
-			onclick={() => composer.retryUpload(address, upload.uncleaned)}
+		{#if upload?.state === "sending"}
+			<div
+				class={css({
+					height: "0.3rem",
+					borderRadius: "999px",
+					background: "line",
+					overflow: "hidden",
+				})}
+				role="progressbar"
+				aria-label={`Upload of ${name}`}
+				aria-valuemin="0"
+				aria-valuemax="100"
+				aria-valuenow={share}
+			>
+				<div
+					class={css({ height: "100%", background: "accent" })}
+					style:width={`${share ?? 100}%`}
+					style:opacity={share === undefined ? 0.4 : undefined}
+				></div>
+			</div>
+		{/if}
+		<p
+			class={css({
+				fontSize: "0.85rem",
+				fontWeight: 550,
+				overflow: "hidden",
+				textOverflow: "ellipsis",
+				whiteSpace: "nowrap",
+			})}
+			title={name}
 		>
-			{upload.uncleaned ? "Send unchanged" : "Retry"}
-		</button>
-	{:else if kind !== "image" && attachment}
-		<p class={note}>Sent as it is</p>
-	{:else if upload?.state === "done" && upload.treatment === "as-is"}
-		<p class={note}>Sent unchanged</p>
-	{/if}
-	<div class={css({ display: "flex", marginBlockStart: "-0.25rem" })}>
+			{share === undefined ? name : `${share}% · ${name}`}
+		</p>
+		{#if upload?.state !== "failed" && kind !== "image" && attachment}
+			<p class={note}>Sent as it is</p>
+		{:else if upload?.state === "done" && upload.treatment === "as-is"}
+			<p class={note}>Sent unchanged</p>
+		{/if}
+	</div>
+	<div class={css({ display: "flex", "& button:not(:last-child) svg": { rotate: "90deg" } })}>
 		{#if onback || onforward}
 			<button
 				type="button"
@@ -183,6 +195,21 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 			<Icon name="remove" />
 		</button>
 	</div>
+	{#if upload?.state === "failed"}
+		<div class={css({ gridColumn: "1/-1" })}>
+			<p class={caution} role="alert">
+				{upload.uncleaned ? upload.message : `Upload failed. ${upload.message}`}
+			</p>
+			<button
+				type="button"
+				class={[textAction, css({ marginBlock: "-0.4rem" })]}
+				aria-label={`${upload.uncleaned ? "Send unchanged" : "Retry"}: ${name}`}
+				onclick={() => composer.retryUpload(address, upload.uncleaned)}
+			>
+				{upload.uncleaned ? "Send unchanged" : "Retry"}
+			</button>
+		</div>
+	{/if}
 </div>
 
 {#if preview}
@@ -195,7 +222,7 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 			borderRadius: "15px",
 			background: "surface",
 			color: "ink",
-			_backdrop: { background: "rgb(10 20 40 / 54%)" },
+			_backdrop: { background: "rgb(0 0 0 / 65%)" },
 		})}
 		aria-label={`Preview ${spoken}`}
 	>

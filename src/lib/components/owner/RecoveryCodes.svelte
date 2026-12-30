@@ -68,11 +68,26 @@ const layer = css({
 	overflow: "auto",
 	padding: "clamp(1rem, 4vw, 2rem)",
 	border: "1px solid {colors.line}",
-	borderRadius: "15px",
+	borderRadius: "12px",
 	background: "surface",
 	color: "ink",
 	"&::backdrop": { background: "canvas" },
-	"& ul": { paddingInlineStart: "1.25rem" },
+	"& > * + *": { marginBlockStart: "1rem" },
+	"& ul": {
+		display: "grid",
+		gap: "0.5rem",
+		listStylePosition: "inside",
+		"& li::marker": { color: "accent" },
+		overflowWrap: "anywhere",
+		userSelect: "all",
+		fontFamily: "monospace",
+		padding: "1rem",
+		background: "field",
+		borderRadius: "8px",
+		fontSize: "clamp(0.8125rem, 2.6vw, 0.9375rem)",
+		marginBlockEnd: 0,
+	},
+	"& button": { width: "100%", minBlockSize: "2.875rem" },
 });
 const caveat = css({ color: "warning", fontWeight: 650 });
 </script>
@@ -90,7 +105,7 @@ const caveat = css({ color: "warning", fontWeight: 650 });
 			two-step sign-in has not changed since.
 		</p>
 	{/if}
-	<ul class={css({ overflowWrap: "anywhere", userSelect: "all", fontFamily: "monospace" })}>
+	<ul>
 		{#each codes as code (code)}
 			<li>{code}</li>
 		{/each}

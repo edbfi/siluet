@@ -73,7 +73,7 @@ Each browser holds its own sign-in key for the exact address you use. It cannot 
 
 In **Settings → Prompt enhancer**, enter your text provider’s public HTTPS base URL, model ID and API key. Use a provider that supports OpenAI chat completions. Saving makes no call. Check prices and data retention with your provider.
 
-Open **Prompt enhancer** below the main prompt in either studio. **Format prompt** uses the Seedream 5.x format for images and the Wan 3.0 format for video. You can try these formats with other models too. Review the suggestion, edit it yourself or choose **Add instructions** to refine it. To give directions on the first pass, turn on **Show instructions before formatting** in Settings.
+Open **Enhance** beside the main prompt in either studio. **Format prompt** uses the Seedream 5.x format for images and the Wan 3.0 format for video. You can try these formats with other models too. Review the suggestion, edit it yourself or choose **Add instructions** to refine it. To give directions on the first pass, turn on **Show instructions before formatting** in Settings.
 
 Each request to the text model sends the prompt, any instructions and counts of local references. Files stay here. **Use this prompt** updates your draft. Only **Send** starts generation.
 

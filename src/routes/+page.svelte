@@ -1,26 +1,68 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import dusk from "#lib/assets/after-dusk.webp";
+import Icon from "#lib/components/Icon.svelte";
 import { sessionClient } from "#lib/session/session-client.ts";
-import { css, cx } from "#styled-system/css";
-import { studioButton, studioPanel } from "#styled-system/recipes";
+import { textAction } from "#lib/styles/controls.ts";
+import { css } from "#styled-system/css";
+import { studioButton } from "#styled-system/recipes";
 
-const panel = cx(
-	studioPanel(),
-	css({
-		borderRadius: "12px",
-		marginTop: "2rem",
-		padding: "clamp(1rem, 3vw, 2rem)",
-	}),
-);
-const setting = css({
+const workspace = css({
+	display: "grid",
+	gridTemplateColumns: "minmax(17rem, 1fr) minmax(0, 1.85fr)",
+	gap: "clamp(2rem, 5vw, 4rem)",
+	alignItems: "center",
+	minHeight: "min(42rem, 69svh)",
+	"@media (max-width: 760px)": {
+		gridTemplateColumns: "minmax(0, 1fr)",
+		minHeight: 0,
+		gap: "1.5rem",
+	},
+});
+const picture = css({
+	width: "100%",
+	height: "auto",
+	borderRadius: "6px",
+	"@media (max-width: 760px)": {
+		gridRow: 1,
+		maxHeight: "32svh",
+		objectFit: "cover",
+		objectPosition: "center 44%",
+	},
+});
+const actions = css({ display: "grid", gap: "0.75rem", marginBlock: "2rem" });
+const launch = css({
+	display: "flex",
+	alignItems: "center",
+	justifyContent: "center",
+	gap: "0.65rem",
+	minHeight: "3rem",
+	borderRadius: "9px",
+	textDecoration: "none",
+	fontWeight: 650,
+	fontSize: "0.9375rem",
+	border: "1px solid {colors.border}",
+	color: "ink",
+	background: "surface",
+	_hover: { borderColor: "accent" },
+	"&:first-child": {
+		background: "accent",
+		color: "accentInk",
+		borderColor: "accent",
+		_hover: { opacity: 0.9 },
+	},
+});
+const account = css({
 	display: "flex",
 	alignItems: "center",
 	justifyContent: "space-between",
 	gap: "1rem",
-	padding: "1.15rem 0",
+	borderBlockStart: "1px solid {colors.line}",
+	paddingBlockStart: "1.25rem",
+	fontSize: "0.875rem",
 	overflowWrap: "anywhere",
+	"& button": { flexShrink: 0 },
 });
-
 let { data } = $props();
 let signingOut = $state(false);
 let signOutProblem = $state<"other" | "retry" | null>(null);
@@ -40,14 +82,17 @@ onMount(() => {
 });
 </script>
 <svelte:head><title>Studio home · Siluet</title></svelte:head>
-<div>
-	<h1>Studio home</h1>
-	<section class={panel} aria-labelledby="account">
-		<h2 id="account">Your workspace</h2>
-		<div class={setting}>
+<div class={workspace}>
+	<div>
+		<h1>Studio home</h1>
+		<div class={actions}>
+			<a class={launch} href="/image"><Icon name="image" />Create an image</a>
+			<a class={launch} href="/video"><Icon name="video" />Create a video</a>
+		</div>
+		<div class={account}>
 			<div>
-				<span class={css({ display: "block", color: "muted" })}>Signed in as</span>
-				<strong class={css({ display: "block" })}>{data.username}</strong>
+				<span class={css({ display: "block", color: "muted" })}>Signed in as</span
+				><strong>{data.username}</strong>
 			</div>
 			<button
 				type="button"
@@ -65,5 +110,7 @@ onMount(() => {
 					: "Sign-out did not finish. Retry."}
 			</p>
 		{/if}
-	</section>
+		<a href="/settings/providers" class={textAction}>Manage providers</a>
+	</div>
+	<img src={dusk} width="1200" height="750" alt="" class={picture}>
 </div>

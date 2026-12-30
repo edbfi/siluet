@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 import { note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import FieldRow from "./FieldRow.svelte";
@@ -10,11 +11,13 @@ let {
 	path,
 	values,
 	unlisted = [],
+	children,
 	onchange,
 }: {
 	fields: Field[];
 	/** Names in the request that have no field. Only edited JSON can add them. */
 	unlisted?: string[];
+	children?: Snippet;
 	path: Path;
 	values: Values;
 	onchange: (values: Values) => void;
@@ -34,7 +37,7 @@ function spanOf({ control }: Field) {
 <div
 	class={css({
 		display: "grid",
-		gridTemplateColumns: "repeat(auto-fill, minmax(min(9rem, 100%), 1fr))",
+		gridTemplateColumns: "repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr))",
 		"@container (min-width: 48rem)": {
 			gridTemplateColumns: "repeat(auto-fill, minmax(12rem, 1fr))",
 		},
@@ -52,6 +55,7 @@ function spanOf({ control }: Field) {
 			/>
 		</div>
 	{/each}
+	{@render children?.()}
 </div>
 {#if unlisted.length}
 	<p class={note}>Also sent, from the edited JSON: {unlisted.join(", ")}</p>

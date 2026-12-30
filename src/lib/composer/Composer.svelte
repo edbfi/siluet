@@ -1,10 +1,12 @@
 <script lang="ts">
-import { caution, label, note, panel } from "#lib/styles/controls.ts";
+import Icon from "#lib/components/Icon.svelte";
+import { caution, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { Composer, type ComposerProps, emptyDraft, setComposer } from "./composer.svelte.ts";
 import Fields from "./Fields.svelte";
 import { arrange } from "./fields.ts";
 import Help from "./Help.svelte";
+import JobsPerSend from "./JobsPerSend.svelte";
 import ModelPicker from "./ModelPicker.svelte";
 import RequestDetails from "./RequestDetails.svelte";
 import SendBar from "./SendBar.svelte";
@@ -99,11 +101,17 @@ function paste(event: ClipboardEvent) {
 
 <svelte:window onkeydown={sendByKey} />
 
-<!-- biome-ignore lint/a11y/noStaticElementInteractions: every slot also has a button to add files. -->
-<div
+<section
 	bind:this={root}
-	class={css({ containerType: "inline-size", minWidth: 0 })}
-	role="presentation"
+	class={css({
+		containerType: "inline-size",
+		minWidth: 0,
+		display: "flex",
+		flexDirection: "column",
+		flex: "1 0 auto",
+		gap: "1rem",
+	})}
+	aria-label="Request"
 	ondragover={(event) => {
 		if (hasFiles(event)) event.preventDefault();
 	}}
@@ -116,91 +124,87 @@ function paste(event: ClipboardEvent) {
 	onpaste={paste}
 >
 	<div
-		class={[
-			css({ display: "grid", alignItems: "start", gap: "1rem" }),
-			detailsOpen &&
-				css({
-					"@container (min-width: 56rem)": {
-						gridTemplateColumns: "minmax(0, 1.25fr) minmax(0, 1fr)",
-					},
-				}),
-		]}
+		class={css({
+			display: "grid",
+			gap: "1.15rem",
+			gridTemplateColumns: "minmax(0, 1fr)",
+			// The bar below covers the end of the page, also when a field is focused by keyboard.
+			"& :is(input, select, textarea, button)": { scrollMarginBlock: "1rem 10rem" },
+		})}
 	>
-		<section class={[panel, css({ containerType: "inline-size" })]} aria-label="Request">
-			<div
-				class={css({
-					display: "grid",
-					gap: "1.15rem",
-					padding: "clamp(1rem, 2.25vw, 1.5rem)",
-					// The bar below covers the end of the page, also when a field is focused by keyboard.
-					"& :is(input, select, textarea, button)": { scrollMarginBlock: "1rem 10rem" },
-				})}
-			>
-				<div class={css({ display: "grid", gap: "0.35rem" })}>
-					<ModelPicker
-						{models}
-						{providers}
-						selected={composer.spec}
-						onchoose={(spec) => composer.chooseModel(spec)}
-					/>
-					{#if composer.spec?.description}
-						<Help id={`${id}-model-help`} text={composer.spec.description} />
-					{:else if !composer.spec}
-						<p class={note}>
-							{composer.draft.model
-								? "This model is not in the catalog. Choose another one. Your values are kept."
-								: "Choose a model to see its options."}
-						</p>
-					{/if}
-				</div>
-				{#if composer.fileNotice}
-					<p class={caution} role="status">{composer.fileNotice}</p>
-				{/if}
-				{#if composer.spec && composer.leftOut.length}
-					<p class={note} role="status">
-						Not used with {composer.spec.title}: {composer.leftOut.join(", ")}. Kept for a model
-						that takes {composer.leftOut.length === 1 ? "it" : "them"}.
-					</p>
-				{/if}
-				{#if composer.spec}
-					{const values = $derived(composer.draft.values)}
-					<Fields
-						fields={common}
-						path={[]}
-						{values}
-						unlisted={unlistedIn(values, composer.fields)}
-						onchange={(next) => composer.change(next)}
-					/>
-					{#if more.length}
-						<details class={css({ borderBlockStart: "1px solid {colors.line}" })}>
-							<summary
-								class={[
-									label,
-									css({
-										width: "fit-content",
-										minHeight: "44px",
-										paddingBlock: "0.75rem",
-										cursor: "pointer",
-										"&::marker": { color: "accent" },
-									}),
-								]}
-							>
-								More options
-								<span class={css({ color: "muted", fontWeight: 400 })}>
-									{setInMore ? `${setInMore} of ${more.length} set` : more.length}
-								</span>
-							</summary>
-							<Fields fields={more} path={[]} {values} onchange={(next) => composer.change(next)} />
-						</details>
-					{/if}
-				{/if}
-			</div>
-			{#if composer.spec}
-				<SendBar detailsId={`${id}-details`} bind:detailsOpen />
+		<div class={css({ display: "grid", gap: "0.35rem" })}>
+			<ModelPicker
+				{models}
+				{providers}
+				selected={composer.spec}
+				missing={!composer.spec && !!composer.draft.model}
+				recent={earlierJobs?.map((job) => job.model)}
+				onchoose={(spec) => composer.chooseModel(spec)}
+			/>
+			{#if composer.spec?.description}
+				<Help id={`${id}-model-help`} text={composer.spec.description} />
+			{:else if !composer.spec && composer.draft.model}
+				<p class={note}>
+					This model is not in the catalog. Choose another one. Your values are kept.
+				</p>
 			{/if}
-		</section>
-		{#if detailsOpen && composer.spec}
-			<RequestDetails id={`${id}-details`} />
+		</div>
+		{#if composer.fileNotice}
+			<p class={caution} role="status">{composer.fileNotice}</p>
+		{/if}
+		{#if composer.spec && composer.leftOut.length}
+			<p class={note} role="status">
+				Not used with {composer.spec.title}: {composer.leftOut.join(", ")}. Kept for a model that
+				takes {composer.leftOut.length === 1 ? "it" : "them"}.
+			</p>
+		{/if}
+		{#if composer.spec}
+			{const values = $derived(composer.draft.values)}
+			<Fields
+				fields={common}
+				path={[]}
+				{values}
+				unlisted={unlistedIn(values, composer.fields)}
+				onchange={(next) => composer.change(next)}
+			>
+				{#if composer.provider?.connected && !composer.draft.continues}
+					<JobsPerSend />
+				{/if}
+			</Fields>
+			{#if more.length}
+				<details class={css({ borderBlockStart: "1px solid {colors.line}" })}>
+					<summary
+						class={[
+							label,
+							css({
+								display: "flex",
+								alignItems: "center",
+								gap: "0.55rem",
+								listStyle: "none",
+								minHeight: "44px",
+								paddingBlock: "0.75rem",
+								cursor: "pointer",
+								"&::-webkit-details-marker": { display: "none" },
+								_hover: { color: "accent" },
+								"& > svg:last-child": { marginInlineStart: "auto" },
+								"&:is(details[open] > summary) > svg:last-child": { transform: "rotate(90deg)" },
+							}),
+						]}
+					>
+						<Icon name="settings" /> More options
+						<span class={css({ color: "muted", fontWeight: 400 })}>
+							{setInMore ? `${setInMore} of ${more.length} set` : more.length}
+						</span><Icon name="forward" />
+					</summary>
+					<Fields fields={more} path={[]} {values} onchange={(next) => composer.change(next)} />
+				</details>
+			{/if}
+			{#if detailsOpen}
+				<RequestDetails id={`${id}-details`} />
+			{/if}
 		{/if}
 	</div>
-</div>
+	{#if composer.spec}
+		<SendBar detailsId={`${id}-details`} bind:detailsOpen />
+	{/if}
+</section>

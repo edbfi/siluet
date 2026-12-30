@@ -6,12 +6,13 @@ export const controlBase = css.raw({
 	minWidth: 0,
 	minHeight: "44px",
 	font: "inherit",
-	fontWeight: 400,
+	fontSize: "0.925rem",
+	fontWeight: 450,
 	fontVariantNumeric: "tabular-nums",
 	padding: "0.6rem 0.8rem",
 	border: "1px solid {colors.border}",
-	borderRadius: "7px",
-	background: "surface",
+	borderRadius: "9px",
+	background: "field",
 	color: "ink",
 	caretColor: "accent",
 	_placeholder: { color: "muted", opacity: 1 },
@@ -104,9 +105,9 @@ export const panel = css({
 	minWidth: 0,
 	background: "surface",
 	border: "1px solid {colors.line}",
-	borderRadius: "15px",
+	borderRadius: "12px",
 });
 export const panelHeading = css({
-	font: "680 1.18rem / 1.2 system-ui, sans-serif",
+	font: "500 1.5rem / 1.2 {fonts.display}",
 	letterSpacing: "-0.02em",
 });

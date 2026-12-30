@@ -11,8 +11,7 @@ const tones = {
 export const root = css({ background: "surface", borderBlockEnd: divider, fontSize: "0.8125rem" });
 export const body = css({
 	display: "flex",
-	// The height of a card, so nothing moves when the first job appears.
-	minHeight: "5.25rem",
+	minHeight: "4.5rem",
 	[narrow]: {
 		display: "none",
 		minHeight: 0,

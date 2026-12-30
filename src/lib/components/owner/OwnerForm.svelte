@@ -1,43 +1,75 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import tide from "#lib/assets/kestrel-point.jpg";
+import temple from "#lib/assets/temple-at-dawn.webp";
 import { sessionClient } from "#lib/session/session-client.ts";
 import type { AttemptView } from "#lib/session/sign-in-attempt.ts";
+import { control, label } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
+import { studioButton } from "#styled-system/recipes";
 import { goto } from "$app/navigation";
 import Brand from "./Brand.svelte";
 
 const entry = css({
 	minHeight: "100svh",
 	display: "grid",
-	gridTemplateColumns: "minmax(18rem, 43%) 1fr",
-	"@media (max-width: 700px)": {
-		gridTemplateColumns: "1fr",
-		gridTemplateRows: "minmax(6rem, 18svh) 1fr",
+	gridTemplateColumns: "clamp(24rem, 37vw, 36rem) minmax(0, 1fr)",
+	gridTemplateRows: "auto 1fr",
+	"@media (max-width: 760px)": {
+		gridTemplateColumns: "minmax(0, 1fr)",
+		gridTemplateRows: "auto auto 1fr",
+		background: "surface",
 	},
+});
+const identity = css({
+	display: "flex",
+	padding: "1.25rem clamp(1.25rem, 3vw, 3rem)",
+	background: "surface",
 });
 const artwork = css({
-	padding: "clamp(1.25rem, 4vw, 4rem)",
-	backgroundColor: "#111d33",
-	backgroundImage:
-		"linear-gradient(180deg, rgba(17, 29, 51, 0.56), transparent 60%), var(--owner-art)",
-	backgroundPosition: "center",
-	backgroundSize: "cover",
-	"@media (max-width: 700px)": { backgroundPosition: "center 42%" },
-});
-const content = css({
 	display: "grid",
 	placeItems: "center",
-	padding: "2rem clamp(1.25rem, 5vw, 5rem)",
-	"@media (max-width: 700px)": {
-		placeItems: "start center",
-		paddingBlock: "2rem",
+	gridTemplateColumns: "minmax(0,1fr)",
+	gridColumn: "2",
+	gridRow: "1 / -1",
+	padding: "clamp(1.5rem, 3vw, 4rem)",
+	"& img": {
+		width: "100%",
+		height: "auto",
+		maxHeight: "87svh",
+		objectFit: "contain",
+		borderRadius: "6px",
+	},
+	"@media (max-width: 760px)": {
+		gridColumn: "1",
+		gridRow: "2",
+		padding: "0 1.25rem",
+		"& img": {
+			height: "clamp(7rem, 21svh, 13rem)",
+			maxWidth: "26rem",
+			objectFit: "cover",
+			objectPosition: "center 35%",
+		},
 	},
 });
-const credentials = css({ width: "min(100%, 26rem)", display: "grid", gap: "1rem" });
-const field = css({ display: "grid", gap: "0.4rem", fontWeight: "600" });
-const input = css({ width: "100%", minHeight: "44px", fontWeight: "400" });
-const fields = css({ display: "grid", gap: "1rem", border: "none", padding: "0", margin: "0" });
+const content = css({
+	background: "surface",
+	display: "grid",
+	placeItems: "center",
+	gridTemplateColumns: "minmax(0,1fr)",
+	padding: "2rem clamp(1.25rem, 3vw, 3rem) clamp(2rem, 10vh, 7rem)",
+	"@media (max-width: 760px)": { placeItems: "start center", padding: "1.75rem 1.25rem" },
+});
+const credentials = css({ width: "min(100%, 26rem)", minWidth: 0, display: "grid", gap: "1rem" });
+const field = css({ display: "grid", minWidth: 0, gap: "0.5rem" });
+const fields = css({
+	display: "grid",
+	minWidth: 0,
+	gap: "1.25rem",
+	border: 0,
+	padding: 0,
+	margin: 0,
+});
+const primary = css({ width: "100%", marginBlockStart: "0.5rem", minHeight: "3rem" });
 
 let { claim = false }: { claim?: boolean } = $props();
 // The candidate key, its base and a pending proof live only in this tab's memory.
@@ -108,9 +140,10 @@ async function open(destination: string | null) {
 
 <svelte:head><title>{title} · Siluet</title></svelte:head>
 <main class={entry}>
-	<div class={artwork} style:--owner-art={`url("${tide}")`}>
+	<div class={identity}>
 		<Brand />
 	</div>
+	<div class={artwork}><img src={temple} alt="" width="1280" height="800"></div>
 	<div class={content}>
 		<form method="POST" class={credentials} onsubmit={submit} aria-busy={locked} bind:this={form}>
 			<h1
@@ -131,9 +164,9 @@ async function open(destination: string | null) {
 			<!-- While Retry is offered, the held fields are what it sends: they cannot change. -->
 			<fieldset class={fields} disabled={view.retry}>
 				{#if claim}
-					<label class={field}
+					<label class={[label, field]}
 						>Claim token<input
-							class={input}
+							class={control}
 							name="token"
 							required
 							autocomplete="off"
@@ -143,9 +176,9 @@ async function open(destination: string | null) {
 					>
 				{/if}
 				{#if pending}
-					<label class={field}
+					<label class={[label, field]}
 						>Authenticator or recovery code<input
-							class={input}
+							class={control}
 							name="code"
 							autocomplete="one-time-code"
 							required
@@ -153,9 +186,9 @@ async function open(destination: string | null) {
 						></label
 					>
 				{:else}
-					<label class={field}
+					<label class={[label, field]}
 						>Username<input
-							class={input}
+							class={control}
 							name="username"
 							required
 							autocomplete="username"
@@ -163,9 +196,9 @@ async function open(destination: string | null) {
 							spellcheck="false"
 						></label
 					>
-					<label class={field}
+					<label class={[label, field]}
 						>Password<input
-							class={input}
+							class={control}
 							type="password"
 							name="password"
 							required
@@ -191,12 +224,10 @@ async function open(destination: string | null) {
 				</p>
 			{/if}
 			{#if view.retry}
-				<button class={css({ width: "100%" })} type="button" onclick={retry} disabled={locked}>
-					Retry
-				</button>
+				<button class={primary} type="button" onclick={retry} disabled={locked}>Retry</button>
 			{:else}
 				<button
-					class={css({ width: "100%" })}
+					class={primary}
 					type="submit"
 					name="action"
 					value={pending ? "factor" : "primary"}
@@ -206,7 +237,14 @@ async function open(destination: string | null) {
 				</button>
 			{/if}
 			{#if pending}
-				<button type="submit" name="action" value="cancel" formnovalidate disabled={locked}>
+				<button
+					class={studioButton({ appearance: "secondary" })}
+					type="submit"
+					name="action"
+					value="cancel"
+					formnovalidate
+					disabled={locked}
+				>
 					Cancel
 				</button>
 			{/if}

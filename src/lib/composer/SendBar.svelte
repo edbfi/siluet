@@ -1,14 +1,16 @@
 <script lang="ts">
-import { caution, controlBase, note, textAction } from "#lib/styles/controls.ts";
+import { tick } from "svelte";
+import Icon from "#lib/components/Icon.svelte";
+import { caution, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { getComposer, jobLimit } from "./composer.svelte.ts";
+import { getComposer } from "./composer.svelte.ts";
 import { priceText } from "./price.ts";
 
 let { detailsId, detailsOpen = $bindable() }: { detailsId: string; detailsOpen: boolean } =
 	$props();
 
 const composer = getComposer();
-const id = $props.id();
+
 const [warning, ...others] = $derived(composer.warnings);
 const failed = $derived(composer.failedSends);
 const missing = $derived(composer.missingFiles);
@@ -28,24 +30,57 @@ const outcome = $derived.by(() => {
 		.join(" ");
 });
 
-const sendShape = css.raw({
-	flex: "1 1 auto",
-	"@container (min-width: 34rem)": { flex: "none", minWidth: "8rem" },
-	minHeight: "44px",
-	paddingInline: "1.25rem",
+async function toggleDetails() {
+	detailsOpen = !detailsOpen;
+	if (detailsOpen) {
+		await tick();
+		const details = document.getElementById(detailsId);
+		details?.focus({ preventScroll: true });
+		details?.scrollIntoView({ block: "start" });
+	}
+}
+
+const sendShape = css({
+	display: "inline-flex",
+	alignItems: "center",
+	justifyContent: "center",
+	gap: "0.6rem",
+	minHeight: "48px",
+	flex: "2 1 9rem",
+	maxWidth: "100%",
+	paddingInline: "0.8rem",
+	background: "accent",
+	color: "accentInk",
+	borderRadius: "8px",
+	fontSize: "0.94rem",
+	fontWeight: 700,
+	textDecoration: "none",
+	overflowWrap: "anywhere",
+	transition: "transform 100ms ease-out",
+	_hover: { filter: "brightness(1.06)" },
+	_focusVisible: { outlineOffset: "-4px", outlineColor: "accentInk" },
+	_active: { transform: "scale(0.97)" },
+	_motionReduce: { transition: "none", _active: { transform: "none" } },
 });
 </script>
 
 <div
+	data-connected={composer.provider?.connected || undefined}
 	class={css({
 		position: "sticky",
+		"@media (max-width: 900px)": {
+			"&[data-connected]": { position: "static", maxHeight: "none" },
+		},
+		boxShadow: "0 0 0 6px {colors.surface}",
 		insetBlockEnd: 0,
 		zIndex: 1,
 		display: "grid",
 		gap: "0.35rem",
-		padding: "0.75rem clamp(1rem, 2.25vw, 1.5rem)",
+		marginBlockStart: "auto",
+		paddingBlock: "1.15rem",
+		maxHeight: "50dvh",
+		overflowY: "auto",
 		borderBlockStart: "1px solid {colors.line}",
-		borderRadius: "0 0 15px 15px",
 		background: "surface",
 	})}
 >
@@ -69,99 +104,72 @@ const sendShape = css.raw({
 			flexWrap: "wrap",
 			alignItems: "center",
 			justifyContent: "space-between",
-			gap: "0 1rem",
+			gap: "0.5rem 1rem",
 		})}
 	>
-		<div
+		<button
+			type="button"
 			class={css({
-				display: "flex",
-				flex: "1 1 9rem",
-				flexWrap: "wrap",
-				alignItems: "center",
-				justifyContent: "space-between",
-				gap: "0 1rem",
-				"@container (min-width: 34rem)": { justifyContent: "start" },
+				display: "grid",
+				justifyItems: "start",
+				minHeight: "44px",
+				flex: "1 1 7rem",
+				minWidth: 0,
+				gap: "0.12rem",
+				padding: 0,
+				border: 0,
+				color: "ink",
+				background: "transparent",
+				textAlign: "start",
+				fontVariantNumeric: "tabular-nums",
+				fontSize: "1rem",
+				fontWeight: 650,
+				overflowWrap: "anywhere",
+				_hover: { color: "accent" },
+				_focusVisible: { outlineOffset: "-2px" },
 			})}
+			aria-label="Request details"
+			aria-describedby={`${detailsId}-price`}
+			title="Request details"
+			aria-expanded={detailsOpen}
+			aria-controls={detailsOpen ? detailsId : undefined}
+			onclick={toggleDetails}
 		>
-			<p class={css({ fontWeight: 650, fontVariantNumeric: "tabular-nums" })} aria-live="polite">
-				{priceText(composer.estimate, composer.jobs)}
-			</p>
-			<button
-				type="button"
-				class={textAction}
-				aria-expanded={detailsOpen}
-				aria-controls={detailsId}
-				onclick={() => (detailsOpen = !detailsOpen)}
-			>
-				Request details
-			</button>
-		</div>
-		<div
-			class={css({
-				display: "flex",
-				flex: "1 1 17rem",
-				"@container (min-width: 34rem)": { flex: "none" },
-				alignItems: "center",
-				justifyContent: "end",
-				gap: "0.6rem",
-			})}
-		>
-			{#if composer.provider?.connected && !composer.draft.continues}
-				<label class={[note, css({ whiteSpace: "nowrap" })]} for={`${id}-jobs`}
-					>Jobs per Send</label
-				>
-				<input
-					class={css(controlBase, { width: "4.5rem", flex: "none" })}
-					id={`${id}-jobs`}
-					type="number"
-					inputmode="numeric"
-					min="1"
-					max={jobLimit}
-					value={composer.jobsText}
-					aria-invalid={!composer.jobsValid}
-					aria-describedby={composer.jobsValid ? undefined : `${id}-jobs-help`}
-					oninput={({ currentTarget }) => {
-						composer.setJobs(currentTarget.value);
-					}}
-				>
-			{/if}
-			{#if composer.provider?.connected}
-				<button
-					type="button"
-					class={css(sendShape, {
-						transition: "transform 100ms ease-out",
-						_hover: { background: "#1c3ea6" },
-						_active: { transform: "scale(0.97)" },
-						_motionReduce: { transition: "none", _active: { transform: "none" } },
-					})}
-					title="Ctrl or Cmd + Enter"
-					onmousedown={(event) => event.preventDefault()}
-					onkeydown={(event) => {
-						if (event.repeat) event.preventDefault();
-					}}
-					onclick={() => composer.send()}
-				>
-					{composer.jobs > 1 ? `Send ${composer.jobs} jobs` : "Send"}
-				</button>
-			{:else}
-				<a
-					class={css(sendShape, {
+			<span
+				class={[
+					note,
+					css({
 						display: "inline-flex",
 						alignItems: "center",
-						justifyContent: "center",
-						borderRadius: "7px",
-						background: "#234bc3",
-						color: "white",
-						fontWeight: 650,
-						textDecoration: "none",
-						_hover: { background: "#1c3ea6" },
-					})}
-					href="/settings/providers"
-				>
-					Add a {composer.provider?.name ?? "provider"} key
-				</a>
-			{/if}
-		</div>
+						gap: "0.2rem",
+						fontWeight: 450,
+						"& svg": { width: "1rem", height: "1rem" },
+					}),
+				]}
+				>Estimate <Icon name={detailsOpen ? "open" : "forward"} /></span
+			>
+			<span id={`${detailsId}-price`} aria-live="polite"
+				>{priceText(composer.estimate, composer.jobs)}</span
+			>
+		</button>
+		{#if composer.provider?.connected}
+			<button
+				type="button"
+				class={sendShape}
+				title="Ctrl or Cmd + Enter"
+				onmousedown={(event) => event.preventDefault()}
+				onkeydown={(event) => {
+					if (event.repeat) event.preventDefault();
+				}}
+				onclick={() => composer.send()}
+			>
+				{composer.jobs > 1 ? `Send ${composer.jobs} jobs` : "Send"} <Icon name="send" />
+			</button>
+		{:else}
+			<a class={sendShape} href="/settings/providers">
+				Add a {composer.provider?.name ?? "provider"} key
+			</a>
+		{/if}
 	</div>
 	{#if failed}
 		<div
@@ -185,11 +193,6 @@ const sendShape = css.raw({
 				<button type="button" class={textAction} onclick={failed.dismiss}>Dismiss</button>
 			</span>
 		</div>
-	{/if}
-	{#if !composer.jobsValid && !composer.draft.continues}
-		<p class={caution} id={`${id}-jobs-help`} role="status">
-			Enter 1 to {jobLimit} jobs. Until then, Send makes one job.
-		</p>
 	{/if}
 	<p class={[note, css({ textAlign: "end", _empty: { display: "none" } })]} role="status">
 		{#if composer.reconnecting}

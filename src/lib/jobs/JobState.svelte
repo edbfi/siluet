@@ -16,10 +16,11 @@ const plain = css({ fontSize: "0.875rem", maxWidth: "70ch", overflowWrap: "anywh
 	class={css({
 		fontWeight: 650,
 		fontVariantNumeric: "tabular-nums",
+		"&[data-tone=success]": { color: "success" },
 		"&[data-tone=danger]": { color: "danger" },
 		"&[data-tone=warning]": { color: "warning" },
 	})}
-	data-tone={stateTone(job)}
+	data-tone={job.state === "done" ? "success" : stateTone(job)}
 >
 	{statusText(job)}
 </p>

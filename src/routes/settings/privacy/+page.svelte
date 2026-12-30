@@ -35,7 +35,7 @@ let { data }: PageProps = $props();
 			Ask your text model for ideas and reopen prompts from completed or failed jobs for review.
 		</PreferenceSwitch>
 	</div>
-	<p class={setting.band}>
+	<p class={[setting.band, setting.para]}>
 		When it starts, and once a day while it runs, Siluet asks GitHub for the newest model list.
 		GitHub sees your network address, as with any website, and nothing about you or your work.
 	</p>

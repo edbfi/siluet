@@ -65,7 +65,7 @@ const status = $derived(
 				css({
 					background: "accent",
 					borderColor: "accent",
-					"& > span": { background: "surface" },
+					"& > span": { background: "accentInk" },
 				}),
 		]}
 		aria-hidden="true"

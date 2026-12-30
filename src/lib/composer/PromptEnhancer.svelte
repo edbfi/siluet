@@ -24,6 +24,7 @@ import { attachmentIds } from "./values.ts";
 
 let {
 	original,
+	heading,
 	id,
 	output,
 	config,
@@ -31,6 +32,7 @@ let {
 	onchange,
 }: {
 	original: Snippet;
+	heading: Snippet;
 	id: string;
 	output: OutputKind;
 	config: EnhancerConfig & { creativeSuggestions: boolean };
@@ -181,7 +183,12 @@ async function request(action: EnhanceInput["action"], directions = "") {
 	}
 }
 
-const stack = css({ display: "grid", gap: "0.65rem", minWidth: 0 });
+const stack = css({
+	display: "grid",
+	gridTemplateColumns: "minmax(0, 1fr)",
+	gap: "0.65rem",
+	minWidth: 0,
+});
 const row = css({
 	display: "flex",
 	alignItems: "center",
@@ -189,7 +196,7 @@ const row = css({
 	gap: "0.5rem",
 	flexWrap: "wrap",
 });
-const fold = css({ background: "canvas", borderRadius: "10px", padding: "1rem", minWidth: 0 });
+const fold = css({ background: "canvas", borderRadius: "9px", padding: "0.8rem", minWidth: 0 });
 const action = css({
 	display: "inline-flex",
 	alignItems: "center",
@@ -217,7 +224,7 @@ const tabs = css({
 	"& button[aria-pressed=true]": { borderRadius: 0, boxShadow: "inset 0 -2px {colors.accent}" },
 });
 const reviewing = $derived(!mobile.current && open && !asking);
-const editor = css(controlBase, {
+const editor = css.raw({
 	fieldSizing: "content",
 	resize: "vertical",
 	lineHeight: 1.55,
@@ -227,6 +234,7 @@ const editor = css(controlBase, {
 });
 const paired = css({
 	display: "grid",
+	gridTemplateColumns: "minmax(0, 1fr)",
 	gap: "1rem",
 	alignItems: "start",
 	"@container (min-width: 42rem)": { gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.15fr)" },
@@ -247,7 +255,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 	<label class={label} for={`${id}-instructions`}>Instructions</label>
 	<textarea
 		id={`${id}-instructions`}
-		class={editor}
+		class={css(controlBase, editor)}
 		rows="2"
 		bind:value={review.instructions}
 		maxlength={instructionLimit}
@@ -274,7 +282,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 					borderRadius: "7px",
 					padding: "0.62rem 0.8rem",
 					background: "accent",
-					color: "surface",
+					color: "accentInk",
 					fontWeight: 650,
 					textDecoration: "none",
 					minHeight: "44px",
@@ -370,7 +378,13 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 			<textarea
 				id={`${id}-result`}
 				aria-label="Formatted prompt"
-				class={[editor, css({ minHeight: "7.5rem" })]}
+				class={css(controlBase, editor, {
+					minHeight: "7.5rem",
+					fontFamily: "display",
+					fontSize: "1.22rem",
+					lineHeight: 1.4,
+					fontWeight: 400,
+				})}
 				rows="6"
 				readonly={busy || (config.creativeSuggestions && !!review.critique)}
 				bind:value={review.candidate}
@@ -498,9 +512,17 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 {/snippet}
 
 <div class={reviewing ? paired : undefined}>
-	<div class={reviewing ? stack : css({ minWidth: 0 })}>
-		{#if reviewing}
-			<div class={row}>
+	<div
+		class={css({
+			display: "grid",
+			gridTemplateColumns: "minmax(0, 1fr)",
+			gap: "0.35rem",
+			minWidth: 0,
+		})}
+	>
+		<div class={row}>
+			{@render heading()}
+			{#if reviewing}
 				<strong class={label}>Original</strong>
 				<button
 					type="button"
@@ -514,39 +536,47 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 				>
 					<Icon name="open" />
 				</button>
-			</div>
-		{/if}
+			{:else}
+				<button
+					data-enhancer
+					type="button"
+					id={trigger}
+					aria-expanded={open}
+					aria-haspopup={mobile.current ? "dialog" : undefined}
+					class={[
+						action,
+						css({
+							minHeight: "34px",
+							marginBlock: "-6px",
+							flexWrap: "wrap",
+							"& svg": { width: "1rem", height: "1rem" },
+						}),
+					]}
+					aria-label="Prompt enhancer"
+					onclick={() => (open = !open)}
+				>
+					<Icon name={open ? "open" : "wand"} />Enhance
+					{#if !config.base}
+						<span
+							class={css({
+								borderLeft: "1px solid {colors.line}",
+								paddingLeft: "0.55rem",
+								marginLeft: "0.3rem",
+								fontWeight: 450,
+							})}
+							>Set up</span
+						>
+					{:else if !open && busy}
+						<span class={note}>Waiting for reply…</span>
+					{:else if !open && review.error}
+						<span class={note}>Request failed</span>
+					{:else if !open && !asking}
+						<span class={note}>{stale ? "Earlier reply" : "Review ready"}</span>
+					{/if}
+				</button>
+			{/if}
+		</div>
 		{@render original()}
-		{#if !reviewing}
-			<button
-				data-enhancer
-				type="button"
-				id={trigger}
-				aria-expanded={open}
-				aria-haspopup={mobile.current ? "dialog" : undefined}
-				class={[action, !config.base && css({ color: "muted" })]}
-				onclick={() => (open = !open)}
-			>
-				<Icon name={open ? "open" : "forward"} />Prompt enhancer
-				{#if !config.base}
-					<span
-						class={css({
-							borderLeft: "1px solid {colors.line}",
-							paddingLeft: "0.55rem",
-							marginLeft: "0.3rem",
-							fontWeight: 450,
-						})}
-						>Set up</span
-					>
-				{:else if !open && busy}
-					<span class={note}>Waiting for reply…</span>
-				{:else if !open && review.error}
-					<span class={note}>Request failed</span>
-				{:else if !open && !asking}
-					<span class={note}>{stale ? "Earlier reply" : "Review ready"}</span>
-				{/if}
-			</button>
-		{/if}
 	</div>
 	{#if reviewing}
 		<div data-enhancer>{@render result()}</div>

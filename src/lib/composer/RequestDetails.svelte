@@ -4,7 +4,6 @@ import {
 	controlBase,
 	label,
 	note,
-	panel,
 	panelHeading,
 	textAction,
 } from "#lib/styles/controls.ts";
@@ -28,15 +27,16 @@ const day = (time: string) => time.slice(0, 10);
 
 <section
 	{id}
-	class={[
-		panel,
-		css({
-			display: "grid",
-			alignContent: "start",
-			gap: "1.25rem",
-			padding: "clamp(1rem, 2.25vw, 1.5rem)",
-		}),
-	]}
+	tabindex="-1"
+	class={css({
+		display: "grid",
+		alignContent: "start",
+		gap: "1.25rem",
+		gridTemplateColumns: "minmax(0, 1fr)",
+		borderBlockStart: "1px solid {colors.line}",
+		paddingBlockStart: "1rem",
+		overflowWrap: "anywhere",
+	})}
 	aria-labelledby={`${id}-heading`}
 >
 	<h2 class={panelHeading} id={`${id}-heading`}>Request details</h2>

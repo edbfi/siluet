@@ -115,10 +115,13 @@ test("privacy and appearance choices are kept", async ({ page, studio }) => {
 	await expect(page.getByRole("switch", { name: "Remove metadata from images" })).toBeChecked();
 
 	await page.goto(`${studio.origin}/settings/appearance`);
-	await page.getByRole("radio", { name: "Dark" }).check();
-	await page.reload();
-	await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
 	await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+	await page.getByRole("radio", { name: "Light" }).check();
+	await page.reload();
+	await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
+	await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
+	await page.getByRole("radio", { name: "System" }).check();
+	await expect(page.locator("html")).not.toHaveAttribute("data-appearance");
 });
 
 // In WebKit, routes no longer apply once the worker controls the page.
@@ -147,4 +150,36 @@ test.describe("without a service worker", () => {
 		await strip.getByRole("button", { expanded: false }).click();
 		await expect(strip.getByRole("list")).toBeVisible();
 	});
+});
+
+test("the mobile menu opens the studio and the gallery keeps its size while viewing a file", async ({
+	page,
+	studio,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(studio.origin);
+	const menu = page.getByRole("button", { name: "Menu", exact: true });
+	const drawer = page.getByRole("dialog");
+	await menu.click();
+	await drawer.getByRole("link", { name: "Image Studio" }).click();
+	await expect(drawer).toBeHidden();
+	await expect(page.getByRole("button", { name: "Show Tide study.webp" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await page.getByRole("button", { name: /Sketch 1.*Fixture Provider/ }).click();
+	await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue("Sketch 1");
+	await expect(page.getByLabel("Prompt", { exact: true })).toBeVisible();
+	await menu.click();
+	await drawer.getByRole("link", { name: "Gallery" }).click();
+	const size = page.getByRole("slider", { name: "Thumbnail size" });
+	const tile = page.getByRole("button", { name: "Open Tide study.webp" });
+	await size.press("Home");
+	const small = await tile.evaluate((el) => el.clientWidth);
+	await size.press("End");
+	await expect.poll(() => tile.evaluate((el) => el.clientWidth)).toBeGreaterThan(small);
+	await tile.click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await page.goBack();
+	await expect(size).toHaveValue("26");
 });

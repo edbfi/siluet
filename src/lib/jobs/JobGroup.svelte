@@ -29,10 +29,10 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 			flexWrap: "wrap",
 			alignItems: "baseline",
 			gap: "0 0.75rem",
-			padding: "0.9rem 1.15rem",
+			padding: "1.25rem 1.25rem 0.9rem",
 		})}
 	>
-		<h2 {id} class={[panelHeading, css({ fontSize: "1.05rem", overflowWrap: "anywhere" })]}>
+		<h2 {id} class={[panelHeading, css({ overflowWrap: "anywhere" })]}>
 			{first.title}
 		</h2>
 		<span class={note}>{first.provider}</span>
@@ -57,6 +57,8 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 					gap: "0.75rem 1rem",
 					padding: "0.9rem 1.15rem",
 					borderBlockStart: "1px solid {colors.line}",
+					"&:has(a:hover)": { background: "field" },
+					_last: { borderBottomRadius: "12px" },
 				})}
 			>
 				<div

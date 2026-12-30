@@ -55,7 +55,7 @@ const fact = css({ display: "grid", gap: "0.1rem" });
 <svelte:window onkeydown={step} />
 <div
 	{...dialog().getBackdropProps()}
-	class={css({ position: "fixed", inset: 0, zIndex: 20, background: "rgb(10 16 28 / 0.7)" })}
+	class={css({ position: "fixed", inset: 0, zIndex: 20, background: "rgb(12 10 16 / 76%)" })}
 ></div>
 <div
 	{...dialog().getPositionerProps()}

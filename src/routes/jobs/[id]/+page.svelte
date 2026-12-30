@@ -1,4 +1,5 @@
 <script lang="ts">
+import Icon from "#lib/components/Icon.svelte";
 import Select from "#lib/composer/controls/Select.svelte";
 import { isSecureLink } from "#lib/core/link.ts";
 import JobActions from "#lib/jobs/JobActions.svelte";
@@ -65,8 +66,8 @@ const shown = (value: unknown) =>
 </script>
 
 <svelte:head><title>{job.title} · Jobs · Siluet</title></svelte:head>
-<a class={textAction} href="/jobs">All jobs</a>
-<h1 class={css({ fontSize: "2.2rem", overflowWrap: "anywhere" })}>{job.title}</h1>
+<a class={textAction} href="/jobs"><Icon name="back" />All jobs</a>
+<h1 class={css({ overflowWrap: "anywhere" })}>{job.title}</h1>
 <p class={css({ marginBlock: "0.35rem 1.25rem", color: "muted" })}>
 	{job.provider},
 	<time datetime={new Date(job.createdAt).toISOString()}>{timeText(job.createdAt)}</time>
@@ -178,10 +179,18 @@ const shown = (value: unknown) =>
 			</p>
 			<button
 				type="button"
-				class={[studioButton({ appearance: "secondary" }), button, css({ justifySelf: "start" })]}
+				class={[
+					button,
+					css({
+						justifySelf: "start",
+						display: "inline-flex",
+						alignItems: "center",
+						gap: "0.5rem",
+					}),
+				]}
 				onclick={() => open(data.again)}
 			>
-				Run again
+				<Icon name="again" /> Run again
 			</button>
 			{#if data.reviewPrompt && prompt && (job.state === "done" || job.state === "failed")}
 				<button type="button" class={textAction} onclick={() => open(data.again, true)}>
@@ -215,7 +224,14 @@ const shown = (value: unknown) =>
 		{#if prompt}
 			<section class={section} aria-labelledby="prompt">
 				<h2 class={panelHeading} id="prompt">Prompt</h2>
-				<p class={css({ whiteSpace: "pre-line", overflowWrap: "anywhere", maxWidth: "70ch" })}>
+				<p
+					class={css({
+						font: "450 1.25rem / 1.45 {fonts.display}",
+						whiteSpace: "pre-line",
+						overflowWrap: "anywhere",
+						maxWidth: "70ch",
+					})}
+				>
 					{prompt}
 				</p>
 			</section>
