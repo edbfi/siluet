@@ -146,8 +146,18 @@ const [both, left] = [
 	{ left: "Two", right: "Three" },
 ];
 const neither = { left: "Three", right: "Three" };
-/** The damage, the titles that a run without any page then publishes, and who hears of it. */
-const damages: [string, (files: Texts) => Texts, Texts, string[]][] = [
+/** As a build writes it, but without the path of the option. */
+const pathless = JSON.stringify([
+	{
+		model: { provider: "left", operation: "generate", id: "a" },
+		...{ url: "https://example.com", readAt: dayOf(3), hash: "1", quote: "" },
+	},
+]);
+/**
+ * The damage, the titles that a run without any page then publishes, who hears of it, and the title
+ * that the evidence of `left` quotes if it is older than the models.
+ */
+const damages: [string, (files: Texts) => Texts, Texts, string[], string?][] = [
 	["a broken index", altered("index.json", "{"), both, ["left", "right"]],
 	["a missing index", without("index.json"), both, ["left", "right"]],
 	[
@@ -176,31 +186,39 @@ const damages: [string, (files: Texts) => Texts, Texts, string[]][] = [
 		left,
 		["left"],
 	],
-	["altered evidence", altered("left/evidence.json"), neither, ["left"]],
-	["evidence with an odd shape", indexed(altered("left/evidence.json", "[{}]")), neither, ["left"]],
+	["altered evidence", altered("left/evidence.json"), neither, ["left"], "Two"],
+	[
+		"evidence with an odd shape",
+		indexed(altered("left/evidence.json", pathless)),
+		neither,
+		["left"],
+		"Two",
+	],
 	["an altered license", altered("left/LICENSE"), neither, ["left"]],
 	["an unexpected file", altered("run.sh"), neither, ["left", "right"]],
 	["an unexpected file in the index", indexed(altered("left/x/models.json")), neither, ["left"]],
 	["an extra list of changes", indexed(altered("changes/LICENSE")), neither, ["left", "right"]],
 ];
 
-test.each(damages)("repairs %s on the next run", async (name, change, titles, noted) => {
-	const damaged = await damage(change);
-	const repaired = await run(4, noPages);
-	expect(repaired).toMatchObject({ outcome: "published", titles });
-	expect(repaired.notes.map(([provider]) => provider)).toEqual(noted);
-	expect(repaired.issue).toContain("published catalog");
-	// The damaged commit stays in the history, for a person to look at.
-	expect(await parentOfTip()).toBe(damaged);
-	const files = await readTexts();
-	expect(Object.keys(files).sort()).toEqual(
-		[...Object.keys(JSON.parse(files["index.json"] ?? "").files), "index.json"].sort(),
-	);
-	const evidence: Evidence[] = JSON.parse(files["left/evidence.json"] ?? "");
-	const quotes = evidence.filter(({ path }) => !path.length).map(({ quote }) => quote);
-	const isLost = name.includes("evidence");
-	expect(quotes).toEqual(all.map(() => (isLost ? "Two" : titles.left)));
-});
+test.each(damages)(
+	"repairs %s on the next run",
+	async (_, change, titles, noted, quoted = titles.left) => {
+		const damaged = await damage(change);
+		const repaired = await run(4, noPages);
+		expect(repaired).toMatchObject({ outcome: "published", titles });
+		expect(repaired.notes.map(([provider]) => provider)).toEqual(noted);
+		expect(repaired.issue).toContain("published catalog");
+		// The damaged commit stays in the history, for a person to look at.
+		expect(await parentOfTip()).toBe(damaged);
+		const files = await readTexts();
+		expect(Object.keys(files).sort()).toEqual(
+			[...Object.keys(JSON.parse(files["index.json"] ?? "").files), "index.json"].sort(),
+		);
+		const evidence: Evidence[] = JSON.parse(files["left/evidence.json"] ?? "");
+		const quotes = evidence.filter(({ path }) => !path.length).map(({ quote }) => quote);
+		expect(quotes).toEqual(all.map(() => quoted));
+	},
+);
 
 test("a byte order mark is not damage, since the app reads past it", async () => {
 	await damage(indexed((files) => ({ ...files, [models]: `\ufeff${files[models]}` })));
