@@ -28,6 +28,7 @@ function setUp({
 	const sent: Sending[] = [];
 	const attached: Attachment[] = [];
 	const detached: string[] = [];
+	const review = new PromptReview(() => Promise.reject(new Error("Nothing is asked here.")));
 	const composer = new Composer(
 		() => ({
 			models,
@@ -38,7 +39,7 @@ function setUp({
 			onattach: (attachment) => attached.push(attachment),
 			ondetach: (id) => detached.push(id),
 			onretry: () => {},
-			review: new PromptReview(fetch),
+			review,
 			onenhancerchange: async () => {},
 		}),
 		bound,
