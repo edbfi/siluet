@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm";
+import type { Driver } from "../../core/driver";
 import { DiskFull } from "../files/disk";
 import { FileError } from "../files/write-file";
 import type { Gallery } from "../gallery";
 import { DownloadError } from "../net/download";
 import type { Storage } from "../storage/storage";
+import type { Following } from "./follow";
 import type { Journal } from "./journal";
-import { openLinks } from "./result-links";
-import { changeJob, type Job } from "./table";
+import { type Links, openLinks } from "./result-links";
+import { changeJob, type Job, readJob } from "./table";
 import { backoff, hour, minute, second } from "./timing";
 
 /** Assumed for a result link when the provider does not say. */
@@ -19,25 +21,29 @@ export function createSaving({
 	storage,
 	gallery,
 	journal,
+	renewLinks,
 	now,
 }: {
 	storage: Storage;
 	gallery: Gallery;
 	journal: Journal;
+	renewLinks: Following["renewLinks"];
 	now: () => number;
 }) {
-	const { change, note } = journal;
+	const { note } = journal;
 
 	const saysGone = (error: unknown) =>
 		error instanceof DownloadError && [401, 403, 404, 410].includes(error.status ?? 0);
-	/** Whether the provider has really deleted the file. An early "not found" can still pass. */
-	const isGone = (error: unknown, job: Job, { expiresAt }: Pending) =>
-		saysGone(error) && now() >= (expiresAt ?? (job.endedAt ?? 0) + unstatedLinkMs);
+	/** Whether the provider may have deleted the file by now. */
+	const isOver = (job: Job, { expiresAt }: Pick<Pending, "expiresAt">) =>
+		now() >= (expiresAt ?? (job.endedAt ?? 0) + unstatedLinkMs);
 
-	async function saveFile(job: Job, { position, sealed }: Pending, stop: AbortSignal) {
-		const links = openLinks(storage, job.id, position, sealed);
-		if (!links) throw new Error("A result link could not be read.");
-		const { url, fallbackUrl } = links;
+	async function saveFile(
+		job: Job,
+		position: number,
+		{ url, fallbackUrl }: Links,
+		stop: AbortSignal,
+	) {
 		try {
 			return await gallery.save({ job, position, url }, stop);
 		} catch (error) {
@@ -58,16 +64,27 @@ export function createSaving({
 		return "A file could not be written.";
 	}
 
-	async function save(job: Job, stop: AbortSignal) {
+	async function save(job: Job, driver: Driver, stop: AbortSignal) {
 		const pending = await storage.use((db) =>
 			db.all<Pending>(sql`SELECT position, sealed, expires_at AS expiresAt FROM result
 				WHERE job=${job.id} AND state='pending' ORDER BY position`),
 		);
+		const files = pending.map((file) => ({
+			...file,
+			links: openLinks(storage, job.id, file.position, file.sealed),
+		}));
+		// They were sealed with a key that is lost, so trying them again would never help.
+		const closed = files.filter(({ links }) => !links);
+		const refusal = closed.length ? await renewLinks(job, driver, stop) : null;
+		// Still due, now with links that open, or put off until the provider may be asked.
+		if (closed.length && !refusal) return;
 		let failure: unknown;
-		for (const file of pending) {
+		const ended: number[] = [];
+		for (const { links, ...file } of files) {
+			if (!links) continue;
 			const began = performance.now();
 			try {
-				const { size } = await saveFile(job, file, stop);
+				const { size } = await saveFile(job, file.position, links, stop);
 				const ms = Math.round(performance.now() - began);
 				note(
 					job,
@@ -78,45 +95,44 @@ export function createSaving({
 				);
 			} catch (error) {
 				if (stop.aborted) return;
-				if (isGone(error, job, file))
-					await storage.use((db) =>
-						db.run(
-							sql`UPDATE result SET state='gone' WHERE job=${job.id} AND position=${file.position}`,
-						),
-					);
+				// An early "not found" can still pass.
+				if (saysGone(error) && isOver(job, file)) ended.push(file.position);
 				else failure = error;
 				const code =
 					error instanceof DownloadError || error instanceof FileError ? error.reason : "";
 				note(job, "job.save", `File ${file.position + 1} could not be saved.`, "warning", { code });
 			}
 		}
-		if (failure) {
-			const attempts = job.attempts + 1;
-			// Space can be freed at any time.
-			const wait = failure instanceof DiskFull ? 30 * second : backoff(attempts, 5 * minute);
-			const message = whyNotSaved(failure);
-			return void (await change(job, {
-				state: "not-saved",
-				attempts,
-				message,
-				actAt: now() + wait,
-			}));
-		}
+		const isWaiting = refusal?.passing && closed.some((file) => !isOver(job, file));
 		await storage.transaction(async (tx) => {
+			// The owner chose Save now while this ran, so it goes round once more.
+			if ((await readJob(tx, job.id))?.actAt !== job.actAt) return;
+			for (const position of ended)
+				await tx.run(
+					sql`UPDATE result SET state='gone' WHERE job=${job.id} AND position=${position}`,
+				);
+			if (failure || isWaiting) {
+				const attempts = job.attempts + 1;
+				// Space can be freed at any time.
+				const wait = failure instanceof DiskFull ? 30 * second : backoff(attempts, 5 * minute);
+				const message = failure ? whyNotSaved(failure) : refusal?.message;
+				const changes = { attempts, message, actAt: now() + wait };
+				return changeJob(tx, job.id, [job.state], { state: "not-saved", ...changes });
+			}
 			const left = await tx.all<{ state: string }>(
 				sql`SELECT state FROM result WHERE job=${job.id} AND state<>'saved'`,
 			);
-			// The owner asked for a deleted file again while this ran, so it goes round once more.
-			if (left.some(({ state }) => state === "pending"))
-				return changeJob(tx, job.id, [job.state], { actAt: now() });
-			const [files, them] = left.length === 1 ? ["a file", "it"] : [`${left.length} files`, "them"];
-			const deleted = `The provider deleted ${files} before Siluet could save ${them}.`;
+			if (!refusal && left.some(({ state }) => state === "pending")) return;
+			const gone = left.filter(({ state }) => state === "gone").length;
+			const [what, them] = gone === 1 ? ["a file", "it"] : [`${gone} files`, "them"];
+			const deleted = gone && `The provider deleted ${what} before Siluet could save ${them}.`;
+			const message = [deleted, refusal?.message].filter(Boolean).join(" ");
 			return changeJob(
 				tx,
 				job.id,
 				[job.state],
 				left.length
-					? { state: "not-saved", paused: 1, actAt: null, message: deleted }
+					? { state: "not-saved", paused: 1, actAt: null, message }
 					: { state: "done", attempts: 0, message: null, actAt: null },
 			);
 		});

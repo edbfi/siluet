@@ -45,7 +45,7 @@ export function createViews({
 			deadlines: new Map(
 				(
 					await db.all<{ job: string; at: number | null }>(sql`SELECT job, min(expires_at) AS at
-						FROM result WHERE state='pending' AND job IN (${listOf(ids)}) GROUP BY job`)
+						FROM result WHERE state='pending' AND expires_at>${now()} AND job IN (${listOf(ids)}) GROUP BY job`)
 				).map(({ job, at }) => [job, at]),
 			),
 			transfers: await readTransfers(db, jobs),

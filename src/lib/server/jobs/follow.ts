@@ -191,5 +191,59 @@ export function createFollowing({
 		});
 	}
 
-	return { check, lookUp };
+	/**
+	 * Ask for the links of a finished task again, when stored ones do not open. This never runs the
+	 * task again. Null when they were replaced, have to wait or are not wanted now, and otherwise why
+	 * not: `passing` when asking again later can help without the owner.
+	 */
+	async function renewLinks(job: Job, driver: Driver, stop: AbortSignal) {
+		const { name } = driver;
+		const refuse = (reason: string, passing = false) => ({
+			passing,
+			message: `Siluet cannot open the links to the files that are not saved, because its key file was replaced. ${reason}`,
+		});
+		const credential = await keys.credential(driver.id);
+		if (!credential)
+			return refuse(`Add your ${name} key in Settings, then choose Save now to get new links.`);
+		const none = refuse(
+			`${name} gave no new links to these files. Check that your key is from the same account, then choose Save now to ask again.`,
+		);
+		if (!job.task) return none;
+		if (!(await status.mayCheck(driver, job))) return null;
+		let task: TaskState;
+		try {
+			const context = status.contextFor(driver, credential.key, job);
+			task = await driver.status(context, job.operation, job.task);
+		} catch (error) {
+			await status.slowDown(driver, error);
+			if (stop.aborted) return null;
+			note(job, "job.save", `Siluet could not ask ${name} for new links.`, "warning");
+			const reason = error instanceof ProviderError ? error.reason : "unavailable";
+			if (reason === "refused") return none;
+			return reason === "unauthorized"
+				? refuse(
+						`${name} did not accept your key. Check it in Settings, then choose Save now to get new links.`,
+					)
+				: refuse(`${name} has not answered. Choose Save now to ask again.`, true);
+		}
+		const files = task.state === "finished" ? task.files : [];
+		const renewed = await storage.transaction(async (tx) => {
+			const known = await tx.all(sql`SELECT position FROM result WHERE job=${job.id}`);
+			// With another number of files, nobody can tell which is which.
+			if (files.length !== known.length) return false;
+			// Also for saved files, so the details link to every file, and for those that were gone.
+			for (const [position, { expiresAt, ...links }] of files.entries())
+				await tx.run(sql`UPDATE result SET sealed=${sealLinks(storage, job.id, position, links)},
+					expires_at=${expiresAt?.getTime() ?? null}, state=iif(state='gone', 'pending', state)
+					WHERE job=${job.id} AND position=${position}`);
+			return changeJob(tx, job.id, [job.state], { state: "saving", message: null });
+		});
+		if (stop.aborted) return null;
+		if (renewed) note(job, "job.save", `${name} gave new links to the files.`);
+		else note(job, "job.save", `${name} gave no new links to the files.`, "warning");
+		return renewed ? null : none;
+	}
+
+	return { check, lookUp, renewLinks };
 }
+export type Following = ReturnType<typeof createFollowing>;
