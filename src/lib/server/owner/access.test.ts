@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
@@ -365,11 +365,27 @@ test("recovery sets the password, turns off the authenticator and ends every ses
 	expect(await keys()).toEqual([{ revision: 3, sealed: "sealed" }]);
 	expect(await enhancer()).toEqual({ revision: 7, sealed: "sealed" });
 
+	// A key file put back while recovery asked for the password is used, unless it is damaged.
+	const file = `${directory}/studio.key`;
+	const key = await Bun.file(file).bytes();
+	await storage.close();
+	await rm(file);
+	const waiting = await openStorage(directory, "recovery");
+	await writeFile(file, key.slice(1), { mode: 0o600 });
+	await expect(recoverOwner(waiting, "unused")).rejects.toThrow("damaged");
+	await writeFile(file, key);
+	expect(await recoverOwner(waiting, await Bun.password.hash(next))).toBe(false);
+	await waiting.close();
+	expect(await Bun.file(file).bytes()).toEqual(key);
+	await open();
+	expect(await keys()).toEqual([{ revision: 3, sealed: "sealed" }]);
+	expect(await enhancer()).toEqual({ revision: 7, sealed: "sealed" });
+
 	// Without its key file, the studio also forgets what that key protected.
 	await storage.close();
-	await rm(`${directory}/studio.key`);
+	await rm(file);
 	const keyless = await openStorage(directory, "recovery");
-	await recoverOwner(keyless, await Bun.password.hash(next));
+	expect(await recoverOwner(keyless, await Bun.password.hash(next))).toBe(true);
 	await keyless.close();
 	await open();
 	expect(await keys()).toEqual([{ revision: 4, sealed: null }]);

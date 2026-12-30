@@ -97,11 +97,11 @@ async function main() {
 			throw new RecoveryError("Passwords did not match.");
 		const hash = await hashPassword(password);
 		ensureActive();
-		await recoverOwner(storage, hash);
+		const lost = await recoverOwner(storage, hash);
 		output.write("Access restored. Start Siluet and sign in with your new password.\n");
-		if (!storage.secrets)
+		if (lost)
 			output.write(
-				"The key file was missing, so connect your providers and the prompt enhancer again in Settings. Then choose Resume for jobs marked Paused, and Save now for jobs marked Not saved.\n",
+				"The key file was missing or empty, so connect your providers and the prompt enhancer again in Settings. Then choose Resume for jobs marked Paused, and Save now for jobs marked Not saved.\n",
 			);
 	} finally {
 		input.off("end", abort);

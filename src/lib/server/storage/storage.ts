@@ -1,6 +1,6 @@
-import { Database } from "bun:sqlite";
+import { Database, SQLiteError } from "bun:sqlite";
 import { constants } from "node:fs";
-import { lstat, open, readdir, rename, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
@@ -27,12 +27,39 @@ const unrecognized = (directory: string) =>
 const inUse = () => new DirectoryError("Siluet is already running with this data directory.");
 
 /**
- * The installation ID in the directory's marker, or null for an empty directory. Anything else is
- * refused. This only reads, and runs before Siluet touches any other file there.
+ * Whether a first start left nothing but its lock and an unfinished marker. The marker comes before
+ * everything else, so there is nothing to lose. Siluet 0.1.0 could leave the marker itself empty.
+ */
+async function neverMarked(directory: string, names: string[]) {
+	for (const name of names) {
+		if (name === lockFile || name === `${lockFile}-journal`) continue;
+		if (name.startsWith(`${markerFile}.`) && uuid.test(name.slice(markerFile.length + 1))) continue;
+		if (name !== markerFile) return false;
+		const info = await lstat(join(directory, name));
+		if (!info.isFile() || info.size) return false;
+	}
+	return true;
+}
+
+/** Write the marker whole or not at all. */
+async function writeMarker(directory: string, id: string) {
+	const partial = join(directory, `${markerFile}.${crypto.randomUUID()}`);
+	try {
+		await writeFile(partial, markerText(id), { flag: "wx", mode: 0o600, flush: true });
+		await rename(partial, join(directory, markerFile));
+	} finally {
+		await rm(partial, { force: true });
+	}
+	await syncDirectory(directory);
+}
+
+/**
+ * The installation ID in the directory's marker, or null for a directory that never got one.
+ * Anything else is refused. This only reads, and first runs before Siluet touches any file there.
  */
 async function readMarker(directory: string) {
 	const names = await readdir(directory);
-	if (!names.length) return null;
+	if (await neverMarked(directory, names)) return null;
 	if (!names.includes(markerFile)) throw unrecognized(directory);
 	const file = await open(
 		join(directory, markerFile),
@@ -61,9 +88,10 @@ function acquireLock(directory: string) {
 	try {
 		lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
 		return lock;
-	} catch {
+	} catch (error) {
 		lock.close();
-		throw inUse();
+		// Taking the lock writes a journal, which also fails on a full disk.
+		throw error instanceof SQLiteError && error.code === "SQLITE_BUSY" ? inUse() : error;
 	}
 }
 
@@ -83,33 +111,33 @@ export function openStorage(path: string, mode: Mode = "studio"): Promise<Opened
 async function openDirectory(path: string, recovery: boolean) {
 	requireSupportedPlatform();
 	const directory = await preparePrivateDirectory(path, { create: !recovery });
-	const marked = await readMarker(directory);
+	let marked = await readMarker(directory);
 	if (!marked && recovery)
 		throw new DirectoryError(`There is no Siluet studio in ${directory}. Check SILUET_DATA_DIR.`);
-	const id = marked?.id ?? crypto.randomUUID();
-	if (!marked)
-		await writeFile(join(directory, markerFile), markerText(id), {
-			flag: "wx",
-			mode: 0o600,
-			flush: true,
-		});
 
 	const lock = acquireLock(directory);
 	let client: Awaited<ReturnType<typeof connect>> | undefined;
 	try {
+		// Another first start may have written the marker just before this one took the lock.
+		marked ??= await readMarker(directory);
+		const id = marked?.id ?? crypto.randomUUID();
+		if (!marked) await writeMarker(directory, id);
+
 		const keyPath = join(directory, keyFile);
 		const database = join(directory, databaseFile);
 		let key = await readKey(keyPath);
-		// The key is written last, so a directory without one never finished being set up.
+		// The key file comes last, so a directory without one never finished being set up. Siluet 0.1.0
+		// could leave it empty, but the database was there by then.
+		const keyed = await exists(keyPath);
 		const lost = () =>
 			new DirectoryError(`${database} is missing. Restore the whole directory from a backup.`);
-		if (key && !(await exists(database))) throw lost();
+		if (keyed && !(await exists(database))) throw lost();
 		client = await connect(database, { timeout: 500 });
 		const db = drizzle({ client });
 		const ready = await db.get(
 			sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='installation'`,
 		);
-		if (!ready && key) throw lost();
+		if (!ready && keyed) throw lost();
 		if (!ready)
 			await db.transaction(async (tx) => {
 				for (const statement of schema) await tx.run(sql.raw(statement));
@@ -126,7 +154,7 @@ async function openDirectory(path: string, recovery: boolean) {
 		if (!key && !row.owned) key = await createKey(directory, keyPath);
 		if (!key && !recovery)
 			throw new DirectoryError(
-				`${keyPath} is missing. Restore it from your backup, or run bun run owner:recover to replace it and the secrets it protects.`,
+				`${keyPath} is missing or empty. Restore it from your backup, or run bun run owner:recover to replace it and the secrets it protects.`,
 			);
 
 		if (marked?.upgrade) {
@@ -134,10 +162,7 @@ async function openDirectory(path: string, recovery: boolean) {
 			await db.transaction(async (tx) => {
 				for (const statement of enhancerTables) await tx.run(sql.raw(statement));
 			});
-			const partial = join(directory, `${markerFile}.${crypto.randomUUID()}`);
-			await writeFile(partial, markerText(id), { flag: "wx", mode: 0o600, flush: true });
-			await rename(partial, join(directory, markerFile));
-			await syncDirectory(directory);
+			await writeMarker(directory, id);
 		}
 
 		// One connection, so work that arrives during a transaction waits for it to end.
@@ -152,12 +177,14 @@ async function openDirectory(path: string, recovery: boolean) {
 		return {
 			id,
 			directory,
-			/** Null only in recovery, when the key file is missing. */
+			/** Null only in recovery, when the key file was missing or empty. */
 			secrets: key && createSecrets(key, id),
 			use,
 			transaction: <T>(
 				work: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
 			) => use((connection) => connection.transaction(work, { behavior: "immediate" })),
+			/** Whether the key file holds a key now, which the owner may have put back since. */
+			hasKey: async () => !!(await readKey(keyPath)),
 			async replaceKey() {
 				return createSecrets(await createKey(directory, keyPath), id);
 			},
