@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { open, rename, rm, writeFile } from "node:fs/promises";
+import { link, open, rename, rm, writeFile } from "node:fs/promises";
 import { syncDirectory } from "./directory-sync";
 import { DirectoryError } from "./private-directory";
 
@@ -41,11 +41,17 @@ export async function createKey(directory: string, path: string) {
 	const partial = `${path}.${crypto.randomUUID()}`;
 	try {
 		await writeFile(partial, key, { flag: "wx", mode: 0o600, flush: true });
-		// Renaming replaces what is there, so look as late as possible: the owner may have just
-		// restored the key from a backup.
-		const restored = await readKey(path);
-		if (restored) return restored;
-		await rename(partial, path);
+		// The owner may have just restored the key from a backup, and a link never replaces a file.
+		const linked = await link(partial, path).then(
+			() => true,
+			() => false,
+		);
+		if (!linked) {
+			// An empty file is in the way, or the filesystem has no links.
+			const restored = await readKey(path);
+			if (restored) return restored;
+			await rename(partial, path);
+		}
 	} finally {
 		await rm(partial, { force: true });
 	}

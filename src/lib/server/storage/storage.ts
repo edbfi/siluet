@@ -1,6 +1,6 @@
-import { Database } from "bun:sqlite";
+import { Database, SQLiteError } from "bun:sqlite";
 import { constants } from "node:fs";
-import { lstat, open, readdir, rename, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
@@ -44,14 +44,18 @@ async function neverMarked(directory: string, names: string[]) {
 /** Write the marker whole or not at all. */
 async function writeMarker(directory: string, id: string) {
 	const partial = join(directory, `${markerFile}.${crypto.randomUUID()}`);
-	await writeFile(partial, markerText(id), { flag: "wx", mode: 0o600, flush: true });
-	await rename(partial, join(directory, markerFile));
+	try {
+		await writeFile(partial, markerText(id), { flag: "wx", mode: 0o600, flush: true });
+		await rename(partial, join(directory, markerFile));
+	} finally {
+		await rm(partial, { force: true });
+	}
 	await syncDirectory(directory);
 }
 
 /**
  * The installation ID in the directory's marker, or null for a directory that never got one.
- * Anything else is refused. This only reads, and runs before Siluet touches any file there.
+ * Anything else is refused. This only reads, and first runs before Siluet touches any file there.
  */
 async function readMarker(directory: string) {
 	const names = await readdir(directory);
@@ -84,9 +88,10 @@ function acquireLock(directory: string) {
 	try {
 		lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
 		return lock;
-	} catch {
+	} catch (error) {
 		lock.close();
-		throw inUse();
+		// Taking the lock writes a journal, which also fails on a full disk.
+		throw error instanceof SQLiteError && error.code === "SQLITE_BUSY" ? inUse() : error;
 	}
 }
 

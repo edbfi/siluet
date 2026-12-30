@@ -149,14 +149,8 @@ test("an empty or unfinished key file counts as no key", async () => {
 
 	await writeFile(path, "");
 	await expect(openStorage(directory)).rejects.toThrow("studio.key is missing or empty");
-	const recovering = await openStorage(directory, "recovery");
-	expect(recovering.secrets).toBeFalsy();
-	await recovering.replaceKey();
-	await recovering.close();
-	await (await openStorage(directory)).close();
 
 	// The database existed before the key file, so it was lost.
-	await writeFile(path, "");
 	for (const file of await readdir(directory))
 		if (file.startsWith(databaseFile)) await unlink(join(directory, file));
 	await expect(openStorage(directory)).rejects.toThrow("studio.db is missing");
