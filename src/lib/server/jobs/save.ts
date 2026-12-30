@@ -125,7 +125,7 @@ export function createSaving({
 		}
 		let failure: unknown;
 		// A dead link can also be the one of a saved file, and then another link leads to the missing one.
-		let isDeadLinkUnclear = false;
+		let hasDeadLink = stored.some(({ state }) => state === "gone");
 		const ended: number[] = [];
 		for (const { links, ...file } of files) {
 			if (!links) continue;
@@ -148,7 +148,7 @@ export function createSaving({
 				);
 			} catch (error) {
 				if (stop.aborted) return;
-				if (saysGone(error) && known.length) isDeadLinkUnclear = true;
+				if (saysGone(error)) hasDeadLink = true;
 				// An early "not found" can still pass.
 				if (saysGone(error) && isOver(job, file)) ended.push(file.position);
 				else failure = error;
@@ -170,7 +170,7 @@ export function createSaving({
 				// Space can be freed at any time.
 				const wait = failure instanceof DiskFull ? 30 * second : backoff(attempts, 5 * minute);
 				const reason = failure ? whyNotSaved(failure) : refusal?.message;
-				const unclear = isDeadLinkUnclear && !isUnsure && cannotTell;
+				const unclear = hasDeadLink && known.length > 0 && !isUnsure && cannotTell;
 				const message = [reason, unclear].filter(Boolean).join(" ");
 				const changes = { attempts, message, actAt: now() + wait };
 				return changeJob(tx, job.id, [job.state], { state: "not-saved", ...changes });

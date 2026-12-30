@@ -281,7 +281,9 @@ test("a job says that it cannot tell what is missing once a saved file was delet
 	provider.tasks.set("task-1", finished([during.host("b", serve("B")), again]));
 	await during.after(hour);
 	await during.after(hour);
-	expect(await during.job(id)).toMatchObject({ state: "not-saved", paused: true });
+	const unsure = await during.job(id);
+	expect(unsure).toMatchObject({ state: "not-saved", paused: true });
+	expect(unsure.message).toStartWith("Siluet cannot tell");
 
 	// The provider deleted the file that is already saved, and lists the other one in its place.
 	await using test = await recovered(before, provider);
