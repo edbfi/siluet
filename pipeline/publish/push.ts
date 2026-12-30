@@ -50,7 +50,8 @@ export async function publish({
 		const last = published && (await findLast(git, to, published, providers));
 		if (
 			published &&
-			!last?.notes.length &&
+			last &&
+			!last.notes.length &&
 			!hasChanged(published.files, files) &&
 			!isOld(published.files, files, providers)
 		)

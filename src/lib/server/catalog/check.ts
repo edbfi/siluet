@@ -11,6 +11,9 @@ import {
 /** The catalog is fine, but only a newer Siluet can read it. */
 export class NewerFormatError extends Error {}
 
+/** Its format was raised since it was built, so nothing else about it can be judged. */
+export class OlderFormatError extends Error {}
+
 const indexLimit = 100_000;
 export const fileLimit = 10_000_000;
 const depthLimit = 40;
@@ -58,10 +61,12 @@ export const parseJson = (bytes: Uint8Array): unknown =>
 
 function parseIndex(content: Uint8Array): CatalogIndex {
 	const index = parseJson(content);
-	if (!isObject(index) || !Number.isInteger(index.format))
+	if (!isObject(index) || !Number.isInteger(index.format) || Number(index.format) < 0)
 		throw new Error("The catalog index has an unexpected shape.");
 	const { format, builtAt, files } = index;
 	if (Number(format) > catalogFormat) throw new NewerFormatError("The catalog has a newer format.");
+	if (Number(format) < catalogFormat)
+		throw new OlderFormatError("The catalog has an older format.");
 	const isFile = (file: unknown) =>
 		isObject(file) &&
 		isText(file.sha256) &&
@@ -69,12 +74,7 @@ function parseIndex(content: Uint8Array): CatalogIndex {
 		Number.isInteger(file.bytes) &&
 		Number(file.bytes) >= 0 &&
 		Number(file.bytes) <= fileLimit;
-	if (
-		format !== catalogFormat ||
-		!isDate(builtAt) ||
-		!isObject(files) ||
-		!Object.values(files).every(isFile)
-	)
+	if (!isDate(builtAt) || !isObject(files) || !Object.values(files).every(isFile))
 		throw new Error("The catalog index has an unexpected shape.");
 	return index as CatalogIndex;
 }

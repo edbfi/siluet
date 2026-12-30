@@ -140,6 +140,8 @@ const editIndex = (edit: (index: CatalogIndex) => void) => (files: Texts) => {
 const indexed = (change: (files: Texts) => Texts) => (files: Texts) =>
 	withIndex(without("index.json")(change(files)), dayOf(3));
 
+const inFormat = (format: unknown) => editIndex((index) => Object.assign(index, { format }));
+
 const models = "left/models.json";
 const [both, left] = [
 	{ left: "Two", right: "Two" },
@@ -168,6 +170,8 @@ const damages: [string, (files: Texts) => Texts, Texts, string[], string?][] = [
 		both,
 		["left", "right"],
 	],
+	["an index with a negative format", inFormat(-1), both, ["left", "right"]],
+	["an index with a format that is text", inFormat("0"), both, ["left", "right"]],
 	["an index that names nothing", () => withIndex({}, dayOf(3)), both, ["left", "right"]],
 	[
 		"a wrong hash for a good file",
@@ -261,11 +265,7 @@ test("a damaged catalog does not hide that most models are lost", async () => {
 });
 
 test("a newer format is not damage, and is never replaced", async () => {
-	const newer = await damage(
-		editIndex((index) => {
-			index.format = 2;
-		}),
-	);
+	const newer = await damage(inFormat(2));
 	await expect(run(4, pages("Four", all))).rejects.toThrow("newer format");
 	const out = join(root, "older");
 	await writeCatalog(out, await buildAll(entries, [], dayOf(4), pages("Four", all)), dayOf(4));
@@ -273,6 +273,39 @@ test("a newer format is not damage, and is never replaced", async () => {
 		"newer format",
 	);
 	expect(await tip()).toBe(newer);
+});
+
+/** What is published just after the format was raised. No reader of today knows its files. */
+const older = () => overwrite({ "index.json": '{"format":0}', [models]: '{"list":[]}' });
+
+test("an older format is not damage, and the next build replaces it", async () => {
+	const replaced = await older();
+	const same = pages("Four", all);
+	expect(await run(4, same)).toMatchObject({
+		...{ outcome: "published", titles: { left: "Four", right: "Four" } },
+		...{ notes: [], issue: undefined },
+	});
+	expect(await parentOfTip()).toBe(replaced);
+	expect(await run(5, same)).toMatchObject({ outcome: "unchanged", notes: [], issue: undefined });
+
+	// The older commits in the history hide no damage to a newer one, and are no version to go back to.
+	await overwrite({ "index.json": "{" }, replaced);
+	const repaired = await run(6, noPages);
+	expect(repaired).toMatchObject({
+		outcome: "published",
+		titles: { left: "Bundled", right: "Bundled" },
+	});
+	expect(repaired.notes.map(([provider]) => provider)).toEqual(["left", "right"]);
+});
+
+test("an older format does not hide that most models are lost", async () => {
+	const base = await older();
+	const out = join(root, "few");
+	await writeCatalog(out, await buildAll(entries, [], dayOf(4), pages("Four", ["a"])), dayOf(4));
+	await expect(publish({ folder: out, providers, base, bundled, to })).rejects.toThrow(
+		"left would lose 3 of its 4 models",
+	);
+	expect(await tip()).toBe(base);
 });
 
 test("a failure of Git is not damage", async () => {
