@@ -59,7 +59,8 @@ export class PromptReview {
 			if (signal.aborted) return false;
 			if ("error" in result) {
 				this.error = result.error;
-				if (result.changed) await onchanged();
+				// If that fails, the reason above still holds.
+				if (result.changed) await onchanged().catch(() => {});
 				return false;
 			}
 			if ("critique" in result) {

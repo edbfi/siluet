@@ -106,6 +106,14 @@ test("one request at a time, also while a changed connection is read again", asy
 	expect(requests).toHaveLength(1);
 });
 
+test("the reason stays when the changed connection cannot be read again", async () => {
+	const { review, requests } = setUp();
+	const asked = review.ask(input(), "draft", () => Promise.reject(new Error("No page.")));
+	requests[0]?.resolve(reply({ error: "The connection changed.", changed: true }, 400));
+	expect(await asked).toBe(false);
+	expect(review).toMatchObject({ busy: false, error: "The connection changed." });
+});
+
 test("a reply after the user stopped waiting changes nothing, also during the next request", async () => {
 	const { review, requests } = setUp();
 	const first = review.ask(input(), "draft 1", noChange);

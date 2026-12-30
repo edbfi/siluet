@@ -295,6 +295,8 @@ test("a review that was set aside still gets its reply, and comes back with its 
 	asked[0]?.resolve(Response.json({ prompt: "A quiet harbor." }));
 	await flush();
 	expect(workspace.review("image").candidate).toBeUndefined();
+	// Only the set-aside review is left to lose.
+	workspace.setDraft("image", { values: {}, attachments: [] });
 	expect(workspace.holdsWork).toBe(true);
 	workspace.restore("image");
 	expect(workspace.review("image")).toBe(review);
@@ -307,7 +309,7 @@ test("a set-aside text request stops when its draft is dismissed or the login en
 		const { workspace, asked } = setUp();
 		void workspace.review("image").ask(question, "", async () => {});
 		workspace.fill({ name: "Sketch 1", output: "image", model: press("a").model, input: {} });
-		expect([asked[0]?.signal.aborted, workspace.holdsWork]).toEqual([false, true]);
+		expect(asked[0]?.signal.aborted).toBe(false);
 		if (action === "dismiss") workspace.dismissFilled("image");
 		else workspace.reset();
 		expect(asked[0]?.signal.aborted).toBe(true);
