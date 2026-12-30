@@ -187,7 +187,7 @@ const damages: [string, (files: Texts) => Texts, Texts, string[]][] = [
 	["an altered license", altered("left/LICENSE"), neither, ["left"]],
 	["an unexpected file", altered("run.sh"), neither, ["left", "right"]],
 	["an unexpected file in the index", indexed(altered("left/x/models.json")), neither, ["left"]],
-	["an extra list of changes", indexed(altered("changes/x.json")), neither, ["left", "right"]],
+	["an extra list of changes", indexed(altered("changes/LICENSE")), neither, ["left", "right"]],
 ];
 
 test.each(damages)("repairs %s on the next run", async (name, change, titles, noted) => {

@@ -30,8 +30,8 @@ export async function findLast(
 	const isPublished = ({ provider }: Provider) =>
 		present.some((path) => path.startsWith(`${provider}/`));
 	const isWhole = tip.index && providers.some(isPublished);
-	// One without any file is not published yet. An older version of it from before it was removed is
-	// no better than the bundled copy.
+	// In a whole catalog, one without any file is not published yet. An older version of it, from before
+	// it was removed, is no better than the bundled copy.
 	const wanted = isWhole ? providers.filter(isPublished) : providers;
 	const pathsOf = ({ provider }: Provider) =>
 		[`${provider}/models.json`, `${provider}/evidence.json`] as const;
@@ -97,7 +97,7 @@ async function check(files: Files) {
 		try {
 			const content = await readNamed(path, entry, read);
 			const [, provider = "", name] =
-				/^([a-z0-9-]+)\/(models\.json|evidence\.json|LICENSE)$/.exec(path) ?? [];
+				/^(?!changes\/)([a-z0-9-]+)\/(models\.json|evidence\.json|LICENSE)$/.exec(path) ?? [];
 			if (!name && path !== `changes/${builtAt.slice(0, 10)}.json`) continue;
 			// No reader accepts a provider without models.
 			if (name === "models.json" && !parseModels(content, provider).length) continue;

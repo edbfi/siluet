@@ -69,13 +69,15 @@ export async function readCommit(git: Git, commit: string) {
 	return files;
 }
 
-/** The commits before this one, newest first. It gets the whole history, which is small. */
+/**
+ * The earlier commits that changed the index, as each build does, newest first. It gets the whole
+ * history, which is small. The rest is skipped, since the branch may hold the history of other files.
+ */
 export async function listEarlier(git: Git, from: string, commit: string) {
 	await git(["fetch", "--quiet", "--no-tags", "--depth=2147483647", from, branchRef]);
-	return String(await git(["rev-list", commit]))
+	return String(await git(["rev-list", commit, "--", "index.json"]))
 		.split("\n")
-		.filter(Boolean)
-		.slice(1);
+		.filter((earlier) => earlier && earlier !== commit);
 }
 
 /** The catalog that users have now, or nothing before the first run. */
