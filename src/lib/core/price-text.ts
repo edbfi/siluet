@@ -1,16 +1,4 @@
-import type { JsonObject } from "#lib/core/json.ts";
-import type { Estimate, Price } from "#lib/core/price.ts";
-import type { JsonSchema } from "#lib/core/schema.ts";
-
-export type Estimator = (
-	price: Price,
-	request: {
-		input: JsonObject;
-		schema: JsonSchema;
-		/** Length of each attached clip, by the text that stands for it in the input. */
-		clipSeconds: Record<string, number>;
-	},
-) => Estimate;
+import type { Estimate, Price } from "./price";
 
 export function amountText(amount: number, currency: Price["currency"]) {
 	// Joined parts of a cent must not show as 0.30000000000000004.

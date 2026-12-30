@@ -11,7 +11,8 @@ import { validate } from "#lib/core/validate.ts";
 import { note, panel, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { invalidate } from "$app/navigation";
-import { followJobs, modelsKey } from "./live.svelte.ts";
+import { modelsKey } from "./keys.ts";
+import { followJobs } from "./live.svelte.ts";
 import RecentJobs from "./RecentJobs.svelte";
 import type { JobSummary } from "./types.ts";
 import { ageText, timeText } from "./words.ts";
@@ -257,6 +258,8 @@ const media = [
 				<Composer
 					{models}
 					{enhancer}
+					review={workspace.review(output)}
+					onenhancerchange={() => invalidate(modelsKey, true)}
 					{providers}
 					bind:draft={() => workspace.draft(output), (draft) => workspace.setDraft(output, draft)}
 					uploads={workspace.uploads}

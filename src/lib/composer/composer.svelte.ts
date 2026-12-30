@@ -2,13 +2,13 @@ import { createContext } from "svelte";
 import type { EnhancerConfig } from "#lib/core/enhancer.ts";
 import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
-import type { Estimate } from "#lib/core/price.ts";
+import type { Estimate, Price } from "#lib/core/price.ts";
 import type { JsonSchema } from "#lib/core/schema.ts";
 import { type Attachment, newAttachmentId, readSeconds, type Upload } from "./attachments.ts";
 import { type Field, hasText, labelAt, readForm } from "./fields.ts";
 import { kindOfFile, type MediaKind } from "./media.ts";
 import { type Provider, related, reservedFor } from "./models.ts";
-import type { Estimator } from "./price.ts";
+import type { PromptReview } from "./prompt-review.svelte.ts";
 import {
 	attachmentIds,
 	buildRequest,
@@ -76,12 +76,24 @@ type FailedSends = {
 
 export type Issue = { path: Path; message: string; length?: true };
 export type Validator = (schema: JsonSchema, value: Json) => Issue[];
+type Estimator = (
+	price: Price,
+	request: {
+		input: JsonObject;
+		schema: JsonSchema;
+		/** Length of each attached clip, by the text that stands for it in the input. */
+		clipSeconds: Record<string, number>;
+	},
+) => Estimate;
 
 /** An earlier job that a task ID field can point to. */
 type EarlierJob = { task: string; title: string; model: ModelKey };
 
 export type ComposerProps = {
 	enhancer?: EnhancerConfig & { creativeSuggestions: boolean };
+	review: PromptReview;
+	/** The text connection is not the one in `enhancer` any more. */
+	onenhancerchange: () => Promise<unknown>;
 	/** The models of one studio. */
 	models: ModelSpec[];
 	providers: Provider[];
@@ -123,18 +135,25 @@ const isWritten = (fields: Field[], values: Values, leftOut: LeftOut) =>
 
 /** The draft and everything that follows from it. */
 export class Composer {
-	readonly #props: ComposerProps;
+	readonly #read: () => Omit<ComposerProps, "draft">;
+	readonly #bound: { draft: Draft };
 	/** Jobs handed over since the page opened. */
 	requested = $state(0);
 	/** Why a file was not added. */
 	fileNotice = $state("");
 
-	constructor(props: ComposerProps) {
-		this.#props = props;
+	constructor(read: () => Omit<ComposerProps, "draft">, bound: { draft: Draft }) {
+		this.#read = read;
+		this.#bound = bound;
+	}
+
+	get #props() {
+		return this.#read();
 	}
 
 	readonly enhancer = $derived.by(() => this.#props.enhancer);
-	readonly draft = $derived.by(() => this.#props.draft ?? emptyDraft);
+	readonly review = $derived.by(() => this.#props.review);
+	readonly draft = $derived.by(() => this.#bound.draft);
 	readonly spec = $derived.by(() => {
 		const { model } = this.draft;
 		const key = model && modelKey(model);
@@ -208,7 +227,7 @@ export class Composer {
 	}
 
 	#update(change: Partial<Draft>) {
-		this.#props.draft = { ...this.draft, ...change };
+		this.#bound.draft = { ...this.draft, ...change };
 	}
 
 	setJobs(jobs: string) {
@@ -311,6 +330,10 @@ export class Composer {
 	/** Tidies valid JSON once the user is done with it. */
 	settleJson() {
 		if (this.draft.json && !this.draft.json.error) this.resetJson();
+	}
+
+	reloadEnhancer() {
+		return this.#props.onenhancerchange();
 	}
 
 	attachment(id: string) {

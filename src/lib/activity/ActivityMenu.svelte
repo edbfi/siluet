@@ -2,7 +2,7 @@
 import { usePopover } from "@ark-ui/svelte/popover";
 import { onMount } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
-import * as shell from "#lib/components/shell/studio-shell-styles.ts";
+import { css } from "#styled-system/css";
 import { afterNavigate } from "$app/navigation";
 import { type Activity, isMoving, stateTone, statusText } from "./activity.ts";
 import * as styles from "./activity-styles.ts";
@@ -86,6 +86,6 @@ onMount(() =>
 		{/if}
 	</section>
 {/if}
-<p class={shell.screenReaderText} role="status">
+<p class={css({ srOnly: true })} role="status">
 	{first ? `${first.title} · ${statusText(first).replace(/ \d+%$/, "")}` : ""}
 </p>

@@ -3,9 +3,9 @@ import { activityPoller } from "#lib/activity/poller.ts";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
+import { readRefusal } from "./refusal.ts";
 import type { JobAction, JobSummary } from "./types.ts";
 import { removalWarning } from "./words.ts";
-import { readRefusal } from "./workspace.svelte.ts";
 
 let {
 	job,

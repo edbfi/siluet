@@ -1,21 +1,18 @@
 <script lang="ts">
-import { onDestroy, onMount, type Snippet, tick, untrack } from "svelte";
+import { onDestroy, onMount, type Snippet, tick } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import Icon from "#lib/components/Icon.svelte";
 import {
 	type EnhanceInput,
-	type EnhanceResult,
 	type EnhancerConfig,
 	instructionLimit,
 	promptLimit,
 } from "#lib/core/enhancer.ts";
 import type { OutputKind } from "#lib/core/model.ts";
-import { modelsKey } from "#lib/jobs/live.svelte.ts";
-import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
 import { caution, controlBase, label, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
-import { invalidate, replaceState } from "$app/navigation";
+import { replaceState } from "$app/navigation";
 import { page } from "$app/state";
 import formats from "../../../prompts/formats.json";
 import { changes } from "./changes.ts";
@@ -41,8 +38,7 @@ let {
 } = $props();
 
 const composer = getComposer();
-const workspace = getWorkspace();
-const review = workspace.reviews[untrack(() => output)];
+const review = $derived(composer.review);
 let mounted = true;
 const mobile = new MediaQuery("(max-width: 700px)");
 const format = $derived(formats[output]);
@@ -67,7 +63,7 @@ const problem = $derived(
 				? "Shorten the prompt before sending it to the text model."
 				: "",
 );
-const busy = $derived(!!review.pending);
+const busy = $derived(review.busy);
 const trigger = $derived(`${id}-enhancer`);
 
 function focus(target: string) {
@@ -94,7 +90,7 @@ onDestroy(() => {
 });
 
 function reset() {
-	workspace.clearReview(output);
+	review.clear();
 	compare = false;
 }
 
@@ -112,18 +108,9 @@ function apply() {
 	dismiss();
 }
 
-function cancel() {
-	review.pending?.abort();
-	review.pending = undefined;
-	review.error = "Stopped waiting. The provider may still process the request.";
-}
-
 async function request(action: EnhanceInput["action"], directions = "") {
 	if (busy || problem || stale) return;
 	const started = identity;
-	review.error = "";
-	const controller = new AbortController();
-	review.pending = controller;
 	const count = (kind: string) => references.filter((k) => k === kind).length;
 	const input: EnhanceInput = {
 		requestId: crypto.randomUUID(),
@@ -136,51 +123,20 @@ async function request(action: EnhanceInput["action"], directions = "") {
 		videos: count("video"),
 		audio: count("audio"),
 	};
-	try {
-		const response = await fetch("/enhance", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(input),
-			signal: controller.signal,
-		});
-		if (controller.signal.aborted) return;
-		if (response.status === 413) {
-			review.error = "Shorten the prompt or instructions before sending.";
-			return;
-		}
-		if (!response.ok && response.status !== 400) throw new Error();
-		const result: EnhanceResult = await response.json();
-		if (controller.signal.aborted) return;
-		if ("error" in result) {
-			review.error = result.error;
-			if (mounted && result.changed) await invalidate(modelsKey, true);
-		} else if ("critique" in result) {
-			review.critique = result;
-			review.selected = [];
-		} else {
-			review.source = started;
-			review.candidate = result.prompt;
-			if (directions.trim()) followUp = "";
-			if (action === "refine") review.revision++;
-			compare = false;
-			review.notes = false;
-			review.critique = undefined;
-			review.instructions = "";
-			const active = document.activeElement;
-			if (
-				mounted &&
-				open &&
-				started === identity &&
-				(active === document.body || active?.closest("[data-enhancer]"))
-			)
-				focus(mobile.current ? `${id}-formatted` : `${id}-result`);
-		}
-	} catch {
-		if (!controller.signal.aborted)
-			review.error = "No reply arrived. Check your text provider before requesting another.";
-	} finally {
-		if (review.pending === controller) review.pending = undefined;
-	}
+	const arrived = await review.ask(input, started, async () => {
+		if (mounted) await composer.reloadEnhancer();
+	});
+	if (!arrived) return;
+	if (directions.trim()) followUp = "";
+	compare = false;
+	const active = document.activeElement;
+	if (
+		mounted &&
+		open &&
+		started === identity &&
+		(active === document.body || active?.closest("[data-enhancer]"))
+	)
+		focus(mobile.current ? `${id}-formatted` : `${id}-result`);
 }
 
 const stack = css({
@@ -350,7 +306,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 				aria-pressed={!compare}
 				onclick={() => (compare = false)}
 			>
-				{review.revision ? `Revision ${review.revision}` : "Formatted"}
+				{review.refinements ? `Revision ${review.refinements}` : "Formatted"}
 			</button>
 			<button class={action} type="button" aria-pressed={compare} onclick={() => (compare = true)}>
 				Changes
@@ -496,7 +452,7 @@ const bodyText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });
 		{#if busy}
 			<div class={row}>
 				<p class={note}>Waiting for {config.model}…</p>
-				<button type="button" class={action} onclick={cancel}>Stop waiting</button>
+				<button type="button" class={action} onclick={() => review.stop()}>Stop waiting</button>
 			</div>
 		{:else if stale}
 			<p class={caution}>

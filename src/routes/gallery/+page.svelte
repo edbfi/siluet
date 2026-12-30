@@ -2,7 +2,8 @@
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
 import { byDay, joinItems } from "#lib/jobs/gallery.ts";
-import { followJobs, jobsKey } from "#lib/jobs/live.svelte.ts";
+import { jobsKey } from "#lib/jobs/keys.ts";
+import { followJobs } from "#lib/jobs/live.svelte.ts";
 import type { GalleryItem } from "#lib/jobs/types.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { css } from "#styled-system/css";

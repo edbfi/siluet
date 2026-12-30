@@ -1,10 +1,11 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
-import Select from "#lib/composer/controls/Select.svelte";
+import Select from "#lib/components/Select.svelte";
 import { isSecureLink } from "#lib/core/link.ts";
 import JobActions from "#lib/jobs/JobActions.svelte";
 import JobState from "#lib/jobs/JobState.svelte";
-import { followJobs, jobsKey } from "#lib/jobs/live.svelte.ts";
+import { jobsKey } from "#lib/jobs/keys.ts";
+import { followJobs } from "#lib/jobs/live.svelte.ts";
 import type { Filling } from "#lib/jobs/reuse.ts";
 import { costText, timeText } from "#lib/jobs/words.ts";
 import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";

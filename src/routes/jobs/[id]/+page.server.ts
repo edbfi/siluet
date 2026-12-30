@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { jobsKey } from "#lib/jobs/live.svelte.ts";
+import { jobsKey } from "#lib/jobs/keys.ts";
 import { loadJobPage } from "#lib/server/pages.ts";
 import type { PageServerLoad } from "./$types";
 

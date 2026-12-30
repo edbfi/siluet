@@ -3,11 +3,6 @@ import { type Activity, isMoving } from "#lib/activity/activity.ts";
 import { activityPoller } from "#lib/activity/poller.ts";
 import type { JobSummary } from "./types.ts";
 
-/** Page loads that show jobs depend on it. */
-export const jobsKey = "siluet:jobs";
-/** Page loads that show models and prices depend on it. */
-export const modelsKey = "siluet:models";
-
 /** Whether the shown jobs are behind what the activity poller knows. */
 export function isBehind(shown: JobSummary[], activity: Activity, seen: string | undefined) {
 	const items = new Map(activity.items.map((item) => [item.job, item]));

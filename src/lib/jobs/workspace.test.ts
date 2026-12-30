@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Attachment } from "#lib/composer/attachments.ts";
 import type { Sending } from "#lib/composer/composer.svelte.ts";
 import "#lib/composer/runes.fixture.ts";
+import type { EnhanceInput } from "#lib/core/enhancer.ts";
 import type { SendRequest } from "./types.ts";
 
 const { Workspace } = await import("./workspace.svelte.ts");
@@ -18,12 +19,18 @@ function setUp(answers: (() => Response | Promise<Response>)[] = []) {
 	const pauses: number[] = [];
 	const uploads: { url: string; headers: Record<string, string>; signal: AbortSignal }[] = [];
 	const settle: ((response: Response | Error) => void)[] = [];
+	const asked: (PromiseWithResolvers<Response> & { signal: AbortSignal })[] = [];
 	let accepts = 0;
 	const workspace = new Workspace({
 		async fetch(url, init) {
 			if (init.method === "DELETE") {
 				released.push(decodeURIComponent(url.slice("/attachments/".length)));
 				return new Response(null, { status: 204 });
+			}
+			if (url === "/enhance") {
+				const request = Promise.withResolvers<Response>();
+				asked.push({ ...request, signal: init.signal as AbortSignal });
+				return request.promise;
 			}
 			sent.push(JSON.parse(String(init.body)));
 			return (answers.shift() ?? accepted)();
@@ -37,7 +44,7 @@ function setUp(answers: (() => Response | Promise<Response>)[] = []) {
 		wait: async (ms) => pauses.push(ms),
 		onaccepted: () => accepts++,
 	});
-	return { workspace, sent, released, pauses, uploads, settle, accepts: () => accepts };
+	return { workspace, sent, released, pauses, uploads, settle, asked, accepts: () => accepts };
 }
 const file: Attachment = {
 	id: "attachment:1",
@@ -53,6 +60,17 @@ const press = (sendId: string, attachments: Attachment[] = []): Sending => ({
 	jobs: 1,
 	estimate: { known: false, text: "" },
 });
+const question: EnhanceInput = {
+	requestId: "1",
+	revision: 1,
+	output: "image",
+	action: "format",
+	prompt: "Harbor",
+	instructions: "",
+	images: 0,
+	videos: 0,
+	audio: 0,
+};
 const builtAt = "2026-01-01T00:00:00.000Z";
 const lost = () => Promise.reject(new TypeError("lost"));
 
@@ -229,7 +247,7 @@ test("an earlier job fills a studio, attaches files again and can be undone", as
 });
 
 test("Run again twice keeps the user's own draft, until they edit the filled one", () => {
-	const { workspace, released } = setUp();
+	const { workspace, released, asked } = setUp();
 	const fill = (prompt: string) =>
 		workspace.fill({
 			name: "Sketch 1",
@@ -238,19 +256,18 @@ test("Run again twice keeps the user's own draft, until they edit the filled one
 			input: { prompt },
 		});
 	workspace.setDraft("image", { values: { prompt: "mine" }, attachments: [file] });
-	const review = workspace.reviews.image;
+	const review = workspace.review("image");
 	fill("first job");
 	review.candidate = "My formatted prompt";
-	const pending = new AbortController();
-	workspace.reviews.image.instructions = "Add mist.";
-	workspace.reviews.image.pending = pending;
+	workspace.review("image").instructions = "Add mist.";
+	void workspace.review("image").ask(question, "", async () => {});
 	workspace.setDraft("image", { ...workspace.draft("image"), jobs: "3" });
 	fill("second job");
 	expect(released).toEqual([]);
-	expect(pending.signal.aborted).toBe(true);
-	expect(workspace.reviews.image.candidate).toBeUndefined();
+	expect(asked[0]?.signal.aborted).toBe(true);
+	expect(workspace.review("image").candidate).toBeUndefined();
 	workspace.restore("image");
-	expect(workspace.reviews.image.candidate).toBe("My formatted prompt");
+	expect(workspace.review("image").candidate).toBe("My formatted prompt");
 	expect(workspace.draft("image")).toEqual({ values: { prompt: "mine" }, attachments: [file] });
 
 	const json = { text: "{", error: "This is not complete JSON." };
@@ -270,16 +287,32 @@ test("Run again twice keeps the user's own draft, until they edit the filled one
 	expect(workspace.draft("image").values).toEqual({ prompt: "edited" });
 });
 
+test("a review that was set aside still gets its reply, and comes back with its draft", async () => {
+	const { workspace, asked } = setUp();
+	const review = workspace.review("image");
+	void review.ask(question, "", async () => {});
+	workspace.fill({ name: "Sketch 1", output: "image", model: press("a").model, input: {} });
+	asked[0]?.resolve(Response.json({ prompt: "A quiet harbor." }));
+	await flush();
+	expect(workspace.review("image").candidate).toBeUndefined();
+	// Only the set-aside review is left to lose.
+	workspace.setDraft("image", { values: {}, attachments: [] });
+	expect(workspace.holdsWork).toBe(true);
+	workspace.restore("image");
+	expect(workspace.review("image")).toBe(review);
+	expect(review.candidate).toBe("A quiet harbor.");
+	expect(asked).toHaveLength(1);
+});
+
 test("a set-aside text request stops when its draft is dismissed or the login ends", () => {
 	for (const action of ["dismiss", "reset"]) {
-		const { workspace } = setUp();
-		const pending = new AbortController();
-		workspace.reviews.image.pending = pending;
+		const { workspace, asked } = setUp();
+		void workspace.review("image").ask(question, "", async () => {});
 		workspace.fill({ name: "Sketch 1", output: "image", model: press("a").model, input: {} });
-		expect(pending.signal.aborted).toBe(false);
+		expect(asked[0]?.signal.aborted).toBe(false);
 		if (action === "dismiss") workspace.dismissFilled("image");
 		else workspace.reset();
-		expect(pending.signal.aborted).toBe(true);
+		expect(asked[0]?.signal.aborted).toBe(true);
 	}
 });
 
@@ -315,10 +348,9 @@ test("an upload cut off by a change of session under the same login is repeated"
 });
 
 test("a change of login empties everything and stops what is under way", async () => {
-	const { workspace, sent, uploads } = setUp([lost]);
-	const pending = new AbortController();
-	workspace.reviews.video.pending = pending;
-	workspace.reviews.image.candidate = "Private draft";
+	const { workspace, sent, uploads, asked } = setUp([lost]);
+	void workspace.review("video").ask(question, "", async () => {});
+	workspace.review("image").candidate = "Private draft";
 	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });
 	workspace.attach(file);
 	workspace.send("video", press("a"), builtAt);
@@ -326,8 +358,8 @@ test("a change of login empties everything and stops what is under way", async (
 	await flush();
 	expect(sent).toHaveLength(1);
 	expect(uploads[0]?.signal.aborted).toBe(true);
-	expect(pending.signal.aborted).toBe(true);
-	expect(workspace.reviews.image.candidate).toBeUndefined();
+	expect(asked[0]?.signal.aborted).toBe(true);
+	expect(workspace.review("image").candidate).toBeUndefined();
 	expect(workspace.draft("video").values).toEqual({});
 	expect(workspace.holdsWork).toBe(false);
 });

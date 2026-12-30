@@ -1,8 +1,8 @@
 <script lang="ts">
+import Select from "#lib/components/Select.svelte";
 import { control as controlStyle } from "#lib/styles/controls.ts";
 import { getComposer } from "../composer.svelte.ts";
 import type { ControlProps } from "./props.ts";
-import Select from "./Select.svelte";
 
 let { id, field, value, onchange, describedBy, invalid }: ControlProps<"task"> = $props();
 const composer = getComposer();

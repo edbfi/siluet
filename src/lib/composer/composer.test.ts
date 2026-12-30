@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 import type { ModelSpec } from "#lib/core/model.ts";
 import { validate } from "#lib/core/validate.ts";
 import type { Attachment } from "./attachments.ts";
-import type { ComposerProps, Sending, Validator } from "./composer.svelte.ts";
+import type { Sending, Validator } from "./composer.svelte.ts";
 import { reel, reserved, sketch } from "./models.fixture.ts";
 import "./runes.fixture.ts";
 
 const { Composer } = await import("./composer.svelte.ts");
-const { boundProps } = await import("./props.fixture.svelte.ts");
+const { PromptReview } = await import("./prompt-review.svelte.ts");
+const { boundDraft } = await import("./props.fixture.svelte.ts");
 
 const requires: Validator = (schema, value) =>
 	(schema.required ?? [])
@@ -17,19 +18,19 @@ const requires: Validator = (schema, value) =>
 function setUp({
 	models = [sketch, reel],
 	validate = requires,
-	props,
+	bound = boundDraft(),
 }: {
 	models?: ModelSpec[];
 	validate?: Validator;
 	/** Of an earlier page, whose draft goes on here. */
-	props?: ComposerProps;
+	bound?: ReturnType<typeof boundDraft>;
 } = {}) {
 	const sent: Sending[] = [];
 	const attached: Attachment[] = [];
 	const detached: string[] = [];
-	const bound =
-		props ??
-		boundProps({
+	const review = new PromptReview(() => Promise.reject(new Error("Nothing is asked here.")));
+	const composer = new Composer(
+		() => ({
 			models,
 			providers: [{ id: "north", name: "North", reservedFields: reserved, connected: true }],
 			validate,
@@ -38,9 +39,12 @@ function setUp({
 			onattach: (attachment) => attached.push(attachment),
 			ondetach: (id) => detached.push(id),
 			onretry: () => {},
-		});
-	const composer = new Composer(bound);
-	return { composer, props: bound, sent, attached, detached };
+			review,
+			onenhancerchange: async () => {},
+		}),
+		bound,
+	);
+	return { composer, bound, sent, attached, detached };
 }
 const picture = (name: string) => new File(["x"], name, { type: "image/png" });
 
@@ -109,7 +113,7 @@ test("half-finished JSON is still there after another page, until another model 
 	const first = setUp();
 	first.composer.chooseModel(sketch);
 	first.composer.editJson('{"prompt": "br');
-	const { composer } = setUp({ props: first.props });
+	const { composer } = setUp({ bound: first.bound });
 	expect(composer.jsonText).toBe('{"prompt": "br');
 	expect(composer.jsonError).toBeString();
 	composer.change({ prompt: "from the form" });
@@ -182,11 +186,11 @@ test("what a model does not take is named, and returns also after another page",
 	expect(composer.leftOut).toEqual(["Count", "Quality", "b.png"]);
 	composer.chooseModel(reel);
 
-	const later = setUp({ models: [sketch, short, reel], validate, props: first.props }).composer;
-	later.chooseModel(sketch);
-	expect(later.request).toEqual({ prompt: "p", n: 3, quality: "2", image_urls: [a, b] });
-	expect(later.leftOut).toEqual([]);
-	expect(detached).toEqual([]);
+	const later = setUp({ models: [sketch, short, reel], validate, bound: first.bound });
+	later.composer.chooseModel(sketch);
+	expect(later.composer.request).toEqual({ prompt: "p", n: 3, quality: "2", image_urls: [a, b] });
+	expect(later.composer.leftOut).toEqual([]);
+	expect([...detached, ...later.detached]).toEqual([]);
 });
 
 test("an edit replaces what was left out, but no file the user still has", () => {
