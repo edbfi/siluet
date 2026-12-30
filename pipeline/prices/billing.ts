@@ -67,7 +67,7 @@ export function readBilling(
 		...drivers.map(({ path }) => path.join(".")),
 		...usedValues(formula, terms, model.input),
 	];
-	return readReviewed(price, { id: model.id, reviewed, basis, source: "price text" }, () => {
+	return readReviewed(price, { id: model.id, reviewed, basis, what: "price text" }, () => {
 		const defaults = reviewed ? {} : understand(clauses, billing, model.input);
 		const parameters = asEntries(billing.parameters);
 		const { rule, used } = readFormula(formula, {

@@ -9,7 +9,7 @@ test("uses a reviewed reading only while what was reviewed stays the same", () =
 	const read = (basis: string[], print?: string, reader = () => total) => {
 		const prices = print === undefined ? [] : [{ models: { "a-1": print }, note: "Reviewed." }];
 		const reviewed = correctionFor({ prices }, "a-1");
-		return readReviewed(price, { id: "a-1", reviewed, basis, source: "price text" }, reader);
+		return readReviewed(price, { id: "a-1", reviewed, basis, what: "price text" }, reader);
 	};
 	const fail = () => {
 		throw new Error("Not understood.");
@@ -38,7 +38,11 @@ test("uses a reviewed reading only while what was reviewed stays the same", () =
 		needsReview: true,
 	});
 	expect(stale.problem).not.toContain(print);
-	expect(
-		correctionFor({ prices: [{ models: { "a-1": print }, note: "" }] }, "a-2"),
-	).toBeUndefined();
+});
+
+test("finds the reviewed reading of a model by its ID", () => {
+	const reviewed = { models: { "a-1": "print" }, note: "Reviewed." };
+	expect(correctionFor({ prices: [reviewed] }, "a-1")).toBe(reviewed);
+	expect(correctionFor({ prices: [reviewed] }, "a-2")).toBeUndefined();
+	expect(correctionFor({}, "a-1")).toBeUndefined();
 });

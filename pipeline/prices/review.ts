@@ -17,18 +17,19 @@ export const correctionFor = ({ prices }: Corrections, id: string): PriceCorrect
  * the fingerprint of its basis is the one that was reviewed.
  */
 export function readReviewed(
-	price: Price,
+	price: Omit<Price, "rule">,
 	{
 		id,
 		reviewed,
 		basis,
-		source,
+		what,
 	}: {
 		id: string;
 		reviewed: PriceCorrection | undefined;
 		/** Everything that a reading depends on, in any order. */
 		basis: string[];
-		source: "price table" | "price text";
+		/** What was reviewed, as notes call it. */
+		what: "price table" | "price text";
 	},
 	read: () => Price,
 ): PriceReading {
@@ -36,7 +37,7 @@ export function readReviewed(
 	const needsReview = reviewed && reviewed.models[id] !== print;
 	try {
 		if (needsReview)
-			throw new Error(`The ${source} changed since it was reviewed. It is now ${print}.`);
+			throw new Error(`The ${what} changed since it was reviewed. It is now ${print}.`);
 		return { price: read() };
 	} catch (error) {
 		const problem = `${(error as Error).message} [${print}]`;

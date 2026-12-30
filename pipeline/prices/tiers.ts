@@ -172,12 +172,15 @@ export function tierPrice(
 	const price: Price = { currency: "USD", basis: "list", text: describe(tiers), readAt };
 	const reviewed = correctionFor(corrections, model.id);
 	// A reading holds for these words, tiers and options. The amounts may change and a sale may end.
-	const basis = [
+	const words = [
 		...tiers.text.filter((sentence) => !sale.test(plain(sentence))),
 		...tiers.rows.map(({ labels, unit, addOns }) => [...labels, unit, ...addOns].join(" ")),
-	].map((text) => text.replace(/\$[\d.]+/g, "$"));
-	basis.push(...usedValues("duration size", {}, model.input));
-	return readReviewed(price, { id: model.id, reviewed, basis, source: "price text" }, () => {
+	];
+	const basis = [
+		...words.map((text) => text.replace(/\$[\d.]+/g, "$")),
+		...usedValues("duration size", {}, model.input),
+	];
+	return readReviewed(price, { id: model.id, reviewed, basis, what: "price text" }, () => {
 		if (reviewed && reviewed.formula !== "unknown")
 			throw new Error("A correction can only state that the price is unknown.");
 		if (reviewed) throw new Error(reviewed.note);

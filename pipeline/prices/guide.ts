@@ -141,7 +141,7 @@ export function guidePrice(
 			model.input,
 		),
 	];
-	return readReviewed(price, { id: model.id, reviewed, basis, source: "price table" }, () => {
+	return readReviewed(price, { id: model.id, reviewed, basis, what: "price table" }, () => {
 		const isFlagged = acceptsFlags(model, corrections);
 		return { ...price, rule: readRows(guide, rows, model.input, terms, reviewed, isFlagged) };
 	});
