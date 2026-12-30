@@ -1,4 +1,22 @@
 {
+	"names": {
+		"alibaba/happywan-image-to-video-spicy": "HappyWan Image to Video Flex",
+		"alibaba/happywan-image-to-video-spicy-pro": "HappyWan Image to Video Spicy",
+		"alibaba/happywan-prime-image-to-video-spicy": "HappyWan Prime Image to Video Flex",
+		"alibaba/happywan-prime-image-to-video-spicy-pro": "HappyWan Prime Image to Video Spicy",
+		"alibaba/happywan-prime-reference-to-video-spicy": "HappyWan Prime Reference to Video Flex",
+		"alibaba/happywan-prime-reference-to-video-spicy-pro": "HappyWan Prime Reference to Video Spicy",
+		"alibaba/happywan-prime-text-to-video-spicy": "HappyWan Prime Text to Video Flex",
+		"alibaba/happywan-prime-text-to-video-spicy-pro": "HappyWan Prime Text to Video Spicy",
+		"alibaba/happywan-prime-video-edit-spicy": "HappyWan Prime Video Edit Flex",
+		"alibaba/happywan-prime-video-extend-spicy": "HappyWan Prime Video Extend Flex",
+		"alibaba/happywan-reference-to-video-spicy": "HappyWan Reference to Video Flex",
+		"alibaba/happywan-reference-to-video-spicy-pro": "HappyWan Reference to Video Spicy",
+		"alibaba/happywan-text-to-video-spicy": "HappyWan Text to Video Flex",
+		"alibaba/happywan-text-to-video-spicy-pro": "HappyWan Text to Video Spicy",
+		"alibaba/happywan-video-edit-spicy": "HappyWan Video Edit Flex",
+		"alibaba/happywan-video-extend-spicy": "HappyWan Video Extend Flex"
+	},
 	"promptFlags": {
 		"midjourney/midjourney-niji-6-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them.",
 		"midjourney/midjourney-niji-7-t2i": "Its maker reads flags such as --repeat in a prompt, and Siray.ai does not say that it removes them.",

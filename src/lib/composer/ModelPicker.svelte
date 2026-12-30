@@ -7,7 +7,7 @@ import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
 import { namesOf, operationName } from "#lib/core/model-names.ts";
 import { controlBase, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { groupModels } from "./models.ts";
+import { groupModels, takes } from "./models.ts";
 
 let {
 	models,
@@ -32,22 +32,50 @@ const groups = $derived(groupModels(models, providers, query));
 const names = $derived(namesOf(models));
 const nameOf = (spec: ModelSpec) => names.get(modelKey(spec))?.full ?? spec.title;
 
+const providerOf = (spec: ModelSpec) => providers.find(({ id }) => id === spec.provider);
+const taken = $derived(
+	new Map(models.map((spec) => [modelKey(spec), takes(spec, providerOf(spec)?.reservedFields)])),
+);
+
 const used = $derived.by(() => {
 	const available = new Map(models.map((spec) => [modelKey(spec), spec]));
 	return [...new Set(recent.map(modelKey))].flatMap((key) => available.get(key) ?? []).slice(0, 5);
 });
 
+/** A recently used model is in the list twice, so each of its places needs a value of its own. */
+type Item = { spec: ModelSpec; isRecent?: true };
+const itemKey = ({ spec, isRecent }: Item) => `${isRecent ? "recent " : ""}${modelKey(spec)}`;
+const shownRecent = $derived<Item[]>(
+	query.trim() ? [] : used.map((spec) => ({ spec, isRecent: true })),
+);
 const collection = $derived(
-	createListCollection({
-		items: groups.flatMap(({ groups }) => groups.flatMap(({ specs }) => specs)),
-		itemToValue: modelKey,
-		itemToString: nameOf,
+	createListCollection<Item>({
+		items: [
+			...shownRecent,
+			...groups.flatMap(({ groups }) =>
+				groups.flatMap(({ specs }) => specs.map((spec) => ({ spec }))),
+			),
+		],
+		itemToValue: itemKey,
+		itemToString: ({ spec }) => nameOf(spec),
 	}),
 );
+const isSelected = (spec: ModelSpec) => !!selected && modelKey(spec) === modelKey(selected);
+const isRecentSelected = $derived(used.some(isSelected));
+/**
+ * The list opens at this place, so a recent model leaves it at the top. It stays the same during a
+ * search, since the field drops the typed text when its value changes.
+ */
+const marked = $derived(
+	selected ? [itemKey({ spec: selected, ...(isRecentSelected && { isRecent: true }) })] : [],
+);
+/** Of a model that is in the list twice, only the place at the top is marked. */
+const isMarked = ({ spec, isRecent }: Item) =>
+	isSelected(spec) && (isRecent || !isRecentSelected || !shownRecent.length);
 const picker = useCombobox(() => ({
 	id,
 	collection,
-	value: selected ? [modelKey(selected)] : [],
+	value: marked,
 	inputBehavior: "autohighlight" as const,
 	openOnClick: true,
 	placeholder: "Search models",
@@ -62,25 +90,59 @@ const picker = useCombobox(() => ({
 		await tick();
 		picker().setInputValue(selected ? nameOf(selected) : "");
 	},
-	onValueChange: ({ items: [spec] }) => {
-		if (spec && (!selected || modelKey(spec) !== modelKey(selected))) onchoose(spec);
+	onValueChange: ({ items: [item] }) => {
+		if (item && !isSelected(item.spec)) onchoose(item.spec);
 	},
 }));
 
+const joined = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
+/** Some makers have a model of their own name. */
+const makerOf = ({ maker, title }: ModelSpec) => maker !== title && maker;
+const withdrawn = (spec: ModelSpec) => spec.possiblyWithdrawn && "May be withdrawn";
+
 const option = css({
-	display: "flex",
-	alignItems: "center",
-	justifyContent: "space-between",
-	gap: "0.75rem",
+	display: "grid",
+	alignContent: "center",
 	minHeight: "44px",
 	padding: "0.4rem 0.75rem",
 	borderRadius: "6px",
 	fontSize: "0.9rem",
+	lineHeight: 1.4,
 	cursor: "pointer",
+	// The heading of the provider stays above the list while it scrolls.
+	scrollMarginBlockStart: "2.25rem",
 	"&[data-highlighted]": { background: "accentSurface" },
-	"&[data-state=checked]": { color: "accent", fontWeight: 650 },
+	"&[aria-selected=true]": { color: "accent", fontWeight: 650 },
 });
+const heading = css({
+	position: "sticky",
+	insetBlockStart: "-0.35rem",
+	zIndex: 1,
+	display: "flex",
+	justifyContent: "space-between",
+	gap: "0.75rem",
+	padding: "0.5rem 0.75rem 0.25rem",
+	background: "surface",
+	fontWeight: 650,
+});
+const detail = css({ fontWeight: 400 });
 </script>
+
+{#snippet row(item: Item, name: string, about: string, isInset = false)}
+	<!-- biome-ignore lint/a11y/useFocusableInteractive: focus stays in the search field. -->
+	<div
+		{...picker().getItemProps({ item })}
+		class={[option, isInset && css({ marginInlineStart: "0.85rem" })]}
+		role="option"
+		aria-selected={isMarked(item)}
+		aria-label={joined(nameOf(item.spec), about)}
+	>
+		<span>{name}</span>
+		{#if about}
+			<span class={[note, detail]}>{about}</span>
+		{/if}
+	</div>
+{/snippet}
 
 <div {...picker().getRootProps()} class={css({ display: "grid", gap: "0.35rem", minWidth: 0 })}>
 	<label {...picker().getLabelProps()} for={picker().getInputProps().id} class={label}>Model</label>
@@ -147,16 +209,35 @@ const option = css({
 					boxShadow: "0 12px 32px rgb(0 0 0 / 24%)",
 				})}
 			>
+				{#if shownRecent.length}
+					<div {...picker().getItemGroupProps({ id: "recent" })}>
+						<p {...picker().getItemGroupLabelProps({ htmlFor: "recent" })} class={[note, heading]}>
+							Recently used
+						</p>
+						{#each shownRecent as item (itemKey(item))}
+							{const { spec } = $derived(item)}
+							{@render row(
+								item,
+								nameOf(spec),
+								joined(providerOf(spec)?.name, makerOf(spec), withdrawn(spec)),
+							)}
+						{/each}
+					</div>
+				{/if}
 				{#each groups as { provider, groups: families } (provider.id)}
 					<div {...picker().getItemGroupProps({ id: provider.id })}>
 						<p
 							{...picker().getItemGroupLabelProps({ htmlFor: provider.id })}
-							class={[note, css({ padding: "0.5rem 0.75rem 0.25rem", fontWeight: 650 })]}
+							class={[note, heading]}
 						>
 							{provider.name}
+							{#if !provider.connected}
+								<span class={detail}>No key yet</span>
+							{/if}
 						</p>
 						{#each families as family (family.key)}
-							{const several = $derived(names.get(modelKey(family.specs[0] as ModelSpec))?.several)}
+							{const [first] = $derived(family.specs)}
+							{const several = $derived(!!first && !!names.get(modelKey(first))?.several)}
 							{#if several}
 								<p
 									class={css({
@@ -167,21 +248,18 @@ const option = css({
 									aria-hidden="true"
 								>
 									{family.title}
+									{#if first && makerOf(first)}
+										<span class={[note, detail]}>{makerOf(first)}</span>
+									{/if}
 								</p>
 							{/if}
 							{#each family.specs as spec (modelKey(spec))}
-								<!-- biome-ignore lint/a11y/useFocusableInteractive: focus stays in the search field. -->
-								<div
-									{...picker().getItemProps({ item: spec })}
-									class={[option, several && css({ marginInlineStart: "0.85rem" })]}
-									role="option"
-									aria-label={nameOf(spec)}
-								>
-									<span>{several ? operationName(spec.operation) : spec.title}</span>
-									{#if spec.possiblyWithdrawn}
-										<span class={note}>May be withdrawn</span>
-									{/if}
-								</div>
+								{@render row(
+									{ spec },
+									several ? operationName(spec.operation) : spec.title,
+									joined(!several && makerOf(spec), taken.get(modelKey(spec)), withdrawn(spec)),
+									several,
+								)}
 							{/each}
 						{/each}
 					</div>
@@ -192,9 +270,11 @@ const option = css({
 		{/if}
 	</div>
 </div>
-{#if !selected && !missing && !used.length}
+{#if selected}
+	<p class={note}>{joined(providerOf(selected)?.name, makerOf(selected), withdrawn(selected))}</p>
+{:else if !missing && !used.length}
 	<p class={note}>Choose a model to see its options.</p>
-{:else if !selected && used.length}
+{:else if used.length}
 	<div class={css({ marginBlockStart: "1.25rem" })}>
 		<h2 class={css({ fontSize: "1.35rem", marginBlockEnd: "0.55rem" })}>Recently used</h2>
 		{#each used as spec (modelKey(spec))}
@@ -222,8 +302,7 @@ const option = css({
 			>
 				<span
 					>{nameOf(spec)}<span class={[note, css({ display: "block", fontWeight: 450 })]}
-						>{providers.find((provider) => provider.id === spec.provider)
-							?.name}{spec.possiblyWithdrawn ? " · May be withdrawn" : ""}</span
+						>{joined(providerOf(spec)?.name, makerOf(spec), withdrawn(spec))}</span
 					></span
 				><Icon name="forward" />
 			</button>

@@ -52,7 +52,7 @@ test.each(codeFolders)("the code in %s names no model", async (folder) => {
 	const found: string[] = [];
 	let files = 0;
 	for await (const path of new Bun.Glob("**/*.{ts,js,svelte,json}").scan(join(root, folder))) {
-		if (/(^|\/)fixtures\/|\.fixture\.ts$|(^|\/)corrections\.json$/.test(path)) continue;
+		if (/(^|\/)fixtures\/|\.fixture\.ts$|(^|\/)(corrections|names)\.json$/.test(path)) continue;
 		files++;
 		const text = await Bun.file(join(root, folder, path)).text();
 		for (const name of names)

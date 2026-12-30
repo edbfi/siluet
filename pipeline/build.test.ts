@@ -178,11 +178,11 @@ test("keeps the last good version of a model that the app could not read", async
 		seed: { type: "integer", maximum: 7 },
 	};
 	const changed = row("a", { input_schema: { ...(input_schema as JsonObject), properties } });
-	const items = [changed, row("b", { title: "New" })];
+	const items = [changed, row("b", { description: "New" })];
 	// A number this large is read as infinite and written as null.
 	const reply = JSON.stringify({ data: { items } }).replace('"maximum":7', '"maximum":1e999');
 	const next = await buildProvider({ source, corrections }, [folder], now, async () => reply);
-	expect(next.models.map(({ title }) => title)).toEqual(["A", "New"]);
+	expect(next.models.map(({ description }) => description)).toEqual([undefined, "New"]);
 	expect(next.changes.kept.map(({ id }) => id)).toEqual(["a"]);
 	expect(next.notes).toContainEqual({
 		about: "model",
@@ -253,14 +253,17 @@ test("withdraws a model that no listing has, but stops when many vanish", async 
 test("reports an entry that cannot be read, and withdraws nothing if its ID is missing", async () => {
 	const urgent = ({ notes }: Awaited<ReturnType<typeof build>>) =>
 		notes.filter(({ urgent }) => urgent).map(({ subject, text }) => `${subject}: ${text}`);
-	const named = await build([row("a", { title: "Changed" }), row("b", { category: null })], folder);
-	expect(named.models.map(({ title }) => title)).toEqual(["Changed", "B"]);
+	const named = await build(
+		[row("a", { description: "Changed" }), row("b", { category: null })],
+		folder,
+	);
+	expect(named.models.map(({ description }) => description)).toEqual(["Changed", undefined]);
 	expect(named.changes.kept.map(({ id }) => id)).toEqual(["b"]);
 	expect(urgent(named)).toEqual(["b: Its entry has no readable category."]);
 
 	for (const entry of [row("b", { model_id: 7 }), null]) {
-		const nameless = await build([row("a", { title: "Changed" }), entry], folder);
-		expect(nameless.models.map(({ title }) => title)).toEqual(["Changed", "B"]);
+		const nameless = await build([row("a", { description: "Changed" }), entry], folder);
+		expect(nameless.models.map(({ description }) => description)).toEqual(["Changed", undefined]);
 		expect(nameless.changes.withdrawn).toEqual([]);
 		expect(urgent(nameless)).toEqual([`${url}: Entry 2 has no readable model ID.`]);
 	}
@@ -273,11 +276,16 @@ test("a provider that fails keeps its last catalog, and the others are published
 	});
 	const entries = [entry("left"), entry("right")];
 	const [day1, day2] = ["2025-01-01T00:00:00.000Z", "2025-01-02T00:00:00.000Z"];
-	const buildBoth = (title: string, previous?: string, failing: string[] = []) =>
-		buildAll(entries, previous ? [previous] : [], title === "First" ? day1 : day2, async (url) => {
-			if (failing.some((name) => url.endsWith(name))) throw new Error("HTTP 404");
-			return JSON.stringify({ data: { items: [row("a", { title })] } });
-		});
+	const buildBoth = (description: string, previous?: string, failing: string[] = []) =>
+		buildAll(
+			entries,
+			previous ? [previous] : [],
+			description === "First" ? day1 : day2,
+			async (url) => {
+				if (failing.some((name) => url.endsWith(name))) throw new Error("HTTP 404");
+				return JSON.stringify({ data: { items: [row("a", { description })] } });
+			},
+		);
 	const first = join(folder, "both");
 	const last = await buildBoth("First");
 	await writeCatalog(first, last, day1);
@@ -293,11 +301,11 @@ test("a provider that fails keeps its last catalog, and the others are published
 			urgent: true,
 		},
 	]);
-	expect(next[1]?.models.map(({ title }) => title)).toEqual(["Second"]);
+	expect(next[1]?.models.map(({ description }) => description)).toEqual(["Second"]);
 	const second = join(folder, "both-next");
 	await writeCatalog(second, next, day2);
 	const { models } = await receive(second, [{ provider: "left" }, { provider: "right" }]);
-	expect(models.map(({ title }) => title)).toEqual(["First", "Second"]);
+	expect(models.map(({ description }) => description)).toEqual(["First", "Second"]);
 
 	const neither = await buildBoth("Second", first, ["left", "right"]);
 	expect(neither.map(({ models }) => models)).toEqual(last.map(({ models }) => models));
@@ -342,8 +350,8 @@ test("models and prices from different pages fail apart", async () => {
 			},
 		);
 	const shown = ([built]: Awaited<ReturnType<typeof buildApart>>) =>
-		built?.models.map(({ id, title, price, possiblyWithdrawn }) =>
-			[id, title, price?.text, ...(possiblyWithdrawn ? ["?"] : [])].join(" "),
+		built?.models.map(({ id, description = "", price, possiblyWithdrawn }) =>
+			[id, description, price?.text, possiblyWithdrawn && "?"].filter(Boolean).join(" "),
 		);
 	const urgent = ([built]: Awaited<ReturnType<typeof buildApart>>) =>
 		built?.notes.filter(({ urgent }) => urgent).map(({ text }) => text);
@@ -351,7 +359,7 @@ test("models and prices from different pages fail apart", async () => {
 	await writeCatalog(last, await buildApart([row("a"), row("b")], { a: 1, b: 1 }, []), now);
 
 	const noModels = await buildApart(new Error("New layout"), { a: 2, b: 3 }, [last]);
-	expect(shown(noModels)).toEqual(["a A $2", "b B $3"]);
+	expect(shown(noModels)).toEqual(["a $2", "b $3"]);
 	expect(urgent(noModels)).toEqual(["Its models stay as they were: New layout"]);
 	expect(noModels[0]?.notes).toHaveLength(1);
 	expect(noModels[0]?.changes.changed.map(({ what }) => what)).toEqual([
@@ -360,16 +368,15 @@ test("models and prices from different pages fail apart", async () => {
 	]);
 
 	// Without the price page, nobody knows whether it still lists the missing model.
-	const noPrices = await buildApart([row("a", { title: "New" })], new Error("New layout"), [last]);
-	expect(shown(noPrices)).toEqual(["a New $1", "b B $1"]);
+	const noPrices = await buildApart([row("a", { description: "New" })], new Error("New layout"), [
+		last,
+	]);
+	expect(shown(noPrices)).toEqual(["a New $1", "b $1"]);
 	expect(urgent(noPrices)).toEqual(["Its prices stay as they were: New layout"]);
 
-	expect(shown(await buildApart([row("a")], { a: 1, b: 1 }, [last]))).toEqual([
-		"a A $1",
-		"b B $1 ?",
-	]);
+	expect(shown(await buildApart([row("a")], { a: 1, b: 1 }, [last]))).toEqual(["a $1", "b $1 ?"]);
 	const gone = await buildApart([row("a")], { a: 1, new: 5 }, [last]);
-	expect(shown(gone)).toEqual(["a A $1"]);
+	expect(shown(gone)).toEqual(["a $1"]);
 	expect(gone[0]?.notes.map(({ text }) => text)).toContain(
 		"It has a price but no readable page describes it.",
 	);

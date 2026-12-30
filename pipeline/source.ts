@@ -94,6 +94,8 @@ export type Corrections = {
 	exclude?: Record<string, string>;
 	/** Result kind of a model ID or an operation that its source gets wrong. */
 	output?: Record<string, OutputKind>;
+	/** Full names of model IDs whose title and ID say different things. */
+	names?: Record<string, string>;
 	/** Titles for fields that a model ID or an operation names only by a short code. */
 	titles?: Record<string, Record<string, string>>;
 	/** Fields that a page only names as working like those of another operation. */

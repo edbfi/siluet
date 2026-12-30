@@ -1,9 +1,9 @@
-import { readableName, wordsOf } from "./form/names";
+import { sentence, wordsOf } from "./form/names";
 import { type ModelKey, type ModelSpec, modelKey } from "./model";
 
 /** `video.remix-strong` gives `Remix strong`. */
 export const operationName = (operation: string) =>
-	readableName(operation.slice(operation.lastIndexOf(".") + 1));
+	sentence(wordsOf(operation.slice(operation.lastIndexOf(".") + 1)));
 
 /**
  * Whether one of two models may continue a task of the other: they are of one provider, and their IDs
@@ -43,3 +43,9 @@ export function namesOf(models: ModelSpec[]) {
 	}
 	return names;
 }
+
+/** What one entry of these models is called where it stands alone. */
+export const nameIn = (models: ModelSpec[], spec: ModelSpec) => {
+	const family = models.filter((other) => familyKey(other) === familyKey(spec));
+	return namesOf(family).get(modelKey(spec))?.full ?? spec.title;
+};

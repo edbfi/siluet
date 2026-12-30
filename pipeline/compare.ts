@@ -116,8 +116,9 @@ function differences(last: ModelSpec, next: ModelSpec): string[] {
 	}
 	const price = ({ price }: ModelSpec) => price && { ...price, readAt: "" };
 	if (!same(price(last), price(next))) what.push("Changed the price");
-	if (last.title !== next.title || last.description !== next.description)
-		what.push("Changed the title or description");
+	if (last.title !== next.title || last.maker !== next.maker)
+		what.push("Changed the name or maker");
+	if (last.description !== next.description) what.push("Changed the description");
 	if (last.possiblyWithdrawn !== next.possiblyWithdrawn)
 		what.push(next.possiblyWithdrawn ? "Dropped from one listing" : "Back in every listing");
 	return what;

@@ -1,0 +1,80 @@
+{
+	"words": {
+		"hd": "HD",
+		"hdr": "HDR",
+		"i2i": "i2i",
+		"i2v": "i2v",
+		"ref2i": "ref2i",
+		"ref2v": "ref2v",
+		"sdr": "SDR",
+		"se2v": "se2v",
+		"t2i": "t2i",
+		"t2v": "t2v",
+		"to": "to",
+		"v2v": "v2v",
+		"vip": "VIP"
+	},
+	"makers": {
+		"Alibaba": {
+			"prefixes": ["alibaba/"],
+			"families": {
+				"happy-horse": "Happy Horse",
+				"happyhorse": "HappyHorse",
+				"happywan": "HappyWan",
+				"qwen": "Qwen",
+				"wan": "Wan",
+				"z-image": "Z-Image"
+			}
+		},
+		"Black Forest Labs": {
+			"prefixes": ["black-forest-labs/"],
+			"families": { "flux": "Flux" }
+		},
+		"Bria": { "families": { "bria-rmbg": "Bria RMBG" } },
+		"ByteDance": {
+			"prefixes": ["bytedance/", "doubao-"],
+			"families": { "omnihuman": "OmniHuman", "seedance": "Seedance", "seedream": "Seedream" }
+		},
+		"Google": {
+			"prefixes": ["google/"],
+			"families": {
+				"gemini": "Gemini",
+				"google-omni": "Google Omni",
+				"nano-banana": "Nano Banana",
+				"veo": "Veo"
+			}
+		},
+		"HeyGen": { "families": { "heygen": "HeyGen" } },
+		"Ideogram": { "families": { "ideogram": "Ideogram" } },
+		"Kuaishou": { "prefixes": ["kuaishou/"], "families": { "kling": "Kling" } },
+		"Lightricks": { "prefixes": ["lightricks/"], "families": { "ltx": "LTX" } },
+		"Meta": {
+			"prefixes": ["meta/"],
+			"families": { "muse-image": "Muse Image", "muse-video": "Muse Video" }
+		},
+		"Microsoft": { "families": { "mai-image": "MAI Image" } },
+		"Midjourney": { "prefixes": ["midjourney/"], "families": { "midjourney": "Midjourney" } },
+		"MiniMax": {
+			"prefixes": ["minimax/"],
+			"families": { "h3-max": "H3 Max", "hailuo": "Hailuo", "minimax": "MiniMax" }
+		},
+		"OpenAI": {
+			"prefixes": ["openai/"],
+			"families": { "gpt-4o": "GPT-4o", "gpt-image": "GPT Image" }
+		},
+		"OpenMOSS": { "prefixes": ["moss/"], "families": { "moss-image": "MOSS Image" } },
+		"PixVerse": { "prefixes": ["pixverse/"], "families": { "pixverse": "PixVerse" } },
+		"Poyo.ai": { "prefixes": ["poyo-ai/"] },
+		"Recraft": { "families": { "recraft": "Recraft" } },
+		"Runway": { "families": { "runway-gen": "Runway Gen" } },
+		"Sand AI": { "prefixes": ["sand-ai/"], "families": { "magi": "MAGI" } },
+		"ShengShu Technology": { "prefixes": ["vidu/"], "families": { "vidu": "Vidu" } },
+		"Sync": { "families": { "sync-lipsync": "Sync Lipsync" } },
+		"Tencent": {
+			"prefixes": ["tencent/"],
+			"families": { "hunyuan-image": "Hunyuan Image" }
+		},
+		"Topaz Labs": { "prefixes": ["topaz/"], "families": { "topaz": "Topaz" } },
+		"xAI": { "prefixes": ["x-ai/"], "families": { "grok": "Grok" } }
+	}
+}

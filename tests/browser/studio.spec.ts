@@ -54,6 +54,32 @@ async function watch(page: Page) {
 /** The provider takes no more requests for now, so whatever is sent next has to wait. */
 const holdOff = { outcome: "refused", message: "Slow down.", retryAfterMs: 60_000 } as const;
 
+test("the open model list starts with recent models and says what each one takes", async ({
+	page,
+	studio,
+}) => {
+	await page.goto(`${studio.origin}/image`);
+	const field = page.getByRole("combobox", { name: "Model" });
+	await field.click();
+	const used = page.getByRole("group", { name: "Recently used" });
+	const all = page.getByRole("group", { name: "Fixture Provider No key yet" });
+	await expect(all.getByRole("option")).toHaveText(["Sketch 1 Takes images"]);
+	await used.getByRole("option", { name: "Sketch 1" }).click();
+	await expect(field).toHaveValue("Sketch 1");
+
+	// Only the place at the top is marked, and a search leaves one of each model.
+	await field.click();
+	const list = page.getByRole("listbox", { name: "Model" });
+	await expect(list.getByRole("option", { selected: true })).toHaveCount(1);
+	await expect(used.getByRole("option", { selected: true })).toBeVisible();
+	await field.fill("sketch");
+	await expect(list.getByRole("option")).toHaveCount(1);
+	await expect(list.getByRole("option", { selected: true })).toHaveCount(1);
+	await expect(field).toHaveValue("sketch");
+	await page.keyboard.press("Escape");
+	await expect(field).toHaveValue("Sketch 1");
+});
+
 test("the enhancer formats a draft before taking instructions and never sends it", async ({
 	page,
 	studio,
@@ -485,7 +511,7 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 	await page.getByRole("link", { name: "Open job, Reel 2" }).click();
 	await expect(page.getByText("Needs a mask")).toBeVisible();
 	await page.getByRole("button", { name: "Continue" }).click();
-	await expect(page.getByText("This continues your Reel 2 job.")).toBeVisible();
+	await expect(page.getByText("This continues your Reel 2 (Generate) job.")).toBeVisible();
 	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-1");
 	await expect(page.getByLabel("Jobs per Send")).toHaveCount(0);
 	expect(seen.sends).toHaveLength(1);

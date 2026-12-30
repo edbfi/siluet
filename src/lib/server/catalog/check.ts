@@ -114,11 +114,12 @@ export const isDate = (value: unknown): value is string =>
 
 function isModel(value: unknown): value is ModelSpec {
 	if (!isObject(value)) return false;
-	const { source, price, description, referenceField, possiblyWithdrawn } = value;
+	const { source, price, maker, description, referenceField, possiblyWithdrawn } = value;
 	return (
 		isFilled(value.operation, 100) &&
 		isFilled(value.id, 200) &&
 		isFilled(value.title, 300) &&
+		(maker === undefined || isFilled(maker, 100)) &&
 		(description === undefined || isText(description)) &&
 		(referenceField === undefined || isText(referenceField)) &&
 		(possiblyWithdrawn === undefined || possiblyWithdrawn === true) &&

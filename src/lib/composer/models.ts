@@ -1,5 +1,7 @@
 import type { Provider } from "#lib/core/contract.ts";
-import { type ModelSpec, modelKey } from "#lib/core/model.ts";
+import { type Field, readForm } from "#lib/core/form/fields.ts";
+import { type MediaKind, mediaKinds } from "#lib/core/form/media.ts";
+import { type ModelSpec, modelKey, reservedFor } from "#lib/core/model.ts";
 import { familyKey, namesOf, operationName } from "#lib/core/model-names.ts";
 
 type ModelGroup = {
@@ -20,13 +22,12 @@ export function groupModels(models: ModelSpec[], providers: Provider[], query = 
 		const groups = new Map<string, ModelGroup>();
 		for (const spec of models) {
 			if (spec.provider !== provider.id) continue;
-			const text = plain(
-				`${spec.title} ${spec.id} ${operationName(spec.operation)} ${provider.name}`,
-			);
+			const { title, id, maker = "", operation } = spec;
+			const text = plain(`${title} ${id} ${maker} ${operationName(operation)} ${provider.name}`);
 			if (!words.every((word) => text.includes(word))) continue;
 			const key = familyKey(spec);
-			const title = names.get(modelKey(spec))?.family ?? spec.title;
-			const group = groups.get(key) ?? { key, title, specs: [] };
+			const family = names.get(modelKey(spec))?.family ?? title;
+			const group = groups.get(key) ?? { key, title: family, specs: [] };
 			group.specs.push(spec);
 			groups.set(key, group);
 		}
@@ -34,5 +35,31 @@ export function groupModels(models: ModelSpec[], providers: Provider[], query = 
 			a.title.localeCompare(b.title, "en", { numeric: true }),
 		);
 		return sorted.length ? [{ provider, groups: sorted }] : [];
+	});
+}
+
+/** The kinds of file that a model takes beside its prompt, such as `Takes images and audio`. */
+export function takes(spec: ModelSpec, reservedFields?: string[]) {
+	const found = new Set(kindsIn(readForm(spec.input, reservedFor(spec, reservedFields))));
+	const words = mediaKinds.filter((kind) => found.has(kind)).map((kind) => plural[kind]);
+	return words.length ? `Takes ${new Intl.ListFormat("en-GB").format(words)}` : undefined;
+}
+const plural: Record<MediaKind, string> = { image: "images", video: "video", audio: "audio" };
+
+function kindsIn(fields: Field[]): MediaKind[] {
+	return fields.flatMap(({ control }) => {
+		switch (control.kind) {
+			case "media":
+				// A field that takes any file does not say what the model does with it.
+				return control.accepts.length < mediaKinds.length ? control.accepts : [];
+			case "list":
+				return kindsIn([control.item]);
+			case "group":
+				return kindsIn(control.fields);
+			case "forms":
+				return kindsIn(control.forms);
+			default:
+				return [];
+		}
 	});
 }

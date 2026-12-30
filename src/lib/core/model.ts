@@ -11,7 +11,10 @@ export type ModelSpec = {
 	operation: string;
 	/** Exactly as the provider spells it. */
 	id: string;
+	/** The full name. No other model of the provider looks the same. */
 	title: string;
+	/** The company that made the model, when it is known. */
+	maker?: string;
 	description?: string;
 	/** Which studio lists it. */
 	output: OutputKind;

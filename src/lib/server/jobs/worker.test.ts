@@ -44,7 +44,7 @@ test("a job goes from Send to a file in Gallery", async () => {
 	const { items } = await test.studio.gallery.list();
 	expect(items).toMatchObject([
 		{ job: id, kind: "image", type: "image/png", size: image.length },
-		{ job: id, kind: "image", title: "Sketch 1" },
+		{ job: id, kind: "image", title: "Sketch 1 (Generate)" },
 	]);
 	expect(items[0]?.preview).toBeString();
 	expect((await test.studio.jobs.activity()).items).toEqual([]);
