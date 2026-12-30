@@ -2,9 +2,9 @@
 import Icon from "#lib/components/Icon.svelte";
 import { caution, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
+import { arrange } from "./arrange.ts";
 import { Composer, type ComposerProps, emptyDraft, setComposer } from "./composer.svelte.ts";
 import Fields from "./Fields.svelte";
-import { arrange } from "./fields.ts";
 import Help from "./Help.svelte";
 import JobsPerSend from "./JobsPerSend.svelte";
 import ModelPicker from "./ModelPicker.svelte";

@@ -1,10 +1,10 @@
 <script lang="ts">
 import { tick } from "svelte";
+import type { MediaKind } from "#lib/core/form/media.ts";
+import type { Value } from "#lib/core/form/request.ts";
 import { control as controlStyle, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "../composer.svelte.ts";
-import type { MediaKind } from "../media.ts";
-import type { Value } from "../values.ts";
 import DropZone from "./DropZone.svelte";
 import FileInput from "./FileInput.svelte";
 import MediaTile from "./MediaTile.svelte";

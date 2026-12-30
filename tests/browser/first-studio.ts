@@ -1,8 +1,8 @@
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { reel, sketch } from "../../src/lib/composer/models.fixture";
 import type { ModelSpec } from "../../src/lib/core/model";
+import { reel, sketch } from "../../src/lib/core/models.fixture";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
 import { insertJob } from "../../src/lib/server/jobs/table";
 import { openStorage, type Storage } from "../../src/lib/server/storage/storage";

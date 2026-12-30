@@ -1,24 +1,21 @@
 import { sql } from "drizzle-orm";
-import { readForm } from "../../composer/fields";
-import { attachmentIds, findReserved } from "../../composer/values";
+import { jobLimit, type SendReply, type SendRequest } from "../../core/contract";
 import type { Driver } from "../../core/driver";
+import { readForm } from "../../core/form/fields";
+import { attachmentIds, findReserved } from "../../core/form/request";
 import { isObject, type JsonObject } from "../../core/json";
-import type { ModelKey, ModelSpec } from "../../core/model";
+import { type ModelKey, type ModelSpec, reservedFor } from "../../core/model";
 import type { Estimate } from "../../core/price";
-import type { SendReply, SendRequest } from "../../jobs/types";
 import { isDate } from "../catalog/check";
 import type { ProviderKeys } from "../provider-keys";
+import { Refused } from "../refused";
 import type { Connection, Storage, Transaction } from "../storage/storage";
-import { isAttachmentId } from "./attachments";
 import { claim } from "./claims";
 import { safeOptions } from "./private-text";
-import { Refused } from "./refused";
 import type { Requests } from "./requests";
 import { insertJob, list as listOf } from "./table";
 import type { Uploads } from "./uploads";
 import type { Worker } from "./worker";
-
-const maxJobs = 20;
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const isText = (value: unknown): value is string =>
@@ -38,8 +35,8 @@ export function parseSend(value: unknown): SendRequest {
 	if (!Array.isArray(attachments) || !attachments.every((id) => typeof id === "string"))
 		throw wrong();
 	if (continues !== undefined && !isText(continues)) throw wrong();
-	if (!Number.isInteger(jobs) || Number(jobs) < 1 || Number(jobs) > maxJobs)
-		throw new Refused(400, `Choose between 1 and ${maxJobs} jobs.`);
+	if (!Number.isInteger(jobs) || Number(jobs) < 1 || Number(jobs) > jobLimit)
+		throw new Refused(400, `Choose between 1 and ${jobLimit} jobs.`);
 	const { provider, operation, id } = model as ModelKey;
 	return {
 		sendId,
@@ -122,13 +119,10 @@ export function createSend({
 		const driver = drivers.find(({ id }) => id === model.provider);
 		if (!spec || !driver)
 			throw new Refused(404, "This model is no longer available. Choose another.");
-		const reserved = [
-			...driver.reservedFields,
-			...(spec.referenceField ? [spec.referenceField] : []),
-		];
+		const reserved = reservedFor(spec, driver.reservedFields);
 		const own = findReserved(input, reserved);
 		if (own) throw new Refused(400, `Siluet sets ${own} itself. Remove it from the request.`);
-		const files = [...new Set(attachmentIds(input).filter(isAttachmentId))];
+		const files = [...new Set(attachmentIds(input))];
 		if (files.some((id) => !request.attachments.includes(id)))
 			throw new Refused(400, "This request names a file that was not added.");
 		if (files.length && !driver.upload) throw new Refused(409, `${driver.name} takes no files.`);

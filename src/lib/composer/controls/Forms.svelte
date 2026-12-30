@@ -1,7 +1,7 @@
 <script lang="ts">
 import Select from "#lib/components/Select.svelte";
+import { shows } from "#lib/core/form/fields.ts";
 import FieldRow from "../FieldRow.svelte";
-import { shows } from "../fields.ts";
 import type { ControlProps } from "./props.ts";
 
 let { field, path, value, onchange }: ControlProps<"forms"> = $props();

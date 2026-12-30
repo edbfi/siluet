@@ -1,5 +1,5 @@
-import type { ModelSpec } from "#lib/core/model.ts";
-import type { JsonSchema } from "#lib/core/schema.ts";
+import type { ModelSpec } from "./model";
+import type { JsonSchema } from "./schema";
 
 /** Invented models with the shapes that real catalogs contain. */
 function model(id: string, title: string, input: JsonSchema, more: Partial<ModelSpec> = {}) {

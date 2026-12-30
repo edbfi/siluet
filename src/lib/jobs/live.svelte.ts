@@ -1,7 +1,7 @@
 import { onMount } from "svelte";
-import { type Activity, isMoving } from "#lib/activity/activity.ts";
+import { isMoving } from "#lib/activity/activity.ts";
 import { activityPoller } from "#lib/activity/poller.ts";
-import type { JobSummary } from "./types.ts";
+import type { Activity, JobSummary } from "#lib/core/contract.ts";
 
 /** Whether the shown jobs are behind what the activity poller knows. */
 export function isBehind(shown: JobSummary[], activity: Activity, seen: string | undefined) {

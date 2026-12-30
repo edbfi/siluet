@@ -1,6 +1,6 @@
 import { json } from "@sveltejs/kit";
-import { fileNameHeader, unchangedHeader } from "#lib/jobs/types.ts";
-import { refuse } from "#lib/server/jobs/refused.ts";
+import { fileNameHeader, unchangedHeader } from "#lib/core/contract.ts";
+import { refuse } from "#lib/server/refused.ts";
 import type { RequestHandler } from "./$types";
 
 /** The file's own name, for messages only. */

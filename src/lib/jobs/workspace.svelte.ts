@@ -1,20 +1,20 @@
 import { createContext } from "svelte";
 import type { Attachment, Upload } from "#lib/composer/attachments.ts";
-import { newAttachmentId } from "#lib/composer/attachments.ts";
 import { type Draft, emptyDraft, type Sending } from "#lib/composer/composer.svelte.ts";
 import { PromptReview } from "#lib/composer/prompt-review.svelte.ts";
-import { attachmentIds, replaceFiles, type Values } from "#lib/composer/values.ts";
-import type { OutputKind } from "#lib/core/model.ts";
-import { readRefusal } from "./refusal.ts";
-import type { Filling } from "./reuse.ts";
+import { newAttachmentId } from "#lib/core/attachment.ts";
 import {
 	type AttachmentReply,
+	type Filling,
 	fileNameHeader,
 	maxAttachmentBytes,
 	type SendReply,
 	type SendRequest,
 	unchangedHeader,
-} from "./types.ts";
+} from "#lib/core/contract.ts";
+import { attachmentIds, replaceFiles, type Values } from "#lib/core/form/request.ts";
+import type { OutputKind } from "#lib/core/model.ts";
+import { readRefusal } from "./refusal.ts";
 
 type UploadInit = {
 	method: string;

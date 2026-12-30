@@ -1,13 +1,13 @@
 import { sql } from "drizzle-orm";
 import { type Driver, ProviderError } from "../../core/driver";
 import type { Diagnostics } from "../diagnostics";
+import { extensionOf } from "../files/file-type";
 import type { Network } from "../net/network";
 import { createProviderFetch, uploadBounds } from "../net/provider-fetch";
 import { holdStarts, takeStart } from "../rate-limits";
 import type { Connection, Storage } from "../storage/storage";
-import { createUploadProgress } from "../upload-progress";
 import type { Attachment, Attachments } from "./attachments";
-import { extensionOf } from "./file-type";
+import { createUploadProgress } from "./upload-progress";
 
 /** A link this close to its end could expire before the provider has read the file. */
 const marginMs = 10 * 60_000;

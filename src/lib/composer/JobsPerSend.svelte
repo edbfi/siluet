@@ -1,8 +1,9 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import { jobLimit } from "#lib/core/contract.ts";
 import { caution, controlBase, iconAction, label } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { getComposer, jobLimit } from "./composer.svelte.ts";
+import { getComposer } from "./composer.svelte.ts";
 
 const composer = getComposer();
 const id = $props.id();

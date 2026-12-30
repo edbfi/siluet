@@ -1,8 +1,8 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { type MediaItem, mediaUrl } from "#lib/core/media.ts";
 import { css } from "#styled-system/css";
 import { type PlaybackIssue, playability } from "./playability.ts";
-import { type MediaItem, mediaUrl } from "./types.ts";
 import { mediaReady } from "./worker-client.ts";
 
 let { item }: { item: MediaItem } = $props();

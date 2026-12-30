@@ -1,4 +1,4 @@
-import type { Refusal } from "../../jobs/types";
+import type { Refusal } from "../core/contract";
 
 /** Siluet will not do what a page asked. The message is for the user. */
 export class Refused extends Error {

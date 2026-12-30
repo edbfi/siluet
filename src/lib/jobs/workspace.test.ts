@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import type { Attachment } from "#lib/composer/attachments.ts";
 import type { Sending } from "#lib/composer/composer.svelte.ts";
 import "#lib/composer/runes.fixture.ts";
+import { newAttachmentId } from "#lib/core/attachment.ts";
+import type { SendRequest } from "#lib/core/contract.ts";
 import type { EnhanceInput } from "#lib/core/enhancer.ts";
-import type { SendRequest } from "./types.ts";
 
 const { Workspace } = await import("./workspace.svelte.ts");
 const flush = async () => {
@@ -47,7 +48,7 @@ function setUp(answers: (() => Response | Promise<Response>)[] = []) {
 	return { workspace, sent, released, pauses, uploads, settle, asked, accepts: () => accepts };
 }
 const file: Attachment = {
-	id: "attachment:1",
+	id: newAttachmentId(),
 	name: "a.png",
 	kind: "image",
 	file: new File(["x"], "ä.png", { type: "image/png" }),
@@ -230,12 +231,12 @@ test("an earlier job fills a studio, attaches files again and can be undone", as
 		name: "Sketch 1",
 		output: "image",
 		model: press("a").model,
-		input: { prompt: "earlier", image_urls: [file.id, "attachment:unknown"] },
+		input: { prompt: "attachment: earlier", image_urls: [file.id, newAttachmentId()] },
 	});
 	const { values, attachments } = workspace.draft("image");
 	const id = attachments[0]?.id as string;
 	expect(id).not.toBe(file.id);
-	expect(values).toEqual({ prompt: "earlier", image_urls: [id] });
+	expect(values).toEqual({ prompt: "attachment: earlier", image_urls: [id] });
 	expect(workspace.filled("image")).toMatchObject({ missingFiles: 1, continues: false });
 	expect(uploads).toHaveLength(2);
 	expect(sent).toHaveLength(1);
@@ -341,7 +342,9 @@ test("an upload cut off by a change of session under the same login is repeated"
 	workspace.attach(file);
 	settle[0]?.(new DOMException("The studio changed session.", "AbortError"));
 	await flush();
-	expect(uploads.map(({ url }) => url)).toEqual(Array(2).fill("/attachments/attachment%3A1"));
+	expect(uploads.map(({ url }) => url)).toEqual(
+		Array(2).fill(`/attachments/${encodeURIComponent(file.id)}`),
+	);
 	settle[1]?.(Response.json({ treatment: "cleaned" }));
 	await flush();
 	expect(workspace.uploads[file.id]).toEqual({ state: "done", treatment: "cleaned" });
@@ -368,8 +371,9 @@ test("a file over the limit is never uploaded and says why", () => {
 	const { workspace, uploads } = setUp();
 	const file = new File([], "film.mp4");
 	Object.defineProperty(file, "size", { value: 100 * 1024 * 1024 + 1 });
-	workspace.attach({ id: "attachment:1", name: file.name, kind: "video", file });
-	expect(workspace.uploads["attachment:1"]).toEqual({
+	const id = newAttachmentId();
+	workspace.attach({ id, name: file.name, kind: "video", file });
+	expect(workspace.uploads[id]).toEqual({
 		state: "failed",
 		message: "It is larger than 100 MB.",
 	});

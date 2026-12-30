@@ -1,4 +1,4 @@
-import { type MediaItem, mediaUrl } from "./types.ts";
+import { type MediaItem, mediaUrl } from "#lib/core/media.ts";
 
 type SaveWindow = {
 	showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;

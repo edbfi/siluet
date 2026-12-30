@@ -1,7 +1,8 @@
 <script lang="ts">
+import { startValues, type Values } from "#lib/core/form/request.ts";
 import { css } from "#styled-system/css";
 import Fields from "../Fields.svelte";
-import { startValues, unlistedIn, type Values } from "../values.ts";
+import { unlistedIn } from "../values.ts";
 import type { ControlProps } from "./props.ts";
 
 let { field, path, value, onchange }: ControlProps<"group"> = $props();

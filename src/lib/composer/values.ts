@@ -1,51 +1,15 @@
-import { settingsFields } from "#lib/core/driver.ts";
-import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
-import { isAttachmentId } from "./attachments.ts";
-import { type Field, mediaRank, shows } from "./fields.ts";
-import type { MediaKind } from "./media.ts";
-
-/**
- * What the form holds: the request itself, except that an entry the user has not filled in yet is
- * `undefined`. Values are never changed in place, so a sent copy stays as it was.
- */
-export type Value =
-	undefined | null | boolean | number | string | Value[] | { [name: string]: Value };
-export type Values = { [name: string]: Value };
-export type Path = (string | number)[];
-
-/** A fresh copy of the request, without the entries that are not set. */
-export function buildRequest(values: Values): JsonObject {
-	return copy(values) as JsonObject;
-}
-
-function copy(value: Value): Json | undefined {
-	if (Array.isArray(value)) return value.map(copy).filter((entry) => entry !== undefined);
-	if (typeof value !== "object" || value === null) return value;
-	return Object.fromEntries(
-		Object.entries(value).flatMap(([name, entry]) => {
-			const kept = copy(entry);
-			return kept === undefined ? [] : [[name, kept]];
-		}),
-	);
-}
-
-/** The value a field starts with. Only required fields have one, so nothing else is sent unasked. */
-export function startValue(field: Field): Value {
-	if (!field.required) return;
-	const { control, fallback } = field;
-	if (fallback !== undefined) return fallback;
-	if (control.kind === "choice" && control.options.length === 1) return control.options[0];
-	if (control.kind === "group") return startValues(control.fields);
-}
-
-export function startValues(fields: Field[]): Values {
-	return Object.fromEntries(
-		fields.flatMap((field) => {
-			const value = startValue(field);
-			return value === undefined ? [] : [[field.name, value]];
-		}),
-	);
-}
+import { isAttachmentId } from "#lib/core/attachment.ts";
+import { type Field, shows } from "#lib/core/form/fields.ts";
+import type { MediaKind } from "#lib/core/form/media.ts";
+import {
+	attachmentIds,
+	type Path,
+	startValues,
+	type Value,
+	type Values,
+} from "#lib/core/form/request.ts";
+import { isObject, type Json } from "#lib/core/json.ts";
+import { mediaRank } from "./arrange.ts";
 
 /** A copy of the group with one entry replaced, or removed when `next` is not set. */
 export function withEntry(values: Values, name: string, next: Value): Values {
@@ -69,13 +33,6 @@ export function withPath(value: Value, path: Path, next: Value): Value {
 	}
 	const group = isObject(value) ? (value as Values) : {};
 	return withEntry(group, step, withPath(group[step], rest, next));
-}
-
-/** Every text in a value that stands for an attached file. */
-export function attachmentIds(value: Value): string[] {
-	if (isAttachmentId(value)) return [value];
-	if (typeof value !== "object" || value === null) return [];
-	return Object.values(value).flatMap(attachmentIds);
 }
 
 /** Whether a value says nothing beyond which files it holds, if any. */
@@ -178,44 +135,4 @@ export function carry(
 		placed.add(id);
 	}
 	return { values: next, leftOut: [...leftOut] };
-}
-
-/**
- * Gives each attached file another ID, or takes it out when `replace` answers nothing. A list that held
- * nothing else is not set after that.
- */
-export function replaceFiles(value: Value, replace: (id: string) => string | undefined): Value {
-	if (isAttachmentId(value)) return replace(value);
-	if (Array.isArray(value)) {
-		const kept = value
-			.map((entry) => replaceFiles(entry, replace))
-			.filter((entry) => entry !== undefined);
-		return kept.length || !value.length ? kept : undefined;
-	}
-	if (!isObject(value)) return value;
-	return Object.fromEntries(
-		Object.entries(value).map(([name, entry]) => [name, replaceFiles(entry, replace)]),
-	);
-}
-
-/** The first reserved field in a request, at the top or anywhere inside `settingsFields`. */
-export function findReserved(
-	input: Value,
-	reserved: string[],
-	everywhere = false,
-): string | undefined {
-	if (Array.isArray(input)) {
-		for (const entry of input) {
-			const found = everywhere ? findReserved(entry, reserved, true) : undefined;
-			if (found) return found;
-		}
-		return;
-	}
-	if (typeof input !== "object" || input === null) return;
-	for (const [name, entry] of Object.entries(input)) {
-		if (reserved.includes(name)) return name;
-		const found =
-			everywhere || settingsFields.includes(name) ? findReserved(entry, reserved, true) : undefined;
-		if (found) return found;
-	}
 }

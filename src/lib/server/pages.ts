@@ -1,8 +1,8 @@
-import type { Provider } from "../composer/models";
+import type { Provider } from "../core/contract";
 import { modelKey, type OutputKind } from "../core/model";
 import type { Price } from "../core/price";
-import { reuse } from "../jobs/reuse";
 import { catalogVersion } from "./jobs/price-check";
+import { reuse } from "./reuse";
 import type { Studio } from "./studio";
 
 /** A price that only repeats the provider's words, and says why. */

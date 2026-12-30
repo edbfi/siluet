@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import type { GalleryItem } from "#lib/core/contract.ts";
 import { byDay, joinItems } from "./gallery.ts";
-import type { GalleryItem } from "./types.ts";
 
 const item = (id: string, savedAt: number): GalleryItem => ({
 	id,

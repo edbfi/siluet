@@ -1,4 +1,4 @@
-import type { Transfer } from "../activity/activity";
+import type { Transfer } from "../../core/contract";
 
 /** How far each upload to a provider has come. Kept in memory, so a restart forgets it. */
 export function createUploadProgress() {

@@ -1,10 +1,10 @@
 <script lang="ts">
 import type { Attachment } from "svelte/attachments";
 import Icon from "#lib/components/Icon.svelte";
+import { type MediaItem, mediaUrl, shownAs } from "#lib/core/media.ts";
 import { css } from "#styled-system/css";
 import MediaImage from "./MediaImage.svelte";
 import { posterOf } from "./preview.ts";
-import { type MediaItem, mediaUrl, shownAs } from "./types.ts";
 
 /** A small picture of a file that fills the box around it. */
 let { item, alt = "" }: { item: MediaItem; alt?: string } = $props();

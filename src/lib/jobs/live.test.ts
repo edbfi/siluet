@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Activity } from "#lib/activity/activity.ts";
+import type { Activity, JobSummary } from "#lib/core/contract.ts";
 import "#lib/composer/runes.fixture.ts";
-import type { JobSummary } from "./types.ts";
 
 const { isBehind, stamp } = await import("./live.svelte.ts");
 const item = { job: "1", title: "Sketch 1", provider: "North", state: "running" } as const;

@@ -1,33 +1,5 @@
+import type { ActivityItem } from "../core/contract";
 import { isUnsent, type JobState } from "../core/job";
-
-/** Bytes of a file handed over so far. */
-export type Transfer = { sent: number; total: number };
-
-export type ActivityItem = {
-	job: string;
-	/** The model's name. */
-	title: string;
-	/** The provider's name. */
-	provider: string;
-	state: JobState;
-	/** Percent, as the provider reports it. */
-	progress?: number;
-	upload?: Transfer;
-	/** Nothing more happens until the owner acts. */
-	paused?: true;
-};
-
-/** What `GET /activity` answers. It never holds a prompt, file name, link or provider text. */
-export type Activity = {
-	/** Jobs that are under way or need the owner, most urgent first. */
-	items: ActivityItem[];
-	/** How many more there are. */
-	more: number;
-	/** Ended jobs whose charge is still awaited. */
-	charging: string[];
-	/** The version of the models and prices, as a studio page shows it. */
-	catalog: string;
-};
 
 const states: Record<JobState, { label: string; moving?: true; tone?: "danger" | "warning" }> = {
 	uploading: { label: "Uploading", moving: true },

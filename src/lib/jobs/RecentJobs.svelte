@@ -6,16 +6,15 @@ import ProgressBar from "#lib/activity/ProgressBar.svelte";
 import dusk from "#lib/assets/after-dusk.webp";
 import dawn from "#lib/assets/temple-at-dawn.webp";
 import Icon from "#lib/components/Icon.svelte";
+import type { Filling, JobSummary } from "#lib/core/contract.ts";
+import { type MediaItem, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { downloadFile } from "#lib/media/download.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
-import { type MediaItem, shownAs } from "#lib/media/types.ts";
 import { iconAction, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { preloadData } from "$app/navigation";
 import ResultView from "./ResultView.svelte";
-import type { Filling } from "./reuse.ts";
-import type { JobSummary } from "./types.ts";
 import { timeText } from "./words.ts";
 import { getWorkspace } from "./workspace.svelte.ts";
 

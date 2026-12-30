@@ -1,28 +1,26 @@
 import { createContext } from "svelte";
+import { newAttachmentId } from "#lib/core/attachment.ts";
+import { jobLimit, type Provider } from "#lib/core/contract.ts";
 import type { EnhancerConfig } from "#lib/core/enhancer.ts";
-import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
-import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
-import type { Estimate, Price } from "#lib/core/price.ts";
-import type { JsonSchema } from "#lib/core/schema.ts";
-import { type Attachment, newAttachmentId, readSeconds, type Upload } from "./attachments.ts";
-import { type Field, hasText, labelAt, readForm } from "./fields.ts";
-import { kindOfFile, type MediaKind } from "./media.ts";
-import { type Provider, related, reservedFor } from "./models.ts";
-import type { PromptReview } from "./prompt-review.svelte.ts";
+import { type Field, hasText, labelAt, readForm } from "#lib/core/form/fields.ts";
+import { kindOfFile, type MediaKind } from "#lib/core/form/media.ts";
 import {
 	attachmentIds,
 	buildRequest,
-	carry,
 	findReserved,
-	isOnlyFiles,
 	type Path,
-	place,
 	replaceFiles,
-	touched,
 	type Value,
 	type Values,
-	withLinks,
-} from "./values.ts";
+} from "#lib/core/form/request.ts";
+import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
+import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "#lib/core/model.ts";
+import { related } from "#lib/core/model-names.ts";
+import type { Estimate, Price } from "#lib/core/price.ts";
+import type { JsonSchema } from "#lib/core/schema.ts";
+import { type Attachment, readSeconds, type Upload } from "./attachments.ts";
+import type { PromptReview } from "./prompt-review.svelte.ts";
+import { carry, isOnlyFiles, place, touched, withLinks } from "./values.ts";
 
 /** What the user set and the chosen model does not take. It is offered to the next one. */
 type LeftOut = {
@@ -115,8 +113,6 @@ export type ComposerProps = {
 	/** Upload a file again. `unchanged`: with the metadata that could not be removed. */
 	onretry: (id: string, unchanged: boolean) => void;
 };
-
-export const jobLimit = 20;
 
 /** Edited JSON can hold a name that the form does not list. */
 const fieldNamed = (fields: Field[], name: string): Field =>

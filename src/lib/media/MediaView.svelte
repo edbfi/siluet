@@ -1,9 +1,9 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import { type MediaItem, mediaUrl, shownAs } from "#lib/core/media.ts";
 import { css } from "#styled-system/css";
 import MediaImage from "./MediaImage.svelte";
 import MediaVideo from "./MediaVideo.svelte";
-import { type MediaItem, mediaUrl, shownAs } from "./types.ts";
 
 let { item }: { item: MediaItem } = $props();
 const kind = $derived(shownAs(item.type));

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDisk, DiskFull, freeSpaceFloor } from "../disk";
+import { createDisk, DiskFull, freeSpaceFloor } from "./disk";
 import { writeFile } from "./write-file";
 
 const folder = await mkdtemp(join(tmpdir(), "siluet-write-"));

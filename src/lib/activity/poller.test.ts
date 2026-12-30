@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Activity } from "./activity";
+import type { Activity } from "../core/contract";
 import { createActivityPoller } from "./poller";
 
 const item = { job: "j", title: "Model", provider: "Provider" };

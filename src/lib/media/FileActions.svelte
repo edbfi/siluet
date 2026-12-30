@@ -1,9 +1,9 @@
 <script lang="ts">
+import type { MediaItem } from "#lib/core/media.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 import { downloadFile } from "./download.ts";
 import { canSaveTo, saveTo } from "./save-to.ts";
-import type { MediaItem } from "./types.ts";
 
 let { item }: { item: MediaItem } = $props();
 let pending = $state<"download" | "save">();

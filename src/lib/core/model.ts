@@ -56,3 +56,7 @@ export type Evidence = {
 	hash: string;
 	quote: string;
 };
+
+/** Every field of a model that Siluet sets itself. */
+export const reservedFor = (spec: ModelSpec | undefined, reservedFields: string[] = []) =>
+	spec?.referenceField ? [...reservedFields, spec.referenceField] : reservedFields;

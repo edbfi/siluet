@@ -1,16 +1,17 @@
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { type AttachmentReply, maxAttachmentBytes } from "../../jobs/types";
+import { isAttachmentId } from "../../core/attachment";
+import { type AttachmentReply, maxAttachmentBytes } from "../../core/contract";
 import type { Diagnostics } from "../diagnostics";
-import { DiskFull } from "../disk";
+import { type Disk, DiskFull } from "../files/disk";
+import { detectType } from "../files/file-type";
+import { FileError, writeFile } from "../files/write-file";
 import { readPreference } from "../preferences";
+import { Refused } from "../refused";
 import { syncDirectory } from "../storage/directory-sync";
 import type { Connection, Storage } from "../storage/storage";
 import { cleanImage } from "./clean-image";
-import { detectType } from "./file-type";
-import { Refused } from "./refused";
-import { type Disk, FileError, writeFile } from "./write-file";
 
 /** A Send can arrive just after its draft let go of a file. */
 const graceMs = 60_000;
@@ -26,7 +27,6 @@ export type Attachment = {
 	sha256: string;
 	treatment: AttachmentReply["treatment"];
 };
-export const isAttachmentId = (id: string) => /^attachment:[0-9a-f-]{36}$/.test(id);
 
 export const attachmentsOf = (db: Pick<Connection, "all">, job: string) =>
 	db.all<Attachment>(sql`SELECT id, state, type, size, sha256, treatment FROM attachment

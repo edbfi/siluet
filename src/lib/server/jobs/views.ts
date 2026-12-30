@@ -1,8 +1,7 @@
 import { sql } from "drizzle-orm";
-import type { Activity } from "../../activity/activity";
+import type { Activity, JobDetail, JobSummary, Page } from "../../core/contract";
 import { isUnsent, type JobState, jobStates } from "../../core/job";
 import { isSecureLink } from "../../core/link";
-import type { JobDetail, JobSummary, Page } from "../../jobs/types";
 import { filesOf } from "../gallery";
 import type { Storage } from "../storage/storage";
 import { actionsFor, cancelled } from "./actions";

@@ -1,10 +1,10 @@
 <script lang="ts">
 import { activityPoller } from "#lib/activity/poller.ts";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
+import type { JobAction, JobSummary } from "#lib/core/contract.ts";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { readRefusal } from "./refusal.ts";
-import type { JobAction, JobSummary } from "./types.ts";
 import { removalWarning } from "./words.ts";
 
 let {

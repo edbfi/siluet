@@ -1,21 +1,10 @@
-import { type Field, readForm, shows } from "#lib/composer/fields.ts";
-import { namesOf, related, reservedFor } from "#lib/composer/models.ts";
-import { buildRequest, startValues } from "#lib/composer/values.ts";
-import type { JsonObject } from "#lib/core/json.ts";
-import { type ModelKey, type ModelSpec, modelKey, type OutputKind } from "#lib/core/model.ts";
-import type { JobDetail } from "./types.ts";
+import type { Filling, JobDetail } from "../core/contract";
+import { type Field, readForm, shows } from "../core/form/fields";
+import { buildRequest, startValues } from "../core/form/request";
+import type { JsonObject } from "../core/json";
+import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "../core/model";
+import { namesOf, related } from "../core/model-names";
 
-/** A request that waits in a studio until the user sends it. */
-export type Filling = {
-	/** The model it uses, or the job it continues. */
-	name: string;
-	output: OutputKind;
-	model: ModelKey;
-	input: JsonObject;
-	optionsOnly?: boolean;
-	/** The job whose task it continues. */
-	continues?: string;
-};
 type Reuse = {
 	again: Filling;
 	next?: Filling;

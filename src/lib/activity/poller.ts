@@ -1,4 +1,5 @@
-import { type Activity, isMoving } from "./activity";
+import type { Activity } from "../core/contract";
+import { isMoving } from "./activity";
 
 /** Poll intervals while the tab is visible. */
 const activePollMs = 1000;

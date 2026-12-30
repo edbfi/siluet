@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { JobSummary } from "./types.ts";
+import type { JobSummary } from "#lib/core/contract.ts";
 import { ageText, costText, removalWarning, sizeText, stateHelp } from "./words.ts";
 
 const job: JobSummary = {
