@@ -26,7 +26,7 @@ function withLinks(value: Json, links: Map<string, string>): Json {
 	);
 }
 
-/** The one request of a job that may cost money. It leaves at most once. */
+/** The one request of a job that may cost money. It is never repeated while its outcome is unknown. */
 export function createSubmission({
 	storage,
 	requests,

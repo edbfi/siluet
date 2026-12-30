@@ -15,7 +15,10 @@ const chargeGap = (age: number) => clamp(age / 5, 30 * second, 30 * minute);
  * A settled charge stays known when a later reply leaves it out, or gives it in another currency than
  * the estimate's.
  */
-export function latest({ charge: known, estimate }: Job, charge: Charge = { state: "pending" }) {
+export function latestCharge(
+	{ charge: known, estimate }: Job,
+	charge: Charge = { state: "pending" },
+) {
 	if (known?.state !== "settled") return charge;
 	if (charge.state !== "settled") return known;
 	const comparable = ({ currency }: typeof known) =>
@@ -25,7 +28,7 @@ export function latest({ charge: known, estimate }: Job, charge: Charge = { stat
 
 /** A charge that is not final yet is asked for again later, apart from the job itself. */
 export function chargeChanges(job: Job, reported: Charge | undefined, now: number) {
-	const charge = latest(job, reported);
+	const charge = latestCharge(job, reported);
 	const isPending = (reported ?? charge).state === "pending";
 	return { charge, chargeAt: isPending ? now + chargeGap(0) : null };
 }
@@ -53,7 +56,7 @@ export function createFollowCharge({
 			);
 		const end = (last: Charge) =>
 			storage.transaction(async (tx) => {
-				const charge = latest(job, last);
+				const charge = latestCharge(job, last);
 				const row = await tx.get(sql`UPDATE job SET charge=${JSON.stringify(charge)}, charge_at=NULL
 					WHERE id=${job.id} AND charge_at IS NOT NULL RETURNING id`);
 				if (row) await checkPrice(tx, job, charge);

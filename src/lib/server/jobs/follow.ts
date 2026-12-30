@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { type Driver, ProviderError, type TaskState } from "../../core/driver";
 import type { ProviderKeys } from "../provider-keys";
 import type { Storage } from "../storage/storage";
-import { chargeChanges, latest } from "./charges";
+import { chargeChanges, latestCharge } from "./charges";
 import type { Journal } from "./journal";
 import { checkPrice } from "./price-check";
 import { type Quote, withheld } from "./quote";
@@ -87,7 +87,7 @@ export function createFollowing({
 			answeredAt: now(),
 			progress: task.progress ?? null,
 			message,
-			...(task.charge?.state === "settled" ? { charge: latest(job, task.charge) } : {}),
+			...(task.charge?.state === "settled" ? { charge: latestCharge(job, task.charge) } : {}),
 		};
 		if (task.state === "finished") return finished(job, driver, task, message);
 		if (task.state === "failed") {

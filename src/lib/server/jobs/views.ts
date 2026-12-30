@@ -137,8 +137,7 @@ export function createViews({
 			};
 		},
 		/** The models, by key, whose estimates cannot be trusted until the next catalog. */
-		unreliablePrices: (catalogBuiltAt: string) =>
-			storage.use((db) => unreliablePrices(db, catalogBuiltAt)),
+		unreliablePrices: (builtAt: string) => storage.use((db) => unreliablePrices(db, builtAt)),
 		async activity(): Promise<Activity> {
 			const ended: JobState[] = ["done", "continued", "failed", "not-sent"];
 			const open = jobStates.filter((state) => !ended.includes(state));

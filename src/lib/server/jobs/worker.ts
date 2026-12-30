@@ -45,7 +45,7 @@ type Dependencies = {
 
 /**
  * Moves every job from Send to Gallery. What to do next is always in the database, so a restart goes on
- * where this process stopped. A request that may cost money leaves at most once.
+ * where this process stopped.
  */
 export function createWorker(dependencies: Dependencies) {
 	const { storage, drivers, requests, attachments, uploads, gallery, diagnostics, now, signal } =

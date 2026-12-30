@@ -34,8 +34,10 @@ export function createQuote({ storage, requests }: { storage: Storage; requests:
 		return { jobs: [...jobs.values()].flatMap((source) => source ?? []), inputs };
 	}
 	/**
-	 * The provider's words, if they can be shown to hold nothing from the request. Whoever stores them
-	 * asks for them and stores them in one `requests.inTurn`.
+	 * The provider's words without the request: `logged` is for Diagnostics and held to the strict
+	 * comparison, `text` is for the job and held to it unless every request involved was saved. Either
+	 * is missing when it may still repeat something. Whoever stores them asks for them and stores them
+	 * in one `requests.inTurn`.
 	 */
 	return async function quote(
 		job: Job,
