@@ -1,7 +1,7 @@
 import type { Storage } from "../storage/storage";
 
 /** Where a result's file can be fetched. Anyone with such a link can, so links are stored sealed. */
-type Links = { url: string; fallbackUrl?: string };
+export type Links = { url: string; fallbackUrl?: string };
 
 export const sealLinks = (
 	{ secrets }: Storage,

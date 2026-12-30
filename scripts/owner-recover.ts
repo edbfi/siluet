@@ -100,7 +100,9 @@ async function main() {
 		await recoverOwner(storage, hash);
 		output.write("Access restored. Start Siluet and sign in with your new password.\n");
 		if (!storage.secrets)
-			output.write("The key file was missing, so connect your providers again in Settings.\n");
+			output.write(
+				"The key file was missing, so connect your providers and the prompt enhancer again in Settings. Then choose Save now for each job whose files are not saved yet.\n",
+			);
 	} finally {
 		input.off("end", abort);
 		input.off("data", receive);

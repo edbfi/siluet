@@ -67,8 +67,8 @@ export function createWorker(dependencies: Dependencies) {
 		closed: closed.signal,
 	});
 	const followCharge = createFollowCharge(shared);
-	const { check, lookUp } = createFollowing(shared);
-	const { save } = createSaving(shared);
+	const { check, lookUp, renewLinks } = createFollowing(shared);
+	const { save } = createSaving({ ...shared, renewLinks });
 
 	type Work = { stop: AbortController; saving: boolean; done: Promise<void> };
 	const busy = new Map<string, Work>();
@@ -96,7 +96,7 @@ export function createWorker(dependencies: Dependencies) {
 				return lookUp(job, driver);
 			case "saving":
 			case "not-saved":
-				return save(job, stop);
+				return save(job, driver, stop);
 		}
 	}
 
