@@ -239,6 +239,62 @@ test.describe("without a service worker", () => {
 		expect(outside.submissions[1]?.input).toMatchObject({ prompt: "A harbor" });
 	});
 
+	test("a slow older reply neither replaces the newer list of jobs nor hides that reading it failed", async ({
+		page,
+		studio,
+	}) => {
+		await connect(page, studio);
+		await visit(page, "Image Studio");
+		await choose(page, "sketch", "Sketch 1");
+		await prompt(page).fill("A harbor");
+		// The two files of the finished job.
+		await expect(recent(page)).toHaveCount(2);
+		// A poll would read the jobs again and hide the mistake.
+		await page.route("**/activity", (route) => route.abort());
+
+		/** Press Send and keep the reply with its jobs back until the returned function is called. */
+		async function sendAndHold() {
+			const held = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			await page.route(
+				"**/jobs/recent",
+				async (route) => {
+					const response = await route.fetch();
+					held.resolve();
+					await release.promise;
+					await route.fulfill({ response });
+				},
+				{ times: 1 },
+			);
+			await send(page).click();
+			await held.promise;
+			return async () => {
+				const reply = page.waitForEvent("requestfinished", (request) =>
+					request.url().endsWith("/jobs/recent"),
+				);
+				release.resolve();
+				await reply;
+				// The page takes in the answer just after it arrives.
+				await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+			};
+		}
+		const answerOlder = await sendAndHold();
+		await send(page).click();
+		await expect(recent(page)).toHaveCount(4);
+		await answerOlder();
+		await expect(recent(page)).toHaveCount(4);
+
+		const answerLate = await sendAndHold();
+		await page.route("**/jobs/recent", (route) => route.fulfill({ status: 503 }), { times: 1 });
+		await send(page).click();
+		const problem = page.getByText("Recent jobs could not be read.");
+		await expect(problem).toBeVisible();
+		await answerLate();
+		await expect(problem).toBeVisible();
+		// Its list is older than the failed one, but newer than the one on screen.
+		await expect(recent(page)).toHaveCount(5);
+	});
+
 	test("a failed upload can be repeated, and an uncleaned image needs a decision", async ({
 		page,
 		studio,
