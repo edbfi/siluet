@@ -7,6 +7,7 @@ import { reel, reserved, sketch } from "./models.fixture.ts";
 import "./runes.fixture.ts";
 
 const { Composer } = await import("./composer.svelte.ts");
+const { PromptReview } = await import("./prompt-review.svelte.ts");
 const { boundDraft } = await import("./props.fixture.svelte.ts");
 
 const requires: Validator = (schema, value) =>
@@ -37,6 +38,8 @@ function setUp({
 			onattach: (attachment) => attached.push(attachment),
 			ondetach: (id) => detached.push(id),
 			onretry: () => {},
+			review: new PromptReview(fetch),
+			onenhancerchange: async () => {},
 		}),
 		bound,
 	);

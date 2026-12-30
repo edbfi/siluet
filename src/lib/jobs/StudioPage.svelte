@@ -258,6 +258,8 @@ const media = [
 				<Composer
 					{models}
 					{enhancer}
+					review={workspace.review(output)}
+					onenhancerchange={() => invalidate(modelsKey, true)}
 					{providers}
 					bind:draft={() => workspace.draft(output), (draft) => workspace.setDraft(output, draft)}
 					uploads={workspace.uploads}

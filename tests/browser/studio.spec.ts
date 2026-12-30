@@ -662,6 +662,7 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	await dialog.getByRole("button", { name: "Format with instructions" }).click();
 	const result = dialog.getByRole("textbox", { name: "Formatted prompt" });
 	await expect(result).toHaveValue(formatted);
+	await expect(dialog.getByRole("button", { name: "Formatted" })).toBeFocused();
 	expect(outside.completions[0]).toContain("Keep the motion slow.");
 	await dialog.getByRole("button", { name: "Suggest edits" }).click();
 	await dialog.getByRole("checkbox", { name: /Hold for a beat/ }).check();

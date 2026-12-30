@@ -8,6 +8,7 @@ import { type Attachment, newAttachmentId, readSeconds, type Upload } from "./at
 import { type Field, hasText, labelAt, readForm } from "./fields.ts";
 import { kindOfFile, type MediaKind } from "./media.ts";
 import { type Provider, related, reservedFor } from "./models.ts";
+import type { PromptReview } from "./prompt-review.svelte.ts";
 import {
 	attachmentIds,
 	buildRequest,
@@ -90,6 +91,9 @@ type EarlierJob = { task: string; title: string; model: ModelKey };
 
 export type ComposerProps = {
 	enhancer?: EnhancerConfig & { creativeSuggestions: boolean };
+	review: PromptReview;
+	/** The text connection is not the one in `enhancer` any more. */
+	onenhancerchange: () => Promise<unknown>;
 	/** The models of one studio. */
 	models: ModelSpec[];
 	providers: Provider[];
@@ -148,6 +152,7 @@ export class Composer {
 	}
 
 	readonly enhancer = $derived.by(() => this.#props.enhancer);
+	readonly review = $derived.by(() => this.#props.review);
 	readonly draft = $derived.by(() => this.#bound.draft);
 	readonly spec = $derived.by(() => {
 		const { model } = this.draft;
@@ -325,6 +330,10 @@ export class Composer {
 	/** Tidies valid JSON once the user is done with it. */
 	settleJson() {
 		if (this.draft.json && !this.draft.json.error) this.resetJson();
+	}
+
+	reloadEnhancer() {
+		return this.#props.onenhancerchange();
 	}
 
 	attachment(id: string) {
