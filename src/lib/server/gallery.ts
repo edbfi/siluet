@@ -1,24 +1,24 @@
-import { constants } from "node:fs";
-import { mkdir, open, readdir, rename, rm, writeFile as write } from "node:fs/promises";
-import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { GalleryItem, GalleryPage, RecentFile } from "../core/contract";
 import { type MediaItem, mediaUrl, shownAs, shownTypes } from "../core/media";
+import { DamagedFile } from "./crypto/stream";
 import type { Diagnostics } from "./diagnostics";
-import type { Disk } from "./files/disk";
+import { type Disk, DiskFull } from "./files/disk";
+import { openFolder } from "./files/encrypted-folder";
 import { detectType, extensionOf } from "./files/file-type";
-import { headBytes, writeFile } from "./files/write-file";
 import type { Requests } from "./jobs/requests";
-import { type Job, list as listOf } from "./jobs/table";
+import { changeJob, type Job, list as listOf, readJob } from "./jobs/table";
 import type { MediaSource } from "./media/media";
 import { createThumbnail } from "./media/thumbnail";
 import { openDownload } from "./net/download";
 import type { Network } from "./net/network";
+import { oneAtATime } from "./one-at-a-time";
 import { Refused } from "./refused";
-import { syncDirectory } from "./storage/directory-sync";
 import type { Connection, Storage } from "./storage/storage";
 
 const maxResultBytes = 2 * 1024 * 1024 * 1024;
+/** A preview is made of a file up to this size, which is held in memory meanwhile. */
+const maxImageBytes = 100 * 1024 * 1024;
 const pageSize = 60;
 const previewSuffix = ".preview";
 
@@ -27,13 +27,16 @@ type Asset = {
 	id: string;
 	job: string | null;
 	title: string;
-	file: string;
+	name: string;
 	type: string;
 	size: number;
 	preview: number | null;
-	savedAt: number;
+	missing: number;
+	savedAt: number | null;
 };
-const columns = sql.raw("seq, id, job, title, file, type, size, preview, saved_at AS savedAt");
+const columns = sql.raw(
+	"seq, id, job, title, name, type, size, preview, missing, saved_at AS savedAt",
+);
 
 /** A result file and the job it belongs to. */
 type ResultLink = {
@@ -42,9 +45,9 @@ type ResultLink = {
 	url: string;
 };
 
-const toItem = ({ id, file, type, preview }: Asset): MediaItem => ({
+const toItem = ({ id, name, type, preview }: Asset): MediaItem => ({
 	id,
-	name: file,
+	name,
 	type,
 	...(preview ? { preview: mediaUrl(id + previewSuffix) } : {}),
 });
@@ -74,7 +77,7 @@ export async function filesOf(db: Pick<Connection, "all">, jobs: string[]) {
 	return files;
 }
 
-/** Finished files, kept in the data directory's `gallery` folder under names a person can read. */
+/** Finished files and their previews, encrypted in the data directory. */
 export async function createGallery({
 	storage,
 	disk,
@@ -82,6 +85,7 @@ export async function createGallery({
 	requests,
 	network,
 	now,
+	signal: stopping,
 }: {
 	storage: Storage;
 	disk: Disk;
@@ -89,61 +93,78 @@ export async function createGallery({
 	requests: Pick<Requests, "lines" | "deletion">;
 	network?: Network;
 	now: () => number;
+	/** Aborts when the studio ends. */
+	signal: AbortSignal;
 }) {
-	const folder = join(storage.directory, "gallery");
-	const previews = join(storage.directory, "previews");
-	for (const path of [folder, previews]) await mkdir(path, { recursive: true, mode: 0o700 });
-	const previewOf = (id: string) => join(previews, `${id}.webp`);
-	const isPartial = (name: string) => name.startsWith(".") && name.endsWith(".partial");
+	const files = await openFolder(storage, disk, "gallery");
+	const previews = await openFolder(storage, disk, "previews");
+	/** For a preview and its size on record, which change together, and for removing both. */
+	const previewTurn = oneAtATime();
+	/** For a new file, its row and its result, which change together. */
+	const saveTurn = oneAtATime();
 
-	/** Add a file that is in place, and mark the result it came from as saved. */
-	async function add(
-		job: Pick<Job, "id" | "title">,
-		position: number,
-		{ file, type, size }: Pick<Asset, "file" | "type" | "size">,
-	) {
-		const id = crypto.randomUUID();
-		await storage.transaction(async (tx) => {
-			// The owner may have removed the job meanwhile. The file is still theirs.
-			const known = await tx.get(sql`SELECT 1 FROM job WHERE id=${job.id}`);
-			await tx.run(sql`INSERT INTO asset (id, job, position, title, file, type, size, saved_at)
-				VALUES (${id}, ${known ? job.id : null}, ${position}, ${job.title}, ${file}, ${type}, ${size}, ${now()})`);
-			await tx.run(
-				sql`UPDATE result SET state='saved' WHERE job=${job.id} AND position=${position}`,
+	/** The file is in place, so show it, and mark the result it came from as saved. */
+	async function show(id: string) {
+		const others = await storage.transaction(async (tx) => {
+			const asset = await tx.get<{ job: string | null; position: number }>(
+				sql`UPDATE asset SET missing=0, saved_at=${now()} WHERE id=${id} RETURNING job, position`,
 			);
+			if (!asset?.job) return [];
+			const { job, position } = asset;
+			await tx.run(sql`UPDATE result SET state='saved' WHERE job=${job} AND position=${position}`);
+			// A job that gave the file up looks again at what is left.
+			if ((await readJob(tx, job))?.paused)
+				await changeJob(tx, job, ["not-saved"], { paused: 0, actAt: now() });
+			// Any other that was not finished is not needed any more.
+			return tx.all<{ id: string; job: string }>(sql`DELETE FROM asset
+				WHERE job=${job} AND position=${position} AND saved_at IS NULL RETURNING id, job`);
 		});
-		return id;
+		for (const { id, job } of others)
+			if (await files.has(id))
+				diagnostics.record({
+					level: "warning",
+					type: "gallery.unreadable",
+					message: `Siluet could not read a file and saved it again. The old one is still in the gallery folder, as ${id}.`,
+					job,
+				});
 	}
 
-	/** Add the files that were put in place just before Siluet stopped. */
-	async function completeSaves(present: Set<string>) {
-		const rows = await storage.use((db) =>
-			db.all<{ id: string; title: string; position: number; file: string }>(
-				sql`SELECT job.id, job.title, result.position, result.file FROM result
-					JOIN job ON job.id=result.job WHERE result.state<>'saved' AND result.file IS NOT NULL`,
-			),
+	/** Finish a save that stopped once its file was on record. False if there is no whole file. */
+	const complete = (id: string) => saveTurn(() => completeInTurn(id));
+	async function completeInTurn(id: string) {
+		const asset = await storage.use((db) =>
+			db.get<Asset>(sql`SELECT ${columns} FROM asset WHERE id=${id}`),
 		);
-		for (const { position, file, ...job } of rows.filter(({ file }) => present.has(file))) {
-			const content = Bun.file(join(folder, file));
-			const type = detectType(Buffer.from(await content.slice(0, headBytes).arrayBuffer()));
-			await add(job, position, { file, type, size: content.size });
-		}
+		if (!asset || asset.savedAt !== null) return !!asset;
+		const { job, size } = asset;
+		const file = await files.openWhole(id, size, stopping).catch(async (error) => {
+			if (!(error instanceof DamagedFile)) throw error;
+			diagnostics.record({
+				level: "warning",
+				type: "gallery.damaged",
+				message: "A save that stopped had left a damaged file, which Siluet deleted.",
+				job: job ?? undefined,
+			});
+			await files.remove(id);
+			return null;
+		});
+		await file?.close();
+		if (file) await show(id);
+		else await storage.use((db) => db.run(sql`DELETE FROM asset WHERE id=${id}`));
+		return !!file;
 	}
 
-	/** Delete what was never finished, and note which files are gone. No finished file is deleted. */
+	/** Delete partial files, and note which files are gone. The owner waits for this. */
 	async function reconcile() {
-		const names = await readdir(folder);
-		for (const name of names.filter(isPartial)) await rm(join(folder, name), { force: true });
-		for (const name of await readdir(previews))
-			if (name.endsWith(".partial")) await rm(join(previews, name), { force: true });
-		const present = new Set(names);
-		await completeSaves(present);
-		const rows = await storage.use((db) =>
-			db.all<{ id: string; file: string; missing: number }>(
-				sql`SELECT id, file, missing FROM asset`,
-			),
+		const rows = await storage.use((db) => db.all<Asset>(sql`SELECT ${columns} FROM asset`));
+		const present = await files.clear();
+		const withPreview = await previews.clear();
+		for (const { id, preview } of rows)
+			if (preview && !withPreview.has(id))
+				await storage.use((db) => db.run(sql`UPDATE asset SET preview=NULL WHERE id=${id}`));
+		const changed = rows.filter(
+			({ id, missing, savedAt }) => savedAt !== null && present.has(id) === !!missing,
 		);
-		const changed = rows.filter(({ file, missing }) => present.has(file) === !!missing);
 		for (const { id, missing } of changed)
 			await storage.use((db) =>
 				db.run(sql`UPDATE asset SET missing=${missing ? 0 : 1} WHERE id=${id}`),
@@ -173,36 +194,82 @@ export async function createGallery({
 				...(asset.job ? { job: asset.job } : {}),
 				...(promptLine ? { promptLine } : {}),
 				title: asset.title,
-				savedAt: asset.savedAt,
+				savedAt: asset.savedAt ?? 0,
 				size: asset.size,
 			};
 		});
 	}
 
-	async function storePreview(id: string, source: Buffer | string) {
-		const image = await createThumbnail(source).catch(() => null);
-		if (image) {
-			const partial = `${previewOf(id)}.partial`;
-			await write(partial, image, { mode: 0o600 });
-			await rename(partial, previewOf(id));
-		}
-		await storage.use((db) =>
-			db.run(sql`UPDATE asset SET preview=${image ? 1 : 0} WHERE id=${id}`),
-		);
+	/** Keep a small picture of a file, unless it has one or was removed. False if this is no image. */
+	async function storePreview(id: string, readImage: () => Promise<Buffer>) {
+		let isRead = false;
+		const image = await createThumbnail(async () => {
+			stopping.throwIfAborted();
+			const bytes = await readImage();
+			isRead = true;
+			return bytes;
+		}).catch((error) => {
+			// Only an image that is broken or too large never gets one. The next opening tries any other.
+			if (isRead || error instanceof RangeError) return null;
+			throw error;
+		});
+		const record = (size: number) =>
+			storage.use((db) => db.run(sql`UPDATE asset SET preview=${size} WHERE id=${id}`));
+		await previewTurn(async () => {
+			const asset = await read(id);
+			if (!asset || asset.preview) return;
+			if (!image) return record(0);
+			const size = image.length;
+			const options = { limit: maxImageBytes, size, signal: stopping };
+			await using file = await previews.write(id, image, options);
+			await record(size);
+			await file.place();
+		});
 		return !!image;
 	}
+	/** Delete a damaged preview, so that it is made again. It may have been by now. */
+	const dropPreview = (id: string) =>
+		previewTurn(async () => {
+			const asset = await read(id);
+			if (!asset?.preview) return;
+			const file = await previews.openWhole(id, asset.preview, stopping).catch((error) => {
+				if (error instanceof DamagedFile) return null;
+				throw error;
+			});
+			if (file) return file.close();
+			await previews.remove(id);
+			await storage.use((db) => db.run(sql`UPDATE asset SET preview=NULL WHERE id=${id}`));
+		});
+	const previewOf = ({ id, size }: Pick<Asset, "id" | "size">) =>
+		storePreview(id, async () => {
+			const file = await files.open(id, size);
+			if (!file) throw new Error("The file is gone.");
+			return file.bytes(maxImageBytes).finally(file.close);
+		}).catch(() => {});
 
 	const source: MediaSource = {
 		async open(id) {
-			const preview = id.endsWith(previewSuffix);
-			const asset = await read(preview ? id.slice(0, -previewSuffix.length) : id);
-			if (!asset || (preview && !asset.preview)) return null;
-			const path = preview ? previewOf(asset.id) : join(folder, asset.file);
-			const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-			const { size } = await handle.stat();
-			return preview
-				? { name: "preview.webp", type: "image/webp", size, handle }
-				: { name: asset.file, type: asset.type, size, handle };
+			const isPreview = id.endsWith(previewSuffix);
+			const asset = await read(isPreview ? id.slice(0, -previewSuffix.length) : id);
+			if (!asset || (isPreview && !asset.preview)) return null;
+			const { name, type, size } = isPreview
+				? { name: "preview.webp", type: "image/webp", size: asset.preview ?? 0 }
+				: asset;
+			const note = async (error: unknown): Promise<never> => {
+				if (!(error instanceof DamagedFile)) throw error;
+				diagnostics.record({
+					level: "warning",
+					type: "gallery.damaged",
+					message: `A ${isPreview ? "preview" : "file"} in Gallery is damaged and does not open.`,
+					job: asset.job ?? undefined,
+				});
+				if (isPreview) await dropPreview(asset.id).catch(() => {});
+				throw error;
+			};
+			const file = await (isPreview ? previews : files).open(asset.id, size).catch(note);
+			if (!file) return null;
+			const { read: readAt, close } = file;
+			return { name, type, size, handle: { read: (...at) => readAt(...at).catch(note), close } };
 		},
 	};
 
@@ -216,8 +283,8 @@ export async function createGallery({
 				db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE missing=0
 					AND (${before} IS NULL OR seq<${before}) ORDER BY seq DESC LIMIT ${pageSize + 1}`),
 			);
-			const files = await describe(rows.slice(0, pageSize));
-			const items = files.map((file) => ({
+			const shown = await describe(rows.slice(0, pageSize));
+			const items = shown.map((file) => ({
 				...file,
 				kind: shownAs(file.type) ?? ("other" as const),
 			}));
@@ -234,67 +301,100 @@ export async function createGallery({
 			return (await describe(rows)).map(({ size: _, ...file }) => file);
 		},
 		/** Delete a file for good. */
-		async remove(id: string) {
-			const asset = await read(id);
-			if (!asset) return;
-			// The row goes last. After a crash in between, the next start finds the file missing.
-			await rm(join(folder, asset.file), { force: true });
-			await rm(previewOf(id), { force: true });
-			await storage.use((db) => db.run(sql`DELETE FROM asset WHERE id=${id}`));
-		},
+		remove: (id: string) =>
+			previewTurn(async () => {
+				if (!(await read(id))) return;
+				// In this order, a stop in between leaves no file without a row.
+				await previews.remove(id);
+				await files.remove(id);
+				await storage.use((db) => db.run(sql`DELETE FROM asset WHERE id=${id}`));
+			}),
 		/** Keep a still that the browser took from a video. */
 		async setPoster(id: string, image: Buffer) {
 			const asset = await read(id);
 			if (!asset || shownAs(asset.type) !== "video")
 				throw new Refused(404, "This video is not in Gallery.");
-			if (!asset.preview && !(await storePreview(id, image)))
-				throw new Refused(415, "The poster is not an image.");
+			if (asset.preview) return;
+			const stored = await storePreview(id, async () => image).catch((error) => {
+				if (stopping.aborted) throw new Refused(409, "Siluet is locking. Try again after that.");
+				if (error instanceof DiskFull) throw new Refused(409, error.message);
+				throw error;
+			});
+			if (!stored) throw new Refused(415, "The poster is not an image.");
 		},
 		/**
-		 * Download one result and add it to Gallery. The file is complete, flushed and in place before
-		 * its row says so, and the same row marks the result as saved.
+		 * Download one result and add it to Gallery. The file is complete and flushed before it is on
+		 * record, and on record before it is in place, so the next opening can finish a save that stops.
+		 * Null when `finish` was faster.
 		 */
 		async save({ job, position, url }: ResultLink, signal: AbortSignal) {
-			const partial = join(folder, `.${crypto.randomUUID()}.partial`);
+			const earlier = await storage.use((db) =>
+				db.all<Asset>(sql`SELECT ${columns} FROM asset
+					WHERE job=${job.id} AND position=${position} ORDER BY seq`),
+			);
+			// While one cannot be read, a new download can take its place.
+			for (const { id, type, size } of earlier)
+				if (await complete(id).catch(() => false)) {
+					if (shownAs(type) === "image") await previewOf({ id, size });
+					return { size };
+				}
+			signal.throwIfAborted();
+			const isSaved = (db: Pick<Connection, "get">) =>
+				db.get(sql`SELECT 1 FROM result
+					WHERE job=${job.id} AND position=${position} AND state='saved'`);
+			// The owner may even have deleted that file since.
+			if (await storage.use(isSaved)) return null;
 			const stop = new AbortController();
 			try {
 				const download = await openDownload(url, {
 					signal: AbortSignal.any([signal, stop.signal]),
 					network,
 				});
-				const { size, head } = await writeFile(download.body, partial, {
+				const id = crypto.randomUUID();
+				await using file = await files.write(id, download.body, {
 					limit: maxResultBytes,
 					size: download.size,
-					disk,
 					signal,
 				});
+				const { size, head } = file;
 				const type = detectType(head);
-				// Nothing here changes between attempts, so saving again after a crash replaces the same file.
-				const name = basename(
-					`${dateOf(job.endedAt ?? 0)} ${safeName(job.model)} ${job.id.replaceAll("-", "").slice(0, 12)} ${position + 1}.${extensionOf(type)}`,
-				);
-				// The name comes first, so the next start can finish a save that stops here.
-				await storage.use((db) =>
-					db.run(sql`UPDATE result SET file=${name} WHERE job=${job.id} AND position=${position}`),
-				);
-				await rename(partial, join(folder, name));
-				await syncDirectory(folder);
-				const id = await add(job, position, { file: name, type, size });
-				if (shownAs(type) === "image") await storePreview(id, join(folder, name)).catch(() => {});
+				const name = `${dateOf(job.endedAt ?? 0)} ${safeName(job.model)} ${job.id.replaceAll("-", "").slice(0, 12)} ${position + 1}.${extensionOf(type)}`;
+				const isNew = await saveTurn(async () => {
+					signal.throwIfAborted();
+					if (await storage.use(isSaved)) return false;
+					await storage.transaction(async (tx) => {
+						// The owner may have removed the job meanwhile. The file is still theirs.
+						const known = await tx.get(sql`SELECT 1 FROM job WHERE id=${job.id}`);
+						await tx.run(sql`INSERT INTO asset (id, job, position, title, name, type, size, missing)
+							VALUES (${id}, ${known ? job.id : null}, ${position}, ${job.title}, ${name}, ${type}, ${size}, 1)`);
+					});
+					await file.place();
+					await show(id);
+					return true;
+				});
+				if (!isNew) return null;
+				if (shownAs(type) === "image") await previewOf({ id, size });
 				return { size };
 			} finally {
 				stop.abort();
-				await rm(partial, { force: true });
 			}
 		},
-		/** Make the previews that a stopped process did not get to. */
-		async completePreviews() {
+		/**
+		 * Finish the saves and previews that a stopped process did not get to. Reading a large file to
+		 * its end takes seconds, so this runs once the studio is open.
+		 */
+		async finish() {
+			const unfinished = await storage.use((db) =>
+				db.all<{ id: string }>(sql`SELECT id FROM asset WHERE saved_at IS NULL`),
+			);
+			// One that cannot be read now is tried again when its job saves, or at the next opening.
+			for (const { id } of unfinished) if (!stopping.aborted) await complete(id).catch(() => {});
 			const rows = await storage.use((db) =>
 				db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE preview IS NULL AND missing=0
 					AND type LIKE 'image/%'`),
 			);
-			for (const { id, file, type } of rows)
-				if (shownAs(type) === "image") await storePreview(id, join(folder, file)).catch(() => {});
+			for (const asset of rows)
+				if (!stopping.aborted && shownAs(asset.type) === "image") await previewOf(asset);
 		},
 	};
 }

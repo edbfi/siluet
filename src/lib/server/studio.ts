@@ -58,6 +58,7 @@ export async function openStudio({
 		requests,
 		network,
 		now,
+		signal,
 	});
 	const attachments = await createAttachments({
 		storage,

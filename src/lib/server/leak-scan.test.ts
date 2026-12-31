@@ -1,17 +1,40 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import sharp from "sharp";
+import { imageEnv } from "../../../scripts/start";
+import { leaksIn } from "../../../tests/fixtures/leaks";
 import { createOwnerDirectory } from "../../../tests/fixtures/owner-directory";
+import { cleanImage } from "./jobs/clean-image";
+import { createThumbnail } from "./media/thumbnail";
 
-/**
- * What must be unreadable in a copied data directory. Pictures, videos, previews and attachments are
- * plain files, so their folders are not in it.
- */
-const covered = ["database", "claim", "requests", "keyring"];
+/** The folders of a picture, its preview and an attached copy. */
+const pictureFolders = ["gallery", "previews", "attachments"];
+/** What must be unreadable in a copied data directory. The rest is public. */
+const covered = ["database", "claim", "requests", "keyring", ...pictureFolders];
 /** Stands for every private word: the username, a prompt, the key, a link, what the provider says. */
 const marker = "Heliotrope";
 /** What a job is called. Shorter words would be found in random bytes by chance. */
-const names = ["Sketch 1", "acme", "studio/sketch:1", "https://", "CREATE TABLE"];
+const names = [
+	"Sketch 1",
+	"acme",
+	"studio/sketch:1",
+	"studio-sketch-1",
+	"https://",
+	"CREATE TABLE",
+];
+const noise = crypto.getRandomValues(new Uint8Array(400 * 300 * 3));
+const photo = await sharp(noise, { raw: { width: 400, height: 300, channels: 3 } })
+	.withExifMerge({ IFD0: { Artist: marker } })
+	.jpeg()
+	.toBuffer();
+const read = async () => photo;
+/** The bytes of each file that a studio makes of the photo. */
+const pictures = {
+	photo,
+	preview: await createThumbnail(read),
+	cleaned: await cleanImage(read, "image/jpeg"),
+};
 
 let root: string;
 let data: string;
@@ -20,6 +43,7 @@ beforeEach(async () => {
 	root = await createOwnerDirectory("siluet-leak-");
 	[data, temporary] = [join(root, "data"), join(root, "tmp")];
 	for (const path of [data, temporary]) await mkdir(path, { mode: 0o700 });
+	await writeFile(join(root, "photo.jpg"), photo);
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -51,14 +75,26 @@ async function scan(folder: string, words: string[], only?: string[]) {
 	}
 	return found;
 }
-/** Files that Turso made for itself. The test's own folders come from the fixtures. */
+/** Files that Turso or sharp made for itself. The test's own folders come from the fixtures. */
 const spilled = async () =>
 	(await readdir(temporary)).filter((name) => !name.startsWith("siluet-"));
+
+/** Nothing private can be read, although there is a file of every kind. */
+async function expectNothing() {
+	expect(await scan(data, [marker, ...names], covered)).toEqual([]);
+	expect(await scan(temporary, [marker])).toEqual([]);
+	for (const folder of [data, temporary]) expect(await leaksIn(folder, pictures)).toEqual([]);
+	for (const folder of pictureFolders) {
+		const files = await readdir(join(data, folder));
+		expect(files.length).toBeGreaterThan(0);
+		for (const name of files) expect(name).toMatch(/^[0-9a-f-]{36}(\.partial)?$/);
+	}
+}
 
 function start(mode: "control" | "work" | "lock") {
 	const child = Bun.spawn(
 		[process.execPath, join(import.meta.dir, "leak-scan.fixture.ts"), mode, data, marker],
-		{ env: { ...process.env, TMPDIR: temporary }, stdout: "pipe", stderr: "pipe" },
+		{ env: { ...process.env, ...imageEnv, TMPDIR: temporary }, stdout: "pipe", stderr: "pipe" },
 	);
 	const ready = (async () => {
 		for await (const part of child.stdout)
@@ -72,14 +108,15 @@ test("the scan finds the words in a plain database, and in what it sorts", async
 	const { child, ready } = start("control");
 	await ready;
 	// Turso deletes such a file after each sort, so this looks while it is there.
-	const deadline = Date.now() + 8000;
+	const deadline = Date.now() + 30_000;
 	let found: string[] = [];
 	while (!found.length && Date.now() < deadline) found = await scan(temporary, [marker]);
 	child.kill("SIGKILL");
 	await child.exited;
 	expect(found).not.toEqual([]);
 	expect((await scan(data, [marker])).length).toBeGreaterThan(0);
-}, 15_000);
+	expect(await leaksIn(data, pictures)).toEqual([`photo in ${join(data, "plain.jpg")}`]);
+}, 60_000);
 
 test("a studio that was killed at any time leaves nothing to read", async () => {
 	const { child, ready } = start("work");
@@ -94,15 +131,13 @@ test("a studio that was killed at any time leaves nothing to read", async () => 
 	// The words were there to be found: a long log of changes, and a saved prompt.
 	expect((await readFile(join(data, "database", "studio.db-wal"))).length).toBeGreaterThan(100_000);
 	expect((await readdir(join(data, "requests"))).length).toBeGreaterThan(0);
-	expect(await scan(data, [marker, ...names], covered)).toEqual([]);
-	expect(await scan(temporary, [marker])).toEqual([]);
-}, 15_000);
+	await expectNothing();
+}, 60_000);
 
 test("a locked studio leaves nothing to read, also not its key", async () => {
 	const { child, ready } = start("lock");
 	await ready;
 	expect(await child.exited).toBe(0);
-	expect(await scan(data, [marker, ...names], covered)).toEqual([]);
-	expect(await scan(temporary, [marker])).toEqual([]);
+	await expectNothing();
 	expect((await readdir(data)).filter((name) => /key|\.db/.test(name))).toEqual(["keyring"]);
-}, 15_000);
+}, 60_000);

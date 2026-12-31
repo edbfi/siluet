@@ -38,8 +38,8 @@ let { data }: PageProps = $props();
 		</PreferenceSwitch>
 	</div>
 	<p class={[setting.band, setting.para]}>
-		Your jobs, history, API keys and saved prompts are encrypted on this computer, and open only
-		when you sign in. Pictures, videos and attached files are not encrypted.
+		Your pictures, videos, attached files, jobs, history, API keys and saved prompts are encrypted
+		on this computer, and open only when you sign in. A file that you download is not encrypted.
 	</p>
 	<p class={[setting.band, setting.para]}>
 		When it starts, and once a day while it runs, Siluet asks GitHub for the newest model list.

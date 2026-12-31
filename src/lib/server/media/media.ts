@@ -1,8 +1,10 @@
+import { DamagedFile } from "../crypto/stream";
 import type { OwnerAccess } from "../owner/access";
 import { digestOf, randomToken } from "../owner/credentials";
+import { Refused } from "../refused";
 import { fileReply, type MediaFile } from "./reply";
 
-/** Where saved files come from. */
+/** Where saved files come from. Opening and reading one throw `DamagedFile` if it is not whole. */
 export type MediaSource = {
 	open(id: string): Promise<MediaFile | null>;
 };
@@ -33,11 +35,21 @@ export function createMedia(
 		return { signal, release: () => clearInterval(timer) };
 	}
 
+	const refuseDamaged = (error: unknown): never => {
+		if (error instanceof DamagedFile)
+			throw new Refused(422, "This file is damaged on the disk. Restore it from a backup.");
+		throw error;
+	};
+
 	async function reply(request: Request, id: string, session: string, download = false) {
 		const live = await sessionSignal(session);
 		if (!live) return null;
 		const { signal, release } = live;
-		const file = await source.open(id).catch(() => null);
+		const file = await source.open(id).catch((error) => {
+			if (!(error instanceof DamagedFile)) return null;
+			release();
+			return refuseDamaged(error);
+		});
 		if (!file) {
 			release();
 			return null;
@@ -50,7 +62,7 @@ export function createMedia(
 				return close.call(file.handle);
 			},
 		};
-		return fileReply(request, { ...file, handle }, { signal, download });
+		return fileReply(request, { ...file, handle }, { signal, download }).catch(refuseDamaged);
 	}
 
 	return {

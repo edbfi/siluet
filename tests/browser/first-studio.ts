@@ -1,10 +1,12 @@
-import { copyFile, mkdir, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { ModelSpec } from "../../src/lib/core/model";
 import { reel, sketch } from "../../src/lib/core/models.fixture";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
 import { createRecoveryWords } from "../../src/lib/server/crypto/slot";
+import { createDisk } from "../../src/lib/server/files/disk";
+import { openFolder } from "../../src/lib/server/files/encrypted-folder";
 import { insertJob } from "../../src/lib/server/jobs/table";
 import { writePreference } from "../../src/lib/server/preferences";
 import { claimDirectory, findKeyring } from "../../src/lib/server/storage/claim";
@@ -46,12 +48,16 @@ export async function addFile(
 	{ id, name, type, job }: { id: string; name: string; type: string; job?: string },
 	savedAt = Date.now(),
 ) {
-	await copyFile(source, join(storage.directory, "gallery", name));
-	const { size } = await stat(source);
+	const gallery = await openFolder(storage, createDisk(storage.directory), "gallery");
+	const bytes = await readFile(source);
+	const size = bytes.length;
+	const { signal } = new AbortController();
+	await using file = await gallery.write(id, bytes, { limit: size, size, signal });
 	await storage.use((db) =>
-		db.run(sql`INSERT INTO asset (id, job, position, title, file, type, size, saved_at)
-			VALUES (${id}, ${job ?? null}, 0, 'Sketch 1', ${name}, ${type}, ${size}, ${savedAt})`),
+		db.run(sql`INSERT INTO asset (id, job, position, title, name, type, size, missing, saved_at)
+			VALUES (${id}, ${job ?? null}, 0, 'Sketch 1', ${name}, ${type}, ${size}, 0, ${savedAt})`),
 	);
+	await file.place();
 }
 
 export const login = { username: "ada", password: "a sensible local passphrase" };
@@ -156,7 +162,6 @@ export async function createFirstStudio(directory: string, media: string) {
 			"tide",
 			JSON.stringify({ prompt: "Tide over black sand", n: 2 }),
 		);
-		await mkdir(join(directory, "gallery"), { mode: 0o700 });
 		for (const file of [
 			{ id: "tide.svg", name: "Tide lines.svg", type: "image/svg+xml" },
 			{ id: "tide.webm", name: "Tide loop.webm", type: "video/webm", job: "tide" },

@@ -1,20 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { attachmentId, scriptedProvider, testStudio } from "../../../../tests/fixtures/studio";
+import type { Attachment } from "./attachments";
 import { cleanImage } from "./clean-image";
 
-const folder = await mkdtemp(join(tmpdir(), "siluet-clean-"));
-afterAll(() => rm(folder, { recursive: true, force: true }));
-
-async function clean(source: Buffer, type: string) {
-	const [from, to] = [crypto.randomUUID(), crypto.randomUUID()].map((name) => join(folder, name));
-	await Bun.write(from ?? "", source);
-	await cleanImage(from ?? "", type, to ?? "");
-	return Buffer.from(await Bun.file(to ?? "").arrayBuffer());
-}
+const clean = (source: Buffer, type: string) => cleanImage(async () => source, type);
 const pixels = (image: Buffer) => sharp(image, { ignoreIcc: true }).raw().toBuffer();
 const photo = (width: number, height: number) =>
 	sharp({ create: { width, height, channels: 3, background: "#a03010" } });
@@ -76,6 +69,97 @@ test("an image that cannot be cleaned is taken only when the page asks for it un
 	// The same file again answers as before.
 	expect(await test.attach(id, damaged)).toEqual({ treatment: "as-is" });
 	expect(await readdir(join(test.directory, "attachments"))).toHaveLength(1);
+});
+
+test.each([
+	["png", 8000, 6600, 52],
+	["webp", 5000, 4100, 20],
+] as const)(
+	"a %s of %i by %i pixels is not cleaned, and the page says what to do",
+	async (format, width, height, most) => {
+		await using test = await testStudio(scriptedProvider());
+		const image = await photo(width, height).toFormat(format, { effort: 1 }).toBuffer();
+		await expect(test.attach(attachmentId(), image, { name: "map.png" })).rejects.toMatchObject({
+			status: 422,
+			message: `map.png is too large for Siluet to remove its metadata. The most is ${most} megapixels. Make it smaller, or send it unchanged.`,
+			more: { uncleaned: true },
+		});
+	},
+);
+
+test("a stored file can be read again and again, and a damaged one is never sent", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const clip = Buffer.concat([
+		Buffer.from("\0\0\0\x18ftypisom", "latin1"),
+		crypto.getRandomValues(Buffer.alloc(3_000_000)),
+	]);
+	const id = attachmentId();
+	await test.attach(id, clip);
+	const path = join(test.directory, "attachments", id.slice("attachment:".length));
+	const stored = { id, size: clip.length } as Attachment;
+	{
+		await using file = await test.studio.attachments.open(stored);
+		for (const _ of [1, 2])
+			expect(Buffer.from(await new Response(file?.stream()).bytes()).equals(clip)).toBe(true);
+	}
+	const bytes = await readFile(path);
+	bytes[2_500_000] = (bytes[2_500_000] ?? 0) ^ 1;
+	await writeFile(path, bytes);
+	const { jobs } = await test.send({ prompt: "Clip", image_urls: [id] });
+	await test.studio.settled();
+	expect(await test.job(jobs[0] ?? "")).toMatchObject({
+		state: "not-sent",
+		message: "A file of this request is no longer here. Add it again and send.",
+	});
+	expect(provider.uploads).toEqual([]);
+	const { events } = await test.studio.diagnostics.list({});
+	expect(events.map(({ type }) => type)).toContain("attachment.damaged");
+});
+
+test("a file is not taken for a later one with the same ID and size", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const [earlier, later] = ["one", "two"].map((name) => Buffer.from(`\0\0\0\x18ftypisom ${name}`));
+	if (!earlier || !later) throw new Error("No clips.");
+	const id = attachmentId();
+	await test.attach(id, earlier);
+	// Siluet stopped once the later file was on record, and before it took the place of the earlier.
+	const sha256 = new Bun.CryptoHasher("sha256").update(later).digest("hex");
+	await test.storage.use((db) =>
+		db.run(sql`UPDATE attachment SET state='awaited', sha256=${sha256} WHERE id=${id}`),
+	);
+	await test.close();
+	const next = await testStudio(provider, { directory: test.directory, at: test.clock.now });
+	expect(await readdir(join(test.directory, "attachments"))).toEqual([]);
+	await next.attach(id, later);
+	await next.send({ prompt: "Clip", image_urls: [id] });
+	await next.studio.settled();
+	expect(provider.uploads.map(({ bytes }) => Buffer.from(bytes))).toEqual([later]);
+	const wrong = { id, size: later.length, sha256: "0" } as Attachment;
+	expect(await next.studio.attachments.open(wrong)).toBeNull();
+	await next.close();
+});
+
+test("an unfinished file that cannot be read keeps nobody out, and can be sent again", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const id = attachmentId();
+	const image = await tagged("png");
+	await test.attach(id, image);
+	await test.storage.use((db) => db.run(sql`UPDATE attachment SET state='awaited' WHERE id=${id}`));
+	await test.close();
+	const path = join(test.directory, "attachments", id.slice("attachment:".length));
+	await rename(path, join(test.directory, "away"));
+	await symlink(join(test.directory, "away"), path);
+	const next = await testStudio(provider, { directory: test.directory, at: test.clock.now });
+	const { events } = await next.studio.diagnostics.list({});
+	expect(events.map(({ type }) => type)).toContain("attachment.unreadable");
+	await next.attach(id, image);
+	await next.send({ prompt: "Edit", image_urls: [id] });
+	await next.studio.settled();
+	expect(provider.uploads).toHaveLength(1);
+	await next.close();
 });
 
 test("a clip, or an image with cleaning turned off, is sent as it is", async () => {

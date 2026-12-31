@@ -233,7 +233,8 @@ async function open(destination: string | null) {
 			>
 			{#if claim}
 				<small id="password-hint" class={css({ color: "muted", marginTop: "-0.7rem" })}>
-					Use at least 15 characters. Your password encrypts your jobs, API keys and saved prompts.
+					Use at least 15 characters. Your password encrypts your files, jobs, API keys and saved
+					prompts.
 				</small>
 			{/if}
 		{/if}

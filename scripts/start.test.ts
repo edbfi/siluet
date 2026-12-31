@@ -4,7 +4,7 @@ import { watch } from "node:fs";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { launchStudio } from "./start";
+import { imageEnv, launchStudio } from "./start";
 
 type Env = Parameters<NonNullable<Parameters<typeof launchStudio>[1]>["start"]>[0];
 /** A launcher whose processes end with these codes. */
@@ -19,6 +19,7 @@ function scripted(
 		launcher: {
 			start: async (env: Env) => {
 				envs.push(env);
+				expect(env).toMatchObject(imageEnv);
 				expect(env.SILUET_SERVER_PORT).toBe(new URL(env.SILUET_SERVER_ORIGIN).port || "80");
 				return codes.shift() ?? 0;
 			},

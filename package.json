@@ -7,12 +7,12 @@
 	"packageManager": "bun@1.5.0",
 	"scripts": {
 		"prepare": "bun --bun svelte-kit sync && bun --bun panda codegen",
-		"dev": "bun --bun vite dev",
+		"dev": "VIPS_DISC_THRESHOLD=1000g bun --bun vite dev",
 		"build": "bun --bun vite build",
 		"start": "bun scripts/start.ts",
 		"check": "bun scripts/heavy.ts --steps bun run prepare '&&' bun --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings '&&' bun --bun tsc --noEmit -p src/service-worker",
 		"lint": "bun --bun biome ci",
-		"test": "bun scripts/heavy.ts bun test --parallel=4 --timeout 20000 --path-ignore-patterns 'tests/browser/**'",
+		"test": "VIPS_DISC_THRESHOLD=1000g bun scripts/heavy.ts bun test --parallel=4 --timeout 20000 --path-ignore-patterns 'tests/browser/**'",
 		"smoke": "bun --bun playwright test smoke --project=chromium --workers=1 --forbid-only",
 		"test:browser": "bun --bun vite build --config tests/browser/build.config.ts && bun --bun playwright test",
 		"owner:recover": "bun scripts/owner-recover.ts"
