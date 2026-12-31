@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { RequestEvent } from "@sveltejs/kit";
-import { password } from "../tests/fixtures/door";
+import { keyOf, password } from "../tests/fixtures/door";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
 import type { Door } from "./lib/server/door";
 import { network } from "./lib/server/net/network";
@@ -48,7 +48,7 @@ beforeAll(async () => {
 	]);
 	info.mockRestore();
 	door = await current();
-	const { digest } = await door.claim(door.createClaimToken(), "ada", password, "key");
+	const { digest } = await door.claim(door.createClaimToken(), "ada", password, keyOf("key"));
 	const { words = [], asked = [] } = door.recovery ?? {};
 	await door.confirmRecoveryKey(
 		digest,
@@ -118,9 +118,9 @@ test("a source change keeps the studio open in `vite dev`, and signing out locks
 	expect(next).not.toBe(door);
 	door = next;
 	expect(door.state).toBe("open");
-	const session = await door.resume("key", undefined);
+	const session = await door.resume(keyOf("key"), undefined);
 	expect(session?.username).toBe("ada");
-	expect((await door.signOut("key", session?.loginId ?? "")).locking).toBe(true);
+	expect((await door.signOut(keyOf("key"), session?.loginId ?? "")).locking).toBe(true);
 	while ((await current()) === door) await Bun.sleep(5);
 	door = await current();
 	expect(door.state).toBe("locked");

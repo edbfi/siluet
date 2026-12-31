@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { TOTP } from "otpauth";
-import { password, testDoor } from "../../../../tests/fixtures/door";
+import { password, type TestDoor, testDoor } from "../../../../tests/fixtures/door";
+import { type KeyAlgorithm, keyAlgorithms } from "../../core/key-algorithms";
 import { type KeyPurpose, keyMessage, toBase64Url } from "../../core/key-message";
 import { createBrowserSessions } from "./browser-session";
 import { digestOf } from "./credentials";
+import { idleMs } from "./sessions";
 
 const origin = new URL("http://127.0.0.1:3000");
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -11,13 +13,13 @@ afterEach(async () => {
 	for (const step of cleanup.splice(0).reverse()) await step();
 });
 
-async function browserKey() {
-	const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+async function browserKey(algorithm: KeyAlgorithm = "P-256") {
+	const pair = (await crypto.subtle.generateKey(keyAlgorithms[algorithm].key, false, [
 		"sign",
 		"verify",
-	]);
+	])) as CryptoKeyPair;
 	const spki = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey)));
-	return { spki, privateKey: pair.privateKey };
+	return { algorithm, spki, privateKey: pair.privateKey };
 }
 type Key = Awaited<ReturnType<typeof browserKey>>;
 
@@ -40,9 +42,16 @@ async function studio() {
 		toBase64Url(
 			new Uint8Array(
 				await crypto.subtle.sign(
-					{ name: "ECDSA", hash: "SHA-256" },
+					keyAlgorithms[key.algorithm].sign,
 					key.privateKey,
-					keyMessage({ purpose, origin: origin.origin, installation: door.id, binding, nonce }),
+					keyMessage({
+						algorithm: key.algorithm,
+						purpose,
+						origin: origin.origin,
+						installation: door.id,
+						binding,
+						nonce,
+					}),
 				),
 			),
 		);
@@ -69,12 +78,13 @@ async function studio() {
 			resume: sessions.resume,
 			"sign-out": sessions.signOut,
 		}[purpose];
-		return route(post({ ...fields, key: sent, nonce, signature }));
+		return route(post({ algorithm: key.algorithm, ...fields, key: sent, nonce, signature }));
 	}
 	/** A `replaces` field signed by `base` for the candidate `key`. */
 	const replacing =
 		(base: Key, candidate: Key, purpose: KeyPurpose = "sign-in") =>
 		async (nonce: string) => ({
+			algorithm: base.algorithm,
 			key: base.spki,
 			signature: await signAs(base, purpose, `replaces:${candidate.spki}`, nonce),
 		});
@@ -107,6 +117,7 @@ test("a bad signature is refused with 403 before any storage", async () => {
 	const { nonce } = await (await s.sessions.challenge(s.post({ purpose: "claim" }))).json();
 	const forged = await s.sessions.claim(
 		s.post({
+			algorithm: key.algorithm,
 			key: key.spki,
 			nonce,
 			signature: toBase64Url(new Uint8Array(64)),
@@ -144,47 +155,52 @@ test("a nonce answers once and only for its purpose; issue rates answer 429", as
 	expect(notJson.status).toBe(415);
 });
 
-test("claim, resume, sign-out and the session-gone answer, before and after claim", async () => {
-	const s = await studio();
-	const key = await browserKey();
-	const gone = await s.call("resume", key, {}, key.spki);
-	expect(gone.status).toBe(401);
-	expect(await gone.json()).toEqual({
-		message: "Your session ended. Sign in again.",
-		location: "/setup",
-	});
-	const claimed = await s.claim(key);
-	expect(claimed.status).toBe(200);
-	const issued = await claimed.json();
-	expect(Object.keys(issued).sort()).toEqual(["bearer", "loginId", "sessionId", "username"]);
-	expect((await s.access.session(issued.bearer))?.sessionId).toBe(issued.sessionId);
-	// Resume issues a new bearer for the same session and retires the previous one.
-	const renewed = await s.call("resume", key, { previous: issued.bearer }, key.spki);
-	const resumed = await renewed.json();
-	expect(resumed.sessionId).toBe(issued.sessionId);
-	expect(await s.access.session(issued.bearer)).toBeNull();
-	expect((await s.access.session(resumed.bearer))?.loginId).toBe(issued.loginId);
-	// Sign-out for another login is refused; for this login it ends the session.
-	const other = await s.call("sign-out", key, { loginId: "another" }, "another");
-	expect(other.status).toBe(409);
-	const newer = await browserKey();
-	const kept = await s.call("sign-out", newer, { loginId: issued.loginId }, issued.loginId);
-	expect(kept.status).toBe(409);
-	expect(await kept.json()).toMatchObject({ reason: "other-key" });
-	await s.call("sign-in", newer, { username: "ada", password });
-	const out = await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId);
-	expect(await out.json()).toEqual({ signedOut: true, locking: false });
-	expect(await s.access.session(resumed.bearer)).toBeNull();
-	// Signing out an ended login again succeeds.
-	expect((await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId)).status).toBe(
-		200,
-	);
-	const after = await s.call("resume", key, {}, key.spki);
-	expect(await after.json()).toEqual({
-		message: "Your session ended. Sign in again.",
-		location: "/sign-in",
-	});
-}, 30000);
+const algorithms = Object.keys(keyAlgorithms) as KeyAlgorithm[];
+test.each(algorithms)(
+	"%s: claim, resume, sign-in and sign-out",
+	async (algorithm) => {
+		const s = await studio();
+		const key = await browserKey(algorithm);
+		const gone = await s.call("resume", key, {}, key.spki);
+		expect(gone.status).toBe(401);
+		expect(await gone.json()).toEqual({
+			message: "Your session ended. Sign in again.",
+			location: "/setup",
+		});
+		const claimed = await s.claim(key);
+		expect(claimed.status).toBe(200);
+		const issued = await claimed.json();
+		expect(Object.keys(issued).sort()).toEqual(["bearer", "loginId", "sessionId", "username"]);
+		expect((await s.access.session(issued.bearer))?.sessionId).toBe(issued.sessionId);
+		// Resume issues a new bearer for the same session and retires the previous one.
+		const renewed = await s.call("resume", key, { previous: issued.bearer }, key.spki);
+		const resumed = await renewed.json();
+		expect(resumed.sessionId).toBe(issued.sessionId);
+		expect(await s.access.session(issued.bearer)).toBeNull();
+		expect((await s.access.session(resumed.bearer))?.loginId).toBe(issued.loginId);
+		// Sign-out for another login is refused; for this login it ends the session.
+		const other = await s.call("sign-out", key, { loginId: "another" }, "another");
+		expect(other.status).toBe(409);
+		const newer = await browserKey(algorithm);
+		const kept = await s.call("sign-out", newer, { loginId: issued.loginId }, issued.loginId);
+		expect(kept.status).toBe(409);
+		expect(await kept.json()).toMatchObject({ reason: "other-key" });
+		expect((await s.call("sign-in", newer, { username: "ada", password })).status).toBe(200);
+		const out = await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId);
+		expect(await out.json()).toEqual({ signedOut: true, locking: false });
+		expect(await s.access.session(resumed.bearer)).toBeNull();
+		// Signing out an ended login again succeeds.
+		expect(
+			(await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId)).status,
+		).toBe(200);
+		const after = await s.call("resume", key, {}, key.spki);
+		expect(await after.json()).toEqual({
+			message: "Your session ended. Sign in again.",
+			location: "/sign-in",
+		});
+	},
+	30000,
+);
 
 test("the last browser that signs out locks the studio, which says so until it ends", async () => {
 	const s = await studio();
@@ -200,27 +216,55 @@ test("the last browser that signs out locks the studio, which says so until it e
 	await s.opened.locked;
 });
 
-test("a browser whose session goes on opens a locked studio with its own key and the password", async () => {
-	const s = await studio();
-	const key = await browserKey();
-	const { sessionId } = await (await s.claim(key)).json();
-	const next = await s.opened.restart();
-	cleanup.push(() => next[Symbol.asyncDispose]());
-	const sessions = createBrowserSessions(next.door);
-	const ask = async (purpose: "resume" | "reopen", fields: object, binding = "") => {
-		const { nonce } = await (await sessions.challenge(s.post({ purpose }))).json();
-		const signature = await s.signAs(key, purpose, binding, nonce);
-		return sessions[purpose](s.post({ ...fields, key: key.spki, nonce, signature }));
-	};
-	const locked = await ask("resume", {}, key.spki);
-	expect(locked.status).toBe(423);
-	expect(await locked.json()).toMatchObject({ reason: "locked" });
-	expect((await ask("reopen", { username: "ada", password: "wrong" })).status).toBe(403);
-	const opened = await ask("reopen", { username: "ada", password });
-	expect(await opened.json()).toMatchObject({ sessionId, username: "ada" });
-	expect(next.door.state).toBe("open");
-	expect(await (await ask("resume", {}, key.spki)).json()).toMatchObject({ sessionId });
-});
+test.each(algorithms)(
+	"%s: after a lock a live session goes on, and one that ran out gets a new key",
+	async (algorithm) => {
+		const s = await studio();
+		const [old, key] = [await browserKey(algorithm), await browserKey("ML-DSA-65")];
+		const words = { username: "ada", password };
+		const { sessionId } = await (await s.claim(old)).json();
+		/** The next process, and what the locked browser asks it. */
+		const restarted = async (test: TestDoor) => {
+			const next = await test.restart();
+			cleanup.push(() => next[Symbol.asyncDispose]());
+			const sessions = createBrowserSessions(next.door);
+			const ask = async (purpose: "resume" | "reopen", by: Key, fields: object, base?: Key) => {
+				const { nonce } = await (await sessions.challenge(s.post({ purpose }))).json();
+				return sessions[purpose](
+					s.post({
+						...fields,
+						algorithm: by.algorithm,
+						key: by.spki,
+						nonce,
+						signature: await s.signAs(by, purpose, purpose === "resume" ? by.spki : "", nonce),
+						replaces: base && (await s.replacing(base, by, purpose)(nonce)),
+					}),
+				);
+			};
+			return { next, ask };
+		};
+		const { next, ask } = await restarted(s.opened);
+		expect(await (await ask("resume", old, {})).json()).toMatchObject({ reason: "locked" });
+		expect((await ask("reopen", key, { ...words, password: "wrong" }, old)).status).toBe(403);
+		const kept = await (await ask("reopen", key, words, old)).json();
+		expect(kept).toMatchObject({ sessionId, username: "ada", kept: true });
+		expect(next.door.state).toBe("open");
+		expect((await ask("resume", key, {})).status).toBe(401);
+		// A browser that can store no new key offers none.
+		expect(await (await ask("reopen", old, words)).json()).toMatchObject({ sessionId });
+		expect(await (await ask("resume", old, {})).json()).toMatchObject({ sessionId });
+
+		next.clock.now += idleMs;
+		const later = await restarted(next);
+		const changed = await (await later.ask("reopen", key, words, old)).json();
+		expect(changed).toMatchObject({ bearer: expect.any(String) });
+		expect(changed.kept).toBeFalsy();
+		expect((await later.ask("resume", old, {})).status).toBe(401);
+		expect(await (await later.ask("resume", key, {})).json()).toMatchObject({
+			sessionId: changed.sessionId,
+		});
+	},
+);
 
 test("each step of a recovery is signed for its own purpose and proof", async () => {
 	const s = await studio();
@@ -336,21 +380,29 @@ test("replaces is optional, and a malformed or misbound one is refused before pa
 		async () => "replaces",
 		async () => null,
 		async () => [],
-		async () => ({ key: a.spki }),
-		async () => ({ key: a.spki, signature: toBase64Url(new Uint8Array(64)) }),
+		async () => ({ algorithm: "P-256", key: a.spki }),
+		async () => ({
+			algorithm: "P-256",
+			key: a.spki,
+			signature: toBase64Url(new Uint8Array(64)),
+		}),
 		async (nonce: string) => ({
+			algorithm: "P-256",
 			key: candidate.spki,
 			signature: await s.signAs(candidate, "sign-in", `replaces:${candidate.spki}`, nonce),
 		}),
 		async (nonce: string) => ({
+			algorithm: "P-256",
 			key: a.spki,
 			signature: await s.signAs(a, "sign-in", `replaces:${other.spki}`, nonce),
 		}),
 		async () => ({
+			algorithm: "P-256",
 			key: a.spki,
 			signature: await s.signAs(a, "sign-in", `replaces:${candidate.spki}`, "another nonce"),
 		}),
 		async (nonce: string) => ({
+			algorithm: "P-256",
 			key: a.spki,
 			signature: await s.signAs(a, "factor", `replaces:${candidate.spki}`, nonce),
 		}),
@@ -363,7 +415,7 @@ test("replaces is optional, and a malformed or misbound one is refused before pa
 	// The nonce is spent by a refused `replaces`.
 	const { nonce } = await (await s.sessions.challenge(s.post({ purpose: "sign-in" }))).json();
 	const signature = await s.signAs(candidate, "sign-in", "", nonce);
-	const body = { ...fields, key: candidate.spki, nonce, signature };
+	const body = { ...fields, algorithm: "P-256", key: candidate.spki, nonce, signature };
 	expect((await s.sessions.signIn(s.post({ ...body, replaces: "x" }))).status).toBe(403);
 	const replay = { ...body, replaces: await s.replacing(a, candidate)(nonce) };
 	expect((await s.sessions.signIn(s.post(replay))).status).toBe(403);
@@ -371,6 +423,33 @@ test("replaces is optional, and a malformed or misbound one is refused before pa
 	// Without a base, a sign-in sends none and is accepted.
 	expect((await s.call("sign-in", other, fields)).status).toBe(200);
 }, 30000);
+
+test("a browser that has learned ML-DSA replaces its key at the next sign-in", async () => {
+	const s = await studio();
+	const [old, key] = [await browserKey(), await browserKey("ML-DSA-65")];
+	const fields = { username: "ada", password };
+	expect((await s.claim(old)).status).toBe(200);
+	const signedIn = await s.call("sign-in", key, fields, "", key.spki, s.replacing(old, key));
+	expect(signedIn.status).toBe(200);
+	expect((await s.call("resume", old, {}, old.spki)).status).toBe(401);
+	expect((await s.call("resume", key, {}, key.spki)).status).toBe(200);
+});
+
+test("a key is refused under another algorithm's name, an unknown one or none, and when it is too long", async () => {
+	const s = await studio();
+	const keys = [await browserKey(), await browserKey("ML-DSA-65")];
+	for (const key of keys) {
+		const signIn = { username: "ada", password };
+		if (!s.door.hasOwner) expect((await s.claim(key)).status).toBe(200);
+		else expect((await s.call("sign-in", key, signIn)).status).toBe(200);
+		const [other] = algorithms.filter((name) => name !== key.algorithm);
+		for (const algorithm of [other, "ECDSA", "toString", undefined])
+			expect((await s.call("resume", key, { algorithm }, key.spki)).status).toBe(403);
+		const long = `${key.spki}AAAA`;
+		expect((await s.call("resume", key, {}, long, long)).status).toBe(403);
+		expect((await s.call("resume", key, {}, key.spki)).status).toBe(200);
+	}
+});
 
 test("issuing a session retires the base's session, bearers and pending proofs; a pending proof retires nothing", async () => {
 	const s = await studio();

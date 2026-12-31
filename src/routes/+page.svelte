@@ -107,7 +107,7 @@ const signOutProblems: Record<Exclude<SignOut, "signed-out"> | "open", string> =
 	retry: "Sign-out did not finish. Retry.",
 	unreadable: `You are still signed in. ${keyUnreadable}`,
 	keyless:
-		"This browser no longer has the key for this session, so Siluet could not end it. It ends by itself after 7 days without use. Reload every Siluet tab to leave it, and sign out again if you are still signed in.",
+		"This browser can no longer use the key for this session, so Siluet could not end it. It ends by itself after 7 days without use. Reload every Siluet tab to leave it, and sign out again if you are still signed in.",
 };
 async function signOut(event: SubmitEvent) {
 	event.preventDefault();

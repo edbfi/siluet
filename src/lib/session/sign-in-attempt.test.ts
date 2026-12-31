@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { toBase64Url } from "../core/key-message";
-import type { BrowserKey } from "./key-store";
+import { type BrowserKey, KeyUnavailable } from "./key-store";
 import { createSessionClient } from "./session-client";
 
 // Key rotation at claim and sign-in, against a scripted studio. Each answer is queued per endpoint; "network" loses it.
@@ -45,10 +45,12 @@ async function newKey(): Promise<BrowserKey> {
 type Answer = { status: number; body?: unknown } | "network";
 type Script =
 	Answer | Promise<Answer> | ((body: Record<string, unknown>) => Answer | Promise<Answer>);
-const session = (sessionId: string, loginId = `login-${sessionId}`): Answer => ({
+const session = (sessionId: string, loginId = `login-${sessionId}`, kept?: boolean) => ({
 	status: 200,
-	body: { bearer: `bearer-${sessionId}`, sessionId, loginId },
+	body: { bearer: `bearer-${sessionId}`, sessionId, loginId, kept },
 });
+/** After a lock the session of the stored key goes on. */
+const goesOn = (sessionId: string) => session(sessionId, undefined, true);
 const proof = (value = "proof-1"): Answer => ({ status: 200, body: { proof: value } });
 const refused = (reason?: string, status = 403): Answer => ({
 	status,
@@ -58,7 +60,7 @@ const gone: Answer = { status: 401, body: { message: "Gone.", location: "/sign-i
 
 async function harness({
 	stored = null as BrowserKey | null,
-	/** False stores a record that cannot sign a test message: no base. */
+	/** False stores a key that is unusable in this browser. */
 	signing = true,
 	path = "/sign-in",
 	/** Keep sessionStorage, as the next document of the same tab does. */
@@ -71,6 +73,9 @@ async function harness({
 		/** Reads fail, as while the browser's storage does not answer. */
 		unreadable: false,
 		failCommit: false,
+		failCandidate: false,
+		/** Another tab signs out right after the next read. */
+		goneAfterRead: false,
 		/** Holds the write once it began, as a transaction under way. */
 		hold: null as Promise<void> | null,
 		/** Holds a read of the stored record. */
@@ -120,13 +125,13 @@ async function harness({
 			async read() {
 				store.reads++;
 				await store.readHold;
-				return store.unreadable ? "unreadable" : store.record;
+				if (store.unreadable) return "unreadable";
+				const { record } = store;
+				if (store.goneAfterRead) store.record = null;
+				return signing ? record : record && { key: null, spki: record.spki };
 			},
-			base: async () => ({
-				expected: store.record?.spki ?? null,
-				base: signing ? store.record : null,
-			}),
 			async candidate() {
+				if (store.failCandidate) throw new KeyUnavailable();
 				const key = await newKey();
 				candidates.push(key);
 				return key;
@@ -912,31 +917,80 @@ test("/sign-in joins a session once its key can be read again", async () => {
 
 const locked = refused("locked", 423);
 
-test("a locked tab gives the password with its own key, and goes on where it was", async () => {
+test("a locked tab gives the password, and goes on where it was with its own key", async () => {
 	const stored = await newKey();
 	const h = await harness({ stored, path: "/image" });
 	h.queue("/owner/resume", session("s1"), locked);
 	await h.client.classify(await h.client.renew());
 	await h.client.classify(await h.client.renew());
-	h.queue("/owner/reopen", refused("invalid-login"), session("s1"));
+	h.queue("/owner/reopen", refused("invalid-login"), "network", goesOn("s1"));
 	expect(await h.client.attempts.submit("reopen", signIn)).toBeNull();
 	expect(h.view().message).toBe("Refused: invalid-login");
 	expect(h.client.closed).not.toBeNull();
 	await h.client.attempts.submit("reopen", signIn);
-	expect(h.to("/owner/reopen").map(({ body }) => [body.key, body.replaces])).toEqual([
-		[stored.spki, undefined],
-		[stored.spki, undefined],
-	]);
+	// A lost answer is asked for again, once neither key turns out to have a session.
+	const replaced = h.to("/owner/reopen").map(({ body }) => (body.replaces as { key: string }).key);
+	expect(replaced).toEqual([stored.spki, stored.spki, stored.spki]);
 	expect(h.client.closed).toBeNull();
 	expect(h.store.record).toBe(stored);
-	expect(h.candidates).toEqual([]);
 	expect(h.events).toEqual([]);
 	expect(h.navigations).toEqual([]);
 });
 
-test("a session that ran out while locked asks for a code in the same place", async () => {
+test("a locked browser that can store no new key goes on with its stored one", async () => {
+	for (const kind of ["reopen", "recover"] as const) {
+		const stored = await newKey();
+		const h = await harness({ stored, path: "/image" });
+		h.queue("/owner/resume", session("s1"), locked);
+		await h.client.classify(await h.client.renew());
+		await h.client.classify(await h.client.renew());
+		Object.assign(h.store, { failCandidate: true, failCommit: true });
+		h.queue("/owner/reopen", session("s1"));
+		h.queue("/owner/recover", next("password"));
+		h.queue("/owner/recover-password", session("s1"));
+		await h.client.attempts.submit(kind, kind === "reopen" ? signIn : { words });
+		if (kind === "recover") await h.client.attempts.next({ password: "a new long passphrase" });
+		expect(h.sent.at(-1)?.body).toMatchObject({ key: stored.spki });
+		expect(h.sent.at(-1)?.body.replaces).toBeUndefined();
+		expect([h.client.closed, h.events, h.navigations]).toEqual([null, [], []]);
+		expect(h.store.record).toBe(stored);
+	}
+});
+
+test("a sign-out in another tab during a reopening does not turn it into a new sign-in", async () => {
 	const h = await harness({ stored: await newKey(), path: "/image" });
 	h.queue("/owner/resume", session("s1"), locked);
+	await h.client.classify(await h.client.renew());
+	await h.client.classify(await h.client.renew());
+	h.store.goneAfterRead = true;
+	h.queue("/owner/reopen", session("s2"));
+	expect(await h.client.attempts.submit("reopen", signIn)).toBeNull();
+	expect(h.to("/owner/sign-in")).toEqual([]);
+	// The session that nobody asked for any more is given back.
+	expect(h.to("/owner/sign-out").map(({ body }) => body.loginId)).toEqual(["login-s2"]);
+	expect([h.store.record, h.navigations]).toEqual([null, ["assign /"]]);
+});
+
+test("a new login of the stored key is given back if another tab has taken the key away", async () => {
+	for (const newer of [null, await newKey()]) {
+		const h = await harness({ stored: await newKey(), path: "/image" });
+		h.queue("/owner/resume", session("s1"), locked);
+		await h.client.classify(await h.client.renew());
+		await h.client.classify(await h.client.renew());
+		h.store.failCandidate = true;
+		h.queue("/owner/reopen", () => {
+			h.store.record = newer;
+			return session("s2");
+		});
+		expect(await h.client.attempts.submit("reopen", signIn)).toBeNull();
+		expect(h.to("/owner/sign-out").map(({ body }) => body.loginId)).toEqual(["login-s2"]);
+		expect([h.store.record, h.events, h.navigations]).toEqual([newer, [], ["assign /"]]);
+	}
+});
+
+test("a session that ran out while jobs finish asks for a code in the same place, and gets a new key", async () => {
+	const h = await harness({ stored: await newKey(), path: "/image" });
+	h.queue("/owner/resume", session("s1"), refused("finishing", 423));
 	await h.client.classify(await h.client.renew());
 	await h.client.classify(await h.client.renew());
 	h.queue("/owner/reopen", proof());
@@ -950,6 +1004,7 @@ test("a session that ran out while locked asks for a code in the same place", as
 	await h.client.attempts.next({ code: "123456" });
 	expect(h.client.closed).toBeNull();
 	expect(h.client.bound()).toMatchObject({ sessionId: "s2" });
+	expect(h.store.record).toBe(h.candidates[0]);
 	expect(h.navigations).toEqual([]);
 });
 
@@ -1021,7 +1076,7 @@ test("a lost answer to a recovery's code is asked for again, and one to its pass
 	expect(h.view().message).toStartWith("Your new password may work already.");
 });
 
-test("a locked tab recovers with its own key, and goes on where it was", async () => {
+test("a locked tab recovers, and goes on where it was with its own key", async () => {
 	const stored = await newKey();
 	const h = await harness({ stored, path: "/image" });
 	h.queue("/owner/resume", session("s1"));
@@ -1030,10 +1085,13 @@ test("a locked tab recovers with its own key, and goes on where it was", async (
 	h.client.close("locked");
 	h.queue("/owner/recover", next("password"));
 	await h.client.attempts.submit("recover", { words });
-	h.queue("/owner/recover-password", session("s1"));
+	h.queue("/owner/recover-password", "network");
+	// The candidate has no session, and that of the stored key goes on.
+	h.queue("/owner/resume", gone, session("s1"));
 	await h.client.attempts.next({ password: "a new long passphrase" });
-	expect(h.sent.at(-1)?.body.key).toBe(stored.spki);
-	expect([h.client.closed, h.candidates, h.navigations]).toEqual([null, [], []]);
+	expect(h.to("/owner/recover")[0].body.replaces).toBeUndefined();
+	expect(h.to("/owner/recover-password")[0].body.replaces).toMatchObject({ key: stored.spki });
+	expect([h.client.closed, h.navigations]).toEqual([null, []]);
 	expect(h.store.record).toBe(stored);
 });
 
@@ -1043,7 +1101,7 @@ test("the sign-in page keeps a session that still goes on, so its other tabs kee
 	h.queue("/owner/resume", locked);
 	await h.client.classify(await h.client.renew());
 	expect(h.navigations).toEqual([]);
-	h.queue("/owner/reopen", session("s1"));
+	h.queue("/owner/reopen", goesOn("s1"));
 	expect(await h.client.attempts.submit("sign-in", signIn)).toBe("/");
 	expect(h.to("/owner/sign-in")).toEqual([]);
 	expect(h.store.record).toBe(stored);

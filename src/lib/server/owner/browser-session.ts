@@ -1,4 +1,5 @@
 import { json } from "@sveltejs/kit";
+import { isKeyAlgorithm, type PublicKey } from "../../core/key-algorithms";
 import {
 	type Issued,
 	isKeyPurpose,
@@ -22,6 +23,10 @@ const forbidden = () => message("Sign in again from this page.", 403, "invalid-s
 const string = (value: unknown, max = 2048) =>
 	typeof value === "string" && value.length <= max ? value : null;
 
+/** A key and the algorithm it names. Only `verifyKeySignature` tells whether it is one. */
+const namedKey = ({ algorithm, key }: Record<string, unknown>): PublicKey | null =>
+	isKeyAlgorithm(algorithm) && typeof key === "string" ? { algorithm, spki: key } : null;
+
 class Refused extends Error {
 	constructor(readonly response: Response) {
 		super("refused");
@@ -33,8 +38,8 @@ class Refused extends Error {
  * storage or password work.
  */
 export function createBrowserSessions(door: Door, challenges = createChallenges()) {
-	const issued = ({ bearer, sessionId, loginId, username }: Issued) =>
-		reply({ bearer, sessionId, loginId, username } satisfies Issued);
+	const issued = ({ bearer, sessionId, loginId, username, kept }: Issued) =>
+		reply({ bearer, sessionId, loginId, username, kept } satisfies Issued);
 	const next = ({ proof, username, needsCode }: Awaited<ReturnType<Door["recover"]>>) =>
 		reply({ proof, username, next: needsCode ? "code" : "password" } satisfies RecoveryNext);
 	async function body(request: Request) {
@@ -46,13 +51,14 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 		return value as Record<string, unknown>;
 	}
 	const signs = (
-		key: string,
+		{ algorithm, spki }: PublicKey,
 		signature: unknown,
 		purpose: KeyPurpose,
 		binding: string,
 		nonce: string,
 	) =>
-		verifyKeySignature(key, signature, {
+		verifyKeySignature(spki, signature, {
+			algorithm,
 			purpose,
 			origin: door.origin.origin,
 			installation: door.id,
@@ -63,21 +69,21 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 	 * The base key a candidate replaces, signed with the same purpose and nonce and bound to
 	 * the candidate's SPKI. Absent is null; anything else that does not verify is refused.
 	 */
-	async function base(purpose: KeyPurpose, fields: Record<string, unknown>, key: string) {
+	async function base(purpose: KeyPurpose, fields: Record<string, unknown>, key: PublicKey) {
 		const replaces = fields.replaces;
 		if (replaces === undefined || purpose === "resume" || purpose === "sign-out") return null;
 		if (
-			(purpose !== "sign-in" && purpose !== "factor") ||
+			!["sign-in", "reopen", "factor", "recover-password"].includes(purpose) ||
 			!replaces ||
 			typeof replaces !== "object" ||
 			Array.isArray(replaces)
 		)
 			return false;
-		const { key: old, signature } = replaces as Record<string, unknown>;
-		const spki = string(old, 256);
-		if (spki === null || spki === key) return false;
-		return (await signs(spki, signature, purpose, replacesBinding(key), fields.nonce as string))
-			? spki
+		const { signature, ...named } = replaces as Record<string, unknown>;
+		const old = namedKey(named);
+		if (!old || old.spki === key.spki) return false;
+		return (await signs(old, signature, purpose, replacesBinding(key.spki), fields.nonce as string))
+			? old
 			: false;
 	}
 	/** Spend the nonce, then verify the key and the base it replaces, if any. */
@@ -86,18 +92,18 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 		fields: Record<string, unknown>,
 		binding: (key: string) => string | null,
 	) {
-		const key = string(fields.key, 256);
+		const named = namedKey(fields);
 		const spent = challenges.consume(purpose, fields.nonce);
-		const bound = key === null ? null : binding(key);
+		const bound = named && binding(named.spki);
 		const replaced =
 			spent &&
-			key !== null &&
+			named &&
 			bound !== null &&
-			(await signs(key, fields.signature, purpose, bound, fields.nonce as string))
-				? await base(purpose, fields, key)
+			(await signs(named, fields.signature, purpose, bound, fields.nonce as string))
+				? await base(purpose, fields, named)
 				: false;
-		if (key === null || replaced === false) throw new Refused(forbidden());
-		return { key, base: replaced };
+		if (!named || replaced === false) throw new Refused(forbidden());
+		return { key: named, base: replaced };
 	}
 	async function run(
 		request: Request,
@@ -120,8 +126,8 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 	}
 	async function signedIn(
 		fields: Record<string, unknown>,
-		key: string,
-		how: { base?: string | null; reopen?: boolean },
+		key: PublicKey,
+		how: { base: PublicKey | null; reopen?: boolean },
 	) {
 		const { username, password } = fields;
 		const result = await door.signIn(
@@ -158,8 +164,9 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 			}),
 		reopen: (request: Request) =>
 			run(request, async (fields) => {
-				const { key } = await verified("reopen", fields, () => "");
-				return signedIn(fields, key, { reopen: true });
+				const { key, base } = await verified("reopen", fields, () => "");
+				// Without a base, the browser could store no new key, and goes on with its own.
+				return signedIn(fields, key, { base, reopen: true });
 			}),
 		factor: (request: Request) =>
 			run(request, async (fields) => {
@@ -191,8 +198,10 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 		recoverPassword: (request: Request) =>
 			run(request, async (fields) => {
 				const proof = string(fields.proof, 64) ?? "";
-				const { key } = await verified("recover-password", fields, () => digestOf(proof));
-				return issued(await door.finishRecovery(proof, key, string(fields.password, 8192) ?? ""));
+				const { key, base } = await verified("recover-password", fields, () => digestOf(proof));
+				return issued(
+					await door.finishRecovery(proof, key, string(fields.password, 8192) ?? "", base),
+				);
 			}),
 		resume: (request: Request) =>
 			run(request, async (fields) => {

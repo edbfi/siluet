@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
+import { keyOf } from "../../../../tests/fixtures/door";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { openTestStorage } from "../../../../tests/fixtures/storage";
 import type { Storage } from "../storage/storage";
@@ -43,13 +44,13 @@ afterEach(async () => {
 });
 
 async function signIn(key: string, base: string | null = null) {
-	const result = await access.signIn(key, base);
+	const result = await access.signIn(keyOf(key), base === null ? null : keyOf(base));
 	if (result.kind !== "session") throw new Error("Expected a session.");
 	return result;
 }
 const claim = () => signIn("a");
 async function pendingSignIn(key: string, base: string | null = null) {
-	const result = await access.signIn(key, base);
+	const result = await access.signIn(keyOf(key), base === null ? null : keyOf(base));
 	if (result.kind !== "pending") throw new Error("Expected a pending sign-in.");
 	return result.proof;
 }
@@ -93,14 +94,14 @@ test("a session ends after 7 idle days or 30 days in all", async () => {
 	}
 	time += day;
 	expect(await access.session(second.bearer)).toBeNull();
-	expect(await access.resume("a", undefined)).toBeNull();
+	expect(await access.resume(keyOf("a"), undefined)).toBeNull();
 });
 
 test("peeking and resuming do not keep an idle session alive", async () => {
 	const { bearer } = await claim();
 	time += idleMs - 1;
 	expect(await access.session(bearer, { peek: true })).not.toBeNull();
-	expect(await access.resume("a", undefined)).not.toBeNull();
+	expect(await access.resume(keyOf("a"), undefined)).not.toBeNull();
 	time += 1;
 	expect(await access.session(bearer)).toBeNull();
 });
@@ -116,12 +117,14 @@ test("a session survives a restart, but its browser gives the password again bef
 	await storage.close();
 	await open();
 	expect(await access.session(bearer)).toBeNull();
-	await expect(access.resume("a", undefined)).rejects.toMatchObject({ reason: "locked" });
+	await expect(access.resume(keyOf("a"), undefined)).rejects.toMatchObject({ reason: "locked" });
 	const other = await signIn("b");
-	await expect(access.resume("a", undefined)).rejects.toMatchObject({ reason: "locked" });
-	const again = await access.signIn("a", null, { reopen: true });
+	await expect(access.resume(keyOf("a"), undefined)).rejects.toMatchObject({ reason: "locked" });
+	const again = await access.signIn(keyOf("a"), null, { reopen: true });
 	expect(again).toMatchObject({ kind: "session", sessionId, username: "ada" });
-	expect(await access.resume("a", undefined)).toMatchObject({ sessionId });
+	expect(await access.resume(keyOf("a"), undefined)).toMatchObject({ sessionId });
+	// A key counts only with the algorithm that it was enrolled with.
+	expect(await access.resume({ algorithm: "ML-DSA-65", spki: "a" }, undefined)).toBeNull();
 	expect(access.present()).toHaveLength(2);
 	expect(await access.session(other.bearer)).not.toBeNull();
 });
@@ -130,10 +133,15 @@ test("a session that goes on needs no code after a restart, and one that ran out
 	const { digest, sessionId, loginId } = await enable((await claim()).digest);
 	await storage.close();
 	await open();
-	expect(await access.signIn("a", null, { reopen: true })).toMatchObject({ sessionId, loginId });
+	expect(await access.signIn(keyOf("a"), null, { reopen: true })).toMatchObject({
+		sessionId,
+		loginId,
+	});
 	expect(await access.isLive(digest)).toBe(true);
 	time += idleMs;
-	expect(await access.signIn("a", null, { reopen: true })).toMatchObject({ kind: "pending" });
+	expect(await access.signIn(keyOf("a"), null, { reopen: true })).toMatchObject({
+		kind: "pending",
+	});
 });
 
 test("a sign-in whose answer was lost can be repeated after a restart", async () => {
@@ -158,16 +166,16 @@ test("signing out ends that login only, and closes what it has open", async () =
 	const first = await claim();
 	const other = await signIn("b");
 	const ended = access.ended(first.digest);
-	expect(await access.signOut("a", "another login")).toBe("other");
+	expect(await access.signOut(keyOf("a"), "another login")).toBe("other");
 	// A key made after the browser lost "a" cannot end that login, and is told that it goes on.
-	expect(await access.signOut("b", first.loginId)).toBe("other-key");
-	expect(await access.signOut("signed out", first.loginId)).toBe("other-key");
+	expect(await access.signOut(keyOf("b"), first.loginId)).toBe("other-key");
+	expect(await access.signOut(keyOf("signed out"), first.loginId)).toBe("other-key");
 	expect(ended.aborted).toBe(false);
-	expect(await access.signOut("a", first.loginId)).toBe("ended");
+	expect(await access.signOut(keyOf("a"), first.loginId)).toBe("ended");
 	expect(ended.aborted).toBe(true);
 	expect(await access.session(first.bearer)).toBeNull();
 	expect(await access.session(other.bearer)).not.toBeNull();
-	expect(await access.signOut("a", first.loginId)).toBe("none");
+	expect(await access.signOut(keyOf("a"), first.loginId)).toBe("none");
 });
 
 test("signing in with a new key ends the session of the key it replaces", async () => {
@@ -205,28 +213,28 @@ test("each code works once, also after a restart or a clock set back", async () 
 	const { totp, codes } = await enable((await claim()).digest);
 	const used = totp.generate({ timestamp: time });
 	let proof = await pendingSignIn("b");
-	await expect(access.completeSignIn(proof, "b", used)).rejects.toMatchObject({
+	await expect(access.completeSignIn(proof, keyOf("b"), used)).rejects.toMatchObject({
 		reason: "invalid-code",
 	});
 	time += 30_000;
 	const code = totp.generate({ timestamp: time });
 	const results = await Promise.allSettled([
-		access.completeSignIn(proof, "b", code),
-		access.completeSignIn(proof, "b", code),
+		access.completeSignIn(proof, keyOf("b"), code),
+		access.completeSignIn(proof, keyOf("b"), code),
 	]);
 	expect(results.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
 
 	await storage.close();
 	await open();
-	await expect(access.completeSignIn(proof, "b", codes[0])).rejects.toThrow("expired");
+	await expect(access.completeSignIn(proof, keyOf("b"), codes[0])).rejects.toThrow("expired");
 	proof = await pendingSignIn("c");
 	for (const back of [0, 30_000])
 		await expect(
-			access.completeSignIn(proof, "c", totp.generate({ timestamp: time - back })),
+			access.completeSignIn(proof, keyOf("c"), totp.generate({ timestamp: time - back })),
 		).rejects.toThrow("unused code");
-	await access.completeSignIn(proof, "c", codes[0].toLowerCase().replaceAll("-", ""));
+	await access.completeSignIn(proof, keyOf("c"), codes[0].toLowerCase().replaceAll("-", ""));
 	proof = await pendingSignIn("d");
-	await expect(access.completeSignIn(proof, "d", codes[0])).rejects.toThrow("unused code");
+	await expect(access.completeSignIn(proof, keyOf("d"), codes[0])).rejects.toThrow("unused code");
 });
 
 test("a failed sign-in or change does not use up its backup code", async () => {
@@ -234,7 +242,7 @@ test("a failed sign-in or change does not use up its backup code", async () => {
 	const [code] = enabled.codes;
 	const proof = await pendingSignIn("b");
 	await breakSessions();
-	await expect(access.completeSignIn(proof, "b", code)).rejects.toThrow();
+	await expect(access.completeSignIn(proof, keyOf("b"), code)).rejects.toThrow();
 	await expect(access.security.change("disable", enabled.digest, password, code)).rejects.toThrow();
 	await mendSessions();
 	expect(await access.security.status(enabled.digest)).toMatchObject({
@@ -254,15 +262,15 @@ test("a failed sign-in or change does not use up its backup code", async () => {
 test("a pending sign-in belongs to its key, lasts five minutes and is replaced by the next", async () => {
 	const { codes } = await enable((await claim()).digest);
 	const proof = await pendingSignIn("b");
-	await expect(access.completeSignIn(proof, "c", codes[0])).rejects.toThrow("expired");
-	access.cancelSignIn(proof, "c");
+	await expect(access.completeSignIn(proof, keyOf("c"), codes[0])).rejects.toThrow("expired");
+	access.cancelSignIn(proof, keyOf("c"));
 	const next = await pendingSignIn("b");
-	await expect(access.completeSignIn(proof, "b", codes[0])).rejects.toThrow("expired");
+	await expect(access.completeSignIn(proof, keyOf("b"), codes[0])).rejects.toThrow("expired");
 	time += proofMs;
-	await expect(access.completeSignIn(next, "b", codes[0])).rejects.toThrow("expired");
+	await expect(access.completeSignIn(next, keyOf("b"), codes[0])).rejects.toThrow("expired");
 	const last = await pendingSignIn("b");
-	access.cancelSignIn(last, "b");
-	await expect(access.completeSignIn(last, "b", codes[0])).rejects.toThrow("expired");
+	access.cancelSignIn(last, keyOf("b"));
+	await expect(access.completeSignIn(last, keyOf("b"), codes[0])).rejects.toThrow("expired");
 	// None of those reached the code check, so none used up an attempt.
 	expect(await storage.use((db) => db.get(sql`SELECT factor_failures AS n FROM owner`))).toEqual({
 		n: 0,
@@ -292,7 +300,7 @@ test("setting up an authenticator belongs to one live session and lasts five min
 		"expired",
 	);
 	const again = await candidate("enable", first.digest);
-	await access.signOut("a", first.loginId);
+	await access.signOut(keyOf("a"), first.loginId);
 	expect(await resume(first.digest, again.digest)).toBeNull();
 });
 
@@ -310,7 +318,7 @@ test("a failed replacement keeps the earlier authenticator", async () => {
 	await mendSessions();
 	time += 30_000;
 	const proof = await pendingSignIn("b");
-	await access.completeSignIn(proof, "b", enabled.totp.generate({ timestamp: time }));
+	await access.completeSignIn(proof, keyOf("b"), enabled.totp.generate({ timestamp: time }));
 });
 
 test("a hundred wrong codes in a row leave only recovery on this computer", async () => {
@@ -321,11 +329,11 @@ test("a hundred wrong codes in a row leave only recovery on this computer", asyn
 			time += proofMs;
 			proof = await pendingSignIn("b");
 		}
-		await expect(access.completeSignIn(proof, "b", "wrong")).rejects.toThrow("unused code");
+		await expect(access.completeSignIn(proof, keyOf("b"), "wrong")).rejects.toThrow("unused code");
 	}
 	time += proofMs;
 	proof = await pendingSignIn("b");
-	await expect(access.completeSignIn(proof, "b", codes[0])).rejects.toThrow(recoverMessage);
+	await expect(access.completeSignIn(proof, keyOf("b"), codes[0])).rejects.toThrow(recoverMessage);
 }, 60_000);
 
 test("a change needs the password, and wrong codes are throttled for a while", async () => {
@@ -335,15 +343,17 @@ test("a change needs the password, and wrong codes are throttled for a while", a
 	});
 	const proof = await pendingSignIn("b");
 	for (let i = 0; i < 5; i++)
-		await expect(access.completeSignIn(proof, "b", "wrong")).rejects.toThrow("unused code");
-	await expect(access.completeSignIn(proof, "b", codes[0])).rejects.toThrow("Try again in 300");
+		await expect(access.completeSignIn(proof, keyOf("b"), "wrong")).rejects.toThrow("unused code");
+	await expect(access.completeSignIn(proof, keyOf("b"), codes[0])).rejects.toThrow(
+		"Try again in 300",
+	);
 });
 
 test("a session that ends while its bearer is looked up is refused, and does not come back", async () => {
 	const kept = await claim();
 	const other = await signIn("b");
 	const asked = access.session(other.bearer);
-	const renewed = access.resume("b", undefined).catch((error: unknown) => error);
+	const renewed = access.resume(keyOf("b"), undefined).catch((error: unknown) => error);
 	const heir = { session: kept.digest };
 	access.holdOthers(heir)(false);
 	const changed = access.followKeyring(2, heir);
@@ -356,7 +366,7 @@ test("a session that ends while its bearer is looked up is refused, and does not
 test("a browser has two minutes to come, however often its bearer is renewed", async () => {
 	await claim();
 	time += arrivalMs - 1;
-	await access.resume("a", undefined);
+	await access.resume(keyOf("a"), undefined);
 	access.sweep();
 	expect(access.present()).toHaveLength(1);
 	time += 1;

@@ -138,7 +138,6 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 		},
 		{
 			read: async () => (reads.length ? (reads.shift() as StoredKey | Promise<StoredKey>) : stored),
-			base: async () => ({ expected: stored?.spki ?? null, base: stored }),
 			candidate: async () => key,
 			commit: async () => true,
 			forget: async () => {},

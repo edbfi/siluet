@@ -6,7 +6,7 @@ import {
 	type RefusalReason,
 	replacesBinding,
 } from "../core/key-message";
-import { type BrowserKey, signWith } from "./key-store";
+import { algorithmOf, type BrowserKey, signWith } from "./key-store";
 
 export type Resumed =
 	| ({ kind: "session" } & Issued)
@@ -25,8 +25,8 @@ export type Answer =
 	| { kind: "lost" };
 /**
  * What a claim or sign-in sends: the candidate key, the base it replaces and the form's fields. To
- * `reopen` is to give the password for the stored key, whose session goes on. To `recover` is to give the
- * recovery key instead, and then a new password.
+ * `reopen` is to give the password while the studio is locked, where the session of the base goes on if
+ * it is still live. To `recover` is to give the recovery key instead, and then a new password.
  */
 export type Credentials = {
 	kind: "claim" | "sign-in" | "reopen" | "recover";
@@ -46,12 +46,22 @@ const hex = async (text: string) =>
 		(byte) => byte.toString(16).padStart(2, "0"),
 	).join("");
 
+/** A key as a request names it. */
+const named = (key: BrowserKey) => ({ algorithm: algorithmOf(key), key: key.spki });
+
 const readBody = (response: Response) => response.json().catch(() => null);
 
 function sessionIn(body: Partial<Issued> | null): ({ kind: "session" } & Issued) | null {
-	const { bearer, sessionId, loginId, username } = body ?? {};
+	const { bearer, sessionId, loginId, username, kept } = body ?? {};
 	return typeof bearer === "string" && typeof sessionId === "string" && typeof loginId === "string"
-		? { kind: "session", bearer, sessionId, loginId, username: username ?? "" }
+		? {
+				kind: "session",
+				bearer,
+				sessionId,
+				loginId,
+				username: username ?? "",
+				...(kept && { kept }),
+			}
 		: null;
 }
 
@@ -128,7 +138,7 @@ export function createOwnerRequests({
 				if (challenge.ok) {
 					const { nonce, sign } = await signer("resume", challenge);
 					response = await post("/owner/resume", {
-						key: key.spki,
+						...named(key),
 						nonce,
 						signature: await sign(key, key.spki),
 						previous: previous ?? undefined,
@@ -166,7 +176,12 @@ export function createOwnerRequests({
 			if (!challenge.ok) return "failed";
 			const { nonce, sign } = await signer("sign-out", challenge);
 			const signature = await sign(key, loginId);
-			const response = await post("/owner/sign-out", { loginId, key: key.spki, nonce, signature });
+			const response = await post("/owner/sign-out", {
+				loginId,
+				...named(key),
+				nonce,
+				signature,
+			});
 			if (response.status === 403 && retry) return signOut(key, loginId, { retry: false });
 			if (response.ok) return (await readBody(response))?.locking ? "locking" : "signed-out";
 			if (response.status !== 409) return "failed";
@@ -205,13 +220,13 @@ export function createOwnerRequests({
 				: step === "primary"
 					? { ...fields }
 					: { proof, ...fields };
-		body.key = candidate.spki;
+		Object.assign(body, named(candidate));
 		body.nonce = nonce;
 		body.signature = await sign(candidate, step === "primary" ? "" : await hex(proof ?? ""));
 		// Cancel retires nothing, so it names no base.
-		if (base && kind === "sign-in" && step !== "cancel")
+		if (base && step !== "cancel" && (kind !== "recover" || step === "password"))
 			body.replaces = {
-				key: base.spki,
+				...named(base),
 				signature: await sign(base, replacesBinding(candidate.spki)),
 			};
 		// A `pagehide` since the step began: its credentials go nowhere.

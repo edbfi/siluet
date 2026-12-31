@@ -1,7 +1,7 @@
 import { copyFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
-import { password, type TestDoor, testDoor } from "../../../tests/fixtures/door";
+import { keyOf, password, type TestDoor, testDoor } from "../../../tests/fixtures/door";
 import { finished, first } from "../../../tests/fixtures/jobs";
 import {
 	attachmentId,
@@ -38,7 +38,12 @@ async function attach(test: TestDoor, photo: Buffer) {
 
 async function use(test: TestDoor, photo: Buffer) {
 	const { door } = test;
-	const { digest, loginId } = await door.claim(door.createClaimToken(), marker, password, "a");
+	const { digest, loginId } = await door.claim(
+		door.createClaimToken(),
+		marker,
+		password,
+		keyOf("a"),
+	);
 	await test.saveRecoveryKey(digest);
 	const studio = test.studio();
 	await studio.providerKeys.connect(test.provider.driver, `key-${marker}`);
@@ -63,7 +68,7 @@ else {
 	const photo = await readFile(picture);
 	const loginId = await use(test, photo);
 	ready();
-	if (mode === "lock") await test.door.signOut("a", loginId);
+	if (mode === "lock") await test.door.signOut(keyOf("a"), loginId);
 	else
 		for (let at = 0; ; at++) {
 			// Enough rows that a sort would spill, while the log of recent changes grows.
