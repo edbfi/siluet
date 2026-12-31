@@ -1,7 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
+import { type KeyAlgorithm, keyAlgorithms } from "../core/key-algorithms";
 import { type KeyPurpose, toBase64Url } from "../core/key-message";
 import { verifyKeySignature } from "../server/owner/browser-key";
-import type { BrowserKey } from "./key-store";
+import { algorithmOf, type BrowserKey } from "./key-store";
 import { type Credentials, createOwnerRequests, requestFailed } from "./owner-requests";
 
 // The signed requests against a scripted studio, with no tab around them.
@@ -9,17 +10,18 @@ const origin = "http://127.0.0.1:4000";
 const installation = "7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f";
 const always = () => true;
 
-async function newKey(): Promise<BrowserKey> {
-	const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+async function newKey(algorithm: KeyAlgorithm): Promise<BrowserKey> {
+	const pair = (await crypto.subtle.generateKey(keyAlgorithms[algorithm].key, false, [
 		"sign",
 		"verify",
-	]);
+	])) as CryptoKeyPair;
 	return {
 		key: pair.privateKey,
 		spki: toBase64Url(new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey))),
 	};
 }
-const [candidate, base] = await Promise.all([newKey(), newKey()]);
+// A browser that has learned ML-DSA since its last sign-in.
+const [candidate, base] = await Promise.all([newKey("ML-DSA-65"), newKey("P-256")]);
 
 type Answer = { status: number; body?: unknown } | Error;
 type Body = Record<string, unknown>;
@@ -44,8 +46,21 @@ function studio(answers: Answer[], challenges: Answer[] = []) {
 	}) as unknown as typeof fetch;
 	return { requests: createOwnerRequests({ installation, origin, native }), paths, bodies };
 }
-const signs = (key: string, signature: unknown, purpose: KeyPurpose, binding: string, nonce = "") =>
-	verifyKeySignature(key, signature, { purpose, origin, installation, binding, nonce });
+const signs = (
+	key: BrowserKey,
+	signature: unknown,
+	purpose: KeyPurpose,
+	binding: string,
+	nonce = "",
+) =>
+	verifyKeySignature(key.spki, signature, {
+		algorithm: algorithmOf(key),
+		purpose,
+		origin,
+		installation,
+		binding,
+		nonce,
+	});
 
 test("only resume repeats a lost challenge, and only once", async () => {
 	const once = studio([{ status: 200, body: issued }], [lost]);
@@ -93,11 +108,9 @@ test("resume signs for its own key, names the retired bearer and gives a 403 one
 		["nonce-1", "bearer-0"],
 		["nonce-2", "bearer-0"],
 	]);
-	for (const { key, nonce, signature } of bodies) {
-		expect(key).toBe(candidate.spki);
-		expect(await signs(candidate.spki, signature, "resume", candidate.spki, String(nonce))).toBe(
-			true,
-		);
+	for (const { algorithm, key, nonce, signature } of bodies) {
+		expect([algorithm, key]).toEqual(["ML-DSA-65", candidate.spki]);
+		expect(await signs(candidate, signature, "resume", candidate.spki, String(nonce))).toBe(true);
 	}
 	const refused = studio([{ status: 403 }, { status: 403 }, { status: 200, body: issued }]);
 	expect(await refused.requests.resume(candidate, null)).toEqual({ kind: "failure" });
@@ -124,9 +137,9 @@ test("resume tells a session that ended from an answer that settles nothing", as
 test("sign-out names its login, and repeats a 403 once only when asked to", async () => {
 	const owner = studio([{ status: 403 }, { status: 200, body: { signedOut: true } }]);
 	expect(await owner.requests.signOut(candidate, "login-1", { retry: true })).toBe("signed-out");
-	for (const { key, loginId, nonce, signature } of owner.bodies) {
-		expect([key, loginId]).toEqual([candidate.spki, "login-1"]);
-		expect(await signs(candidate.spki, signature, "sign-out", "login-1", String(nonce))).toBe(true);
+	for (const { algorithm, key, loginId, nonce, signature } of owner.bodies) {
+		expect([algorithm, key, loginId]).toEqual(["ML-DSA-65", candidate.spki, "login-1"]);
+		expect(await signs(candidate, signature, "sign-out", "login-1", String(nonce))).toBe(true);
 	}
 	expect(owner.bodies.map(({ nonce }) => nonce)).toEqual(["nonce-1", "nonce-2"]);
 	const refused = studio([{ status: 403 }, { status: 403 }, { status: 200 }]);
@@ -145,13 +158,14 @@ test("each step of a claim or sign-in sends its own fields, signatures and base"
 	const form = { username: "ada", password: "a long passphrase" };
 	const signIn: Credentials = { kind: "sign-in", candidate, base, proof: null, fields: form };
 	const pending: Credentials = { ...signIn, proof: "proof-1", fields: { code: "123456" } };
-	const recover: Credentials = { ...signIn, kind: "recover", base: null, fields: { words: "w" } };
+	const recover: Credentials = { ...signIn, kind: "recover", fields: { words: "w" } };
 	const recovering: Credentials = { ...recover, proof: "proof-1", fields: { code: "123456" } };
 	const renewing: Credentials = { ...recovering, fields: { password: "another one" } };
 	const proofDigest = new Bun.CryptoHasher("sha256").update("proof-1").digest("hex");
 	for (const [step, credentials, purpose, binding, fields, replaces] of [
-		["primary", { ...signIn, kind: "claim" }, "claim", "", form, false],
+		["primary", { ...signIn, kind: "claim", base: null }, "claim", "", form, false],
 		["primary", signIn, "sign-in", "", form, true],
+		["primary", { ...signIn, kind: "reopen" }, "reopen", "", form, true],
 		["primary", { ...signIn, base: null }, "sign-in", "", form, false],
 		["factor", pending, "factor", proofDigest, { proof: "proof-1", code: "123456" }, true],
 		["cancel", pending, "factor", proofDigest, { proof: "proof-1", cancel: true }, false],
@@ -170,22 +184,22 @@ test("each step of a claim or sign-in sends its own fields, signatures and base"
 			"recover-password",
 			proofDigest,
 			{ proof: "proof-1", password: "another one" },
-			false,
+			true,
 		],
 		["cancel", recovering, "factor", proofDigest, { proof: "proof-1", cancel: true }, false],
 	] as const) {
 		const { requests, paths, bodies } = studio([{ status: 200, body: issued }]);
 		expect(await requests.attempt(step, credentials, always)).toEqual(session);
 		expect(paths).toEqual(["/owner/challenge", `/owner/${purpose}`]);
-		const { key, nonce, signature, replaces: old, ...rest } = bodies[0];
-		expect([key, nonce, rest]).toEqual([candidate.spki, "nonce-1", fields]);
-		expect(await signs(candidate.spki, signature, purpose, binding, "nonce-1")).toBe(true);
+		const { algorithm, key, nonce, signature, replaces: old, ...rest } = bodies[0];
+		expect([algorithm, key, nonce, rest]).toEqual(["ML-DSA-65", candidate.spki, "nonce-1", fields]);
+		expect(await signs(candidate, signature, purpose, binding, "nonce-1")).toBe(true);
 		if (!replaces) expect(old).toBeUndefined();
 		else {
-			const { key: replaced, signature } = old as Body;
-			expect(replaced).toBe(base.spki);
+			const { signature, ...replaced } = old as Body;
+			expect(replaced).toEqual({ algorithm: "P-256", key: base.spki });
 			const named = `replaces:${candidate.spki}`;
-			expect(await signs(base.spki, signature, purpose, named, "nonce-1")).toBe(true);
+			expect(await signs(base, signature, purpose, named, "nonce-1")).toBe(true);
 		}
 	}
 });

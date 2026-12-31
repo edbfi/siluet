@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RequestEvent } from "@sveltejs/kit";
-import { type TestDoor, testDoor } from "../../../../tests/fixtures/door";
+import { keyOf, type TestDoor, testDoor } from "../../../../tests/fixtures/door";
 import { finished, first, hour } from "../../../../tests/fixtures/jobs";
 import { attachmentId, publish, sketchRequest } from "../../../../tests/fixtures/studio";
 import { admit } from "../../../lib/server/http/admission";
@@ -88,7 +88,7 @@ test("an upload ends with its session, and no job starts with it", async () => {
 		body: readable,
 	});
 	await page.write(await Bun.file("tests/fixtures/tide-study.webp").bytes());
-	await test.door.signOut("b", loginId);
+	await test.door.signOut(keyOf("b"), loginId);
 	await page.close().catch(() => {});
 	const reply = await answer;
 	expect(reply.status).toBe(409);
@@ -163,6 +163,6 @@ test("a ZIP is use while its bytes flow, and ends when the owner leaves", async 
 		await test.door.tick();
 		expect(test.door.state).toBe("open");
 	}
-	expect(await test.door.signOut("a", loginId)).toMatchObject({ locking: true });
+	expect(await test.door.signOut(keyOf("a"), loginId)).toMatchObject({ locking: true });
 	await expect(reader.read().then(() => reader.read())).rejects.toThrow("The file was closed");
 });

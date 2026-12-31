@@ -76,7 +76,6 @@ function harness() {
 		},
 		{
 			read: async () => (reads.length ? (reads.shift() as StoredKey | Promise<StoredKey>) : key),
-			base: async () => ({ expected: key.spki, base: key }),
 			candidate: async () => key,
 			commit: async () => true,
 			forget: async (_installation, spki) => void forgotten.push(spki),
@@ -401,6 +400,7 @@ test("sign-out without the key says so and keeps the tab, since the studio was n
 	for (const [stored, outcome] of [
 		["unreadable", "unreadable"],
 		[null, "keyless"],
+		[{ key: null, spki: key.spki }, "keyless"],
 	] as const) {
 		const h = harness();
 		await bound(h);
@@ -655,4 +655,19 @@ test("a lock says what counts after a change that it interrupted, until the page
 	h.client.keepPage()();
 	h.client.close("locked");
 	expect(shown(h).note).toBe("Siluet could not finish.");
+});
+
+test("a key that cannot sign here leads to a new sign-in, not to a wait for the studio", async () => {
+	for (const spki of [key.spki, null]) {
+		const cold = harness();
+		cold.reads.push({ key: null, spki });
+		expect(await cold.client.prepare()).toBe(true);
+		expect(cold.client.mode).toBe("keyless");
+		const open = harness();
+		await bound(open);
+		open.reads.push({ key: null, spki });
+		await open.client.check();
+		expect(open.navigations).toEqual(["assign /sign-in"]);
+		expect(open.client.closed).toBeNull();
+	}
 });

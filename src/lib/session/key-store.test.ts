@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { toBase64Url } from "../core/key-message";
 import {
 	type BrowserKey,
@@ -6,7 +6,6 @@ import {
 	commitKey,
 	createCandidate,
 	KeyUnavailable,
-	readBase,
 	readKey,
 } from "./key-store";
 
@@ -31,7 +30,7 @@ test("the key error names the browser the owner is using", () => {
 function fakeIndexedDB() {
 	const data = new Map<string, unknown>();
 	const events: string[] = [];
-	const control = { failPut: false, failOpen: false, failGet: false };
+	const control = { refusedKey: "", failPut: false, failOpen: false, failGet: false };
 	const later = (step: () => void) => setTimeout(step, 0);
 	const db = {
 		close() {},
@@ -54,7 +53,9 @@ function fakeIndexedDB() {
 						transaction.onabort?.();
 						return;
 					}
-					for (const [key, value] of writes) data.set(key, value);
+					for (const [key, value] of writes)
+						if (value === undefined) data.delete(key);
+						else data.set(key, value);
 					events.push("complete");
 					transaction.oncomplete?.();
 				});
@@ -63,17 +64,23 @@ function fakeIndexedDB() {
 					result?: unknown;
 					error?: unknown;
 					onsuccess?: () => void;
-					onerror?: () => void;
+					onerror?: (event: Partial<Event>) => void;
 				} = {};
 				open++;
 				later(() => {
 					open--;
-					if (fail) {
+					const result = fail ? new DOMException("Quota exceeded.", "QuotaExceededError") : run();
+					if (result instanceof DOMException) {
 						failed = true;
-						transaction.error = new DOMException("Quota exceeded.", "QuotaExceededError");
-						req.onerror?.();
+						transaction.error = req.error = result;
+						req.onerror?.({
+							preventDefault() {
+								failed = false;
+							},
+							stopPropagation() {},
+						});
 					} else {
-						req.result = run();
+						req.result = result;
 						req.onsuccess?.();
 					}
 					settle();
@@ -84,9 +91,13 @@ function fakeIndexedDB() {
 				get: (key: string) =>
 					request(() => (writes.has(key) ? writes.get(key) : data.get(key)), control.failGet),
 				put: (value: unknown, key: string) => {
+					const { key: stored } = value as BrowserKey;
+					if (stored.algorithm.name === control.refusedKey)
+						throw new DOMException("Not cloned.", "DataCloneError");
 					events.push("put");
 					return request(() => writes.set(key, value), control.failPut);
 				},
+				delete: (key: string) => request(() => writes.set(key, undefined)),
 			});
 			return transaction;
 		},
@@ -130,17 +141,40 @@ function install() {
 	return fake;
 }
 
-test("the first read gives the expected SPKI and a base only when the record signs", async () => {
+test("a read tells no key, one that cannot sign here and a usable one apart", async () => {
 	const fake = install();
-	expect(await readBase(installation)).toEqual({ expected: null, base: null });
-	fake.data.set(installation, { spki: "not a record" });
-	expect(await readBase(installation)).toEqual({ expected: null, base: null });
-	const unusable = await key(false);
+	expect(await readKey(installation)).toBeNull();
+	const [unusable, usable] = [await key(false), await key()];
 	fake.data.set(installation, unusable);
-	expect(await readBase(installation)).toEqual({ expected: unusable.spki, base: null });
-	const usable = await key();
+	expect(await readKey(installation)).toEqual({ key: null, spki: unusable.spki });
 	fake.data.set(installation, usable);
-	expect(await readBase(installation)).toEqual({ expected: usable.spki, base: usable });
+	expect(await readKey(installation)).toBe(usable);
+	// Browsers read a key that they do not know as null, or fail to clone it. A new one takes its place.
+	for (const lost of [null, new DOMException("Not cloned.", "DataCloneError")]) {
+		fake.data.set(installation, lost);
+		expect(await readKey(installation)).toEqual({ key: null, spki: null });
+		expect(await commitKey(installation, usable, null)).toBe(true);
+		expect(fake.data.get(installation)).toBe(usable);
+	}
+});
+
+test("one failure to sign passes, and a lasting one or a wrong length makes the key unusable", async () => {
+	const fake = install();
+	const stored = await key();
+	fake.data.set(installation, stored);
+	const unusable = { key: null, spki: stored.spki };
+	const failing = (name: string) => async () => {
+		throw new DOMException("Failed.", name);
+	};
+	using signing = spyOn(crypto.subtle, "sign");
+	signing.mockImplementationOnce(failing("OperationError"));
+	expect(await readKey(installation)).toBe(stored);
+	signing.mockImplementationOnce(failing("NotSupportedError"));
+	expect(await readKey(installation)).toEqual(unusable);
+	for (const always of [failing("OperationError"), async () => new ArrayBuffer(63)]) {
+		signing.mockImplementation(always);
+		expect(await readKey(installation)).toEqual(unusable);
+	}
 });
 
 test("a failed read is not a missing key, and the next read works", async () => {
@@ -151,7 +185,6 @@ test("a failed read is not a missing key, and the next read works", async () => 
 	for (const failure of ["failOpen", "failGet"] as const) {
 		fake.control[failure] = true;
 		expect(await readKey(installation)).toBe("unreadable");
-		await expect(readBase(installation)).rejects.toBeInstanceOf(KeyUnavailable);
 		fake.control[failure] = false;
 		expect(await readKey(installation)).toBe(stored);
 	}
@@ -178,6 +211,41 @@ test("a candidate is checked and held in memory only", async () => {
 	Object.assign(globalThis, { isSecureContext: false });
 	await expect(createCandidate(installation)).rejects.toThrow("cannot keep a sign-in key");
 	Object.assign(globalThis, { isSecureContext: true });
+});
+
+test("a candidate is ML-DSA-65 only where the browser can make, store and sign with one", async () => {
+	const fake = install();
+	const made = async () => (await createCandidate(installation)).key.algorithm.name;
+	expect(await made()).toBe("ML-DSA-65");
+	fake.control.refusedKey = "ML-DSA-65";
+	expect(await made()).toBe("ECDSA");
+	fake.control.refusedKey = "";
+	const { subtle } = crypto;
+	for (const step of ["generateKey", "sign"] as const) {
+		const real = subtle[step].bind(subtle) as (...given: unknown[]) => Promise<never>;
+		using _ = spyOn(subtle, step).mockImplementation((async (...given: unknown[]) => {
+			if ((given[0] as Algorithm).name === "ML-DSA-65")
+				throw new DOMException("Unrecognized name.", "NotSupportedError");
+			return real(...given);
+		}) as never);
+		expect(await made()).toBe("ECDSA");
+	}
+	const sign = subtle.sign.bind(subtle);
+	using _ = spyOn(subtle, "sign").mockImplementation((async (...given: Parameters<typeof sign>) =>
+		(await sign(...given)).slice(0, 64)) as never);
+	expect(await made()).toBe("ECDSA");
+	expect(fake.data.size).toBe(0);
+});
+
+test("storage that fails gives no weaker key", async () => {
+	for (const failure of ["failPut", "failGet", "failOpen"] as const) {
+		const fake = install();
+		const made = spyOn(crypto.subtle, "generateKey");
+		fake.control[failure] = true;
+		await expect(createCandidate(installation)).rejects.toBeInstanceOf(KeyUnavailable);
+		expect(made).toHaveBeenCalledTimes(1);
+		made.mockRestore();
+	}
 });
 
 test("the commit puts the candidate only while the stored SPKI is the expected one", async () => {

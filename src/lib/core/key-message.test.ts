@@ -3,6 +3,7 @@ import { fromBase64Url, keyMessage, replacesBinding, toBase64Url } from "./key-m
 
 test("the signed message joins its fields with LF under the version line", () => {
 	const fields = {
+		algorithm: "P-256",
 		purpose: "sign-in",
 		origin: "http://127.0.0.1:3000",
 		installation: "7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f",
@@ -10,7 +11,7 @@ test("the signed message joins its fields with LF under the version line", () =>
 	} as const;
 	const text = (binding: string) =>
 		new TextDecoder().decode(keyMessage({ ...fields, binding })).split("\n");
-	const lines = ["siluet-browser-key/1", "sign-in", fields.origin, fields.installation];
+	const lines = ["siluet-browser-key/1", "P-256", "sign-in", fields.origin, fields.installation];
 	expect(text("")).toEqual([...lines, "", fields.nonce]);
 	expect(text(replacesBinding("candidate"))).toEqual([
 		...lines,

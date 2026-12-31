@@ -5,7 +5,6 @@ import {
 	commitKey,
 	createCandidate,
 	forgetKey,
-	readBase,
 	readKey,
 	type StoredKey,
 } from "./key-store";
@@ -35,7 +34,7 @@ type Start = { sessionId: string | undefined; generation: number };
 type Renewal = (Resumed | { kind: "unreadable" }) & { start?: Start };
 /**
  * How a sign-out ended. Only "signed-out" means that the login has ended. "unreadable" can be tried
- * again. "keyless" cannot: the browser lost the key of this login, and may hold a newer one.
+ * again. "keyless" cannot: the browser lost the key of this login or cannot use it, and may hold a newer one.
  */
 export type SignOut = "signed-out" | "other" | "retry" | "unreadable" | "keyless";
 
@@ -90,13 +89,11 @@ export function createSessionClient(
 	browser: { assign(url: string): void; reload(): void; replace(url: string): void } = location,
 	keys: {
 		read: typeof readKey;
-		base: typeof readBase;
 		candidate: typeof createCandidate;
 		commit: typeof commitKey;
 		forget: typeof forgetKey;
 	} = {
 		read: readKey,
-		base: readBase,
 		candidate: createCandidate,
 		commit: commitKey,
 		forget: forgetKey,
@@ -122,8 +119,10 @@ export function createSessionClient(
 	};
 	/** The stored SPKI this tab last resumed or checked; undefined before its first read. */
 	let lastSpki: string | null | undefined;
-	const noteKey = (key: BrowserKey | null) => {
+	const noteKey = (key: Exclude<StoredKey, "unreadable">) => {
 		lastSpki = key?.spki ?? null;
+		// Without a key that can sign, there is no session that waits for its password.
+		if (!key?.key) keyLocked = false;
 		return key;
 	};
 	/** The fresh session a sign-out offer names, from the document load that set it. */
@@ -208,7 +207,7 @@ export function createSessionClient(
 		installation ? await keys.read(installation) : null;
 	/**
 	 * One signed `resume` with the stored key. "Session gone" from a key no longer stored (another
-	 * tab rotated it meanwhile) resumes once more with the stored one.
+	 * tab rotated it meanwhile) resumes once more with the stored one. An unusable key needs a new sign-in.
 	 */
 	async function resume(): Promise<Renewal> {
 		const key = await storedKey();
@@ -218,7 +217,7 @@ export function createSessionClient(
 			return { kind: "unreadable" };
 		}
 		noteKey(key);
-		if (!key) return { kind: "gone", location: "/sign-in" };
+		if (!key?.key) return { kind: "gone", location: "/sign-in" };
 		const result = await retiring(key);
 		if (result.kind !== "gone") return result;
 		const stored = await storedKey();
@@ -226,7 +225,7 @@ export function createSessionClient(
 		if (stored === "unreadable") return { kind: "unreadable" };
 		if (!stored || stored.spki === key.spki) return result;
 		noteKey(stored);
-		return retiring(stored);
+		return stored.key ? retiring(stored) : result;
 	}
 	/** Resume with `key` and retire `previous`, unless another bearer took its place meanwhile. */
 	async function retiring(key: BrowserKey) {
@@ -549,11 +548,12 @@ export function createSessionClient(
 				}
 				const stored = await storedKey();
 				// An unreadable key is no change; the next check reads it again.
-				if (stored === "unreadable" || (stored?.spki ?? null) === lastSpki) continue;
-				if (!stored) {
-					noteKey(null);
+				if (stored === "unreadable") continue;
+				if (!stored?.key) {
+					noteKey(stored);
 					continue;
 				}
+				if (stored.spki === lastSpki) continue;
 				const result = await requests.resume(stored, null);
 				// Only a conclusive answer settles the key; a failed check stays pending.
 				if (result.kind === "session" || result.kind === "gone") noteKey(stored);
@@ -694,7 +694,7 @@ export function createSessionClient(
 			// A check or sign-in may have settled the tab during the read.
 			if (mode !== "cold") return true;
 			if (key === "unreadable") return false;
-			if (!noteKey(key)) mode = "keyless";
+			if (!noteKey(key)?.key) mode = "keyless";
 			return true;
 		},
 		renew,
@@ -752,7 +752,7 @@ export function createSessionClient(
 			}
 			const key = await storedKey();
 			if (key === "unreadable") return "unreadable";
-			if (!key) return "keyless";
+			if (!key?.key) return "keyless";
 			const outcome = await requests.signOut(key, login, { retry: true });
 			if (bound?.loginId !== login) return "retry";
 			if (outcome === "signed-out" || outcome === "locking") {

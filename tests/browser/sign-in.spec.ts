@@ -7,10 +7,15 @@ import { claimStudio, enterStudio, password, reopen, sendVideo, signIn, test } f
 test("a new studio is claimed, shows its recovery key until it was copied, and opens", async ({
 	page,
 	start,
+	browserName,
 }) => {
 	const studio = await start({ data: "unclaimed" });
 	const { origin } = studio;
+	const claim = page.waitForRequest(`${origin}/owner/claim`);
 	await claimStudio(page, studio);
+	// Of these browsers, only Chromium has ML-DSA.
+	const algorithm = browserName === "chromium" ? "ML-DSA-65" : "P-256";
+	expect((await claim).postDataJSON().algorithm).toBe(algorithm);
 	await page.goto(`${origin}/recovery-key`);
 	await expect(page).toHaveURL(`${origin}/settings/security?offer`);
 	expect((await page.request.get(`${origin}/setup`)).status()).toBe(404);
@@ -288,4 +293,30 @@ test("a browser that blocks its storage still reaches sign-in, which says why it
 	await signIn(page);
 	await expect(page.getByRole("alert")).toContainText("This browser cannot keep a sign-in key");
 	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
+});
+
+test("a browser that has lost ML-DSA signs in again with another key", async ({
+	page,
+	studio,
+	browserName,
+}) => {
+	test.skip(browserName !== "chromium", "Only Chromium has ML-DSA.");
+	await page.addInitScript(() => {
+		for (const step of ["generateKey", "sign"] as const) {
+			const real = SubtleCrypto.prototype[step] as (...given: unknown[]) => Promise<never>;
+			SubtleCrypto.prototype[step] = async function (this: SubtleCrypto, ...given: unknown[]) {
+				if ((given[0] as Algorithm).name === "ML-DSA-65")
+					throw new DOMException("Unrecognized name.", "NotSupportedError");
+				return real.apply(this, given);
+			};
+		}
+	});
+	await page.goto(`${studio.origin}/gallery`);
+	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
+	const signedIn = page.waitForRequest(`${studio.origin}/owner/sign-in`);
+	await signIn(page);
+	expect((await signedIn).postDataJSON().algorithm).toBe("P-256");
+	await expect(page).toHaveURL(`${studio.origin}/`);
+	await page.reload();
+	await expect(page.getByText("ada", { exact: true })).toBeVisible();
 });

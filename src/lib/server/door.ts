@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { Driver } from "../core/driver";
+import type { PublicKey } from "../core/key-algorithms";
 import { openCatalog, type Refreshed } from "./catalog/catalog";
 import { fileLimit } from "./catalog/check";
 import { createClock } from "./clock";
@@ -616,7 +617,7 @@ export async function openDoor({
 			}
 		},
 
-		async claim(token: string, name: string, password: string, key: string) {
+		async claim(token: string, name: string, password: string, key: PublicKey) {
 			refuseLocking();
 			const release = attempts.start("claim");
 			if (!isClaimToken(token)) throw invalidClaim();
@@ -650,8 +651,8 @@ export async function openDoor({
 		async signIn(
 			name: string,
 			password: string,
-			key: string,
-			{ base = null, reopen = false }: { base?: string | null; reopen?: boolean } = {},
+			key: PublicKey,
+			{ base = null, reopen = false }: { base?: PublicKey | null; reopen?: boolean } = {},
 		) {
 			refuseLocking();
 			const { master, seen } = await unwrap(name, password);
@@ -662,7 +663,7 @@ export async function openDoor({
 				return result;
 			});
 		},
-		completeSignIn(proof: string, key: string, code: string, base: string | null = null) {
+		completeSignIn(proof: string, key: PublicKey, code: string, base: PublicKey | null = null) {
 			return inStep(async () => {
 				if (!opened) throw staleProof();
 				const issued = await opened.access.completeSignIn(proof, key, code, base);
@@ -672,26 +673,31 @@ export async function openDoor({
 			});
 		},
 		/** Begin with the recovery key in place of the password. Its proof leads to a new one. */
-		async recover(words: string, key: string) {
+		async recover(words: string, key: PublicKey) {
 			refuseLocking();
 			const { master, seen } = await unwrapWords(words);
 			return enter(master, seen, (access) => access.recovery.start(key));
 		},
-		giveRecoveryCode(proof: string, key: string, code: string) {
+		giveRecoveryCode(proof: string, key: PublicKey, code: string) {
 			return inStep(async () => {
 				if (!opened) throw staleProof();
 				return opened.access.recovery.giveCode(proof, key, code);
 			});
 		},
 		/** The last step of a recovery. Only this browser goes on, and it is signed in. */
-		async finishRecovery(proof: string, key: string, password: string) {
+		async finishRecovery(
+			proof: string,
+			key: PublicKey,
+			password: string,
+			base: PublicKey | null = null,
+		) {
 			refuseLocking();
 			if (!opened) throw staleProof();
 			const { recovery } = opened.access;
 			const { username } = await recovery.allowed(proof, key);
 			requireGoodPassword(password, username);
 			const issued = await changeKeyring(
-				{ key },
+				{ key, base },
 				{
 					allow: () => recovery.allowed(proof, key),
 					write: writePassword({ username, password }),
@@ -702,15 +708,15 @@ export async function openDoor({
 			return issued;
 		},
 		/** Also gives up a recovery. */
-		cancelSignIn: (proof: string, key: string) => opened?.access.cancelSignIn(proof, key),
+		cancelSignIn: (proof: string, key: PublicKey) => opened?.access.cancelSignIn(proof, key),
 		/** A new bearer for this key's session. Null when it is over, or there never was one. */
-		async resume(key: string, previous: unknown) {
+		async resume(key: PublicKey, previous: unknown) {
 			refuseLocking();
 			if (state === "locked") throw closed("locked");
 			const reason = state === "finishing" ? state : "locked";
 			return opened ? opened.access.resume(key, previous, reason) : null;
 		},
-		async signOut(key: string, loginId: string) {
+		async signOut(key: PublicKey, loginId: string) {
 			refuseLocking();
 			if (!opened) throw closed("locked");
 			const { access } = opened;

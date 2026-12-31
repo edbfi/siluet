@@ -1,5 +1,6 @@
 import { cp, rm } from "node:fs/promises";
 import { TOTP } from "otpauth";
+import type { PublicKey } from "../../src/lib/core/key-algorithms";
 import type { ArgonProfile } from "../../src/lib/server/crypto/slot";
 import { type Door, openDoor } from "../../src/lib/server/door";
 import { createDisk } from "../../src/lib/server/files/disk";
@@ -7,6 +8,8 @@ import { createOwnerDirectory } from "./owner-directory";
 import { type ScriptedProvider, scriptedProvider, testOutside, testStart } from "./studio";
 
 export const password = "a sensible local passphrase";
+/** A browser key by a short name, where nothing is signed. */
+export const keyOf = (spki: string): PublicKey => ({ algorithm: "P-256", spki });
 /** Quick, for tests only. */
 export const profile: ArgonProfile = { memory: 64, passes: 1, lanes: 4 };
 
@@ -50,7 +53,7 @@ export async function testDoor({
 		/** Resolves once the studio is locked and closed, as this process would end. */
 		locked: locked.promise,
 		claim: async (key = "a") =>
-			arrive(await door.claim(door.createClaimToken(), "ada", password, key)),
+			arrive(await door.claim(door.createClaimToken(), "ada", password, keyOf(key))),
 		/** Type the words that the recovery step asks for. */
 		saveRecoveryKey(session: string) {
 			const { recovery } = door;
@@ -68,7 +71,7 @@ export async function testDoor({
 			return { ...session, words };
 		},
 		async signIn(key = "a", how: Parameters<Door["signIn"]>[3] = {}) {
-			const result = await door.signIn("ada", password, key, how);
+			const result = await door.signIn("ada", password, keyOf(key), how);
 			if (result.kind !== "session") throw new Error("Expected a session.");
 			return arrive(result);
 		},

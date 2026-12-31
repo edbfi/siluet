@@ -1,3 +1,5 @@
+import type { KeyAlgorithm } from "./key-algorithms";
+
 /**
  * The message a browser key signs for one owner request. Browser and server build it the same way, so
  * a signature only proves the request it was made for.
@@ -21,6 +23,8 @@ export const isKeyPurpose = (value: unknown): value is KeyPurpose =>
 	typeof value === "string" && (keyPurposes as readonly string[]).includes(value);
 
 export type KeyMessage = {
+	/** How the key signs, so that a signature never counts for another algorithm. */
+	algorithm: KeyAlgorithm;
 	purpose: KeyPurpose;
 	/** The canonical origin, such as `http://127.0.0.1:3000`. */
 	origin: string;
@@ -33,9 +37,10 @@ export type KeyMessage = {
 	nonce: string;
 };
 
-export function keyMessage({ purpose, origin, installation, binding, nonce }: KeyMessage) {
+export function keyMessage(message: KeyMessage) {
+	const { algorithm, purpose, origin, installation, binding, nonce } = message;
 	return new TextEncoder().encode(
-		["siluet-browser-key/1", purpose, origin, installation, binding, nonce].join("\n"),
+		["siluet-browser-key/1", algorithm, purpose, origin, installation, binding, nonce].join("\n"),
 	);
 }
 
@@ -46,7 +51,14 @@ export const replacesBinding = (candidate: string) => `replaces:${candidate}`;
 export type RecoveryNext = { proof: string; next: "code" | "password"; username: string };
 
 /** A session as the browser receives it. */
-export type Issued = { bearer: string; sessionId: string; loginId: string; username: string };
+export type Issued = {
+	bearer: string;
+	sessionId: string;
+	loginId: string;
+	username: string;
+	/** The session of the replaced key goes on, so that key stays and the new one is not needed. */
+	kept?: boolean;
+};
 
 /**
  * Why the studio does not answer a session now, with status 423. Nothing was done.

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
+import type { PublicKey } from "../../core/key-algorithms";
 import type { Connection, Transaction } from "../storage/storage";
 
 export const idleMs = 7 * 86_400_000;
@@ -15,19 +16,20 @@ export const endsAt = ({ lastActivity, createdAt }: { lastActivity: number; crea
 	Math.min(lastActivity + idleMs, createdAt + lifetimeMs);
 const live = (now: number) => sql`last_activity>${now - idleMs} AND created_at>${now - lifetimeMs}`;
 
-/** The one way that browser keys sign now. */
-const keyAlgorithm = "P-256";
+/** The session of this browser key, by the algorithm that it was enrolled with. None for null. */
+export const isOfKey = (key: PublicKey | null) =>
+	sql`(algorithm=${key?.algorithm ?? null} AND public_key=${key?.spki ?? null})`;
 
 /** A session for this browser key. A security change passes the login it continues. */
 export async function insertSession(
 	tx: Transaction,
-	key: string,
+	key: PublicKey,
 	now: number,
 	loginId = randomId(),
 ): Promise<SessionIds> {
 	const ids = { digest: randomBytes(32).toString("hex"), sessionId: randomId(), loginId };
 	await tx.run(sql`INSERT INTO session (digest, algorithm, public_key, session_id, login_id, created_at, last_activity)
-		VALUES (${ids.digest}, ${keyAlgorithm}, ${key}, ${ids.sessionId}, ${ids.loginId}, ${now}, ${now})`);
+		VALUES (${ids.digest}, ${key.algorithm}, ${key.spki}, ${ids.sessionId}, ${ids.loginId}, ${now}, ${now})`);
 	return ids;
 }
 
@@ -53,17 +55,17 @@ export async function adoptKeyring(tx: Transaction, revision: number, kept: stri
 
 export async function liveSession(
 	db: Pick<Connection, "get">,
-	where: { digest: string } | { key: string } | { login: string },
+	where: { digest: string } | { key: PublicKey } | { login: string },
 	now: number,
 ) {
 	const match =
 		"digest" in where
 			? sql`digest=${where.digest}`
 			: "key" in where
-				? sql`public_key=${where.key}`
+				? isOfKey(where.key)
 				: sql`login_id=${where.login}`;
-	const row = await db.get<SessionIds & { key: string; lastActivity: number; createdAt: number }>(
-		sql`SELECT digest, session_id AS sessionId, login_id AS loginId, public_key AS key,
+	const row = await db.get<SessionIds & PublicKey & { lastActivity: number; createdAt: number }>(
+		sql`SELECT digest, session_id AS sessionId, login_id AS loginId, algorithm, public_key AS spki,
 			last_activity AS lastActivity, created_at AS createdAt FROM session WHERE ${match} AND ${live(now)}`,
 	);
 	return row ?? null;
