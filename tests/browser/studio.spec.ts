@@ -1146,7 +1146,11 @@ test("the job page takes a file into a studio", async ({ page, studio }) => {
 	await expect(page.getByRole("group", { name: "Tide study.webp" })).toHaveCount(0);
 
 	await page.goto(`${studio.origin}/jobs/tide`);
-	await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+	// A press before the page is ready does nothing.
+	await expect(async () => {
+		await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+		await expect(use).toBeVisible({ timeout: 500 });
+	}).toPass();
 	await use.click();
 	await expect(page).toHaveURL(`${studio.origin}/video`);
 	await expect(page.getByRole("button", { name: "Preview Tide study.webp" })).toBeVisible();
