@@ -54,7 +54,7 @@ async function watch(page: Page) {
 /** The provider takes no more requests for now, so whatever is sent next has to wait. */
 const holdOff = { outcome: "refused", message: "Slow down.", retryAfterMs: 60_000 } as const;
 
-test("the open model list starts with recent models, and a search in it stays", async ({
+test("the open model list starts with recent models, and a search in it stays @routes", async ({
 	page,
 	studio,
 }) => {
@@ -93,7 +93,7 @@ test("the open model list starts with recent models, and a search in it stays", 
 	await expect(field).toHaveValue("sketch");
 });
 
-test("the enhancer formats a draft before taking instructions and never sends it", async ({
+test("the enhancer formats a draft before taking instructions and never sends it @routes", async ({
 	page,
 	studio,
 	outside,
@@ -584,6 +584,8 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	folder,
 	outside,
 }) => {
+	// The other tabs ask only every 15 seconds.
+	test.slow();
 	outside.tasks.set("task-1", { state: "running", progress: 42 });
 	await connect(page, studio);
 	await visit(page, "Image Studio");
@@ -891,7 +893,7 @@ test("a reload asks first once a model is chosen, and not in a fresh studio", as
 	expect(dialogs).toEqual(["beforeunload"]);
 });
 
-test("a reply arriving on Jobs stays with the draft during a job follow-up", async ({
+test("a reply arriving on Jobs stays with the draft during a job follow-up @routes", async ({
 	page,
 	studio,
 	outside,
@@ -1064,9 +1066,10 @@ test("on a phone a clip from Gallery loads in view of the draft, and a missing f
 	await expect(page).toHaveURL(`${studio.origin}/gallery`);
 });
 
-test("while the studio is slow to answer for a result, typing, a download and another choice go on", async ({
+test("while the studio is slow to answer for a result, typing, a download and another choice go on @routes", async ({
 	page,
 	studio,
+	browserName,
 }) => {
 	await page.goto(`${studio.origin}/image`);
 	await choose(page, "sketch", "Sketch 1");
@@ -1107,20 +1110,22 @@ test("while the studio is slow to answer for a result, typing, a download and an
 	await button("Show Tide over black sand, Tide study.webp").click();
 	const answerDownload = await useSlowly(/^Make into a video/);
 	// The Firefox of these tests never ends the download of a WebP picture, whoever serves it.
-	await page.route("**/download", async (route) => {
-		const response = await route.fetch();
-		const headers = { ...response.headers(), "content-type": "image/png" };
-		await route.fulfill({ response, headers });
-	});
+	if (browserName === "firefox")
+		await page.route("**/download", async (route) => {
+			const response = await route.fetch();
+			const headers = { ...response.headers(), "content-type": "image/png" };
+			await route.fulfill({ response, headers });
+		});
 	await Promise.all([page.waitForEvent("download"), button("Download").click()]);
 	answerDownload();
 	await expect(page).toHaveURL(`${studio.origin}/video`);
 	await expect(tile).toHaveCount(1);
 });
 
-test("the job page takes a file into a studio", async ({ page, studio }) => {
+test("the job page takes a file into a studio @routes", async ({ page, studio }) => {
 	await page.goto(`${studio.origin}/jobs/tide`);
-	await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+	// By keyboard, since the video above moves the buttons when it has loaded.
+	await page.getByRole("button", { name: "Show Tide study.webp" }).press("Enter");
 	const use = page.getByRole("button", { name: "Make into a video" });
 
 	// Someone who leaves before the studio answers is not called back.

@@ -119,6 +119,12 @@ export const test = base.extend<
 	},
 	{ firstStudio: string }
 >({
+	/**
+	 * In WebKit, `page.route` misses every request once a service worker controls the page. So a test that
+	 * holds back requests has `@routes` in its title, and goes without the worker there.
+	 */
+	serviceWorkers: ({ browserName }, use, { tags }) =>
+		use(browserName === "webkit" && tags.includes("@routes") ? "block" : "allow"),
 	/** Made once, since a claim takes as long as a password should. Every test gets a copy. */
 	firstStudio: [
 		// biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures from this pattern.
