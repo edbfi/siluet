@@ -76,7 +76,7 @@ test("claim, a recovery key, a new password and recovery", async () => {
 	expect(await opens(third, { words })).toBe(true);
 	expect(await readdir(directory)).toEqual([keyringFile]);
 	const text = await readFile(path, "utf8");
-	for (const secret of ["ada", newLogin.password, master.toString("base64"), words.split(" ")[0]])
+	for (const secret of ["ada", newLogin.password, master.toString("base64"), words])
 		expect(text).not.toContain(`"${secret}"`);
 });
 
