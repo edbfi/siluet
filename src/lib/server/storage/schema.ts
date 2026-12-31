@@ -109,12 +109,14 @@ export const schema = [
 	claimed_by TEXT,
 	-- The provider key it was sent with.
 	key_revision INTEGER NOT NULL,
-	-- Whether its sealed request file is wanted. Any other request file is deleted.
+	-- Whether its sealed files are wanted: its request, and a message that may quote it. Any others
+	-- are deleted.
 	request_kept INTEGER NOT NULL,
 	state TEXT NOT NULL,
 	-- Nothing happens until the owner acts.
 	paused INTEGER NOT NULL DEFAULT 0,
 	attempts INTEGER NOT NULL DEFAULT 0,
+	-- Without what may repeat a request, which only the sealed message file has.
 	message TEXT,
 	-- What is to be said about the result, whatever happens while it is saved.
 	notice TEXT,
@@ -125,7 +127,8 @@ export const schema = [
 	charge TEXT,
 	created_at INTEGER NOT NULL,
 	sent_at INTEGER,
-	-- The last time the provider described the task.
+	-- The last time the provider described the task, always later than the time before. A sealed
+	-- message is shown only with the answer it came with.
 	answered_at INTEGER,
 	ended_at INTEGER,
 	-- When the job, or its charge, is looked at next.

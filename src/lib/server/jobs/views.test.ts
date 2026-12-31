@@ -73,6 +73,22 @@ test("a running job's details follow the provider's words and what the owner can
 	expect((await readItem(test)).details).not.toBe(started.details);
 });
 
+test("a job's details follow a message that only pages may show", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider, { savePrompts: true });
+	await first(test.send({ prompt: "Portrait of Siobhan" }));
+	await test.studio.settled();
+	const say = async (message: string) => {
+		provider.tasks.set("task-1", { state: "running", message });
+		await test.after(minute);
+		return (await readItem(test)).details;
+	};
+	const drawing = await say("Drawing Siobhan");
+	expect(await say("Drawing Siobhan")).toBe(drawing);
+	expect(await say("Painting Siobhan")).not.toBe(drawing);
+	expect(JSON.stringify(await test.studio.jobs.activity())).not.toMatch(/Painting|Siobhan/);
+});
+
 test("a job's details follow its links and its kept prompt, which only its own page shows", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider, { savePrompts: true });

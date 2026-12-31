@@ -61,7 +61,13 @@ export async function createKey(directory: string, path: string) {
 
 /** What a sealed value is for. Each purpose has its own derived key. */
 type Purpose =
-	"authenticator" | "provider-key" | "result-link" | "upload-link" | "enhancer" | "request";
+	| "authenticator"
+	| "provider-key"
+	| "result-link"
+	| "upload-link"
+	| "enhancer"
+	| "request"
+	| "message";
 
 /**
  * Encrypts small values for storage. `context` names what a value belongs to, and a value moved

@@ -50,7 +50,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 - A provider's limits count starts, also across a restart. Take one with `takeStart` in the transaction that records the request.
 - Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
 - Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
-- Request text never enters the database. It lives in `requests.ts`, and in sealed files only if the owner turned on "Save prompts". Lists show the first line of a saved prompt. Activity, Diagnostics, addresses and page titles never do, and provider text about a job passes `quote.ts` before it is stored.
+- Request text never enters the database. It lives in `requests.ts`, and in sealed files only if the owner turned on "Save prompts". Lists show the first line of a saved prompt. Activity, Diagnostics, addresses and page titles never do. Provider text about a job passes `quote.ts` before it is stored: the database and Diagnostics get none that may repeat a request, and what was left out is sealed beside the saved prompts, for as long as every prompt it may quote is saved.
 - Seal secrets with `storage.secrets`, and decide in `owner/recover.ts` what happens to them when the key is lost. Pass provider text through `redact` before storing it.
 - Drafts, uploads, prompt reviews and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID, and a prompt review never repeats a request.
 

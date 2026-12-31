@@ -82,7 +82,7 @@ export function createViews({
 		);
 		const results = new Map(rows.map((row) => [row.job, row]));
 		const transfers = await readTransfers(db, jobs);
-		return jobs.map((job) => {
+		return (await requests.withMessages(db, jobs)).map((job) => {
 			const upload = transfers.get(job.id);
 			const { saveBy, links } = results.get(job.id) ?? {};
 			const message = [job.message, job.notice].filter(Boolean).join(" ");

@@ -18,13 +18,20 @@ import {
 	first,
 	hour,
 	image,
+	needsMask,
 	serve,
 	task,
 } from "../../../../tests/fixtures/jobs";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { asRelease010 } from "../../../../tests/fixtures/release-010";
 import { temporaryStorage } from "../../../../tests/fixtures/storage";
-import { scriptedProvider, type TestStudio, testStudio } from "../../../../tests/fixtures/studio";
+import {
+	attachmentId,
+	scriptedProvider,
+	type TestStudio,
+	testStudio,
+} from "../../../../tests/fixtures/studio";
+import type { TaskState } from "../../core/driver";
 import { openStorage } from "../storage/storage";
 import { createRequests } from "./requests";
 
@@ -164,6 +171,100 @@ test("a damaged or moved prompt file is like one that was never saved, and is no
 	await test.studio.jobs.act(moved, "remove");
 	expect((await test.studio.jobs.activity()).deletion).not.toBe(deletion);
 	expect(await filesOf(test)).not.toContain(`${moved}.sealed`);
+});
+
+test("a lost, damaged or outdated message leaves the stored text, and never costs a prompt", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider, saving);
+	const refuse = () => ({ outcome: "refused" as const, message: "Blocked: Siobhan" });
+	provider.answers.push(refuse, refuse, refuse, refuse);
+	const ids: string[] = [];
+	for (let count = 0; count < 4; count++) {
+		ids.push(await first(test.send({ prompt: `Portrait of Siobhan ${count}` })));
+		await test.after(1000);
+	}
+	const [whole = "", lost = "", damaged = "", moved = ""] = ids;
+	const messageOf = (id: string) => join(test.directory, "requests", `${id}.message`);
+	await rm(messageOf(lost));
+	await writeFile(messageOf(damaged), "damaged");
+	await copyFile(messageOf(whole), messageOf(moved));
+	const read = async (studio: TestStudio) =>
+		Promise.all(ids.map(async (id) => (await studio.job(id)).message));
+	const stored = expect.stringContaining("may repeat your prompt");
+	expect(await read(test)).toEqual(["Blocked: Siobhan", stored, stored, stored]);
+
+	// A stop can leave half a message, or one whose text was never stored.
+	await writeFile(`${messageOf(lost)}.partial`, "half");
+	{
+		await using restarted = await test.crash();
+		expect(await read(restarted)).toEqual(["Blocked: Siobhan", stored, stored, stored]);
+		const files = ids.map((id) => `${id}.sealed`);
+		expect(await filesOf(restarted)).toEqual([...files, `${whole}.message`].sort());
+		expect((await linesOf(restarted)).toReversed()).toEqual(
+			ids.map((_, count) => `Portrait of Siobhan ${count}`),
+		);
+	}
+	// Without its prompt it goes as well.
+	await rm(pathOf(test, whole));
+	{
+		await using restarted = await test.crash();
+		expect(await filesOf(restarted)).not.toContain(`${whole}.message`);
+	}
+
+	const id = await first(test.send({ prompt: "Portrait of Aoife" }));
+	await test.studio.settled();
+	const task = (await test.job(id)).task ?? "";
+	provider.tasks.set(task, { state: "running", message: "Drawing Aoife" });
+	await test.after(2000);
+	expect((await test.job(id)).message).toBe("Drawing Aoife");
+	provider.tasks.set(task, new Error("No answer."));
+	await test.after(hour);
+	expect((await test.job(id)).message).toContain("has not answered");
+	provider.tasks.set(task, { state: "running" });
+	await test.after(hour);
+	expect((await test.job(id)).message).toBeUndefined();
+});
+
+test("an answer that comes too late for its job shows nothing", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider, saving);
+	const parent = await first(test.send({ prompt: "Portrait of Siobhan" }));
+	await test.studio.settled();
+	provider.tasks.set("task-1", needsMask("task-1"));
+	await test.after(2000);
+	const asked = Promise.withResolvers<void>();
+	const late = Promise.withResolvers<TaskState>();
+	const { status } = provider.driver;
+	provider.driver.status = () => {
+		provider.driver.status = status;
+		asked.resolve();
+		return late.promise;
+	};
+	await test.studio.jobs.act(parent, "check");
+	await asked.promise;
+	const mask = attachmentId();
+	await test.attach(mask, image);
+	await test.send({ task_id: "task-1", mask_url: mask }, { operation: "mask", continues: parent });
+	while ((await test.job(parent)).state !== "continued") await Bun.sleep(5);
+	late.resolve({ ...finished([test.host("a", serve(image))]), message: "Ready Siobhan" });
+	await test.studio.settled();
+	const { state, message } = await test.job(parent);
+	expect([state, message]).toEqual(["continued", undefined]);
+});
+
+test("a message that cannot be written is left out, and its job goes on", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider, saving);
+	const id = await first(test.send({ prompt: "Portrait of Siobhan" }));
+	await test.studio.settled();
+	await mkdir(join(test.directory, "requests", `${id}.message.partial`));
+	provider.tasks.set("task-1", { state: "failed", message: "Blocked: Siobhan" });
+	await test.after(2000);
+	expect(await test.job(id)).toMatchObject({
+		state: "failed",
+		message: expect.stringContaining("may repeat your prompt"),
+		promptLine: "Portrait of Siobhan",
+	});
 });
 
 test("a paused job whose prompt file is damaged is given up at the next start", async () => {

@@ -112,7 +112,11 @@ export const createFirstStudio = (directory: string, media: string) =>
 			}),
 		);
 		const requests = await openRequestFiles(directory, storage.secrets);
-		await requests.write("tide", JSON.stringify({ prompt: "Tide over black sand", n: 2 }));
+		await requests.write(
+			"request",
+			"tide",
+			JSON.stringify({ prompt: "Tide over black sand", n: 2 }),
+		);
 		await mkdir(join(directory, "gallery"), { mode: 0o700 });
 		for (const file of [
 			{ id: "tide.svg", name: "Tide lines.svg", type: "image/svg+xml" },
