@@ -81,28 +81,28 @@ export function createFollowing({
 		key: string,
 	) {
 		const gap = checkGap(now() - (job.sentAt ?? job.createdAt));
-		const { text, logged } = await quote(job, task.message, key);
-		const message = text ?? null;
+		const words = await quote(job, task.message, key);
 		const seen = {
 			answeredAt: now(),
 			progress: task.progress ?? null,
-			message,
 			...(task.charge?.state === "settled" ? { charge: latestCharge(job, task.charge) } : {}),
 		};
-		if (task.state === "finished") return finished(job, driver, task, message);
+		if (task.state === "finished") return finished(job, driver, task, words);
 		if (task.state === "failed") {
-			const reason = task.message ? `${driver.name} reported a failure. ${withheld}` : undefined;
+			const reason = task.message
+				? `${driver.name} reported a failure. ${withheld}`
+				: `${driver.name} reported a failure without a reason.`;
 			await change(job, {
 				...seen,
 				...chargeChanges(job, task.charge, now()),
 				state: "failed",
-				message: text ?? reason ?? `${driver.name} reported a failure without a reason.`,
+				message: await words.store("message", (text) => text ?? reason),
 				actAt: null,
 				endedAt: now(),
 			});
 			note(job, "job.check", `A task at ${driver.name} failed.`, "warning", {
 				task: job.task ?? undefined,
-				text: logged,
+				text: words.text,
 			});
 			return forgetTask(job);
 		}
@@ -112,12 +112,13 @@ export function createFollowing({
 			return void (await change(job, {
 				...seen,
 				state: "needs-input",
-				message: message ?? label,
+				message: await words.store("message", (text) => text ?? label),
 				next,
 				actAt: now() + 30 * second,
 			}));
 		}
-		await change(job, { ...seen, state: "running", next: null, actAt: now() + gap });
+		const message = await words.store("message", (text) => text ?? null);
+		await change(job, { ...seen, state: "running", message, next: null, actAt: now() + gap });
 	}
 
 	/**
@@ -132,17 +133,21 @@ export function createFollowing({
 		job: Job,
 		driver: Driver,
 		{ files, notice, charge }: Extract<TaskState, { state: "finished" }>,
-		message: string | null,
+		words: Awaited<ReturnType<Quote>>,
 	) {
 		const empty = files.length ? null : `${driver.name} returned no file.`;
 		const at = now();
 		const cost = chargeChanges(job, charge, at);
+		const said = await words.store(
+			"notice",
+			(text) => [empty, notice, text].filter(Boolean).join(" ") || null,
+		);
 		await storage.transaction(async (tx) => {
 			const moved = await changeJob(tx, job.id, [job.state], {
 				...cost,
 				state: files.length ? "saving" : "done",
 				message: null,
-				notice: [empty, notice, message].filter(Boolean).join(" ") || null,
+				notice: said,
 				progress: null,
 				next: null,
 				attempts: 0,

@@ -2,12 +2,12 @@ import { sql } from "drizzle-orm";
 import type { JsonObject } from "../../core/json";
 import type { Storage } from "../storage/storage";
 import { textsIn, withoutRequest } from "./private-text";
-import type { Requests } from "./requests";
+import type { Message, Requests } from "./requests";
 import { type Job, list, readJob, readJobs } from "./table";
 
 export const withheld = "Its message is left out because it may repeat your prompt.";
 
-/** Decides which of a provider's words about a job may be kept. */
+/** Decides which of a provider's words about a job may be kept, and where. */
 export function createQuote({ storage, requests }: { storage: Storage; requests: Requests }) {
 	/**
 	 * A job with every earlier one whose task its request names, since a provider can repeat their
@@ -34,26 +34,33 @@ export function createQuote({ storage, requests }: { storage: Storage; requests:
 		return { jobs: [...jobs.values()].flatMap((source) => source ?? []), inputs };
 	}
 	/**
-	 * The provider's words without the request: `logged` is for Diagnostics and held to the strict
-	 * comparison, `text` is for the job and held to it unless every request involved was saved. Either
-	 * is missing when it may still repeat something. Whoever stores them asks for them and stores them
-	 * in one `requests.inTurn`.
+	 * The provider's words without the request. `text` is held to the strict comparison, so the
+	 * database and Diagnostics may have it, and is missing when it may still repeat something. Whoever
+	 * stores them asks for them and stores them in one `requests.inTurn`.
 	 */
-	return async function quote(
-		job: Job,
-		text: string | undefined,
-		key: string,
-	): Promise<{ text?: string; logged?: string }> {
+	return async function quote(job: Job, text: string | undefined, key: string) {
 		const sources = text ? await sourcesOf(job) : null;
-		if (!text || !sources) return {};
-		const { jobs, inputs } = sources;
-		const safe = jobs.flatMap(({ options }) => options.flatMap(({ value }) => value));
-		const compare = (strict: boolean) =>
-			withoutRequest(text, { inputs }, { key, safe, strict }) ?? undefined;
+		const compare = (strict: boolean) => {
+			if (!text || !sources) return;
+			const safe = sources.jobs.flatMap(({ options }) => options.flatMap(({ value }) => value));
+			return withoutRequest(text, { inputs: sources.inputs }, { key, safe, strict }) ?? undefined;
+		};
+		const strict = compare(true);
 		return {
-			text: compare(jobs.some(({ requestKept }) => !requestKept)),
-			// Diagnostics promise to hold no prompt, whatever the setting.
-			logged: compare(true),
+			text: strict,
+			/**
+			 * What to store in this column, where `say` puts the words in a sentence. If more can be said
+			 * while every request involved is saved, that is sealed beside them for pages to show.
+			 */
+			async store(column: Message["column"], say: (text?: string) => string | null) {
+				const stored = say(strict);
+				const isSaved = sources?.jobs.every(({ requestKept }) => requestKept);
+				const shown = isSaved ? say(compare(false)) : stored;
+				const jobs = sources?.jobs.map(({ id }) => id) ?? [];
+				const message = shown && shown !== stored ? { column, stored, shown, jobs } : null;
+				await requests.keepMessage(job.id, message);
+				return stored;
+			},
 		};
 	};
 }

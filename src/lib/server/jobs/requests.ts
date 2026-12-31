@@ -6,9 +6,20 @@ import { openRequestFiles } from "../storage/request-files";
 import type { Connection, Storage } from "../storage/storage";
 import { type Job, list } from "./table";
 
+/** What a page shows in place of a job's stored text, which leaves out what may quote a request. */
+export type Message = {
+	column: "message" | "notice";
+	/** The stored text. Once the job says something else, this message is over. */
+	stored: string | null;
+	shown: string;
+	/** Every job whose request it may quote. It is kept only as long as all their requests are. */
+	jobs: string[];
+};
+
 /**
  * What the owner asked for, apart from the database because deleted text stays readable in its file.
- * With "Save prompts" on, each job has one sealed file. With it off, requests exist in memory only.
+ * With "Save prompts" on, each job has a sealed file, and another one for a message that may quote it.
+ * With it off, requests exist in memory only.
  */
 export async function createRequests(storage: Storage) {
 	const files = await openRequestFiles(storage.directory, storage.secrets);
@@ -25,7 +36,7 @@ export async function createRequests(storage: Storage) {
 
 	/** Null when it is lost for good. Fails when it may be readable later. */
 	async function openRequest(job: string) {
-		const text = await files.read(job);
+		const text = await files.read("request", job);
 		try {
 			const input: unknown = JSON.parse(text ?? "null");
 			return isObject(input) ? input : null;
@@ -36,14 +47,28 @@ export async function createRequests(storage: Storage) {
 	/** Null also when it cannot be read now, so pages treat its job as one that was not saved. */
 	const readRequest = (job: string) => openRequest(job).catch(() => null);
 
+	/** The jobs whose requests are saved, all of them or those that meet a condition. */
+	async function keptJobs(db: Pick<Connection, "all">, where = sql`1`) {
+		const rows = await db.all<{ id: string }>(
+			sql`SELECT id FROM job WHERE request_kept=1 AND ${where}`,
+		);
+		return new Set(rows.map(({ id }) => id));
+	}
+	async function readMessage(job: string) {
+		const text = await files.read("message", job).catch(() => null);
+		return text === null ? null : (JSON.parse(text) as Message);
+	}
+	const isAllowed = ({ jobs }: Message, kept: Set<string>) => jobs.every((job) => kept.has(job));
+
 	/** Delete every file that no job wants. The database says which, so a failure is tried again. */
 	const sweep = () =>
-		files.keepOnly(async () => {
-			const kept = await storage.use((db) =>
-				db.all<{ id: string }>(sql`SELECT id FROM job WHERE request_kept=1`),
-			);
-			return kept.map(({ id }) => id);
-		});
+		files.keepOnly(
+			() => storage.use((db) => keptJobs(db)),
+			async (job, kept) => {
+				const message = await readMessage(job);
+				return !!message && isAllowed(message, kept);
+			},
+		);
 
 	return {
 		/**
@@ -57,14 +82,14 @@ export async function createRequests(storage: Storage) {
 				const kept = await storage.use((db) => readPreference(db, "savePrompts"));
 				try {
 					for (const [job, input] of inputs)
-						if (kept) await files.write(job, JSON.stringify(input));
+						if (kept) await files.write("request", job, JSON.stringify(input));
 						else memory.set(job, input);
 					if (kept) await files.flush();
 					return await record(kept);
 				} catch (error) {
 					for (const job of inputs.keys()) {
 						memory.delete(job);
-						await files.remove(job);
+						await files.remove("request", job);
 					}
 					throw error;
 				}
@@ -87,12 +112,10 @@ export async function createRequests(storage: Storage) {
 			const lines = new Map<string, string>();
 			if (!jobs.length) return lines;
 			const kept = await storage.use((db) =>
-				db.all<{ id: string }>(
-					sql`SELECT id FROM job WHERE request_kept=1 AND id IN (${list([...new Set(jobs)])})`,
-				),
+				keptJobs(db, sql`id IN (${list([...new Set(jobs)])})`),
 			);
 			await Promise.all(
-				kept.map(async ({ id }) => {
+				[...kept].map(async (id) => {
 					const input = await readRequest(id);
 					const line = input && promptLine(input);
 					if (line) lines.set(id, line);
@@ -100,7 +123,35 @@ export async function createRequests(storage: Storage) {
 			);
 			return lines;
 		},
-		/** How many saved requests there are, also one that could not be deleted. */
+		/**
+		 * Keep a job's message, or null when its stored text says it all. It comes before that text and
+		 * in the same turn. One that cannot be written is left out, and pages show the stored text.
+		 */
+		async keepMessage(job: string, message: Message | null) {
+			try {
+				if (!message) return await files.remove("message", job);
+				await files.write("message", job, JSON.stringify(message));
+				await files.flush();
+			} catch {
+				await files.remove("message", job);
+			}
+		},
+		/** These jobs with their messages, for pages. */
+		async withMessages(db: Pick<Connection, "all">, jobs: Job[]): Promise<Job[]> {
+			const read = await Promise.all(
+				jobs.map(({ id, requestKept }) => (requestKept ? readMessage(id) : null)),
+			);
+			const quoted = read.flatMap((message) => message?.jobs ?? []);
+			if (!quoted.length) return jobs;
+			const kept = await keptJobs(db, sql`id IN (${list([...new Set(quoted)])})`);
+			return jobs.map((job, at) => {
+				const message = read[at];
+				return message && isAllowed(message, kept) && job[message.column] === message.stored
+					? { ...job, [message.column]: message.shown }
+					: job;
+			});
+		},
+		/** How many jobs have a saved request or message, also one that could not be deleted. */
 		count: files.count,
 		/** Another value once saved requests were deleted, so open pages stop showing them. */
 		deletion: () => deletion,
@@ -118,10 +169,9 @@ export async function createRequests(storage: Storage) {
 		savePrompts: (value: boolean) =>
 			inTurn(async () => {
 				if (value) return storage.transaction((tx) => writePreference(tx, "savePrompts", true));
-				const readOpen = (db: Pick<Connection, "all">) =>
-					db.all<{ id: string }>(sql`SELECT id FROM job WHERE request_kept=1 AND ended_at IS NULL`);
+				const readOpen = (db: Pick<Connection, "all">) => keptJobs(db, sql`ended_at IS NULL`);
 				const moved = await storage.use(readOpen);
-				for (const { id } of moved) {
+				for (const id of moved) {
 					const input = await readRequest(id);
 					if (input) memory.set(id, input);
 				}
@@ -129,10 +179,10 @@ export async function createRequests(storage: Storage) {
 					const open = await readOpen(tx);
 					await writePreference(tx, "savePrompts", false);
 					await tx.run(sql`UPDATE job SET request_kept=0`);
-					return new Set(open.map(({ id }) => id));
+					return open;
 				});
 				// One that ended while they were read has already been forgotten, and nothing does it again.
-				for (const { id } of moved) if (!open.has(id)) memory.delete(id);
+				for (const id of moved) if (!open.has(id)) memory.delete(id);
 				// Not before: a page that reads its jobs because of this must no longer find any.
 				deletion = crypto.randomUUID();
 				// Nothing uses such a file any more, but the owner is not told that it is gone.

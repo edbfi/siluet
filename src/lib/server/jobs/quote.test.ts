@@ -10,6 +10,9 @@ import {
 	needsMask,
 } from "../../../../tests/fixtures/jobs";
 import { attachmentId, scriptedProvider, testStudio } from "../../../../tests/fixtures/studio";
+import { ProviderError } from "../../core/driver";
+import type { JsonObject } from "../../core/json";
+import { withheld } from "./quote";
 
 test("prompts stay out of the database, whether they are saved or not", async () => {
 	const provider = scriptedProvider();
@@ -95,6 +98,7 @@ test("a reply is held to the setting that applies when it arrives", async () => 
 	answered.resolve();
 	await test.studio.settled();
 	expect((await test.job(id)).message).toContain("may repeat your prompt");
+	expect(await readdir(join(test.directory, "requests"))).toEqual([]);
 	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
 });
 
@@ -125,6 +129,7 @@ test("a reply that arrives while saving prompts is being turned off is held to t
 	await changed;
 	await test.studio.settled();
 	expect((await test.job(id)).message).toContain("may repeat your prompt");
+	expect(await readdir(join(test.directory, "requests"))).toEqual([]);
 	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
 });
 
@@ -153,14 +158,129 @@ test("words from the prompt of an earlier job are held back from the jobs that b
 	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
 });
 
-test("diagnostics never quote a name from a prompt, and a job may while prompts are saved", async () => {
+/** Each place where a provider's words about a job are stored, for a prompt that names Siobhan. */
+const told: {
+	name: string;
+	tell: (provider: ReturnType<typeof scriptedProvider>) => void;
+	shown: string;
+	stored?: string;
+	uploads?: true;
+}[] = [
+	{
+		name: "a refusal",
+		tell: ({ answers }) =>
+			answers.push(() => ({ outcome: "refused", message: "Blocked name: Siobhan." })),
+		shown: "Blocked name: Siobhan.",
+		stored: `Acme refused the request. ${withheld}`,
+	},
+	{
+		name: "a failure",
+		tell: ({ tasks }) => tasks.set("task-1", { state: "failed", message: "Blocked: Siobhan" }),
+		shown: "Blocked: Siobhan",
+		stored: `Acme reported a failure. ${withheld}`,
+	},
+	{
+		name: "a task under way",
+		tell: ({ tasks }) => tasks.set("task-1", { state: "running", message: "Drawing Siobhan" }),
+		shown: "Drawing Siobhan",
+	},
+	{
+		name: "a task that needs input",
+		tell: ({ tasks }) => tasks.set("task-1", { ...needsMask("task-1"), message: "Mask Siobhan" }),
+		shown: "Mask Siobhan",
+		stored: "Needs a mask",
+	},
+	{
+		name: "a result",
+		tell: ({ tasks }) =>
+			tasks.set("task-1", { ...finished([], { notice: "One failed." }), message: "No Siobhan" }),
+		shown: "Acme returned no file. One failed. No Siobhan",
+		stored: "Acme returned no file. One failed.",
+	},
+	{
+		name: "a file that was not taken",
+		tell: (provider) => {
+			provider.onUpload = async () => {
+				throw new ProviderError("refused", "Not Siobhan");
+			};
+		},
+		shown: "Acme did not take a file: Not Siobhan",
+		stored: "Acme did not take a file.",
+		uploads: true,
+	},
+];
+test.each(told)(
+	"while prompts are saved, pages show the blocked word of $name and the database never holds it",
+	async ({ tell, shown, stored, uploads }) => {
+		const provider = scriptedProvider();
+		await using test = await testStudio(provider, { savePrompts: true });
+		tell(provider);
+		const input: JsonObject = { prompt: "Portrait of Siobhan" };
+		if (uploads) {
+			const mask = attachmentId();
+			await test.attach(mask, image);
+			input.mask_url = mask;
+		}
+		const id = await first(test.send(input));
+		await test.studio.settled();
+		await test.after(2000);
+		expect((await test.job(id)).message).toBe(shown);
+		expect((await test.studio.jobs.list()).items[0]?.message).toBe(shown);
+		expect(JSON.stringify(await test.studio.jobs.activity())).not.toContain("Siobhan");
+		expect(JSON.stringify(await test.studio.diagnostics.list({}))).not.toContain("Siobhan");
+		{
+			await using restarted = await test.crash();
+			expect((await restarted.job(id)).message).toBe(shown);
+		}
+
+		await test.studio.preferences.set("savePrompts", false);
+		expect((await test.job(id)).message).toBe(stored);
+		expect(await readdir(join(test.directory, "requests"))).toEqual([]);
+		expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+	},
+);
+
+test("a message goes with the first prompt it may quote, also that of an earlier job", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider, { savePrompts: true });
-	provider.answers.push(() => ({ outcome: "refused", message: "Blocked name: Siobhan." }));
-	const id = await first(test.send({ prompt: "Portrait of Siobhan" }));
+	const parent = await first(test.send({ prompt: "Portrait of Siobhan" }));
 	await test.studio.settled();
-	expect((await test.job(id)).message).toBe("Blocked name: Siobhan.");
-	expect(JSON.stringify(await test.studio.diagnostics.list({}))).not.toContain("Siobhan");
+	provider.tasks.set("task-1", needsMask("task-1"));
+	await test.after(2000);
+	provider.answers.push(
+		() => ({ outcome: "refused", message: "Blocked: Siobhan" }),
+		() => ({ outcome: "accepted", task: "task-2" }),
+		() => ({ outcome: "refused", message: "Blocked: Aoife" }),
+	);
+	const byHand = await first(test.send({ task_id: "task-1" }));
+	await test.studio.settled();
+	const mask = attachmentId();
+	await test.attach(mask, image);
+	const child = await first(
+		test.send({ task_id: "task-1", mask_url: mask }, { operation: "mask", continues: parent }),
+	);
+	await test.studio.settled();
+	provider.tasks.set("task-2", { state: "failed", message: "Still no Siobhan" });
+	await test.after(2000);
+	const other = await first(test.send({ prompt: "Portrait of Aoife" }));
+	await test.studio.settled();
+	const messages = () =>
+		Promise.all([byHand, child, other].map(async (id) => (await test.job(id)).message));
+	expect(await messages()).toEqual(["Blocked: Siobhan", "Still no Siobhan", "Blocked: Aoife"]);
+
+	const { deletion } = await test.studio.jobs.activity();
+	await test.studio.jobs.act(parent, "remove");
+	expect((await test.studio.jobs.activity()).deletion).not.toBe(deletion);
+	expect(await messages()).toEqual([
+		`Acme refused the request. ${withheld}`,
+		`Acme reported a failure. ${withheld}`,
+		"Blocked: Aoife",
+	]);
+	const left = await readdir(join(test.directory, "requests"));
+	expect(left.filter((name) => name.endsWith(".message"))).toEqual([`${other}.message`]);
+	// Their own prompts stay.
+	expect((await test.job(byHand)).input).toEqual({ task_id: "task-1" });
+	expect((await databaseBytes(test)).toString("latin1")).not.toMatch(/Siobhan|Aoife/);
 });
 
 test("what Siluet says about the files stays when the prompt is gone", async () => {

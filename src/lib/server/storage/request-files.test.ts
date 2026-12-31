@@ -34,15 +34,18 @@ const contents = async () =>
 test("a request opens only for its own job, and never when it was changed", async () => {
 	const storage = await openStorage(directory);
 	const files = await openRequestFiles(directory, storage.secrets);
-	await files.write("one", texts.one);
-	expect(await files.read("one")).toBe(texts.one);
+	await files.write("request", "one", texts.one);
+	expect(await files.read("request", "one")).toBe(texts.one);
 	const { "one.sealed": sealed = "" } = await contents();
 	expect(sealed).not.toContain("amber");
 	expect(Buffer.from(sealed, "base64").toString("latin1")).not.toContain("amber");
 	expect((await stat(join(folder, "one.sealed"))).mode & 0o077).toBe(0);
 
+	// Nor as another kind of file.
+	await writeFile(join(folder, "one.message"), sealed);
+	expect(await files.read("message", "one")).toBeNull();
 	await writeFile(join(folder, "two.sealed"), sealed);
-	expect(await files.read("two")).toBeNull();
+	expect(await files.read("request", "two")).toBeNull();
 	for (const damaged of [
 		"",
 		"?",
@@ -51,9 +54,9 @@ test("a request opens only for its own job, and never when it was changed", asyn
 		texts.one,
 	]) {
 		await writeFile(join(folder, "one.sealed"), damaged);
-		expect(await files.read("one")).toBeNull();
+		expect(await files.read("request", "one")).toBeNull();
 	}
-	expect(await files.read("three")).toBeNull();
+	expect(await files.read("request", "three")).toBeNull();
 	await storage.close();
 });
 
@@ -79,9 +82,15 @@ test("the requests of a 0.1.0 studio are sealed, wherever the conversion stopped
 
 		const storage = await openStorage(directory);
 		const files = await openRequestFiles(directory, storage.secrets);
-		expect([await files.read("one"), await files.read("two")]).toEqual([texts.one, texts.two]);
+		expect([await files.read("request", "one"), await files.read("request", "two")]).toEqual([
+			texts.one,
+			texts.two,
+		]);
 		expect((await readdir(folder)).filter((name) => name.includes(".json"))).toEqual([]);
-		await files.keepOnly(async () => ["one", "two"]);
+		await files.keepOnly(
+			async () => new Set(["one", "two"]),
+			async () => true,
+		);
 		await storage.close();
 		const left = await contents();
 		expect(Object.keys(left).sort()).toEqual(["one.sealed", "two.sealed"]);

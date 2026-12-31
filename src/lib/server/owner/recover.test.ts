@@ -331,6 +331,10 @@ test("saved prompts are gone with the key, and a job that needs one is given up 
 	const running = await first(before.send({ prompt: "Copper whale" }));
 	await before.studio.settled();
 	const waiting = await first(before.send({ prompt: "Velvet orchard" }));
+	provider.tasks.set("task-1", { state: "running", message: "Drawing a whale" });
+	await before.studio.jobs.act(running, "check");
+	await before.studio.settled();
+	expect((await before.job(running)).message).toBe("Drawing a whale");
 
 	const next = scriptedProvider();
 	await using test = await recovered(before, next);

@@ -118,11 +118,14 @@ export function createPreparation({
 	}
 
 	async function uploadFailed(job: Job, driver: Driver, error: ProviderError, key: string) {
-		const { text, logged } = await quote(job, error.message, key);
+		const words = await quote(job, error.message, key);
 		const attempts = job.attempts + 1;
-		note(job, "job.upload", `${driver.name} did not take a file.`, "warning", { text: logged });
+		note(job, "job.upload", `${driver.name} did not take a file.`, "warning", { text: words.text });
 		if (error.reason === "throttled") return void (await change(job, { actAt: now() + second }));
-		const reason = `${driver.name} did not take a file${text ? `: ${text}` : "."}`;
+		const reason = await words.store(
+			"message",
+			(text) => `${driver.name} did not take a file${text ? `: ${text}` : "."}`,
+		);
 		if (error.reason !== "unavailable" || attempts >= uploadTries)
 			return void (await change(job, { paused: 1, attempts, actAt: null, message: reason }));
 		await change(job, { attempts, actAt: now() + backoff(attempts, minute), message: reason });

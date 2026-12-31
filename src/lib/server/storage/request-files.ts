@@ -4,7 +4,9 @@ import { syncDirectory } from "./directory-sync";
 import { DirectoryError } from "./private-directory";
 import type { Secrets } from "./secrets";
 
-const sealedEnd = ".sealed";
+/** What is kept of a job: its request, and what the provider said that may quote a request. */
+type Kind = "request" | "message";
+const ends = { request: ".sealed", message: ".message" } as const satisfies Record<Kind, string>;
 const plainEnd = ".json";
 const folderOf = (directory: string) => join(directory, "requests");
 const namesIn = (folder: string) =>
@@ -13,13 +15,19 @@ const namesIn = (folder: string) =>
 		throw error;
 	});
 
-/** Put a sealed request in place, whole or not at all. The caller flushes the folder. */
-async function writeSealed(folder: string, secrets: Secrets, job: string, text: string) {
-	const path = join(folder, job + sealedEnd);
+/** Put a sealed file in place, whole or not at all. The caller flushes the folder. */
+async function writeSealed(
+	folder: string,
+	secrets: Secrets,
+	kind: Kind,
+	job: string,
+	text: string,
+) {
+	const path = join(folder, job + ends[kind]);
 	const partial = `${path}.partial`;
 	const file = await open(partial, "w", 0o600);
 	try {
-		await file.writeFile(secrets.seal("request", [job], text));
+		await file.writeFile(secrets.seal(kind, [job], text));
 		await file.sync();
 	} finally {
 		await file.close();
@@ -27,36 +35,53 @@ async function writeSealed(folder: string, secrets: Secrets, job: string, text: 
 	await rename(partial, path);
 }
 
-/** The saved requests of jobs, each sealed in a file of its own and bound to its job. */
+/** The saved requests and messages of jobs, each sealed in a file of its own and bound to its job. */
 export async function openRequestFiles(directory: string, secrets: Secrets) {
 	const folder = folderOf(directory);
 	await mkdir(folder, { recursive: true, mode: 0o700 });
-	const pathOf = (job: string) => join(folder, job + sealedEnd);
+	const pathOf = (kind: Kind, job: string) => join(folder, job + ends[kind]);
+	const jobsIn = (names: string[], kind: Kind) =>
+		names
+			.filter((name) => name.endsWith(ends[kind]))
+			.map((name) => name.slice(0, -ends[kind].length));
 	return {
-		write: (job: string, text: string) => writeSealed(folder, secrets, job, text),
+		write: (kind: Kind, job: string, text: string) => writeSealed(folder, secrets, kind, job, text),
 		/**
 		 * Null when the file is gone, damaged, another job's, or sealed with a key that was lost. Fails
 		 * when it is there and may be readable later.
 		 */
-		read: (job: string) =>
-			readFile(pathOf(job), "utf8").then(
-				(sealed) => secrets.open("request", [job], sealed),
+		read: (kind: Kind, job: string) =>
+			readFile(pathOf(kind, job), "utf8").then(
+				(sealed) => secrets.open(kind, [job], sealed),
 				(error: NodeJS.ErrnoException) => {
 					if (error.code === "ENOENT") return null;
 					throw error;
 				},
 			),
 		flush: () => syncDirectory(folder),
-		count: async () => (await readdir(folder)).filter((name) => name.endsWith(sealedEnd)).length,
-		async remove(job: string) {
-			for (const path of [pathOf(job), `${pathOf(job)}.partial`])
-				await rm(path, { force: true }).catch(() => {});
+		/** How many jobs have a file of either kind. */
+		async count() {
+			const names = await readdir(folder);
+			return new Set([...jobsIn(names, "request"), ...jobsIn(names, "message")]).size;
 		},
-		/** Delete every file that belongs to none of these jobs, and say whether all of them are gone. */
-		async keepOnly(jobs: () => Promise<string[]>) {
+		async remove(kind: Kind, job: string) {
+			const path = pathOf(kind, job);
+			for (const each of [path, `${path}.partial`]) await rm(each, { force: true }).catch(() => {});
+		},
+		/**
+		 * Delete every file but the requests of these jobs and the messages that `isWanted` accepts, and
+		 * say whether all of them are gone.
+		 */
+		async keepOnly(
+			jobs: () => Promise<Set<string>>,
+			isWanted: (job: string, kept: Set<string>) => Promise<boolean>,
+		) {
 			const names = await readdir(folder);
 			if (!names.length) return true;
-			const wanted = new Set((await jobs()).map((job) => job + sealedEnd));
+			const kept = await jobs();
+			const wanted = new Set([...kept].map((job) => job + ends.request));
+			for (const job of jobsIn(names, "message"))
+				if (await isWanted(job, kept)) wanted.add(job + ends.message);
 			const unwanted = names.filter((name) => !wanted.has(name));
 			let gone = true;
 			for (const name of unwanted)
@@ -90,7 +115,7 @@ export async function sealPlainRequests(directory: string, secrets: Secrets) {
 				`Siluet could not read ${path} to encrypt it. Check the file, or move it elsewhere, then start again.`,
 			);
 		});
-		await writeSealed(folder, secrets, job, text);
+		await writeSealed(folder, secrets, "request", job, text);
 	}
 	if (jobs.length) await syncDirectory(folder);
 	const plain = names.filter(

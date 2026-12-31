@@ -186,11 +186,11 @@ export function createSubmission({
 			);
 			return note(job, "job.submit", `${name} accepted the request.`, "info", { ms, task });
 		}
-		const { text, logged } = await quote(job, outcome.message, key);
+		const words = await quote(job, outcome.message, key);
 		if (outcome.outcome === "refused") {
 			const { retryAfterMs } = outcome;
-			const code = await quote(job, outcome.code, key);
-			const facts = { ms, code: code.logged, text: logged };
+			const { text: code } = await quote(job, outcome.code, key);
+			const facts = { ms, code, text: words.text };
 			note(job, "job.submit", `${name} refused the request.`, "warning", facts);
 			if (retryAfterMs !== undefined) {
 				const until = now() + retryAfterMs;
@@ -204,13 +204,17 @@ export function createSubmission({
 					(tx) => holdStarts(tx, { provider: driver.id, kind: "submit" }, until),
 				);
 			}
-			const shown = code.text && /^[\w.:-]{1,80}$/.test(code.text) ? ` (${code.text})` : "";
+			const shown = code && /^[\w.:-]{1,80}$/.test(code) ? ` (${code})` : "";
+			const message = await words.store(
+				"message",
+				(text) => text ?? `${name} refused the request${shown}. ${withheld}`,
+			);
 			await settle(
 				{
 					state: "failed",
 					actAt: null,
 					endedAt: now(),
-					message: text ?? `${name} refused the request${shown}. ${withheld}`,
+					message,
 				},
 				(tx) => releaseClaim(tx, job, now()),
 			);
@@ -230,7 +234,7 @@ export function createSubmission({
 				(tx) => returnStart(tx, start),
 			);
 		}
-		note(job, "job.submit", `The answer of ${name} was lost.`, "warning", { ms, text: logged });
+		note(job, "job.submit", `The answer of ${name} was lost.`, "warning", { ms, text: words.text });
 		await storage.transaction((tx) => loseReply(tx, job, driver));
 	}
 
