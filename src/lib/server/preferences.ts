@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isLockAfter, type LockAfter } from "../core/contract";
 import type { Connection, Storage, Transaction } from "./storage/storage";
 
 /** The owner's choices, with the value each has until the owner makes one. */
@@ -20,9 +21,28 @@ export async function readPreference(db: Pick<Connection, "get">, name: Preferen
 	return row ? row.value === "true" : defaults[name];
 }
 
-export async function writePreference(tx: Transaction, name: PreferenceName, value: boolean) {
-	await tx.run(sql`INSERT INTO setting VALUES (${name}, ${String(value)})
+const write = (tx: Transaction, name: string, value: boolean | number) =>
+	tx.run(sql`INSERT INTO setting VALUES (${name}, ${String(value)})
 		ON CONFLICT (name) DO UPDATE SET value=excluded.value`);
+export const writePreference = (tx: Transaction, name: PreferenceName, value: boolean) =>
+	write(tx, name, value);
+
+/** After how many unused minutes the studio locks. In memory, since the door asks at every request. */
+export async function openLockAfter(storage: Storage) {
+	const row = await storage.use((db) =>
+		db.get<{ value: string }>(sql`SELECT value FROM setting WHERE name='lockAfter'`),
+	);
+	const stored = Number(row?.value);
+	let minutes: LockAfter = isLockAfter(stored) ? stored : 60;
+	return {
+		get minutes() {
+			return minutes;
+		},
+		async set(next: LockAfter) {
+			await storage.transaction((tx) => write(tx, "lockAfter", next));
+			minutes = next;
+		},
+	};
 }
 
 export function createPreferences(storage: Storage) {

@@ -19,6 +19,16 @@ export function checkAbort(signal: AbortSignal | null | undefined) {
 		: new DOMException("The request was aborted.", "AbortError");
 }
 
+/** The document that a data request loads. Null for any other request. */
+export function documentOf(url: URL) {
+	if (!url.pathname.endsWith(dataSuffix)) return null;
+	const page = new URL(url);
+	page.pathname = url.pathname.slice(0, -dataSuffix.length) || "/";
+	for (const key of [...page.searchParams.keys()])
+		if (key.startsWith("x-sveltekit-")) page.searchParams.delete(key);
+	return page;
+}
+
 type SessionRequest = {
 	url: URL;
 	method: string;
@@ -51,21 +61,13 @@ export async function authenticatedRequest(
 	if (client.leaving) return pending();
 	const { headers, transport } = prepare();
 
-	const data = url.pathname.endsWith(dataSuffix);
-	const page = data ? url.pathname.slice(0, -dataSuffix.length) || "/" : url.pathname;
+	const loaded = documentOf(url);
+	const page = (loaded ?? url).pathname;
 	const action = method === "POST" && headers.get("x-sveltekit-action") === "true";
-	const publicData = data && (page === "/sign-in" || page === "/setup");
+	const publicData = !!loaded && (page === "/sign-in" || page === "/setup");
 	/** Only reads wait for the studio to open again. Anything else is asked again by its owner. */
 	const reads = method === "GET" || method === "HEAD";
 	const securityPost = action && page === "/settings/security";
-	// The document a data request is loading, for a full load in its place.
-	const target = () => {
-		const href = new URL(url);
-		href.pathname = page;
-		for (const key of [...href.searchParams.keys()])
-			if (key.startsWith("x-sveltekit-")) href.searchParams.delete(key);
-		return href.href;
-	};
 	// Captured now, before any renewal or wait.
 	const pinned = client.bound()?.sessionId ?? null;
 	const generation = client.remountKey;
@@ -125,8 +127,9 @@ export async function authenticatedRequest(
 	function settle(row: Row): Promise<Response> {
 		switch (row.kind) {
 			case "other":
-				if (data) {
-					client.leave(row, target());
+				if (loaded) {
+					// A full load takes the place of this one.
+					client.leave(row, loaded.href);
 					return pending();
 				}
 				client.leave(row, null);

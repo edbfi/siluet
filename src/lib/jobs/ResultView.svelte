@@ -2,6 +2,7 @@
 import Icon from "#lib/components/Icon.svelte";
 import type { MediaItem } from "#lib/core/media.ts";
 import MediaView from "#lib/media/MediaView.svelte";
+import { countUse } from "#lib/session/use.ts";
 import { iconAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 
@@ -19,6 +20,7 @@ let split = $state(50);
 let dialog: HTMLDialogElement;
 let focused = $state(false);
 export function expand() {
+	countUse();
 	dialog.showModal();
 	focused = true;
 }

@@ -205,3 +205,22 @@ test("a reply that cannot be recorded yet holds up nothing else, and is recorded
 	expect(await test.job(id)).toMatchObject({ state: "failed", message: "Not allowed." });
 	expect(provider.submissions).toHaveLength(1);
 });
+
+test("a job whose preparation used up the time goes back, and is sent once there is time again", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: hour };
+	// Asked first by the worker, and again right before the request leaves.
+	const answers = [true, false];
+	await using test = await testStudio(provider, { maySubmit: () => answers.shift() ?? false });
+	const id = await first(test.send({ prompt: "Late" }));
+	await test.studio.settled();
+	expect(answers).toEqual([]);
+	expect(provider.submissions).toEqual([]);
+	expect((await test.job(id)).state).toBe("waiting");
+	answers.push(true, true);
+	test.studio.wake();
+	await test.studio.settled();
+	// It did not use up the provider's limit either.
+	expect(provider.submissions).toHaveLength(1);
+	expect((await test.job(id)).state).toBe("running");
+});

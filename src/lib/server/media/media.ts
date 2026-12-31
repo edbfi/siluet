@@ -44,10 +44,11 @@ export function createMedia(
 		return { signal, release: () => clearInterval(timer) };
 	}
 
-	/** Send the file that `open` gives, for as long as the session lives. */
+	/** Send the file that `open` gives, for as long as the session lives. `onBytes` hears of every part. */
 	async function send(
 		request: Request,
 		session: string,
+		onBytes: () => void,
 		open: () => Promise<MediaFile | null>,
 		{
 			download = false,
@@ -69,9 +70,13 @@ export function createMedia(
 			release();
 			return null;
 		}
-		const { close } = file.handle;
+		const { read, close } = file.handle;
 		const handle = {
-			read: file.handle.read.bind(file.handle),
+			/** A large file is read only as fast as the browser takes it. */
+			read(...at: Parameters<typeof read>) {
+				onBytes();
+				return read.apply(file.handle, at);
+			},
 			close() {
 				release();
 				return close.call(file.handle);
@@ -110,8 +115,8 @@ export function createMedia(
 	}
 
 	return {
-		reply: (request: Request, id: string, session: string) =>
-			send(request, session, () => source.open(id)),
+		reply: (request: Request, id: string, session: string, onBytes = () => {}) =>
+			send(request, session, onBytes, () => source.open(id)),
 		/**
 		 * A code that downloads one file, or several as a ZIP, once, for this session, within a minute.
 		 * They are checked first, since a download that has started can only break off. The check ends when
@@ -125,7 +130,7 @@ export function createMedia(
 			codes.set(digestOf(code), { files, session, expires: now() + codeMs });
 			return code;
 		},
-		async download(request: Request, code: string) {
+		async download(request: Request, code: string, onBytes = () => {}) {
 			const digest = digestOf(code);
 			const entry = codes.get(digest);
 			codes.delete(digest);
@@ -133,9 +138,9 @@ export function createMedia(
 			const { files, session } = entry;
 			const [file, ...others] = files;
 			if (file && !others.length)
-				return send(request, session, () => source.open(file.id), { download: true });
+				return send(request, session, onBytes, () => source.open(file.id), { download: true });
 			const name = `Siluet ${localDay(now())}.zip`;
-			return send(request, session, async () => openArchive(files, name, source.open), {
+			return send(request, session, onBytes, async () => openArchive(files, name, source.open), {
 				download: true,
 				damaged: "One of these files cannot be read. Go back and start the download again.",
 			});

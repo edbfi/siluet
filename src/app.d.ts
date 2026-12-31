@@ -12,6 +12,8 @@ declare global {
 			studio: Studio;
 			/** The live session a private request came with. */
 			session: OwnerSession | null;
+			/** Tell it of every part of a file that goes in or out, so that a long one counts as use. */
+			onBytes: () => void;
 		}
 		interface PageState {
 			/** The file that is open in Gallery. */

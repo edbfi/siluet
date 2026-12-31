@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { temporaryStorage } from "../../../tests/fixtures/storage";
-import { createPreferences, isPreference } from "./preferences";
+import { createPreferences, isPreference, openLockAfter } from "./preferences";
 
 test("choices start at their defaults and are kept", async () => {
 	await using opened = await temporaryStorage();
@@ -18,6 +18,15 @@ test("choices start at their defaults and are kept", async () => {
 		cleanImages: false,
 		creativeSuggestions: true,
 	});
+});
+
+test("Siluet locks after an unused hour, or the time that the owner chose", async () => {
+	await using opened = await temporaryStorage();
+	const lockAfter = await openLockAfter(opened.storage);
+	expect(lockAfter.minutes).toBe(60);
+	await lockAfter.set(480);
+	expect(lockAfter.minutes).toBe(480);
+	expect((await openLockAfter(opened.storage)).minutes).toBe(480);
 });
 
 test("only known names are choices", () => {

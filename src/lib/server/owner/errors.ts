@@ -13,6 +13,7 @@ export class AccessError extends Error {
 
 const closedMessages = {
 	locked: "Siluet is locked. Sign in to go on.",
+	finishing: "Siluet finishes your jobs, then locks. Sign in to go on.",
 	locking: "Siluet is locking. Try again in a moment.",
 	"recovery-key": "Save your recovery key first.",
 } satisfies Record<ClosedReason, string>;

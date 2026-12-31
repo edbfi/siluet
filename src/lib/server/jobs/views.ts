@@ -8,7 +8,7 @@ import type {
 	OpenJob,
 	Page,
 } from "../../core/contract";
-import { type JobState, jobStates } from "../../core/job";
+import { isUnsent, type JobState, jobStates } from "../../core/job";
 import { isSecureLink } from "../../core/link";
 import { promptLine } from "../../core/prompt-line";
 import { filesOf } from "../gallery";
@@ -201,18 +201,38 @@ export function createViews({
 			});
 			return { items: (await named(items)).map(toOpenJob), more };
 		},
-		/**
-		 * Jobs that a lock can end as Not sent. Only memory has the prompt, also of one that comes back
-		 * from its provider unsent, or a file is still on its way from the page.
-		 */
-		async lostByLocking() {
-			const row = await storage.use((db) =>
-				db.get<{ n: number }>(sql`SELECT count(*) AS n FROM job
-					WHERE (state IN ('uploading','waiting','submitting') AND request_kept=0)
-						OR (state='uploading' AND id IN (SELECT job FROM job_attachment
-							JOIN attachment ON attachment.id=attachment WHERE attachment.state='awaited'))`),
+		/** What becomes of open jobs when the owner leaves. */
+		async atLeaving() {
+			const jobs = await storage.use((db) =>
+				db.all<Pick<Job, "state" | "paused" | "requestKept"> & { awaitsFile: number }>(
+					sql`SELECT state, paused, request_kept AS requestKept,
+						state='uploading' AND id IN (SELECT job FROM job_attachment
+							JOIN attachment ON attachment.id=attachment WHERE attachment.state='awaited') AS awaitsFile
+						FROM job
+						WHERE state IN ('uploading','waiting','submitting','running','saving','not-saved')
+							-- Siluet still looks for its task, for an hour at most.
+							OR (state='uncertain' AND act_at IS NOT NULL)`,
+				),
 			);
-			return row?.n ?? 0;
+			const goesOn = jobs.filter(({ paused, awaitsFile }) => !paused && !awaitsFile);
+			const waiting = goesOn.filter(({ state }) => isUnsent(state)).length;
+			const isLost = ({ state, requestKept, awaitsFile }: (typeof jobs)[number]) =>
+				awaitsFile || (!requestKept && isUnsent(state));
+			const lost = jobs.filter(isLost).length;
+			return {
+				/** Jobs that Siluet can finish without the owner: at the provider, and still to be sent. */
+				running: goesOn.length - waiting,
+				waiting,
+				/** Those of them whose request is on its way, so nobody can say yet what becomes of it. */
+				sending: goesOn.filter(({ state }) => state === "submitting").length,
+				/**
+				 * Jobs that a lock ends as Not sent. Only memory has the prompt, or a file is still on its way
+				 * from the page.
+				 */
+				lost,
+				/** The lost ones that Siluet cannot finish first. */
+				stuck: lost - goesOn.filter(isLost).length,
+			};
 		},
 		async activity(): Promise<Activity> {
 			const builtAt = catalogBuiltAt();

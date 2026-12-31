@@ -144,7 +144,8 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 			forget: async () => {},
 		},
 	);
-	const fetchWithSession = authenticatedFetch(client, native);
+	const shown = { url: new URL(page.href), isPlaying: false };
+	const fetchWithSession = authenticatedFetch(client, native, shown);
 	const uploads: FakeUpload[] = [];
 	const xhr = authenticatedUpload(client, () => {
 		const request = fakeXhr(native);
@@ -158,6 +159,7 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 				: (((input, init) =>
 						xhr(String(input), (init ?? {}) as Parameters<typeof xhr>[1])) as typeof fetch),
 		client,
+		shown,
 		xhr,
 		uploads,
 		resumes,
@@ -515,6 +517,29 @@ describe("a keyed tab", () => {
 			expect(h.client.liveBearer()).toBe("successor");
 		},
 	);
+});
+
+test("a tab marks every read that nobody asked for, and nothing else", async () => {
+	const h = harness();
+	h.resumes.push(session("s1"));
+	const marks = async (path: string, init?: RequestInit) => {
+		await h.fetch(path, init);
+		return h.sent.at(-1)?.headers.get("x-siluet-automatic") ?? null;
+	};
+	const refresh = "/jobs/__data.json?x-sveltekit-invalidated=01";
+	for (const path of ["/activity", "/jobs/recent", "/media/one", "/anything/new", refresh])
+		expect([path, await marks(path)]).toEqual([path, "true"]);
+	for (const path of ["/gallery/__data.json", "/jobs/__data.json?after=4", "/__data.json"])
+		expect([path, await marks(path)]).toEqual([path, null]);
+	h.shown.url = new URL("/settings/security?offer", origin);
+	expect(await marks("/settings/security/__data.json?offer=")).toBe("true");
+	expect(await marks("/send", { method: "POST", body: "{}" })).toBeNull();
+	const own = (value: string) => ({ headers: { "x-siluet-automatic": value } });
+	expect(await marks("/media/one", own("false"))).toBe("false");
+	expect(await marks("/media/one/poster", { method: "PUT", ...own("true") })).toBe("true");
+	// Whoever watches a video uses Siluet, though the page only refreshes itself.
+	h.shown.isPlaying = true;
+	expect(await marks("/activity")).toBeNull();
 });
 
 describe("concurrent and repeated requests", () => {

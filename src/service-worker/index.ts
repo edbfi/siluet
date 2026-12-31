@@ -1,3 +1,5 @@
+import { automaticHeader } from "../lib/core/contract";
+
 const worker = self as unknown as ServiceWorkerGlobalScope;
 const answerMs = 15_000;
 
@@ -29,7 +31,12 @@ async function load(request: Request, clientId: string) {
 	const range = request.headers.get("range");
 	const send = (bearer: string) =>
 		fetch(request.url, {
-			headers: { authorization: `Bearer ${bearer}`, ...(range && { range }) },
+			headers: {
+				authorization: `Bearer ${bearer}`,
+				// Pages load pictures by themselves, and say when the owner asked for a file.
+				[automaticHeader]: request.headers.get(automaticHeader) ?? "true",
+				...(range && { range }),
+			},
 			signal: request.signal,
 			cache: "no-store",
 			credentials: "omit",

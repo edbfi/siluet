@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import {
 	enableFactor,
 	password,
@@ -8,7 +9,7 @@ import {
 	type TestDoor,
 	testDoor,
 } from "../../../tests/fixtures/door";
-import { finished, first, image, serve } from "../../../tests/fixtures/jobs";
+import { finished, first, hour, image, serve } from "../../../tests/fixtures/jobs";
 import {
 	attachmentId,
 	publish,
@@ -19,9 +20,10 @@ import {
 } from "../../../tests/fixtures/studio";
 import { withIndex } from "./catalog/catalog.fixture";
 import * as slot from "./crypto/slot";
-import { claimMs } from "./door";
+import { claimMs, finishMs, lastSubmitMs } from "./door";
+import * as galleries from "./gallery";
 import { arrivalMs, proofMs } from "./owner/access";
-import { idleMs } from "./owner/sessions";
+import { lifetimeMs } from "./owner/sessions";
 import { changePassword, openKeyring, readKeyring } from "./storage/keyring";
 import { DirectoryError } from "./storage/private-directory";
 import * as storage from "./storage/storage";
@@ -180,9 +182,9 @@ test("a security change does not lock", async () => {
 	expect(test.door.state).toBe("open");
 });
 
-test("locking waits for the answer to a submission, and its file is saved after the next sign-in", async () => {
+test("Lock now waits for the answer to a submission, and its file is saved after the next sign-in", async () => {
 	await using test = await testDoor();
-	const { loginId } = await test.setUp();
+	await test.setUp();
 	await connect(test);
 	const leaving = Promise.withResolvers<void>();
 	const answered = Promise.withResolvers<void>();
@@ -193,7 +195,7 @@ test("locking waits for the answer to a submission, and its file is saved after 
 	});
 	const id = await send(test, "Closing");
 	await leaving.promise;
-	await test.door.signOut("a", loginId);
+	test.door.lock();
 	// Ctrl-C now asks for a normal stop, which must not cut the answer off either.
 	const stopped = test.door.close();
 	await Bun.sleep(20);
@@ -209,6 +211,343 @@ test("locking waits for the answer to a submission, and its file is saved after 
 	await next.studio().settled();
 	expect(await next.studio().jobs.detail(id)).toMatchObject({ state: "done", files: [{}] });
 	expect(test.provider.submissions).toHaveLength(1);
+});
+
+/** A studio with one running job, whose only browser has just signed out. */
+async function leftRunning(more: Parameters<typeof testDoor>[0] = {}) {
+	const test = await testDoor(more);
+	const { loginId } = await test.setUp();
+	await connect(test);
+	const id = await send(test, "Still running");
+	await test.studio().settled();
+	expect(await test.door.signOut("a", loginId)).toEqual({ outcome: "ended", locking: false });
+	expect(test.door.state).toBe("finishing");
+	return { test, id };
+}
+/** What a request gets, as the hooks let it in. */
+const arrives = ({ door }: TestDoor) => door.admit(async () => door.state);
+
+test("a job that runs when the last browser signs out is saved before Siluet locks", async () => {
+	const { test, id } = await leftRunning();
+	await using _test = test;
+	using _file = publish("/in-time.png", serve(image));
+	test.provider.tasks.set("task-1", finished(["https://files.example.com/in-time.png"]));
+	test.clock.now += 5000;
+	await test.studio().settled();
+	await test.door.tick();
+	expect(test.door.state).toBe("locking");
+	await test.locked;
+	await using next = await test.restart();
+	await next.signIn("b");
+	expect(await next.studio().jobs.detail(id)).toMatchObject({ state: "done", files: [{}] });
+});
+
+test("a job that stays silent keeps the key for an hour at most, whatever the clock does", async () => {
+	const { test } = await leftRunning();
+	await using _test = test;
+	test.provider.tasks.set("task-1", new Error("No answer."));
+	test.clock.now += finishMs - 1;
+	expect(await arrives(test)).toBe("finishing");
+	// Set back, which must not give it more time.
+	test.clock.now -= 12 * hour;
+	expect(await arrives(test)).toBe("finishing");
+	test.clock.now += 1;
+	expect(await arrives(test)).toBe("locking");
+});
+
+test("nothing is submitted in the last three minutes, until the owner comes back", async () => {
+	for (const early of [1, 0]) {
+		const provider = scriptedProvider();
+		const perMs = finishMs - lastSubmitMs - early;
+		provider.driver.limits.submit = { count: 1, perMs };
+		await using test = await testDoor({ provider });
+		const { loginId } = await test.setUp();
+		await connect(test);
+		for (const prompt of ["First", "Second"]) await send(test, prompt);
+		await test.studio().settled();
+		await test.door.signOut("a", loginId);
+		// The worker can wake up before the door does.
+		test.clock.now += perMs;
+		await test.studio().settled();
+		expect(provider.submissions).toHaveLength(1 + early);
+		await test.signIn("b");
+		await test.studio().settled();
+		expect(provider.submissions).toHaveLength(2);
+	}
+});
+
+test("only the password with its code, or the recovery key, ends finishing, and in the same process", async () => {
+	await using test = await testDoor();
+	const { digest, words } = await test.setUp();
+	const { code, bearer } = await enableFactor(test, digest);
+	await connect(test);
+	await send(test, "Still running");
+	await test.studio().settled();
+	const running = test.door.studio;
+	const leave = async () => {
+		test.door.use();
+		test.clock.now += hour;
+		expect(await arrives(test)).toBe("finishing");
+	};
+	await leave();
+	expect(await test.door.access?.session(bearer)).toBeNull();
+	await expect(test.door.resume("a", bearer)).rejects.toMatchObject({ reason: "finishing" });
+	await expect(test.door.signIn("ada", "not the passphrase", "a")).rejects.toMatchObject({
+		reason: "invalid-login",
+	});
+	const proof = await pendingSignIn(test, "b");
+	expect(test.door.state).toBe("finishing");
+	await test.door.completeSignIn(proof, "b", code());
+	expect(test.door.state).toBe("open");
+	// The session of the first browser goes on, but it has to give its password.
+	await expect(test.door.resume("a", bearer)).rejects.toMatchObject({ reason: "locked" });
+
+	await leave();
+	await test.signIn("a", { reopen: true });
+	expect([test.door.state, test.door.studio === running]).toEqual(["open", true]);
+
+	await leave();
+	const { proof: recovery } = await test.door.recover(words, "c");
+	await test.door.giveRecoveryCode(recovery, "c", code());
+	expect(test.door.state).toBe("finishing");
+	await test.door.finishRecovery(recovery, "c", "another sensible passphrase");
+	expect([test.door.state, test.door.studio === running]).toEqual(["open", true]);
+});
+
+test("an unused studio locks before it answers, also after a sleep or with the clock set back", async () => {
+	await using test = await testDoor();
+	const { sessionId } = await test.setUp();
+	test.clock.now += hour - 1;
+	await test.door.tick();
+	expect(test.door.state).toBe("open");
+	test.door.use();
+	test.clock.now -= 12 * hour;
+	expect(await arrives(test)).toBe("open");
+	test.clock.now += hour;
+	expect(await arrives(test)).toBe("locking");
+	await test.locked;
+	await using next = await test.restart();
+	expect((await next.signIn("a", { reopen: true })).sessionId).toBe(sessionId);
+	await next.studio().lockAfter.set(15);
+	next.clock.now += 15 * minute;
+	await next.door.tick();
+	expect(next.door.state).toBe("locking");
+});
+
+test("Lock now locks for every browser, and a password change that waits for it changes nothing", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.setUp();
+	await test.signIn("b");
+	await connect(test);
+	const leaving = Promise.withResolvers<void>();
+	const answered = Promise.withResolvers<void>();
+	test.provider.answers.push(async () => {
+		leaving.resolve();
+		await answered.promise;
+		return { outcome: "accepted", task: "task-late" };
+	});
+	await send(test, "On its way");
+	await leaving.promise;
+	const next = "another sensible passphrase";
+	const changing = test.door
+		.changePassword(digest, { password, code: "", next })
+		.catch((error: unknown) => error);
+	await Bun.sleep(20);
+	test.door.lock();
+	expect(await changing).toMatchObject({ reason: "locking" });
+	answered.resolve();
+	await test.locked;
+	await using again = await test.restart();
+	await again.signIn("a", { reopen: true });
+});
+
+test("whoever signs in while the last look for jobs is under way keeps the studio open", async () => {
+	const { test } = await leftRunning();
+	await using _test = test;
+	const looking = Promise.withResolvers<void>();
+	const goOn = Promise.withResolvers<void>();
+	using _jobs = spyOn(test.studio().jobs, "atLeaving").mockImplementation(async () => {
+		looking.resolve();
+		await goOn.promise;
+		return { running: 0, waiting: 0, sending: 0, lost: 0, stuck: 0 };
+	});
+	const look = test.door.tick();
+	await looking.promise;
+	await test.signIn("b");
+	goOn.resolve();
+	await look;
+	expect(test.door.state).toBe("open");
+});
+
+test("time that passed while the computer slept counts for finishing, whoever wakes up first", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: minute };
+	const start = async () => {
+		const test = await testDoor({ provider });
+		await test.setUp();
+		await connect(test);
+		for (const prompt of ["Running", "Waiting"]) await send(test, prompt);
+		await test.studio().settled();
+		return test;
+	};
+	await using long = await start();
+	long.clock.now += 9 * hour;
+	await long.studio().settled();
+	expect(provider.submissions).toHaveLength(1);
+	expect(await arrives(long)).toBe("locking");
+
+	await using short = await start();
+	short.clock.now += hour + 20 * minute;
+	expect(await arrives(short)).toBe("finishing");
+	short.clock.now += 40 * minute - 1;
+	expect(await arrives(short)).toBe("finishing");
+	short.clock.now += 1;
+	expect(await arrives(short)).toBe("locking");
+});
+
+test("jobs that can no longer be sent do not hold the key until the hour is over", async () => {
+	const provider = scriptedProvider();
+	await using test = await testDoor({ provider });
+	const { loginId } = await test.setUp();
+	await connect(test);
+	provider.answers.push(() => ({ outcome: "refused", message: "", retryAfterMs: 2 * hour }));
+	await send(test, "Waiting");
+	await test.studio().settled();
+	await test.door.signOut("a", loginId);
+	test.clock.now += finishMs - lastSubmitMs - 1;
+	expect(await arrives(test)).toBe("finishing");
+	test.clock.now += 1;
+	expect(await arrives(test)).toBe("locking");
+});
+
+test("a password without its code is no use, and an opening ends in time with the clock set back", async () => {
+	await using test = await testDoor();
+	await enableFactor(test, (await test.setUp()).digest);
+	test.clock.now += hour - 1;
+	await pendingSignIn(test, "b");
+	test.clock.now += 1;
+	// The code may still come, but the first browser has to give its password.
+	expect(await arrives(test)).toBe("finishing");
+	await using next = await test.restart();
+	await pendingSignIn(next, "b");
+	next.clock.now -= 12 * hour;
+	await next.door.tick();
+	expect(next.door.state).toBe("opening");
+	next.clock.now += proofMs;
+	await next.door.tick();
+	expect(next.door.state).toBe("locking");
+});
+
+test("files that a stopped process left are finished before the lock, and so is a job they bring back", async () => {
+	const { createGallery } = galleries;
+	const goOn = Promise.withResolvers<void>();
+	const setPaused = ({ storage }: Parameters<typeof createGallery>[0], paused: number) =>
+		storage.use((db) => db.run(sql`UPDATE job SET paused=${paused}`));
+	let given: Parameters<typeof createGallery>[0] | undefined;
+	using _gallery = spyOn(galleries, "createGallery").mockImplementation(async (dependencies) => {
+		given = dependencies;
+		const finish = () => goOn.promise.then(async () => void (await setPaused(dependencies, 0)));
+		return { ...(await createGallery(dependencies)), finish };
+	});
+	await using test = await testDoor();
+	// Also when this fails, or closing would wait for ever.
+	using _end = { [Symbol.dispose]: goOn.resolve };
+	const { loginId } = await test.setUp();
+	await connect(test);
+	await send(test, "Paused");
+	while (!test.provider.submissions.length) await Bun.sleep(1);
+	if (given) await setPaused(given, 1);
+	expect(await test.door.signOut("a", loginId)).toMatchObject({ locking: false });
+	await test.door.tick();
+	expect(test.door.state).toBe("finishing");
+	// They are done just after the jobs were counted.
+	const { jobs, isFinishingFiles } = test.studio();
+	const { atLeaving } = jobs;
+	using _jobs = spyOn(jobs, "atLeaving").mockImplementationOnce(async () => {
+		const left = await atLeaving();
+		goOn.resolve();
+		while (isFinishingFiles()) await Bun.sleep(1);
+		return left;
+	});
+	await test.door.tick();
+	expect(test.door.state).toBe("finishing");
+	test.provider.tasks.set("task-1", { state: "failed", message: "" });
+	test.clock.now += 5000;
+	await test.studio().settled();
+	await test.door.tick();
+	expect(test.door.state).toBe("locking");
+});
+
+test("an opening that ran out during a sleep answers nothing, not even the first request", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.claim();
+	test.clock.now += 15 * minute;
+	const words = test.door.admit(async () => test.door.state === "opening" && test.door.recovery);
+	expect(await words).toBe(false);
+	expect(test.door.state).toBe("locking");
+	await test.locked;
+
+	// A step looks at the clock itself, also when its request came in time.
+	await using next = await test.restart();
+	await next.signIn("a", { reopen: true });
+	await next.saveRecoveryKey(digest);
+	const { code } = await enableFactor(next, digest);
+	await using late = await next.restart();
+	const proof = await pendingSignIn(late, "b");
+	late.clock.now += minute;
+	const right = code(late.clock.now + proofMs);
+	late.clock.now += proofMs;
+	await expect(late.door.completeSignIn(proof, "b", right)).rejects.toMatchObject({
+		reason: "locking",
+	});
+});
+
+test("Siluet waits for whoever owes a code when the last browser leaves, but not for ever", async () => {
+	for (const comes of [true, false]) {
+		await using test = await testDoor();
+		const { loginId, code } = await enableFactor(test, (await test.setUp()).digest);
+		test.clock.now += minute;
+		const proof = await pendingSignIn(test, "b");
+		expect(await test.door.signOut("a", loginId)).toEqual({ outcome: "ended", locking: false });
+		await test.door.tick();
+		expect(test.door.state).toBe("finishing");
+		if (comes) await test.door.completeSignIn(proof, "b", code());
+		else test.clock.now += proofMs;
+		await test.door.tick();
+		expect(test.door.state).toBe(comes ? "open" : "locking");
+	}
+});
+
+test("time that passed since the last session ran out counts for finishing", async () => {
+	const { test } = await leftRunning();
+	await using _test = test;
+	const { bearer } = await test.signIn("b");
+	await test.studio().lockAfter.set(480);
+	const end = test.clock.now + lifetimeMs;
+	while (test.clock.now + 6 * hour < end) {
+		test.clock.now += 6 * hour;
+		await test.door.access?.session(bearer);
+		test.door.use();
+	}
+	test.clock.now = end - minute;
+	test.door.use();
+	await test.door.tick();
+	expect(test.door.state).toBe("open");
+	test.clock.now = end + finishMs - minute;
+	await test.door.tick();
+	expect(test.door.state).toBe("finishing");
+	test.clock.now += minute;
+	expect(await arrives(test)).toBe("locking");
+});
+
+test("a stop while Siluet finishes jobs is a stop", async () => {
+	const { test, id } = await leftRunning();
+	await using _test = test;
+	await test.door.close();
+	await using next = await test.restart();
+	expect(next.door.state).toBe("locked");
+	await next.signIn("b");
+	expect(await next.studio().jobs.detail(id)).toMatchObject({ state: "running" });
 });
 
 /** Do something just before or after a function that the door calls, for as long as this is in use. */
@@ -383,7 +722,7 @@ test("the time for the recovery key is over by the clock, not by the next look a
 	await using test = await testDoor();
 	const { digest } = await test.claim();
 	test.clock.now += 15 * minute;
-	await expect(test.saveRecoveryKey(digest)).rejects.toMatchObject({ reason: "stale-proof" });
+	await expect(test.saveRecoveryKey(digest)).rejects.toMatchObject({ reason: "locking" });
 	expect(test.door.state).toBe("locking");
 });
 
@@ -400,12 +739,19 @@ test("a browser that never got its answer, or whose session ran out, does not ke
 	expect(lost.door.state).toBe("locking");
 	await lost.locked;
 
+	// One that is used all the time still ends after 30 days.
 	await using used = await lost.restart();
-	await used.signIn("c");
-	used.clock.now += idleMs - 1;
-	await used.door.tick();
+	const { bearer } = await used.signIn("c");
+	await used.studio().lockAfter.set(480);
+	const end = used.clock.now + lifetimeMs;
+	while (used.clock.now + 6 * hour < end) {
+		used.clock.now += 6 * hour;
+		await used.door.access?.session(bearer);
+		used.door.use();
+		await used.door.tick();
+	}
 	expect(used.door.state).toBe("open");
-	used.clock.now += minute;
+	used.clock.now = end;
 	await used.door.tick();
 	expect(used.door.state).toBe("locking");
 });

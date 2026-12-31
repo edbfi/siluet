@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { Issued } from "../../core/key-message";
+import type { ClosedReason, Issued } from "../../core/key-message";
 import type { Connection, Storage, Transaction } from "../storage/storage";
 import type { Attempts } from "./attempts";
 import { type Bearers, createBearers } from "./bearers";
@@ -114,6 +114,9 @@ export function createOwnerAccess(
 	 */
 	const present = new Map<string, number | null>([...earlier].map((digest) => [digest, null]));
 	let sweptAt = now();
+	/** When a browser last left, and when those did that are about to be let go of. */
+	let leftAt = 0;
+	const ranOut = new Map<string, number>();
 	/** Password or recovery key accepted, and more to come. In memory, by the digest of the proof. */
 	const pending = new Map<string, Pending>();
 	/** An authenticator being set up, by session. */
@@ -147,7 +150,15 @@ export function createOwnerAccess(
 		bearers.endSessions(digests);
 		for (const digest of digests) {
 			candidates.delete(digest);
-			present.delete(digest);
+			if (present.delete(digest)) leftAt = Math.max(leftAt, ranOut.get(digest) ?? now());
+		}
+		ranOut.clear();
+	}
+	/** End the sessions that ran out, which can be long ago if the computer slept. */
+	async function expire(tx: Transaction, ended: string[]) {
+		for (const { digest, at } of await deleteExpired(tx, now())) {
+			ended.push(digest);
+			ranOut.set(digest, at);
 		}
 	}
 	/** Let in the browser of this login. Using its first bearer shows that it got the answer. */
@@ -287,13 +298,21 @@ export function createOwnerAccess(
 		admit: (session: SessionIds) => storage.use((db) => issue(db, session)),
 		/** Which sessions gave the password since the studio was opened. */
 		present: () => [...present.keys()],
+		leftAt: () => leftAt,
+		/** Every browser has to give the password again. Its session goes on, so it needs no code. */
+		dismiss() {
+			leave([...present.keys()]);
+			onChange();
+		},
 		/** Let go of browsers that never came, and of those whose session ran out. */
 		async sweep() {
-			leave([...present].flatMap(([id, until]) => (until !== null && until <= now() ? id : [])));
+			const lost = [...present].filter(([, until]) => until !== null && until <= now());
+			for (const [digest, until] of lost) ranOut.set(digest, until ?? 0);
+			leave(lost.map(([digest]) => digest));
 			if (now() >= sweptAt && now() - sweptAt < sweepMs) return;
 			sweptAt = now();
 			await commit(async (tx, ended) => {
-				ended.push(...(await deleteExpired(tx, now())));
+				await expire(tx, ended);
 				return {};
 			});
 		},
@@ -344,7 +363,7 @@ export function createOwnerAccess(
 			const { issued, revision } = await commit<{ revision: number }>(async (tx, ended) => {
 				const owner = (await readOwner(tx)) as Owner;
 				const { revision } = owner;
-				ended.push(...(await deleteExpired(tx, now())));
+				await expire(tx, ended);
 				const live = await liveSession(tx, { key }, now());
 				if (live && !reopen && present.has(live.digest)) throw sessionLive();
 				if (live) {
@@ -426,7 +445,8 @@ export function createOwnerAccess(
 			if (!found) {
 				// It ran out. Close whatever it still has open.
 				await commit(async (tx, ended) => {
-					ended.push(...(await deleteExpired(tx, now())), digest);
+					await expire(tx, ended);
+					ended.push(digest);
 					return {};
 				});
 				return null;
@@ -443,19 +463,24 @@ export function createOwnerAccess(
 			await settled(digest);
 			return storage.use(async (db) => !!(await liveSession(db, { digest }, now())));
 		},
-		ended: bearers.ended,
+		/** Aborts when the session ends. It has if its browser is not there any more. */
+		ended: (digest: string) => (present.has(digest) ? bearers.ended(digest) : AbortSignal.abort()),
 		/**
 		 * A new bearer for this key's live session, replacing `previous`. Null when the session is over,
-		 * and refused until its browser has given the password since the studio was opened.
+		 * and refused for `reason` until its browser has given the password since the studio was opened.
 		 */
-		async resume(key: string, previous: unknown): Promise<NewSession | null> {
+		async resume(
+			key: string,
+			previous: unknown,
+			reason: ClosedReason = "locked",
+		): Promise<NewSession | null> {
 			if (hold) await hold.over;
 			return storage.use(async (db) => {
 				const found = await liveSession(db, { key }, now());
 				if (!found) return null;
 				const { digest, sessionId, loginId } = found;
 				const username = (await readOwner(db))?.username ?? "";
-				if (!present.has(digest)) throw closed("locked");
+				if (!present.has(digest)) throw closed(reason);
 				bearers.retire(previous, digest);
 				return { digest, sessionId, loginId, username, bearer: bearers.issue(digest) };
 			});
@@ -466,7 +491,7 @@ export function createOwnerAccess(
 		 */
 		async signOut(key: string, loginId: string) {
 			const { outcome } = await commit(async (tx, ended) => {
-				ended.push(...(await deleteExpired(tx, now())));
+				await expire(tx, ended);
 				const removed = await deleteSessions(tx, sql`public_key=${key} AND login_id=${loginId}`);
 				ended.push(...removed);
 				if (removed.length) return { outcome: "ended" as const };

@@ -110,6 +110,38 @@ test("a new password shuts the other browsers out at once, and the one that aske
 	expect((await after.door.recover(words, "c")).username).toBe("ada");
 });
 
+test("browsers that wait for a new password get an answer when the time runs out or a lock starts", async () => {
+	for (const locks of [false, true]) {
+		await using test = await testDoor();
+		const { door, clock } = test;
+		const { digest } = await test.setUp();
+		const other = await test.signIn("b");
+		using write = slowWrite();
+		const changing = change(test, digest).catch((error: unknown) => error);
+		await write.reached;
+		const waiting = door.admit(async () => door.access?.session(other.bearer));
+		if (locks) door.lock();
+		else clock.now += 60 * minute;
+		await door.tick();
+		// The step goes first, so nobody has to give a password that is about to change.
+		expect(door.state).toBe(locks ? "locking" : "open");
+		write.goOn();
+		expect(await waiting).toBeNull();
+		if (locks) {
+			expect(await changing).toMatchObject({ reason: "locking" });
+			await test.locked;
+		} else {
+			expect(await changing).toBeUndefined();
+			await door.tick();
+			// The change is a use.
+			expect(door.state).toBe("open");
+			clock.now += 60 * minute;
+			await door.tick();
+			expect(door.state).toBe("locking");
+		}
+	}
+});
+
 test("a new password needs the current one, a code, and to be a good one", async () => {
 	await using test = await testDoor();
 	const { digest, code, codes } = await enableFactor(test, (await test.setUp()).digest);

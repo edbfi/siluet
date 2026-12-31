@@ -120,11 +120,16 @@ test("only a file's own route takes a large body, or one that does not state its
 describe("admission", () => {
 	const id = "7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f";
 	/** A door in one state. Its one live bearer is `live`. */
-	function harness(state: DoorState = "open", { recovery = false } = {}) {
+	function harness(
+		state: DoorState = "open",
+		{ recovery = false, during }: { recovery?: boolean; during?: DoorState } = {},
+	) {
 		const peeks: boolean[] = [];
+		let uses = 0;
 		const access = {
 			async session(bearer: string | null, { peek = false } = {}) {
 				peeks.push(peek);
+				if (during) door.state = during;
 				return bearer === "live" ? { digest: "session" } : null;
 			},
 		};
@@ -134,8 +139,9 @@ describe("admission", () => {
 			hasOwner: state !== "unclaimed",
 			access: state === "opening" || state === "open" ? access : null,
 			recovery: recovery ? {} : null,
-			studio: state === "open" ? {} : null,
-		} as unknown as Parameters<typeof admit>[2];
+			studio: state === "open" || state === "finishing" ? {} : null,
+			use: () => uses++,
+		} as unknown as Parameters<typeof admit>[2] & { state: DoorState };
 		const send = async (...args: Parameters<typeof request>) => {
 			const event = request(...args);
 			const response = await admit(
@@ -148,7 +154,7 @@ describe("admission", () => {
 			);
 			return { response, session: event.locals.session };
 		};
-		return { send, peeks };
+		return { send, peeks, uses: () => uses };
 	}
 	const bearer = (value: string) => ({ headers: { authorization: `Bearer ${value}` } });
 
@@ -158,14 +164,19 @@ describe("admission", () => {
 		expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin");
 	});
 	test("private requests get the live session, or are told where to sign in", async () => {
-		const { send, peeks } = harness();
+		const { send, peeks, uses } = harness();
 		expect(
 			(await send("GET", "/gallery", { data: true, ...bearer("live") })).session,
 		).toMatchObject({
 			digest: "session",
 		});
-		await send("GET", "/activity", bearer("live"));
+		const { authorization } = bearer("live").headers;
+		await send("GET", "/activity", { headers: { authorization, "x-siluet-automatic": "true" } });
 		expect(peeks).toEqual([false, true]);
+		expect(uses()).toBe(1);
+		// Whoever has no session cannot keep the studio open.
+		await send("GET", "/activity", bearer("old"));
+		expect(uses()).toBe(1);
 		const anonymous = (await send("GET", "/media/[id]")).response;
 		expect(anonymous.status).toBe(401);
 		expect(anonymous.headers.get("www-authenticate")).toBe("Bearer");
@@ -188,32 +199,35 @@ describe("admission", () => {
 		(await response.json()).reason,
 		response.headers.get("www-authenticate"),
 	];
-	test("a locked studio asks a tab with a session for the password, and answers nothing else", async () => {
-		const { send } = harness("locked");
-		for (const [method, route] of [
-			["GET", "/activity"],
-			["POST", "/send"],
-			["GET", "/media/[id]"],
-			["POST", "/settings/security"],
-		] as const)
-			expect(await closedReason((await send(method, route, bearer("old"))).response)).toEqual([
+	test.each(["locked", "finishing"] as const)(
+		"a studio that is %s asks a tab for the password, and answers nothing else",
+		async (state) => {
+			const { send } = harness(state);
+			for (const [method, route] of [
+				["GET", "/activity"],
+				["POST", "/send"],
+				["GET", "/media/[id]"],
+				["POST", "/settings/security"],
+			] as const)
+				expect(await closedReason((await send(method, route, bearer("old"))).response)).toEqual([
+					423,
+					state,
+					null,
+				]);
+			expect(await closedReason((await send("POST", "/download")).response)).toEqual([
 				423,
-				"locked",
+				state,
 				null,
 			]);
-		expect(await closedReason((await send("POST", "/download")).response)).toEqual([
-			423,
-			"locked",
-			null,
-		]);
-		// A tab without a session goes to the sign-in page, which is there.
-		expect(await (await send("GET", "/activity")).response.json()).toMatchObject({
-			location: "/sign-in",
-		});
-		expect((await send("GET", "/sign-in", { data: true })).response.status).toBe(200);
-		expect((await send("POST", "/owner/sign-in")).response.status).toBe(200);
-		expect((await send("GET", "/healthz")).response.status).toBe(200);
-	});
+			// A tab without a session goes to the sign-in page, which is there.
+			expect(await (await send("GET", "/activity")).response.json()).toMatchObject({
+				location: "/sign-in",
+			});
+			expect((await send("GET", "/sign-in", { data: true })).response.status).toBe(200);
+			expect((await send("POST", "/owner/sign-in")).response.status).toBe(200);
+			expect((await send("GET", "/healthz")).response.status).toBe(200);
+		},
+	);
 	test("until the recovery key is saved, a session reaches only that step", async () => {
 		const { send } = harness("opening", { recovery: true });
 		for (const route of ["/recovery-key", "/owner/session"])
@@ -227,6 +241,15 @@ describe("admission", () => {
 			null,
 		]);
 	});
+	test.each(["locking", "finishing"] as const)(
+		"a request that waits for its session while the state becomes %s is not let in",
+		async (during) => {
+			const { send, uses } = harness("open", { during });
+			const { response, session } = await send("POST", "/send", bearer("live"));
+			expect(await closedReason(response)).toEqual([423, during, null]);
+			expect([session, uses()]).toEqual([null, 0]);
+		},
+	);
 	test("while Siluet locks, every request is told so", async () => {
 		const { send } = harness("locking");
 		expect((await send("GET", "/healthz")).response.status).toBe(503);

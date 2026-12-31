@@ -52,10 +52,11 @@ export type Issued = { bearer: string; sessionId: string; loginId: string; usern
  * Why the studio does not answer a session now, with status 423. Nothing was done.
  *
  * - `locked`: this browser has to give the password first.
+ * - `finishing`: so does every browser. Siluet finishes jobs meanwhile, and then locks.
  * - `locking`: Siluet is about to lock, and answers again after that.
  * - `recovery-key`: the owner has to save the recovery key first.
  */
-export type ClosedReason = "locked" | "locking" | "recovery-key";
+export type ClosedReason = "locked" | "finishing" | "locking" | "recovery-key";
 
 /** Why a claim, sign-in, code or sign-out was refused. The browser branches on it, never on the message. */
 export type RefusalReason =

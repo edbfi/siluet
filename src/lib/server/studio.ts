@@ -16,11 +16,11 @@ import { createWorker } from "./jobs/worker";
 import { createMedia } from "./media/media";
 import type { Network } from "./net/network";
 import type { OwnerAccess } from "./owner/access";
-import { createPreferences, type PreferenceName } from "./preferences";
+import { createPreferences, openLockAfter, type PreferenceName } from "./preferences";
 import { createProviderKeys } from "./provider-keys";
 import type { Storage } from "./storage/storage";
 
-/** Everything that works only while the studio is open. */
+/** Everything that works only while the studio is open, or finishes its jobs. */
 export async function openStudio({
 	storage,
 	access,
@@ -29,6 +29,7 @@ export async function openStudio({
 	network,
 	now = Date.now,
 	disk,
+	maySubmit = () => true,
 	signal,
 }: {
 	storage: Storage;
@@ -38,12 +39,15 @@ export async function openStudio({
 	network?: Network;
 	now?: () => number;
 	disk?: Disk;
+	/** False while a job that is sent now could not get its answer in time. `wake` ends the wait. */
+	maySubmit?: () => boolean;
 	/** Aborts when the studio ends. No new work starts then, and open replies end. */
 	signal: AbortSignal;
 }) {
 	const space = disk ?? createDisk(storage.directory);
 	const diagnostics = createDiagnostics(storage, now);
 	const preferences = createPreferences(storage);
+	const lockAfter = await openLockAfter(storage);
 	const providerKeys = createProviderKeys(storage, drivers, diagnostics, {
 		signal,
 		network,
@@ -71,7 +75,15 @@ export async function openStudio({
 	const uploads = createUploads({ storage, attachments, diagnostics, network, now, signal });
 	const nameOf = (provider: string) => drivers.find(({ id }) => id === provider)?.name ?? provider;
 	const parts = { storage, drivers, nameOf, keys: providerKeys, requests, uploads, now };
-	const worker = createWorker({ ...parts, attachments, gallery, diagnostics, network, signal });
+	const worker = createWorker({
+		...parts,
+		attachments,
+		gallery,
+		diagnostics,
+		network,
+		maySubmit,
+		signal,
+	});
 	const jobs = {
 		send: createSend({
 			...parts,
@@ -96,6 +108,7 @@ export async function openStudio({
 			set: (name: PreferenceName, value: boolean) =>
 				name === "savePrompts" ? requests.savePrompts(value) : preferences.set(name, value),
 		},
+		lockAfter,
 		/** How many jobs have a saved prompt, or a message left that may quote one. */
 		savedPrompts: requests.count,
 		catalog,
@@ -105,6 +118,8 @@ export async function openStudio({
 		gallery,
 		/** Do everything that jobs have due at the current time. */
 		settled: worker.settled,
+		wake: worker.wake,
+		isFinishingFiles: worker.isFinishingFiles,
 		pauseSubmissions: worker.pauseSubmissions,
 		/** After `signal`: finish what is running. A submission may wait this long for its reply. */
 		close: worker.close,

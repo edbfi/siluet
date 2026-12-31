@@ -13,6 +13,7 @@ import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
 import FileActions from "#lib/media/FileActions.svelte";
 import MediaView from "#lib/media/MediaView.svelte";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
+import { countUse } from "#lib/session/use.ts";
 import { label, note, panel, panelHeading, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -170,7 +171,10 @@ const shown = (value: unknown) =>
 									})}
 									aria-label={`Show ${item.name}`}
 									aria-current={item.id === file.id || undefined}
-									onclick={() => (chosen = item.id)}
+									onclick={() => {
+										chosen = item.id;
+										countUse();
+									}}
 								>
 									<Thumbnail {item} />
 								</button>

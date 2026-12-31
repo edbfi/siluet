@@ -16,7 +16,7 @@ const title = $derived(claim ? "Claim your studio" : "Welcome back");
 		{#snippet lead()}
 			{claim
 				? "Enter the token from your Siluet terminal, then choose a username and password."
-				: "Sign in to open your studio. Jobs that were already sent to a provider go on after that."}
+				: "Sign in to open your studio. Sent jobs that Siluet did not finish before it locked go on after that."}
 		{/snippet}
 	</SignInForm>
 </OwnerPage>

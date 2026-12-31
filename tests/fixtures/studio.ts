@@ -183,7 +183,14 @@ export async function testStudio(
 		at = testStart,
 		connect = true,
 		savePrompts = false,
-	}: { directory?: string; at?: number; connect?: boolean; savePrompts?: boolean } = {},
+		maySubmit,
+	}: {
+		directory?: string;
+		at?: number;
+		connect?: boolean;
+		savePrompts?: boolean;
+		maySubmit?: () => boolean;
+	} = {},
 ) {
 	const folder = directory ?? (await createOwnerDirectory("siluet-jobs-"));
 	const { bundled, clock, outside, network } = await testOutside(at);
@@ -211,6 +218,7 @@ export async function testStudio(
 		network,
 		now,
 		disk: createDisk(folder, () => outside.freeBytes),
+		maySubmit,
 		signal: shutdown.signal,
 	});
 	/** Close as a normal stop does. */

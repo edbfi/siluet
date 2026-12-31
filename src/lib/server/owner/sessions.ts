@@ -34,8 +34,10 @@ export async function deleteSessions(tx: Transaction, where: SQL) {
 	);
 	return rows.map(({ digest }) => digest);
 }
+/** The sessions that ran out, and when. */
 export const deleteExpired = (tx: Transaction, now: number) =>
-	deleteSessions(tx, sql`NOT (${live(now)})`);
+	tx.all<{ digest: string; at: number }>(sql`DELETE FROM session WHERE NOT (${live(now)})
+		RETURNING digest, min(last_activity+${idleMs}, created_at+${lifetimeMs}) AS at`);
 
 /**
  * Store the keyring's revision and end the sessions from before it, except `kept`. The keyring changes

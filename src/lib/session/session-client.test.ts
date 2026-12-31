@@ -447,6 +447,33 @@ test("a tab with a session waits behind the lock, keeps its drafts and goes on w
 	expect(h.navigations).toEqual([]);
 });
 
+test("a tab waits for its password while Siluet finishes jobs, and says so until that is over", async () => {
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("finishing"), closed("locked"), h.session("s1"));
+	for (const lock of ["finishing", "locked", null]) {
+		await h.client.check(true);
+		expect(shown(h)).toMatchObject({ lock, loginKey: 0 });
+	}
+	expect(h.navigations).toEqual([]);
+});
+
+test("while its owner reads that jobs are finished, a tab looks again, and its form stays", async () => {
+	using _timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+		queueMicrotask(run);
+		return 0;
+	}) as unknown as typeof setTimeout);
+	const h = harness();
+	await bound(h);
+	const from = h.states.length;
+	h.resumes.push(...["finishing", "finishing", "locking", "locked"].map(closed));
+	h.health.push(503, 503);
+	await h.client.check(true);
+	while (shown(h).lock !== "locked") await new Promise((resolve) => setImmediate(resolve));
+	const locks = h.states.slice(from).map((state) => (state as { lock: string | null }).lock);
+	expect([...new Set(locks)]).toEqual(["finishing", "locked"]);
+});
+
 test("a tab without a session goes to the sign-in page, or to the recovery key that is still missing", async () => {
 	const h = harness();
 	h.resumes.push(closed("locked"));

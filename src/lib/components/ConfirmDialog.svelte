@@ -13,6 +13,7 @@ import {
  * Asks before one destructive action, and has the button that leads to it unless something else does.
  * Render it inside the action's form: confirming
  * submits that form. Cancel takes focus first, and the dialog stays open while the action runs.
+ * `other` stands beside the action, for another way to do it.
  */
 let {
 	open = $bindable(false),
@@ -21,6 +22,7 @@ let {
 	pending = false,
 	error = null,
 	trigger = dangerAction,
+	other,
 	children,
 }: {
 	open?: boolean;
@@ -32,6 +34,7 @@ let {
 	error?: string | null;
 	/** Style of the button that opens the dialog, or null when something else sets `open`. */
 	trigger?: ClassValue | null;
+	other?: { action: string; run: () => unknown };
 	/** What will happen. */
 	children: Snippet;
 } = $props();
@@ -85,6 +88,18 @@ const triggerProps = $derived(control().getTriggerProps());
 				>
 					Cancel
 				</button>
+				{#if other}
+					<button
+						type="button"
+						class={secondaryButton}
+						aria-disabled={pending}
+						onclick={() => {
+							if (!pending) other.run();
+						}}
+					>
+						{other.action}
+					</button>
+				{/if}
 				<!-- aria-disabled keeps focus on the button while the form ignores a second submit. -->
 				<button type="submit" class={dangerButton} aria-disabled={pending}>{action}</button>
 			</div>
