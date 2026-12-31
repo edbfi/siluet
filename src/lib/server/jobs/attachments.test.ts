@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
@@ -138,6 +138,27 @@ test("a file is not taken for a later one with the same ID and size", async () =
 	expect(provider.uploads.map(({ bytes }) => Buffer.from(bytes))).toEqual([later]);
 	const wrong = { id, size: later.length, sha256: "0" } as Attachment;
 	expect(await next.studio.attachments.open(wrong)).toBeNull();
+	await next.close();
+});
+
+test("an unfinished file that cannot be read keeps nobody out, and can be sent again", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const id = attachmentId();
+	const image = await tagged("png");
+	await test.attach(id, image);
+	await test.storage.use((db) => db.run(sql`UPDATE attachment SET state='awaited' WHERE id=${id}`));
+	await test.close();
+	const path = join(test.directory, "attachments", id.slice("attachment:".length));
+	await rename(path, join(test.directory, "away"));
+	await symlink(join(test.directory, "away"), path);
+	const next = await testStudio(provider, { directory: test.directory, at: test.clock.now });
+	const { events } = await next.studio.diagnostics.list({});
+	expect(events.map(({ type }) => type)).toContain("attachment.unreadable");
+	await next.attach(id, image);
+	await next.send({ prompt: "Edit", image_urls: [id] });
+	await next.studio.settled();
+	expect(provider.uploads).toHaveLength(1);
 	await next.close();
 });
 

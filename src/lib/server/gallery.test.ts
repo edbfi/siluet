@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { readdir, readFile, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
@@ -218,6 +219,35 @@ test("a stopped save that cannot be read is downloaded again, and its file stays
 		expect(await gallery(next)).toEqual([old, items[0]?.id ?? ""].sort());
 		await next.close();
 	}
+});
+
+test("a file that could not be read is not lost while its replacement fails, and ends its job", async () => {
+	await using test = await testStudio(provider);
+	let isGone = false;
+	const answer = () => new Response(isGone ? "" : image, { status: isGone ? 404 : 200 });
+	const id = await task(test, provider, finished([test.host("a", answer)]));
+	const [old = ""] = await gallery(test);
+	await stopUnfinished(test);
+	const [path, away] = [join(test.directory, "gallery", old), join(test.directory, "away")];
+	await rename(path, away);
+	await symlink(away, path);
+	const next = await testStudio(provider, { directory: test.directory, at: test.clock.now });
+	{
+		using _ = spyOn(fs, "rename").mockRejectedValue(new Error("The disk failed."));
+		await next.studio.settled();
+	}
+	expect((await next.job(id)).message).toBe("A file could not be written.");
+	isGone = true;
+	await next.after(48 * 3_600_000);
+	expect(await next.job(id)).toMatchObject({ state: "not-saved", paused: true, files: [] });
+	await next.close();
+
+	await rename(away, path);
+	const last = await testStudio(provider, { directory: test.directory, at: next.clock.now });
+	await last.studio.settled();
+	expect(await last.job(id)).toMatchObject({ state: "done", files: [{ id: old }] });
+	expect((await last.job(id)).message).toBeFalsy();
+	await last.close();
 });
 
 test("a file that is finished in the background and then deleted is not downloaded again", async () => {

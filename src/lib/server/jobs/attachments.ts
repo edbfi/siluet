@@ -63,25 +63,33 @@ export async function createAttachments({
 				AND id IN (SELECT job FROM job_attachment WHERE attachment=${id})`);
 		});
 
-	/** Finish or delete what a stopped process left half done. */
+	/** Finish or delete a file that a stopped process left half done. */
+	async function settle({ id, state, size, sha256 }: Attachment) {
+		if (state === "removed") return files.remove(fileOf(id));
+		if (!size) return;
+		// Its row stays, since a job may wait for it. The page then sends the file again.
+		const file = await files.openWhole(fileOf(id), size, stopping, sha256).catch(async (error) => {
+			if (error instanceof DamagedFile) await files.remove(fileOf(id));
+			return noteDamage(error);
+		});
+		await file?.close();
+		if (file) await show(id);
+	}
+	/** No single file may keep the studio from opening. */
 	async function reconcile() {
 		const rows = await storage.use((db) =>
 			db.all<Attachment>(sql`SELECT ${columns} FROM attachment WHERE state<>'stored'`),
 		);
 		const present = await files.clear();
-		for (const { id, state, size, sha256 } of rows.filter(({ id }) => present.has(fileOf(id))))
-			if (state === "removed") await files.remove(fileOf(id));
-			else if (size) {
-				// Its row stays, since a job may wait for it. The page then sends the file again.
-				const file = await files
-					.openWhole(fileOf(id), size, stopping, sha256)
-					.catch(async (error) => {
-						if (error instanceof DamagedFile) await files.remove(fileOf(id));
-						return noteDamage(error);
-					});
-				await file?.close();
-				if (file) await show(id);
-			}
+		for (const row of rows.filter(({ id }) => present.has(fileOf(id))))
+			await settle(row).catch(() => {
+				stopping.throwIfAborted();
+				diagnostics.record({
+					level: "warning",
+					type: "attachment.unreadable",
+					message: "A file for a request could not be read or deleted.",
+				});
+			});
 	}
 	await reconcile();
 

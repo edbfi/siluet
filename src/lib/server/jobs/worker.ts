@@ -219,6 +219,7 @@ export function createWorker(dependencies: Dependencies) {
 				.catch(() => {})
 				.finally(() => {
 					finishing = undefined;
+					wake();
 				});
 			wake();
 		},

@@ -7,7 +7,7 @@ import { type Disk, DiskFull } from "./files/disk";
 import { openFolder } from "./files/encrypted-folder";
 import { detectType, extensionOf } from "./files/file-type";
 import type { Requests } from "./jobs/requests";
-import { type Job, list as listOf } from "./jobs/table";
+import { changeJob, type Job, list as listOf, readJob } from "./jobs/table";
 import type { MediaSource } from "./media/media";
 import { createThumbnail } from "./media/thumbnail";
 import { openDownload } from "./net/download";
@@ -100,6 +100,7 @@ export async function createGallery({
 	const previews = await openFolder(storage, disk, "previews");
 	/** For a preview and its size on record, which change together, and for removing both. */
 	const previewTurn = oneAtATime();
+	/** For a new file, its row and its result, which change together. */
 	const saveTurn = oneAtATime();
 
 	/** The file is in place, so show it, and mark the result it came from as saved. */
@@ -108,8 +109,15 @@ export async function createGallery({
 			const asset = await tx.get<{ job: string | null; position: number }>(
 				sql`UPDATE asset SET missing=0, saved_at=${now()} WHERE id=${id} RETURNING job, position`,
 			);
-			await tx.run(sql`UPDATE result SET state='saved'
-				WHERE job=${asset?.job ?? null} AND position=${asset?.position ?? null}`);
+			if (!asset?.job) return;
+			const { job, position } = asset;
+			await tx.run(sql`UPDATE result SET state='saved' WHERE job=${job} AND position=${position}`);
+			// An earlier one that could not be read is not needed any more.
+			await tx.run(sql`DELETE FROM asset
+				WHERE job=${job} AND position=${position} AND saved_at IS NULL`);
+			// A job that gave the file up looks again at what is left.
+			if ((await readJob(tx, job))?.paused)
+				await changeJob(tx, job, ["not-saved"], { paused: 0, actAt: now() });
 		});
 
 	/** Finish a save that stopped once its file was on record. False if there is no whole file. */
@@ -312,11 +320,12 @@ export async function createGallery({
 		 */
 		async save({ job, position, url }: ResultLink, signal: AbortSignal) {
 			const earlier = await storage.use((db) =>
-				db.get<Asset>(sql`SELECT ${columns} FROM asset
-					WHERE job=${job.id} AND position=${position}`),
+				db.all<Asset>(sql`SELECT ${columns} FROM asset
+					WHERE job=${job.id} AND position=${position} ORDER BY seq`),
 			);
-			// One that cannot be read now gives way to a new download.
-			if (earlier && (await complete(earlier.id).catch(() => false))) return { size: earlier.size };
+			// While one cannot be read, a new download can take its place.
+			for (const { id, size } of earlier)
+				if (await complete(id).catch(() => false)) return { size };
 			signal.throwIfAborted();
 			const isSaved = (db: Pick<Connection, "get">) =>
 				db.get(sql`SELECT 1 FROM result
@@ -338,20 +347,20 @@ export async function createGallery({
 				const { size, head } = file;
 				const type = detectType(head);
 				const name = `${dateOf(job.endedAt ?? 0)} ${safeName(job.model)} ${job.id.replaceAll("-", "").slice(0, 12)} ${position + 1}.${extensionOf(type)}`;
-				signal.throwIfAborted();
-				const isNew = await storage.transaction(async (tx) => {
-					if (await isSaved(tx)) return false;
-					await tx.run(sql`DELETE FROM asset
-						WHERE job=${job.id} AND position=${position} AND saved_at IS NULL`);
-					// The owner may have removed the job meanwhile. The file is still theirs.
-					const known = await tx.get(sql`SELECT 1 FROM job WHERE id=${job.id}`);
-					await tx.run(sql`INSERT INTO asset (id, job, position, title, name, type, size, missing)
-						VALUES (${id}, ${known ? job.id : null}, ${position}, ${job.title}, ${name}, ${type}, ${size}, 1)`);
+				const isNew = await saveTurn(async () => {
+					signal.throwIfAborted();
+					if (await storage.use(isSaved)) return false;
+					await storage.transaction(async (tx) => {
+						// The owner may have removed the job meanwhile. The file is still theirs.
+						const known = await tx.get(sql`SELECT 1 FROM job WHERE id=${job.id}`);
+						await tx.run(sql`INSERT INTO asset (id, job, position, title, name, type, size, missing)
+							VALUES (${id}, ${known ? job.id : null}, ${position}, ${job.title}, ${name}, ${type}, ${size}, 1)`);
+					});
+					await file.place();
+					await show(id);
 					return true;
 				});
 				if (!isNew) return null;
-				await file.place();
-				await show(id);
 				if (shownAs(type) === "image") await previewOf({ id, size });
 				return { size };
 			} finally {

@@ -97,7 +97,8 @@ export function createSaving({
 			if ((await readJob(tx, job.id))?.actAt !== job.actAt) return;
 			for (const position of ended)
 				await tx.run(
-					sql`UPDATE result SET state='gone' WHERE job=${job.id} AND position=${position}`,
+					sql`UPDATE result SET state='gone'
+						WHERE job=${job.id} AND position=${position} AND state='pending'`,
 				);
 			if (failure) {
 				const attempts = job.attempts + 1;

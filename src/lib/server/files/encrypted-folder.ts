@@ -49,7 +49,8 @@ export async function openFolder(
 		async clear() {
 			const names = await readdir(folder);
 			const isPartial = (file: string) => file.endsWith(partialSuffix);
-			for (const file of names.filter(isPartial)) await rm(join(folder, file), { force: true });
+			for (const file of names.filter(isPartial))
+				await rm(join(folder, file), { force: true }).catch(() => {});
 			return new Set(names.filter((file) => !isPartial(file)));
 		},
 		/**

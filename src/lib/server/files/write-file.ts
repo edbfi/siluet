@@ -73,6 +73,7 @@ export async function writeFile(
 		created = true;
 		try {
 			const encrypter = await createEncrypter(seal.key, seal.associated, async (bytes) => {
+				stop.signal.throwIfAborted();
 				for (let offset = 0; offset < bytes.byteLength; )
 					offset += (await file.write(bytes, offset)).bytesWritten;
 				let rest = bytes.byteLength;
