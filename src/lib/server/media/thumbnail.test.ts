@@ -11,7 +11,7 @@ test.each([
 	[300, 900, 300, 225],
 	[10, 10, 10, 7],
 ])("%ix%i becomes %ix%i", async (width, height, w, h) => {
-	const small = await createThumbnail(await image(width, height).png().toBuffer());
+	const small = await createThumbnail(() => image(width, height).png().toBuffer());
 	expect(await sharp(small).metadata()).toMatchObject({ format: "webp", width: w, height: h });
 });
 
@@ -22,7 +22,7 @@ test("a photo's rotation is applied and its metadata dropped", async () => {
 		.jpeg()
 		.toBuffer();
 	const { width, height, exif, orientation } = await sharp(
-		await createThumbnail(turned),
+		await createThumbnail(async () => turned),
 	).metadata();
 	expect({ width, height, exif, orientation }).toEqual({
 		width: 533,
@@ -33,5 +33,5 @@ test("a photo's rotation is applied and its metadata dropped", async () => {
 });
 
 test("something that is not an image is refused", async () => {
-	await expect(createThumbnail(Buffer.from("<html>"))).rejects.toThrow();
+	await expect(createThumbnail(async () => Buffer.from("<html>"))).rejects.toThrow();
 });

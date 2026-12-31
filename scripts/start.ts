@@ -21,6 +21,11 @@ type Launcher = {
 const bindCollision = 75;
 /** The server locked the studio and ended, which is the only sure way to forget its key. */
 const lockedCode = 76;
+/**
+ * Without this, libvips writes decoded pictures of more than 100 MB to $TMPDIR. It reads the value from
+ * the environment that the process starts with, so setting it later has no effect.
+ */
+export const imageEnv = { VIPS_DISC_THRESHOLD: "1000g" };
 
 async function availablePort(hostname: string) {
 	const listener = Bun.serve({
@@ -93,6 +98,7 @@ export async function launchStudio(
 		if (launcher.stopped) return 0;
 		const code = await launcher.start({
 			...settings,
+			...imageEnv,
 			SILUET_SERVER_HOST: host,
 			SILUET_SERVER_PORT: String(port),
 			SILUET_SERVER_ORIGIN: origin,

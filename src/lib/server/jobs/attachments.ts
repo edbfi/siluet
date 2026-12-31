@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile as write } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { isAttachmentId } from "../../core/attachment";
@@ -11,7 +11,7 @@ import { readPreference } from "../preferences";
 import { Refused } from "../refused";
 import { syncDirectory } from "../storage/directory-sync";
 import type { Connection, Storage } from "../storage/storage";
-import { cleanImage } from "./clean-image";
+import { cleanImage, TooManyPixels } from "./clean-image";
 
 /** A Send can arrive just after its draft let go of a file. */
 const graceMs = 60_000;
@@ -62,8 +62,6 @@ export async function createAttachments({
 		if (!wanted.has(join(folder, name))) await rm(join(folder, name), { force: true });
 
 	const receiving = new Map<string, number>();
-	/** Large images need much memory, so one is cleaned at a time. */
-	let cleaning: Promise<unknown> = Promise.resolve();
 
 	/** Read a body that nobody needs, for as long as it keeps coming. */
 	async function drain(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
@@ -104,20 +102,17 @@ export async function createAttachments({
 				(await storage.use((db) => readPreference(db, "cleanImages")));
 			if (clean) {
 				using _space = disk.reserve(written.size);
-				const work = cleaning.then(() => cleanImage(partial, type, cleaned));
-				cleaning = work.catch(() => {});
-				await work.catch(() => {
-					throw new Refused(
-						422,
-						`Siluet could not remove the metadata from ${name}. You can send it unchanged.`,
-						{ uncleaned: true },
-					);
+				const image = await cleanImage(() => readFile(partial), type).catch((error) => {
+					const why =
+						error instanceof TooManyPixels
+							? `${name} is too large for Siluet to remove its metadata. The most is ${error.megapixels} megapixels${error.isAnimation ? ", with all frames counted together" : ""}. Make it smaller, or send it unchanged.`
+							: `Siluet could not remove the metadata from ${name}. You can send it unchanged.`;
+					throw new Refused(422, why, { uncleaned: true });
 				});
-				const copy = Bun.file(cleaned);
-				if (copy.size > maxAttachmentBytes) throw new FileError("too-large");
-				const hash = new Bun.CryptoHasher("sha256");
-				for await (const chunk of copy.stream()) hash.update(chunk);
-				written = { ...written, size: copy.size, sha256: hash.digest("hex") };
+				if (image.length > maxAttachmentBytes) throw new FileError("too-large");
+				await write(cleaned, image, { mode: 0o600 });
+				const sha256 = new Bun.CryptoHasher("sha256").update(image).digest("hex");
+				written = { ...written, size: image.length, sha256 };
 			}
 			await rename(clean ? cleaned : partial, pathOf(id));
 			await syncDirectory(folder);

@@ -1,20 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { attachmentId, scriptedProvider, testStudio } from "../../../../tests/fixtures/studio";
 import { cleanImage } from "./clean-image";
 
-const folder = await mkdtemp(join(tmpdir(), "siluet-clean-"));
-afterAll(() => rm(folder, { recursive: true, force: true }));
-
-async function clean(source: Buffer, type: string) {
-	const [from, to] = [crypto.randomUUID(), crypto.randomUUID()].map((name) => join(folder, name));
-	await Bun.write(from ?? "", source);
-	await cleanImage(from ?? "", type, to ?? "");
-	return Buffer.from(await Bun.file(to ?? "").arrayBuffer());
-}
+const clean = (source: Buffer, type: string) => cleanImage(async () => source, type);
 const pixels = (image: Buffer) => sharp(image, { ignoreIcc: true }).raw().toBuffer();
 const photo = (width: number, height: number) =>
 	sharp({ create: { width, height, channels: 3, background: "#a03010" } });
@@ -77,6 +68,22 @@ test("an image that cannot be cleaned is taken only when the page asks for it un
 	expect(await test.attach(id, damaged)).toEqual({ treatment: "as-is" });
 	expect(await readdir(join(test.directory, "attachments"))).toHaveLength(1);
 });
+
+test.each([
+	["png", 8000, 6600, 52],
+	["webp", 5000, 4100, 20],
+] as const)(
+	"a %s of %i by %i pixels is not cleaned, and the page says what to do",
+	async (format, width, height, most) => {
+		await using test = await testStudio(scriptedProvider());
+		const image = await photo(width, height).toFormat(format, { effort: 1 }).toBuffer();
+		await expect(test.attach(attachmentId(), image, { name: "map.png" })).rejects.toMatchObject({
+			status: 422,
+			message: `map.png is too large for Siluet to remove its metadata. The most is ${most} megapixels. Make it smaller, or send it unchanged.`,
+			more: { uncleaned: true },
+		});
+	},
+);
 
 test("a clip, or an image with cleaning turned off, is sent as it is", async () => {
 	const provider = scriptedProvider();

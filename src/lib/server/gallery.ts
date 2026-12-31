@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, open, readdir, rename, rm, writeFile as write } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, writeFile as write } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { GalleryItem, GalleryPage, RecentFile } from "../core/contract";
@@ -179,8 +179,8 @@ export async function createGallery({
 		});
 	}
 
-	async function storePreview(id: string, source: Buffer | string) {
-		const image = await createThumbnail(source).catch(() => null);
+	async function storePreview(id: string, read: () => Promise<Buffer>) {
+		const image = await createThumbnail(read).catch(() => null);
 		if (image) {
 			const partial = `${previewOf(id)}.partial`;
 			await write(partial, image, { mode: 0o600 });
@@ -247,7 +247,7 @@ export async function createGallery({
 			const asset = await read(id);
 			if (!asset || shownAs(asset.type) !== "video")
 				throw new Refused(404, "This video is not in Gallery.");
-			if (!asset.preview && !(await storePreview(id, image)))
+			if (!asset.preview && !(await storePreview(id, async () => image)))
 				throw new Refused(415, "The poster is not an image.");
 		},
 		/**
@@ -280,7 +280,8 @@ export async function createGallery({
 				await rename(partial, join(folder, name));
 				await syncDirectory(folder);
 				const id = await add(job, position, { file: name, type, size });
-				if (shownAs(type) === "image") await storePreview(id, join(folder, name)).catch(() => {});
+				if (shownAs(type) === "image")
+					await storePreview(id, () => readFile(join(folder, name))).catch(() => {});
 				return { size };
 			} finally {
 				stop.abort();
@@ -294,7 +295,8 @@ export async function createGallery({
 					AND type LIKE 'image/%'`),
 			);
 			for (const { id, file, type } of rows)
-				if (shownAs(type) === "image") await storePreview(id, join(folder, file)).catch(() => {});
+				if (shownAs(type) === "image")
+					await storePreview(id, () => readFile(join(folder, file))).catch(() => {});
 		},
 	};
 }
