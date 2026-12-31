@@ -167,7 +167,7 @@ async function holdAnswer(page: Page, path: string) {
 	return { made: made.promise, end: wanted.resolve };
 }
 
-test("a lock between a change and its answer says which password or recovery key counts", async ({
+test("a lock between a change and its answer says which password or recovery key counts @routes", async ({
 	page,
 	start,
 	studio,

@@ -69,8 +69,9 @@ test("the owner stays signed in through reloads, gives the password after a rest
 	await studio.stop();
 	const again = await start({ port: new URL(origin).port });
 	expect(again.origin).toBe(origin);
-	// It meets the lock, and must not go on once the owner is back.
-	await page.getByRole("button", { name: "Sign out" }).click();
+	// It meets the lock, and must not go on once the owner is back. A real click would first show the tab,
+	// which then notices the lock by itself.
+	await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
 	await reopen(other);
 	await expect(other.getByRole("heading", { name: "Gallery" })).toBeVisible();
 	// The other tab of this browser needs no password of its own.
@@ -245,7 +246,7 @@ test("an authenticator is added, asked for at sign-in, and recovered with a code
 	await expect(page.getByText("9 backup codes remaining")).toBeVisible();
 });
 
-test("backup codes whose answer comes behind a lock are shown after it", async ({
+test("backup codes whose answer comes behind a lock are shown after it @routes", async ({
 	page,
 	start,
 	studio,

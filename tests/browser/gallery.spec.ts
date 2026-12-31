@@ -141,7 +141,7 @@ test("a file that cannot be read is named and left out of the selection", async 
 	expect(statuses).toEqual([400, 413]);
 });
 
-test("a download that is cancelled while its files are checked never starts", async ({
+test("a download that is cancelled while its files are checked never starts @routes", async ({
 	page,
 	studio,
 }) => {

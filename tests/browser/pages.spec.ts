@@ -185,7 +185,11 @@ test.describe("without a service worker", () => {
 		await expect(saving).not.toBeChecked();
 	});
 
-	test("activity shows progress without moving the studio", async ({ page, studio }) => {
+	test("activity shows progress without moving the studio", async ({
+		page,
+		studio,
+		browserName,
+	}) => {
 		const item = { job: "1", title: "A model", provider: "Fixture Provider", state: "running" };
 		const rest = { charging: [], catalog: "1" };
 		let answer = { items: [{ ...item, progress: 20 }], more: 0, ...rest };
@@ -224,7 +228,9 @@ test.describe("without a service worker", () => {
 		await expect(activity.getByText("Nothing in progress")).toBeVisible();
 		await page.keyboard.press("Escape");
 		await expect(trigger).toBeFocused();
-		await page.keyboard.press("Tab");
+		// Safari passes buttons over without Option.
+		const isSafari = browserName === "webkit" && process.platform === "darwin";
+		await page.keyboard.press(isSafari ? "Alt+Tab" : "Tab");
 		await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
 		await expect(trigger).toBeHidden();
 		await expect(wordmark).toBeVisible();
