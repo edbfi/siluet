@@ -5,14 +5,23 @@ import SignInForm from "./SignInForm.svelte";
 import StayingDialog from "./StayingDialog.svelte";
 
 /** Stands in for the page while the studio is not open for this browser. */
-let { lock, holdsWork }: { lock: Lock; holdsWork: boolean } = $props();
+let {
+	lock,
+	note,
+	holdsWork,
+}: {
+	lock: Lock;
+	/** Which password or recovery key counts now. */
+	note: string | null;
+	holdsWork: boolean;
+} = $props();
 let content = $state<HTMLElement>();
 const { username } = sessionClient();
 
 /** The field that is still empty, or the text that says what goes on. */
 const first = () =>
 	content?.querySelector<HTMLElement>(
-		`${username ? "[type=password], [name=code]" : "input"}, [role=status], button`,
+		`${username ? "[type=password], [name=code], textarea" : "input"}, [role=status], button`,
 	);
 // The dialog stays while one state follows another, and its focus moves on.
 $effect(() => {
@@ -31,7 +40,7 @@ const quiet = css({
 			<div class={form}>
 				<SignInForm kind="reopen" title="Siluet is locked" titleId="lock-title" {username}>
 					{#snippet lead()}
-						Enter your password to go on.
+						{note ?? "Enter your password to go on."}
 						{holdsWork ? "Your draft is still here." : ""}
 					{/snippet}
 				</SignInForm>
@@ -43,6 +52,7 @@ const quiet = css({
 					{lock === "locking"
 						? "Siluet finishes what is under way first."
 						: "If you stopped it, start it again. This page then goes on by itself."}
+					{note}
 					{holdsWork ? "Your draft is still here." : ""}
 				</p>
 			</div>

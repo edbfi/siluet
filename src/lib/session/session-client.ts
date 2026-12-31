@@ -50,6 +50,8 @@ type ClientState = {
 	lock: Lock | null;
 	/** The page is only hidden behind the lock, since it waits for an answer that comes once. */
 	keepsPage: boolean;
+	/** Which password or recovery key counts, after a change that a lock interrupted. */
+	note: string | null;
 };
 /**
  * - `locking`: Siluet locks, and a locked one takes its place in a moment.
@@ -153,6 +155,7 @@ export function createSessionClient(
 		codes: null,
 		lock: null,
 		keepsPage: false,
+		note: null,
 	};
 	const listeners = new Set<(state: ClientState) => void>();
 	const changed = () => {
@@ -247,6 +250,7 @@ export function createSessionClient(
 		shut = null;
 		if (state.lock) {
 			state.lock = null;
+			state.note = null;
 			changed();
 		}
 		// What the lock dialog held was meant for this lock only.
@@ -566,7 +570,7 @@ export function createSessionClient(
 		open: (url) => navigate.assign(url),
 		reconcile: () => void (shut ? check() : reconcile()),
 		get locked() {
-			return keyLocked;
+			return keyLocked || state.lock !== null;
 		},
 		get leaving() {
 			return leaving;
@@ -624,20 +628,22 @@ export function createSessionClient(
 		/**
 		 * Keep the page while it waits for the answer to a change, also behind a lock: the server can
 		 * have made the change, and may show its result only once. Call what this returns with the answer.
+		 * The lock dialog shows the note, the first one until there is an answer.
 		 */
-		keepPage() {
+		keepPage(note?: string) {
 			keepers++;
 			let isKept = true;
-			const settle = () => {
-				if (state.keepsPage === keepers > 0) return;
+			const settle = (note: string | null | undefined) => {
 				state.keepsPage = keepers > 0;
+				if (note !== undefined) state.note = note;
 				changed();
 			};
-			settle();
-			return () => {
-				if (isKept) keepers--;
+			settle(note);
+			return (note?: string | null) => {
+				if (!isKept) return;
 				isKept = false;
-				settle();
+				keepers--;
+				settle(note);
 			};
 		},
 		/** A read got no answer. True if Siluet is there after all, and otherwise requests wait for it. */

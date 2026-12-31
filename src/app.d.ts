@@ -21,6 +21,8 @@ declare global {
 			message: string;
 			/** Where a signed-out tab goes next. */
 			location?: string;
+			/** Nothing was done, as in `Refusal`. */
+			unsent?: true;
 		}
 	}
 }

@@ -23,6 +23,7 @@ let menuOpen = $state(false);
 let shown = $state<CodesView | null>(null);
 let lock = $state<Lock | null>(null);
 let keepsPage = $state(false);
+let note = $state<string | null>(null);
 /** Every page except Setup, Sign in and errors sits inside the shell. */
 const inShell = $derived(
 	!page.error && !["/setup", "/recovery-key", "/sign-in"].includes(page.url.pathname),
@@ -51,6 +52,7 @@ onMount(() => {
 		if (lock && !state.lock && !client.leaving && client.mode !== "held") void refreshAll();
 		lock = state.lock;
 		keepsPage = state.keepsPage;
+		note = state.note;
 		if (state.codes && !shown) {
 			menuOpen = false;
 			await tick();
@@ -93,7 +95,7 @@ function done() {
 
 <svelte:head><link rel="icon" href={icon}></svelte:head>
 {#if lock}
-	<LockDialog {lock} holdsWork={workspace.holdsWork} />
+	<LockDialog {lock} {note} holdsWork={workspace.holdsWork} />
 {/if}
 {#if !lock || keepsPage}
 	<div class={css({ display: "contents", "&[inert]": { display: "none" } })} inert={!!lock}>

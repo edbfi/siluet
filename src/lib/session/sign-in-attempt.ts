@@ -9,7 +9,13 @@ import {
 	type readKey,
 } from "./key-store";
 import type { NoticeKind } from "./notices";
-import { type Answer, type Credentials, type OwnerRequests, requestFailed } from "./owner-requests";
+import {
+	type Answer,
+	type Credentials,
+	type OwnerRequests,
+	requestFailed,
+	type Step,
+} from "./owner-requests";
 
 /**
  * One tab's claim or sign-in with a new candidate key. The candidate, the base it replaces and the
@@ -17,8 +23,10 @@ import { type Answer, type Credentials, type OwnerRequests, requestFailed } from
  * its session is issued and no other tab has stored a key meanwhile.
  */
 export type AttemptView = {
-	/** The code step, while a pending proof waits. */
-	factor: boolean;
+	/** `factor` and `password` ask for a code or a new password, while a pending proof waits. */
+	step: Step;
+	/** Whose password a recovery replaces. */
+	username: string;
 	busy: boolean;
 	/** Retry is offered; the credential inputs stay disabled meanwhile. */
 	retry: boolean;
@@ -26,6 +34,7 @@ export type AttemptView = {
 };
 /** Its `fields` are those of the request in flight or offered for Retry. */
 type Attempt = Credentials & {
+	step: Step;
 	/** The stored SPKI the commit expects to replace. */
 	expected: string | null;
 	/** An answer was lost: the server may have issued the candidate a session. */
@@ -34,6 +43,9 @@ type Attempt = Credentials & {
 
 const restartedKey = "siluet-sign-in-pending";
 const restarted = "Sign-in restarted. Enter your username and password again.";
+const recoveryRestarted = "Your recovery has to start again from your recovery key.";
+const passwordUnsure =
+	"Your new password may work already. Sign in with it, or start again from your recovery key.";
 
 /** A reload or another document while a factor step waits shows "Sign-in restarted". */
 export function markPendingSignIn(waiting: boolean) {
@@ -81,7 +93,13 @@ export function createSignInAttempts(owner: {
 	let deferred = false;
 	/** What `pagehide` interrupted, for a back/forward-cache return. */
 	let hidden: { proof: boolean } | null = null;
-	const view: AttemptView = { factor: false, busy: false, retry: false, message: null };
+	const view: AttemptView = {
+		step: "primary",
+		username: "",
+		busy: false,
+		retry: false,
+		message: null,
+	};
 	const listeners = new Set<(view: AttemptView) => void>();
 	const changed = (patch: Partial<AttemptView>) => {
 		Object.assign(view, patch);
@@ -123,7 +141,7 @@ export function createSignInAttempts(owner: {
 			// The key is stored already, and the tab keeps what it holds.
 			drop();
 			owner.bind(issued, "sign-in", current.candidate);
-			changed({ factor: false, retry: false, message: null });
+			changed({ step: "primary", retry: false, message: null });
 			return "/";
 		}
 		let stored: boolean | null;
@@ -138,7 +156,7 @@ export function createSignInAttempts(owner: {
 			await abandon(current.candidate, issued.loginId);
 			if (!alive()) return null;
 			drop();
-			changed({ factor: false, retry: false, message: new KeyUnavailable().message });
+			changed({ step: "primary", retry: false, message: new KeyUnavailable().message });
 			return null;
 		}
 		if (!stored) {
@@ -154,7 +172,7 @@ export function createSignInAttempts(owner: {
 			current.kind === "claim" ? "claim" : current.proof ? "factor" : "sign-in",
 			current.candidate,
 		);
-		changed({ factor: false, retry: false, message: null });
+		changed({ step: "primary", retry: false, message: null });
 		return current.kind === "claim" ? "/recovery-key" : "/";
 	}
 
@@ -165,9 +183,16 @@ export function createSignInAttempts(owner: {
 			changed({ retry: false, message: answer.message });
 			return null;
 		}
-		const factor = current.proof !== null;
+		const { kind, proof, step, lost } = current;
+		const isStale = kind !== "recover" || answer.reason === "stale-proof";
+		const mayBeDone = step === "password" && lost;
+		const again = kind !== "recover" ? restarted : mayBeDone ? passwordUnsure : recoveryRestarted;
 		drop();
-		changed({ factor: false, retry: false, message: factor ? restarted : answer.message });
+		changed({
+			step: "primary",
+			retry: false,
+			message: proof !== null && isStale ? again : answer.message,
+		});
 		return null;
 	}
 
@@ -184,12 +209,19 @@ export function createSignInAttempts(owner: {
 			case "proof":
 				current.proof = answer.proof;
 				current.fields = null;
-				markPendingSignIn(true);
-				changed({ factor: true, retry: false, message: null });
+				current.lost = false;
+				current.step = answer.next === "password" ? "password" : "factor";
+				if (current.kind !== "recover") markPendingSignIn(true);
+				changed({
+					step: current.step,
+					username: answer.username ?? "",
+					retry: false,
+					message: null,
+				});
 				return null;
 			case "cancelled":
 				drop();
-				changed({ factor: false, retry: false, message: null });
+				changed({ step: "primary", retry: false, message: null });
 				return null;
 			case "refused": {
 				if (!resend) return refuse(current, answer);
@@ -208,8 +240,14 @@ export function createSignInAttempts(owner: {
 			case "retry":
 				return offerRetry(answer.message);
 			case "invalid":
+				// Another password can be tried with the same proof.
+				if (current.step === "password") {
+					current.fields = null;
+					changed({ retry: false, message: answer.message });
+					return null;
+				}
 				drop();
-				changed({ factor: false, retry: false, message: answer.message });
+				changed({ step: "primary", retry: false, message: answer.message });
 				return null;
 			case "lost":
 				current.lost = true;
@@ -231,8 +269,7 @@ export function createSignInAttempts(owner: {
 		if (!alive()) return null;
 		if (resumed.kind === "session") return commit(current, resumed, alive);
 		if (resumed.kind === "failure") return offerRetry();
-		const step = current.proof ? "factor" : "primary";
-		return settle(current, await requests.attempt(step, current, alive), true, alive);
+		return settle(current, await requests.attempt(current.step, current, alive), true, alive);
 	}
 
 	/** Run one step of this tab's own request; stored-key changes wait until it settles. */
@@ -304,10 +341,11 @@ export function createSignInAttempts(owner: {
 			if (!claim && takePendingSignIn()) changed({ message: restarted });
 		},
 		/**
-		 * Claim or the primary sign-in, with a new candidate, or the password for the stored key.
+		 * Claim, the primary sign-in or a recovery, with a new candidate, or with the stored key if its
+		 * session waits for the password.
 		 * Resolves to the destination on commit.
 		 */
-		submit(kind: "claim" | "sign-in" | "reopen", fields: Record<string, string>) {
+		submit(kind: Credentials["kind"], fields: Record<string, string>) {
 			return run(async (alive) => {
 				drop();
 				if (kind !== "claim" && (kind === "reopen" || owner.locked)) {
@@ -317,7 +355,8 @@ export function createSignInAttempts(owner: {
 						changed({ message: keyUnreadable });
 						return null;
 					}
-					if (stored) return start({ kind: "reopen", candidate: stored, base: null }, stored.spki);
+					const known = kind === "recover" ? kind : "reopen";
+					if (stored) return start({ kind: known, candidate: stored, base: null }, stored.spki);
 					// Another tab has signed out.
 					if (kind === "reopen") {
 						owner.reconcile();
@@ -341,28 +380,35 @@ export function createSignInAttempts(owner: {
 					who: Pick<Attempt, "kind" | "candidate" | "base">,
 					expected: string | null,
 				) {
-					const current: Attempt = { ...who, expected, fields, proof: null, lost: false };
+					const current: Attempt = {
+						...who,
+						step: "primary",
+						expected,
+						fields,
+						proof: null,
+						lost: false,
+					};
 					attempt = current;
 					changed({ retry: false });
 					return settle(current, await requests.attempt("primary", current, alive), false, alive);
 				}
 			});
 		},
-		/** The factor step for the pending proof, on the sign-in's candidate and base. */
-		factor(code: string) {
+		/** The next step for the pending proof, on the sign-in's candidate and base. */
+		next(fields: { code: string } | { password: string }) {
 			return run(async (alive) => {
 				const current = attempt;
 				if (!current?.proof) {
-					changed({ factor: false, message: restarted });
+					changed({ step: "primary", message: restarted });
 					return null;
 				}
 				const another = await moved(current);
 				if (!alive()) return null;
-				current.fields = { code };
+				current.fields = fields;
 				// The commit would probably fail too: keep the code, which may work only once, for Retry.
 				if (another === "unreadable") return offerRetry(keyUnreadable);
 				if (another) return joinStored(current, alive);
-				return settle(current, await requests.attempt("factor", current, alive), false, alive);
+				return settle(current, await requests.attempt(current.step, current, alive), false, alive);
 			});
 		},
 		/** Cancel the pending proof: no `replaces`, nothing retired, both dropped. */
@@ -372,7 +418,7 @@ export function createSignInAttempts(owner: {
 				if (current?.proof) await requests.attempt("cancel", current, alive);
 				if (!alive()) return null;
 				drop();
-				changed({ factor: false, retry: false, message: null });
+				changed({ step: "primary", retry: false, message: null });
 				return null;
 			});
 		},
@@ -381,7 +427,7 @@ export function createSignInAttempts(owner: {
 			return run(async (alive) => {
 				const current = attempt;
 				if (!current) {
-					changed({ retry: false, factor: false });
+					changed({ retry: false, step: "primary" });
 					return null;
 				}
 				const another = await moved(current);
@@ -398,12 +444,12 @@ export function createSignInAttempts(owner: {
 			generation++;
 			deferred = false;
 			drop();
-			changed({ factor: false, busy: false, retry: false, message: null });
+			changed({ step: "primary", busy: false, retry: false, message: null });
 		},
 		/** `pagehide`: later steps of the attempt do nothing; its candidate and fields go. */
 		pagehide() {
 			if (!attempt && !view.busy) return;
-			hidden = { proof: attempt?.proof != null };
+			hidden = { proof: attempt?.proof != null && attempt.kind !== "recover" };
 			generation++;
 			deferred = false;
 			attempt = null;
@@ -417,7 +463,7 @@ export function createSignInAttempts(owner: {
 			hidden = null;
 			if (!was) return false;
 			markPendingSignIn(false);
-			changed({ factor: false, busy: false, retry: false, message: null });
+			changed({ step: "primary", busy: false, retry: false, message: null });
 			return was.proof;
 		},
 		restarted() {

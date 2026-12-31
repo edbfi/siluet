@@ -2,6 +2,7 @@ import {
 	type ClosedReason,
 	type Issued,
 	type KeyPurpose,
+	type RecoveryNext,
 	type RefusalReason,
 	replacesBinding,
 } from "../core/key-message";
@@ -15,7 +16,8 @@ export type Resumed =
 	| { kind: "failure" };
 export type Answer =
 	| ({ kind: "session" } & Issued)
-	| { kind: "proof"; proof: string }
+	/** A code comes next, unless a recovery is at its new password. */
+	| { kind: "proof"; proof: string; next?: RecoveryNext["next"]; username?: string }
 	| { kind: "cancelled" }
 	| { kind: "refused"; reason?: RefusalReason; message: string }
 	| { kind: "retry"; message: string }
@@ -23,15 +25,18 @@ export type Answer =
 	| { kind: "lost" };
 /**
  * What a claim or sign-in sends: the candidate key, the base it replaces and the form's fields. To
- * `reopen` is to give the password for the stored key, whose session goes on.
+ * `reopen` is to give the password for the stored key, whose session goes on. To `recover` is to give the
+ * recovery key instead, and then a new password.
  */
 export type Credentials = {
-	kind: "claim" | "sign-in" | "reopen";
+	kind: "claim" | "sign-in" | "reopen" | "recover";
 	candidate: BrowserKey;
 	base: BrowserKey | null;
 	proof: string | null;
 	fields: Record<string, string> | null;
 };
+
+export type Step = "primary" | "factor" | "password";
 
 export const requestFailed = "The studio could not complete the request. Retry.";
 
@@ -57,7 +62,8 @@ async function answerOf(response: Response | null): Promise<Answer> {
 	if (response.ok) {
 		const session = sessionIn(body);
 		if (session) return session;
-		if (typeof body?.proof === "string") return { kind: "proof", proof: body.proof };
+		if (typeof body?.proof === "string")
+			return { kind: "proof", proof: body.proof, next: body.next, username: body.username };
 		if (body?.cancelled === true) return { kind: "cancelled" };
 		return { kind: "lost" };
 	}
@@ -173,11 +179,18 @@ export function createOwnerRequests({
 
 	/** One step of a claim or sign-in. */
 	async function attempt(
-		step: "primary" | "factor" | "cancel",
+		step: Step | "cancel",
 		{ kind, candidate, base, proof, fields }: Credentials,
 		alive: () => boolean,
 	): Promise<Answer> {
-		const purpose = step === "primary" ? kind : "factor";
+		const purpose =
+			step === "primary"
+				? kind
+				: step === "password"
+					? "recover-password"
+					: kind === "recover" && step === "factor"
+						? "recover-code"
+						: "factor";
 		const challenge = await ask(purpose).catch(() => null);
 		if (!challenge?.ok) {
 			const answer = await answerOf(challenge);
@@ -189,9 +202,9 @@ export function createOwnerRequests({
 		const body: Record<string, unknown> =
 			step === "cancel"
 				? { proof, cancel: true }
-				: step === "factor"
-					? { proof, ...fields }
-					: { ...fields };
+				: step === "primary"
+					? { ...fields }
+					: { proof, ...fields };
 		body.key = candidate.spki;
 		body.nonce = nonce;
 		body.signature = await sign(candidate, step === "primary" ? "" : await hex(proof ?? ""));
