@@ -7,20 +7,21 @@ import { canSaveTo, saveTo } from "./save-to.ts";
 
 let { item }: { item: MediaItem } = $props();
 let pending = $state<"download" | "save">();
+const id = $derived(item.id);
 // Both are about one file, and go away when another is shown.
-let message = $derived<string>(item.id && "");
-let problem = $derived<string>(item.id && "");
+let message = $derived<string>(id && "");
+let problem = $derived<string>(id && "");
 const button = [studioButton({ appearance: "secondary" }), css({ minHeight: "44px" })];
 
 async function run(kind: "download" | "save") {
 	if (pending) return;
 	pending = kind;
 	message = problem = "";
-	const { id } = item;
+	const asked = id;
 	let done = "";
 	let failed = "";
 	try {
-		if (kind === "download") failed = (await downloadFiles([id]))?.message ?? "";
+		if (kind === "download") failed = (await downloadFiles([asked]))?.message ?? "";
 		else if (await saveTo(item)) done = "Saved.";
 	} catch {
 		failed =
@@ -29,7 +30,7 @@ async function run(kind: "download" | "save") {
 				: "The file was not saved there. Try again or use Download.";
 	}
 	pending = undefined;
-	if (item.id === id) [message, problem] = [done, failed];
+	if (id === asked) [message, problem] = [done, failed];
 }
 </script>
 
