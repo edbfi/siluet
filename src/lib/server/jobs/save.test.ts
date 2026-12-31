@@ -256,3 +256,22 @@ test("start keeps finished files, drops partial ones and notices missing ones", 
 	expect(await gallery(restarted)).toEqual(["mine.png"]);
 	expect(await restarted.studio.gallery.open(item?.id ?? "")).toBeNull();
 });
+
+test("a clock that is set back before a task ends does not make its links look renewed", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const id = await first(test.send({ prompt: "Result" }));
+	await test.studio.settled();
+	test.clock.now -= hour;
+	const gone = test.host("gone", () => new Response("", { status: 404 }));
+	provider.tasks.set("task-1", finished([test.host("a", serve(image)), gone]));
+	await test.studio.jobs.act(id, "check");
+	await test.studio.settled();
+	await test.studio.jobs.act(id, "save");
+	await test.studio.settled();
+	expect(await test.job(id)).toMatchObject({
+		state: "not-saved",
+		files: [{}],
+		message: "A file could not be downloaded.",
+	});
+});

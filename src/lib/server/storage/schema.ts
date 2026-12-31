@@ -127,7 +127,8 @@ export const schema = [
 	charge TEXT,
 	created_at INTEGER NOT NULL,
 	sent_at INTEGER,
-	-- The last time the provider described the task.
+	-- The last time the provider described the task, always later than the time before. A sealed
+	-- message is shown only with the answer it came with.
 	answered_at INTEGER,
 	ended_at INTEGER,
 	-- When the job, or its charge, is looked at next.
