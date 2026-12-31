@@ -238,7 +238,7 @@ const media = [
 					{/if}
 					{#if filled.missingFiles}
 						{filled.missingFiles === 1 ? "A file" : `${filled.missingFiles} files`}
-						from your computer must be attached again.
+						must be attached again.
 					{/if}
 				</p>
 				<div>

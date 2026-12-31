@@ -40,6 +40,8 @@ export type Draft = {
 	values: Values;
 	leftOut?: LeftOut;
 	attachments: Attachment[];
+	/** Files that were added outside the form, which takes them in. */
+	arrived?: string[];
 	/** The request as edited in Request details, while its text differs from the form's. */
 	json?: { text: string; error?: string };
 	/** Jobs for each Send, as typed. */
@@ -197,14 +199,16 @@ export class Composer {
 	});
 	/** Names what the user set and this model does not take. */
 	readonly leftOut = $derived.by(() => {
-		const { values, files } = this.draft.leftOut ?? nothingLeft;
+		const { values } = this.draft.leftOut ?? nothingLeft;
+		return Object.values(values).flatMap(({ field, value }) =>
+			isOnlyFiles(value) ? [] : field.label,
+		);
+	});
+	/** Files of the draft without a place in the request. */
+	readonly waiting = $derived.by(() => {
+		const { files } = this.draft.leftOut ?? nothingLeft;
 		const used = new Set(attachmentIds(this.request));
-		return [
-			...Object.values(values).flatMap(({ field, value }) =>
-				isOnlyFiles(value) ? [] : field.label,
-			),
-			...files.flatMap((id) => (used.has(id) ? [] : (this.attachment(id)?.name ?? []))),
-		];
+		return files.flatMap((id) => (used.has(id) ? [] : (this.attachment(id) ?? [])));
 	});
 	readonly #priced = $derived.by(() => ({
 		input: this.request,
@@ -235,7 +239,12 @@ export class Composer {
 			};
 		// Any length will do to see whether the clips are all that the price waits for.
 		const used = attachmentIds(this.request);
-		const reading = this.#reading.filter((id) => used.includes(id));
+		const loading = this.draft.attachments.flatMap(({ id, kind, saved, seconds }) =>
+			saved && kind === "video" && seconds === undefined && this.upload(id)?.state !== "failed"
+				? [id]
+				: [],
+		);
+		const reading = [...this.#reading, ...loading].filter((id) => used.includes(id));
 		const read = {
 			...this.#priced,
 			clipSeconds: {
@@ -464,6 +473,47 @@ export class Composer {
 			else this.change(place(this.fields, values, this.attach(file, kind), kind) ?? values);
 		}
 		this.fileNotice = notice;
+	}
+
+	/** Takes in files added outside the form. Each gets a free place or waits for one. Returns the last. */
+	settle() {
+		const { arrived = [], values, leftOut = nothingLeft } = this.draft;
+		const used = new Set(attachmentIds(values));
+		const files = [...new Set([...leftOut.files, ...arrived.filter((id) => !used.has(id))])];
+		this.#update({ arrived: undefined, leftOut: { ...leftOut, files } });
+		for (const id of arrived) this.useWaiting(id);
+		return arrived.at(-1);
+	}
+
+	/** The request with a waiting file in the first free place that takes it, if there is one. */
+	#withWaiting(id: string) {
+		// Unfinished JSON replaces the form's request once it is complete, and would lose the file.
+		if (this.jsonError) return;
+		const file = this.waiting.find((attachment) => attachment.id === id);
+		return file && place(this.fields, this.draft.values, id, file.kind);
+	}
+	/** Whether the model has a place for just this kind of file, free or not. A named element is none. */
+	takes({ id, kind }: Attachment) {
+		return !!place(this.fields, {}, id, kind);
+	}
+	fits(id: string) {
+		return !!this.#withWaiting(id);
+	}
+	useWaiting(id: string) {
+		const values = this.#withWaiting(id);
+		if (!values) return;
+		this.#stopWaiting(id);
+		this.change(values);
+	}
+	removeWaiting(id: string) {
+		this.#stopWaiting(id);
+		this.#setValues(this.draft.values, new Set([id]));
+		this.#detachUnused();
+	}
+	#stopWaiting(id: string) {
+		const { leftOut = nothingLeft } = this.draft;
+		const files = leftOut.files.filter((file) => file !== id);
+		this.#update({ leftOut: { ...leftOut, files } });
 	}
 
 	#detachUnused() {

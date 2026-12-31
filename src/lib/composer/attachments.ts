@@ -5,9 +5,11 @@ export type Attachment = {
 	id: string;
 	name: string;
 	kind: MediaKind;
-	/** Absent when the draft comes from an earlier job. */
+	/** Absent when the draft comes from an earlier job, and while a saved file is read. */
 	file?: File;
-	/** Length of a clip, once the browser has read it. */
+	/** The file in Gallery that it is a copy of. */
+	saved?: { id: string; type: string; size: number };
+	/** Length of a clip, once the browser has read it. 0 when it cannot tell for a saved one. */
 	seconds?: number;
 };
 

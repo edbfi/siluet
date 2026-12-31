@@ -3,6 +3,7 @@ import { useDialog } from "@ark-ui/svelte/dialog";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
 import type { GalleryItem } from "#lib/core/contract.ts";
+import UseFile from "#lib/jobs/UseFile.svelte";
 import { nameOf, sizeText, timeText } from "#lib/jobs/words.ts";
 import FileActions from "#lib/media/FileActions.svelte";
 import MediaView from "#lib/media/MediaView.svelte";
@@ -150,6 +151,9 @@ const fact = css({ display: "grid", gap: "0.1rem" });
 				<p class={note}>{item.name}</p>
 			</div>
 			<FileActions {item} />
+			{#key item.id}
+				<UseFile {item} />
+			{/key}
 			<dl class={css({ display: "grid", gap: "0.75rem", margin: 0, "& dd": { margin: 0 } })}>
 				<div class={fact}>
 					<dt class={note}>Saved</dt>

@@ -1,5 +1,7 @@
 <script lang="ts">
+import { tick, untrack } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
+import { attachmentIds } from "#lib/core/form/request.ts";
 import { nameIn } from "#lib/core/model-names.ts";
 import { caution, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
@@ -11,6 +13,7 @@ import ModelPicker from "./ModelPicker.svelte";
 import RequestDetails from "./RequestDetails.svelte";
 import SendBar from "./SendBar.svelte";
 import { unlistedIn } from "./values.ts";
+import WaitingFiles from "./WaitingFiles.svelte";
 
 let { draft = $bindable(emptyDraft), ...rest }: ComposerProps = $props();
 
@@ -35,6 +38,36 @@ const about = $derived(
 const setInMore = $derived(
 	more.filter((field) => composer.draft.values[field.name] !== undefined).length,
 );
+
+let moreOpen = $state(false);
+/** One text, so that other edits do not open what the user has folded. */
+const filesInMore = $derived(
+	more.flatMap(({ name }) => attachmentIds(composer.draft.values[name])).join(),
+);
+// A file that went there would be out of sight.
+$effect(() => {
+	if (filesInMore) moreOpen = true;
+});
+
+/** Brings a file of the draft into view, with the form around it. */
+async function reveal(file: string) {
+	if (filesInMore.includes(file)) moreOpen = true;
+	await tick();
+	if (!root) return;
+	const tile = [...root.querySelectorAll<HTMLElement>("[data-file]")].find(
+		({ dataset }) => dataset.file === file,
+	);
+	root.scrollIntoView({ block: "start" });
+	tile?.scrollIntoView({ block: "nearest" });
+	tile?.focus({ preventScroll: true });
+}
+
+$effect(() => {
+	if (!draft.arrived?.length) return;
+	const file = untrack(() => composer.settle());
+	// Someone who went on in the form meanwhile is not interrupted.
+	if (file && !root.contains(document.activeElement)) untrack(() => void reveal(file));
+});
 
 function sendByKey(event: KeyboardEvent) {
 	if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
@@ -71,6 +104,8 @@ function paste(event: ClipboardEvent) {
 		flexDirection: "column",
 		flex: "1 0 auto",
 		gap: "1rem",
+		// Keeps the studio's name in view above it.
+		scrollMarginBlockStart: "5.5rem",
 	})}
 	aria-label="Request"
 	ondragover={(event) => {
@@ -90,9 +125,20 @@ function paste(event: ClipboardEvent) {
 			gap: "1.15rem",
 			gridTemplateColumns: "minmax(0, 1fr)",
 			// The bar below covers the end of the page, also when a field is focused by keyboard.
-			"& :is(input, select, textarea, button, [data-field])": { scrollMarginBlock: "1rem 10rem" },
+			"& :is(input, select, textarea, button, [data-field], [data-file])": {
+				scrollMarginBlock: "1rem 10rem",
+			},
 		})}
 	>
+		{#if composer.waiting.length}
+			<WaitingFiles
+				model={composer.spec && nameIn(rest.models, composer.spec)}
+				onuse={(file) => {
+					composer.useWaiting(file);
+					void reveal(file);
+				}}
+			/>
+		{/if}
 		<div class={css({ display: "grid", gap: "0.35rem" })}>
 			<ModelPicker
 				models={rest.models}
@@ -133,7 +179,7 @@ function paste(event: ClipboardEvent) {
 				{/if}
 			</Fields>
 			{#if more.length}
-				<details class={css({ borderBlockStart: "1px solid {colors.line}" })}>
+				<details bind:open={moreOpen} class={css({ borderBlockStart: "1px solid {colors.line}" })}>
 					<summary
 						class={[
 							label,

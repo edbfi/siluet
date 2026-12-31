@@ -13,7 +13,9 @@ import {
 	unchangedHeader,
 } from "#lib/core/contract.ts";
 import { attachmentIds, replaceFiles, type Values } from "#lib/core/form/request.ts";
+import { type MediaItem, mediaUrl, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
+import { readFile } from "#lib/media/read-file.ts";
 import { readRefusal } from "./refusal.ts";
 
 type UploadInit = {
@@ -27,6 +29,8 @@ type Dependencies = {
 	fetch: (url: string, init: RequestInit) => Promise<Response>;
 	upload: (url: string, init: UploadInit) => Promise<Response>;
 	wait: (ms: number) => Promise<unknown>;
+	/** Reads how long a clip is. */
+	measure: (file: File, kind: "video") => Promise<number | undefined>;
 	/** Jobs were accepted. */
 	onaccepted: () => void;
 };
@@ -53,6 +57,7 @@ type Filled = {
 };
 
 const noAnswer = "Siluet did not answer.";
+const tooLarge = "It is larger than 100 MB.";
 /** Repeating a Send ID never makes a second job, so this is safe however the first try ended. */
 const sendRetriesMs = [500, 1000, 2000, 4000, 8000, 15_000];
 const attachmentUrl = (id: string) => `/attachments/${encodeURIComponent(id)}`;
@@ -95,8 +100,8 @@ export class Workspace {
 			Object.values(this.#filled).some((filled) => filled?.previousReview.holdsWork) ||
 			this.#transfers.size > 0 ||
 			this.#sends.length > 0 ||
-			// Everything in a draft follows from the user's choice of a model.
-			drafts.some(({ model }) => model)
+			// Everything else in a draft follows from the user's choice of a model.
+			drafts.some(({ model, attachments }) => model || attachments.length)
 		);
 	}
 
@@ -138,7 +143,11 @@ export class Workspace {
 		const filled = this.#filled[output];
 		// Reviewing a copy leaves the draft unchanged until the owner applies an edit.
 		const review = this.review(output);
-		const isCopy = filled?.values === current.values && !current.json?.error;
+		const isCopy =
+			filled?.values === current.values &&
+			!current.json?.error &&
+			!current.arrived?.length &&
+			!current.leftOut?.files.length;
 		const previous = filled && isCopy ? filled.previous : current;
 		const previousReview = filled && isCopy ? filled.previousReview : review;
 		const replaced = isCopy ? current : filled?.previous;
@@ -150,7 +159,7 @@ export class Workspace {
 		for (const id of used) {
 			const known = this.#files.get(id);
 			// The studio lets go of a sent file, so it is uploaded once more under an ID of its own.
-			if (known?.file) attachments.set(id, { ...known, id: newAttachmentId() });
+			if (known?.file || known?.saved) attachments.set(id, { ...known, id: newAttachmentId() });
 		}
 		const values = replaceFiles(input, (id) => attachments.get(id)?.id) as Values;
 		this.setDraft(output, {
@@ -196,6 +205,40 @@ export class Workspace {
 		for (const { id } of filled.previous.attachments) this.detach(id);
 	}
 
+	/**
+	 * Adds a saved file to the draft of a studio, which finds a place for it. It sends nothing.
+	 * Returns why the file cannot be used. Once `left` aborts, the draft stays as it is.
+	 */
+	async take(output: OutputKind, { id: file, name, type }: MediaItem, left: AbortSignal) {
+		const login = this.#login;
+		const isOver = () => left.aborted || login !== this.#login;
+		const kind = shownAs(type);
+		if (!kind) return "Only images and videos can be used.";
+		let size: number;
+		try {
+			const init = { method: "HEAD", cache: "no-store", signal: left } as const;
+			const response = await this.#use.fetch(mediaUrl(file), init);
+			if (isOver()) return;
+			if (response.status === 404) return "This file is no longer in Gallery.";
+			if (!response.ok) return (await readRefusal(response)).message;
+			size = Number(response.headers.get("content-length"));
+		} catch {
+			return isOver() ? undefined : `${noAnswer} Try again.`;
+		}
+		if (size > maxAttachmentBytes) return `${name} cannot be used. ${tooLarge}`;
+		const draft = this.draft(output);
+		const { attachments, arrived = [] } = draft;
+		// A file that is there already is only shown again.
+		const known = attachments.find(({ saved }) => saved?.id === file);
+		const added = known ?? { id: newAttachmentId(), name, kind, saved: { id: file, type, size } };
+		this.setDraft(output, {
+			...draft,
+			attachments: known ? attachments : [...attachments, added],
+			arrived: [...arrived, added.id],
+		});
+		if (!known) this.attach(added);
+	}
+
 	attach(attachment: Attachment) {
 		this.#files.set(attachment.id, attachment);
 		void this.upload(attachment.id);
@@ -206,13 +249,62 @@ export class Workspace {
 		this.#letGo(id);
 	}
 
-	/** Uploads a file to the studio, or does it again. */
+	/** Reads a saved file for the attachment that is a copy of it. A text says why it cannot. */
+	async #read(id: string, signal: AbortSignal, onprogress: (loaded: number) => void) {
+		const { name, saved } = this.#files.get(id) ?? {};
+		if (!name || !saved) return noAnswer;
+		const { type, size } = saved;
+		const read = async () => {
+			const response = await this.#use.fetch(mediaUrl(saved.id), { cache: "no-store", signal });
+			if (response.status === 404) return "It is no longer in Gallery.";
+			if (!response.ok) return (await readRefusal(response)).message;
+			const file = await readFile(response, { name, type }, maxAttachmentBytes, onprogress);
+			// A large file comes without its length, so the browser does not notice a missing end.
+			if (file && size && file.size !== size) throw new Error("The file is not complete.");
+			return file ?? tooLarge;
+		};
+		// A new session under the same login cuts the first try off.
+		const file = await read().catch(() => {
+			signal.throwIfAborted();
+			return read();
+		});
+		signal.throwIfAborted();
+		if (typeof file === "string") return file;
+		this.#complete(id, { file });
+		return file;
+	}
+
+	/** Adds what is known of a file by now, wherever it is held. */
+	#complete(id: string, change: Partial<Attachment>) {
+		const known = this.#files.get(id);
+		if (!known) return;
+		this.#files.set(id, { ...known, ...change });
+		const completed = (draft: Draft): Draft => ({
+			...draft,
+			attachments: draft.attachments.map((held) =>
+				held.id === id ? { ...held, ...change } : held,
+			),
+		});
+		const holds = (draft?: Draft) => draft?.attachments.some((held) => held.id === id);
+		for (const output of ["image", "video"] as const) {
+			const draft = this.#drafts[output];
+			if (draft && holds(draft)) this.setDraft(output, completed(draft));
+			const filled = this.#filled[output];
+			if (filled && holds(filled.previous))
+				this.#filled = {
+					...this.#filled,
+					[output]: { ...filled, previous: completed(filled.previous) },
+				};
+		}
+	}
+
+	/** Uploads a file to the studio, or does it again. A saved file is read first. */
 	async upload(id: string, unchanged = false): Promise<void> {
-		const file = this.#files.get(id)?.file;
-		if (!file || this.#transfers.has(id)) return;
-		if (file.size > maxAttachmentBytes) {
-			const message = "It is larger than 100 MB.";
-			this.uploads = { ...this.uploads, [id]: { state: "failed", message } };
+		const { file: held, saved, kind, seconds } = this.#files.get(id) ?? {};
+		const size = held?.size ?? saved?.size;
+		if (size === undefined || this.#transfers.has(id)) return;
+		if (size > maxAttachmentBytes) {
+			this.uploads = { ...this.uploads, [id]: { state: "failed", message: tooLarge } };
 			return;
 		}
 		const transfer = new AbortController();
@@ -220,8 +312,20 @@ export class Workspace {
 		const show = (upload: Upload) => {
 			if (!transfer.signal.aborted) this.uploads = { ...this.uploads, [id]: upload };
 		};
-		show({ state: "sending", loaded: 0, total: file.size });
+		// Reading a saved file is the first half of its way.
+		const before = held ? 0 : size;
+		show({ state: "sending", loaded: 0, total: before + size });
 		try {
+			const file =
+				held ??
+				(await this.#read(id, transfer.signal, (loaded) =>
+					show({ state: "sending", loaded, total: before + size }),
+				));
+			if (typeof file === "string") return show({ state: "failed", message: file });
+			if (saved && kind === "video" && seconds === undefined)
+				void this.#use
+					.measure(file, kind)
+					.then((length) => this.#complete(id, { seconds: length ?? 0 }));
 			const response = await this.#use.upload(attachmentUrl(id), {
 				method: "POST",
 				headers: {
@@ -231,7 +335,8 @@ export class Workspace {
 				},
 				body: file,
 				signal: transfer.signal,
-				onProgress: (loaded, total) => show({ state: "sending", loaded, total }),
+				onProgress: (loaded, total) =>
+					show({ state: "sending", loaded: before + loaded, total: before + total }),
 			});
 			if (response.ok) {
 				const { treatment }: AttachmentReply = await response.json();
@@ -248,10 +353,13 @@ export class Workspace {
 				return this.upload(id, unchanged);
 			}
 			show({ state: "failed", message: noAnswer });
+		} finally {
+			// Another transfer may have taken its place.
+			if (this.#transfers.get(id) === transfer) {
+				this.#transfers.delete(id);
+				this.#letGo(id);
+			}
 		}
-		if (this.#transfers.get(id) !== transfer) return;
-		this.#transfers.delete(id);
-		this.#letGo(id);
 	}
 
 	/** The studio deletes the files of a draft that stays open for days, while this tab still has them. */

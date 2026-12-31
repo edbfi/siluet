@@ -64,6 +64,8 @@ function slotsIn(fields: Field[], values: Values, around: Path): Slot[] {
 		const value = values[field.name];
 		const path = [...around, field.name];
 		const { control } = field;
+		// Edited JSON can hold another kind of value, which a file must not replace.
+		if (value !== undefined && !shows(field, value)) return [];
 		if (control.kind === "group")
 			return slotsIn(control.fields, isObject(value) ? (value as Values) : {}, path);
 		if (control.kind === "media") {
@@ -79,12 +81,14 @@ function slotsIn(fields: Field[], values: Values, around: Path): Slot[] {
 		}
 		const media = control.kind === "list" && mediaEntry(control.item);
 		if (!media) return [];
-		const count = Array.isArray(value) ? value.length : 0;
+		const entries: Value[] = Array.isArray(value) ? value : [];
+		// An entry that still lacks its file comes before a new one.
+		const open = entries.findIndex((entry) => isObject(entry) && entry[media.name] === undefined);
 		return [
 			{
-				path: [...path, count, media.name],
+				path: [...path, open < 0 ? entries.length : open, media.name],
 				accepts: media.accepts,
-				free: count < control.max,
+				free: open >= 0 || entries.length < control.max,
 				rank: mediaRank(field),
 			},
 		];

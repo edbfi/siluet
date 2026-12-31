@@ -12,12 +12,13 @@ import { type MediaItem, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { downloadFile } from "#lib/media/download.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
-import { iconAction, textAction } from "#lib/styles/controls.ts";
+import { iconAction, textAction, toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { invalidate, preloadData } from "$app/navigation";
 import { counterpart } from "./compare.ts";
 import { jobsKey } from "./keys.ts";
 import ResultView from "./ResultView.svelte";
+import UseMenu from "./UseMenu.svelte";
 import { fileLabel, nameOf, timeText } from "./words.ts";
 import { getWorkspace } from "./workspace.svelte.ts";
 
@@ -112,13 +113,17 @@ async function act(action: "download" | "fill") {
 	try {
 		if (action === "download") return await downloadFile(item.id);
 		selected = item.id;
-		const draft = workspace.draft(output);
+		const before = workspace.draft(output);
 		// SvelteKit keeps a page it read ahead, and its prompt can be deleted meanwhile. So neither use
 		// an earlier one nor leave this one behind.
 		await invalidate(jobsKey, true);
 		const page = await preloadData(jobPath(job));
 		void invalidate(jobsKey, true);
-		if (closed || current?.item.id !== item.id || workspace.draft(output) !== draft) return;
+		if (closed || current?.item.id !== item.id) return;
+		// Someone who edits the draft meanwhile keeps it. A file that finishes loading is no edit.
+		const now = workspace.draft(output);
+		const edits = ["model", "values", "leftOut", "json", "jobs"] as const;
+		if (edits.some((name) => now[name] !== before[name])) return;
 		if (page.type !== "loaded" || page.status !== 200) {
 			issue = "The job could not be read.";
 			return;
@@ -147,6 +152,7 @@ const line = css({
 const tools = css({
 	display: "flex",
 	alignItems: "center",
+	gap: "0.35rem",
 	flex: "none",
 	fontSize: "0.8rem",
 	color: "muted",
@@ -191,7 +197,19 @@ const picture = css({
 	data-stacked={layout === "stack" || undefined}
 	aria-label="Preview"
 >
-	<header class={[line, css({ "@media (max-width: 600px)": { flexWrap: "wrap", rowGap: 0 } })]}>
+	<header
+		class={[
+			line,
+			// Beside the named actions, a narrow preview has no room for a readable heading.
+			css({
+				"@media (max-width: 1200px)": {
+					flexWrap: "wrap",
+					rowGap: "0.35rem",
+					"& > :first-child": { flex: "1 0 100%" },
+				},
+			}),
+		]}
+	>
 		<div
 			class={css({
 				display: "flex",
@@ -233,28 +251,16 @@ const picture = css({
 			{/if}
 		</div>
 		{#if current}
-			<div class={tools}>
+			<div
+				class={[
+					tools,
+					css({
+						"@media (max-width: 600px)": { flex: "1 0 100%", flexWrap: "wrap", gap: "0.25rem" },
+					}),
+				]}
+			>
 				{#if other}
-					<button
-						type="button"
-						aria-pressed={!!pinned}
-						onclick={compare}
-						class={css({
-							display: "flex",
-							alignItems: "center",
-							gap: "0.45rem",
-							height: "2.5rem",
-							paddingInline: "0.75rem",
-							marginRight: "0.35rem",
-							border: "1px solid {colors.border}",
-							borderRadius: "7px",
-							fontWeight: 600,
-							background: "transparent",
-							color: "ink",
-							_hover: { background: "surface" },
-							"&[aria-pressed=true]": { color: "accent", background: "accentSurface" },
-						})}
-					>
+					<button type="button" aria-pressed={!!pinned} onclick={compare} class={toolAction}>
 						<Icon name="compare" /> Compare
 					</button>
 				{/if}
@@ -281,14 +287,18 @@ const picture = css({
 				{:else}
 					<button
 						type="button"
-						class={iconAction}
-						aria-label="Run again"
+						class={toolAction}
 						title="Fill the draft with this job’s settings"
 						disabled={busy}
 						onclick={() => act("fill")}
 					>
-						<Icon name="again" />
+						<Icon name="again" /> Run again
 					</button>
+					<UseMenu
+						item={current.item}
+						onhold={() => (selected = current?.item.id)}
+						onproblem={(text) => (issue = text)}
+					/>
 					<button
 						type="button"
 						class={iconAction}

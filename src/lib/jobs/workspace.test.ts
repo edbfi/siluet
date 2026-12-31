@@ -20,10 +20,22 @@ function setUp(answers: (() => Response | Promise<Response>)[] = []) {
 	const pauses: number[] = [];
 	const uploads: { url: string; headers: Record<string, string>; signal: AbortSignal }[] = [];
 	const settle: ((response: Response | Error) => void)[] = [];
+	const media: { method: string; answer: (response: Response | Error) => void }[] = [];
 	const asked: (PromiseWithResolvers<Response> & { signal: AbortSignal })[] = [];
 	let accepts = 0;
 	const workspace = new Workspace({
 		async fetch(url, init) {
+			if (url.startsWith("/media/"))
+				return new Promise((resolve, reject) => {
+					const { signal } = init;
+					const stop = () => reject(new DOMException("Aborted.", "AbortError"));
+					if (signal?.aborted) stop();
+					signal?.addEventListener("abort", stop);
+					media.push({
+						method: init.method ?? "GET",
+						answer: (reply) => (reply instanceof Error ? reject(reply) : resolve(reply)),
+					});
+				});
 			if (init.method === "DELETE") {
 				released.push(decodeURIComponent(url.slice("/attachments/".length)));
 				return new Response(null, { status: 204 });
@@ -43,9 +55,20 @@ function setUp(answers: (() => Response | Promise<Response>)[] = []) {
 			);
 		},
 		wait: async (ms) => pauses.push(ms),
+		measure: async () => 4,
 		onaccepted: () => accepts++,
 	});
-	return { workspace, sent, released, pauses, uploads, settle, asked, accepts: () => accepts };
+	return {
+		workspace,
+		sent,
+		released,
+		pauses,
+		uploads,
+		settle,
+		media,
+		asked,
+		accepts: () => accepts,
+	};
 }
 const file: Attachment = {
 	id: newAttachmentId(),
@@ -341,6 +364,10 @@ test("closing the tab loses drafts and sends without an answer, but nothing of a
 	workspace.setDraft("image", { model, values: {}, attachments: [] });
 	expect(workspace.holdsWork).toBe(true);
 	workspace.reset();
+	// A result that still waits for a model.
+	workspace.setDraft("image", { values: {}, attachments: [file] });
+	expect(workspace.holdsWork).toBe(true);
+	workspace.reset();
 	workspace.send("image", press("a"), builtAt);
 	expect(workspace.holdsWork).toBe(true);
 	await flush();
@@ -390,4 +417,112 @@ test("a file over the limit is never uploaded and says why", () => {
 		message: "It is larger than 100 MB.",
 	});
 	expect(uploads).toEqual([]);
+});
+
+const clip = { id: "clip-1", name: "Tide loop.webm", type: "video/webm" };
+const found = (size: number) => new Response(null, { headers: { "content-length": String(size) } });
+const stay = new AbortController().signal;
+
+test("a saved clip joins the draft at once, is read there and uploaded as it is", async () => {
+	const { workspace, media, uploads, settle, sent } = setUp();
+	workspace.setDraft("video", { values: { prompt: "mine" }, attachments: [file] });
+	const taken = workspace.take("video", clip, stay);
+	expect(workspace.draft("video").attachments).toEqual([file]);
+	media[0]?.answer(found(5));
+	expect(await taken).toBeUndefined();
+	const { values, attachments, arrived } = workspace.draft("video");
+	const added = attachments[1];
+	const id = added?.id as string;
+	expect(values).toEqual({ prompt: "mine" });
+	expect(added).toMatchObject({ name: clip.name, kind: "video" });
+	expect(arrived).toEqual([id]);
+	expect(workspace.uploads[id]).toEqual({ state: "sending", loaded: 0, total: 10 });
+	expect(media.map(({ method }) => method)).toEqual(["HEAD", "GET"]);
+
+	// A second press while it is read finds it there.
+	const again = workspace.take("video", clip, stay);
+	media[2]?.answer(found(5));
+	await again;
+	expect(workspace.draft("video").attachments).toHaveLength(2);
+	expect(media).toHaveLength(3);
+
+	media[1]?.answer(new Response("bytes"));
+	await flush();
+	expect(workspace.uploads[id]).toEqual({ state: "sending", loaded: 5, total: 10 });
+	const held = workspace.draft("video").attachments[1];
+	expect(held).toMatchObject({ seconds: 4 });
+	expect([held?.file?.name, held?.file?.type, await held?.file?.text()]).toEqual([
+		clip.name,
+		clip.type,
+		"bytes",
+	]);
+	expect(uploads).toHaveLength(1);
+	settle[0]?.(Response.json({ treatment: "as-is" }));
+	await flush();
+	expect(workspace.uploads[id]).toEqual({ state: "done", treatment: "as-is" });
+	expect(sent).toEqual([]);
+	expect(workspace.draft("image").attachments).toEqual([]);
+});
+
+test("a saved file that is missing, too large or no longer wanted leaves the draft alone", async () => {
+	const { workspace, media } = setUp();
+	const take = async (answer: Response | Error, left = stay) => {
+		const taken = workspace.take("video", clip, left);
+		media.at(-1)?.answer(answer);
+		return taken;
+	};
+	expect(await take(new Response(null, { status: 404 }))).toBe(
+		"This file is no longer in Gallery.",
+	);
+	expect(await take(found(100 * 1024 * 1024 + 1))).toBe(
+		"Tide loop.webm cannot be used. It is larger than 100 MB.",
+	);
+	expect(await take(Response.json({ message: "No key." }, { status: 503 }))).toBe("No key.");
+	expect(await take(new TypeError("lost"))).toBe("Siluet did not answer. Try again.");
+	expect(await take(found(5), AbortSignal.abort())).toBeUndefined();
+	const late = workspace.take("video", clip, stay);
+	workspace.reset();
+	media.at(-1)?.answer(found(5));
+	expect(await late).toBeUndefined();
+	expect(workspace.draft("video").attachments).toEqual([]);
+	expect(media.every(({ method }) => method === "HEAD")).toBe(true);
+});
+
+test("a saved file that could not be read can be tried again, and stops when it is removed", async () => {
+	const { workspace, media, uploads, released } = setUp();
+	const taken = workspace.take("video", clip, stay);
+	media[0]?.answer(found(5));
+	await taken;
+	const id = workspace.draft("video").attachments[0]?.id as string;
+	// Its end is missing, and then the file is gone.
+	media[1]?.answer(new Response("byte"));
+	await flush();
+	media[2]?.answer(new Response(null, { status: 404 }));
+	await flush();
+	expect(workspace.uploads[id]).toEqual({
+		state: "failed",
+		message: "It is no longer in Gallery.",
+	});
+	void workspace.upload(id);
+	expect(workspace.uploads[id]).toMatchObject({ state: "sending", loaded: 0 });
+	workspace.detach(id);
+	media[3]?.answer(new Response("bytes"));
+	await flush();
+	expect(uploads).toEqual([]);
+	expect(released).toEqual([id]);
+	expect(workspace.uploads).toEqual({});
+});
+
+test("Run again keeps a draft that a saved file was added to", async () => {
+	const { workspace, media, released } = setUp();
+	const again = () =>
+		workspace.fill({ name: "Reel 2", output: "video", model: press("a").model, input: {} });
+	again();
+	const taken = workspace.take("video", clip, stay);
+	media[0]?.answer(found(5));
+	await taken;
+	again();
+	expect(released).toEqual([]);
+	workspace.restore("video");
+	expect(workspace.draft("video").attachments).toMatchObject([{ name: clip.name }]);
 });

@@ -4,7 +4,7 @@ const paths = {
 	expand: "M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
 	compare: "M9 5H5q-2 0-2 2v10q0 2 2 2h4M15 5h4q2 0 2 2v10q0 2-2 2h-4M12 2v20",
 	download: "M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4",
-	again: "M20 7v5H7m5-5-5 5 5 5M3 4v16",
+	again: "M20 12a8 8 0 1 1-2.4-5.7L20 8.6M20 3.6v5h-5",
 	swap: "M3 8h17l-5-5m6 13H4l5 5",
 	stack: "M3 3h18v7H3zM3 14h18v7H3z",
 	side: "M3 5h7v14H3zM14 5h7v14h-7z",

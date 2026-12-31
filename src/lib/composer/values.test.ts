@@ -40,6 +40,14 @@ describe("files", () => {
 		expect(first).toEqual({ start_image_url: "one" });
 		const second = place(reelFields, first ?? {}, "two", "image");
 		expect(second).toEqual({ start_image_url: "one", image_with_roles: [{ url: "two" }] });
+		const entries = {
+			start_image_url: "one",
+			image_with_roles: [{ role: "last" }, { url: "two" }],
+		};
+		expect(place(reelFields, entries, "three", "image")).toEqual({
+			start_image_url: "one",
+			image_with_roles: [{ role: "last", url: "three" }, { url: "two" }],
+		});
 		expect(place(reelFields, {}, "one", "audio")).toBeUndefined();
 		const full = { image_urls: ["a", "b", "c"] };
 		expect(place(sketchFields, full, "d", "image")).toBeUndefined();
