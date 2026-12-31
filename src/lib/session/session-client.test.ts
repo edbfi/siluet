@@ -671,3 +671,18 @@ test("a key that cannot sign here leads to a new sign-in, not to a wait for the 
 		expect(open.client.closed).toBeNull();
 	}
 });
+
+test("an open tab keeps its page while it is only a guess that its key cannot sign", async () => {
+	const h = harness();
+	await bound(h);
+	h.reads.push({ key: null, spki: key.spki, guess: true });
+	expect(await h.client.classify(await h.client.renew())).toMatchObject({ kind: "unreadable" });
+	expect(shown(h)).toMatchObject({ loginKey: 0, remountKey: 0 });
+	expect(h.navigations).toEqual([]);
+	h.resumes.push(h.session("s1"));
+	expect(await h.client.classify(await h.client.renew())).toEqual({ kind: "bound" });
+
+	const cold = harness();
+	cold.reads.push({ key: null, spki: key.spki, guess: true });
+	expect(await cold.client.renew()).toMatchObject({ kind: "gone" });
+});

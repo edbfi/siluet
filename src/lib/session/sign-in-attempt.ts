@@ -19,8 +19,8 @@ import {
 /**
  * One tab's claim or sign-in with a new candidate key. The candidate, the base it replaces and the
  * submitted fields live only in this tab's memory. The candidate replaces the stored key only once
- * its session is issued and no other tab has stored a key meanwhile. After a lock the session of the base
- * can go on instead, with its own key.
+ * its session is issued and no other tab has stored a key meanwhile. After a lock the session of the
+ * base can go on instead, with its own key.
  */
 export type AttemptView = {
 	/** `factor` and `password` ask for a code or a new password, while a pending proof waits. */
@@ -119,7 +119,7 @@ export function createSignInAttempts(owner: {
 	const abandon = (key: BrowserKey, loginId: string) =>
 		requests.signOut(key, loginId, { retry: false });
 
-	/** The session that a lost answer gave, if it gave one: the candidate's, or that of a base that goes on. */
+	/** The session that a lost answer gave, if any: the candidate's, or that of a base that goes on. */
 	async function regain({ kind, candidate, base }: Attempt) {
 		const resumed = await requests.resume(candidate, null);
 		if (resumed.kind !== "gone" || !base || kind === "sign-in") return resumed;

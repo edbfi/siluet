@@ -34,7 +34,8 @@ type Start = { sessionId: string | undefined; generation: number };
 type Renewal = (Resumed | { kind: "unreadable" }) & { start?: Start };
 /**
  * How a sign-out ended. Only "signed-out" means that the login has ended. "unreadable" can be tried
- * again. "keyless" cannot: the browser lost the key of this login or cannot use it, and may hold a newer one.
+ * again. "keyless" cannot: the browser lost the key of this login or cannot use it, and may hold a
+ * newer one.
  */
 export type SignOut = "signed-out" | "other" | "retry" | "unreadable" | "keyless";
 
@@ -211,7 +212,8 @@ export function createSessionClient(
 	 */
 	async function resume(): Promise<Renewal> {
 		const key = await storedKey();
-		if (key === "unreadable") {
+		// An open tab keeps its page on a guess. The next page load or sign-in settles it.
+		if (key === "unreadable" || (mode === "bound" && key?.key === null && key.guess)) {
 			// `prepare` may have noted a key that no resume has settled: `/sign-in` still has to ask.
 			if (mode === "cold") lastSpki = undefined;
 			return { kind: "unreadable" };

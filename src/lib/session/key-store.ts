@@ -9,8 +9,11 @@ import { type KeyMessage, keyMessage, toBase64Url } from "../core/key-message";
  * issued.
  */
 export type BrowserKey = { key: CryptoKey; spki: string };
-/** A stored key that cannot sign in this browser. Without an SPKI, nothing of it can be read. */
-export type UnusableKey = { key: null; spki: string | null };
+/**
+ * A stored key that cannot sign in this browser. Without an SPKI, nothing of it can be read. It is a
+ * `guess` if the browser did not say that it cannot use the key.
+ */
+export type UnusableKey = { key: null; spki: string | null; guess?: true };
 /**
  * What a read of the store found. `null` is a browser without a key, and one with an unusable key needs
  * a new one as well. "unreadable" says nothing about the key: the read failed, and a later one may work.
@@ -148,9 +151,10 @@ export async function readKey(installation: string): Promise<StoredKey> {
 		} catch (error) {
 			// Any other failure can pass, so it gets a second try.
 			const { name } = error as Error;
-			if (name === "NotSupportedError" || name === "InvalidAccessError") break;
+			if (name === "NotSupportedError" || name === "InvalidAccessError")
+				return { key: null, spki: stored.spki };
 		}
-	return { key: null, spki: stored.spki };
+	return { key: null, spki: stored.spki, guess: true };
 }
 
 /**

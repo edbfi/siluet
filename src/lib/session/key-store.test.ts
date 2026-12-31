@@ -173,7 +173,7 @@ test("one failure to sign passes, and a lasting one or a wrong length makes the 
 	expect(await readKey(installation)).toEqual(unusable);
 	for (const always of [failing("OperationError"), async () => new ArrayBuffer(63)]) {
 		signing.mockImplementation(always);
-		expect(await readKey(installation)).toEqual(unusable);
+		expect(await readKey(installation)).toEqual({ ...unusable, guess: true });
 	}
 });
 
