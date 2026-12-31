@@ -60,6 +60,8 @@ test("what may be anything but a field of the form stays as it is", () => {
 		expect(help(text)).toBe(text);
 	// A value of another option, or one in a list with names that are no fields.
 	expect(help("Use `first_frame`.")).toBe("Use first_frame.");
+	expect(help("With `role` set to `last_frame`.")).toBe("With Role set to last_frame.");
+	expect(help("Protected: `size`, `model` or `input`.")).toBe("Protected: size, model or input.");
 	expect(help("Roles: `last_frame`, `middle_frame` or `size`.")).toBe(
 		"Roles: last_frame, middle_frame or size.",
 	);

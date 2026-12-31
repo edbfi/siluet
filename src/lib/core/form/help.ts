@@ -19,9 +19,12 @@ export function readableHelp(text: string, fields: Field[], path: Path) {
 		});
 		for (const scope of around) {
 			if (!fieldAt(scope, steps)) continue;
-			const { label } = fieldAt(scope, steps.slice(0, 1)) ?? {};
-			const isAlone = scope.filter((field) => field.label === label).length === 1;
-			return isAlone ? labelAt(scope, steps) : undefined;
+			const isClear = steps.every((step, at) => {
+				const beside = at ? childrenOf(fieldAt(scope, steps.slice(0, at))) : scope;
+				const label = beside.find(({ name }) => name === step)?.label;
+				return beside.filter((field) => field.label === label).length < 2;
+			});
+			return isClear ? labelAt(scope, steps) : undefined;
 		}
 	}
 
@@ -41,9 +44,12 @@ export function readableHelp(text: string, fields: Field[], path: Path) {
 				return !isQuoted && isName(token) ? (labelOf(token) ?? token) : token;
 			}
 			// Names listed together are of one kind, so one that is no field speaks for all of them.
-			const areFields = [...token.matchAll(code)].every(
-				([, text = ""]) => !isOnlyName(text) || inWords(text),
-			);
+			// After "`role` set to" stands a value.
+			const areFields =
+				!/`[^`\n]+` (?:set )?(?:to|is|as) $/.test(whole.slice(0, at)) &&
+				[...token.matchAll(code)].every(
+					([, text = ""]) => !isWord(text) || values.has(text) || inWords(text),
+				);
 			return token.replace(code, (_, text: string) => (areFields && inWords(text)) || text);
 		})
 		.trim();
@@ -60,7 +66,10 @@ const tokens =
 /** Whether a word outside backticks can only be a name. `size` could also be an ordinary word. */
 const isName = (word: string) => /[A-Za-z\d]_[A-Za-z\d]|[a-z][A-Z]|\w\.\w|\w\]/.test(word);
 
-const isOnlyName = (text: string) => /^[\w.[\]]+$/.test(text) && isName(text);
+const isWord = (text: string) => /^[A-Za-z_][\w.[\]]*$/.test(text);
+
+const childrenOf = (field: Field | undefined) =>
+	fieldsIn(field?.control.kind === "list" ? field.control.item.control : field?.control);
 
 /** The fields that a text can mean, nearest first: inside its own field, beside it and around it. */
 function scopesAt(fields: Field[], path: Path) {
@@ -68,8 +77,7 @@ function scopesAt(fields: Field[], path: Path) {
 	let inside = fields;
 	for (const step of path) {
 		if (typeof step === "number") continue;
-		const control = inside.find(({ name }) => name === step)?.control;
-		inside = fieldsIn(control?.kind === "list" ? control.item.control : control);
+		inside = childrenOf(inside.find(({ name }) => name === step));
 		if (inside.length) scopes.unshift(inside);
 	}
 	return scopes;

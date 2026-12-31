@@ -404,10 +404,14 @@ export class Composer {
 		this.#props.onretry(id, unchanged);
 	}
 
-	/** A provider's text in the user's words, unless it only repeats what it stands beside. */
+	/** A provider's text in the user's words, without an opening that repeats what it stands beside. */
 	helpText(text: string | undefined, beside: string, path: Path = []) {
-		const help = text && readableHelp(text, this.fields, path);
-		return help?.toLowerCase() === beside.toLowerCase() ? undefined : help;
+		if (!text) return;
+		const help = readableHelp(text, this.fields, path);
+		if (!help.toLowerCase().startsWith(beside.toLowerCase())) return help;
+		const rest = help.slice(beside.length);
+		const [end] = /^(?:\.(?=\s|$)|:?(?=\s*(?:\n|$)))\s*/.exec(rest) ?? [];
+		return end === undefined ? help : rest.slice(end.length) || undefined;
 	}
 
 	/** Problems with a field's own value. A missing value is only mentioned beside Send. */

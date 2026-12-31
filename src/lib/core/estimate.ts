@@ -34,20 +34,14 @@ const trialLimit = 2_000;
  * value that the model accepts for them gives one. Otherwise there is nothing sure to say.
  */
 export function unsetForPrice(price: Price, request: Request): string[][] {
-	const { schema } = request;
-	const refusals = (input: JsonObject) =>
-		validate(schema, input).filter(({ missing }) => !missing).length;
-	const before = refusals(request.input);
-	const isAccepted = (input: JsonObject) => refusals(input) <= before;
 	const fields = new Map<string, string[]>();
 	let trials = [request.input];
 	for (;;) {
 		const unset: string[][] = [];
-		const isKnown = (input: JsonObject) => estimate(price, { ...request, input, unset }).known;
-		if (trials.every((input) => !isAccepted(input) || isKnown(input)))
-			return trials.some(isAccepted) ? [...fields.values()] : [];
+		if (trials.every((input) => estimate(price, { ...request, input, unset }).known))
+			return [...fields.values()];
 		const next = unset.find((path) => !fields.has(path.join(".")));
-		const values = next ? acceptable(propertyAt(schema, next)) : [];
+		const values = next ? acceptable(propertyAt(request.schema, next)) : [];
 		if (!next || !values.length || trials.length * values.length > trialLimit) return [];
 		fields.set(next.join("."), next);
 		trials = trials.flatMap((input) => values.map((value) => withValue(input, next, value)));
@@ -74,13 +68,17 @@ function calculate(rule: PriceRule, request: Request): Json | undefined {
 		case "table": {
 			const matches = [];
 			for (const row of rule.rows) {
+				const unset: string[][] = [];
 				const parts = row.when.map(({ on, equals }) => {
-					const value = calculate(on, request);
+					const value = calculate(on, { ...request, unset });
 					return value === undefined ? undefined : value === equals;
 				});
 				if (parts.includes(false)) continue;
 				// A row that might apply could be the right one, so no other row is certain either.
-				if (parts.includes(undefined)) return;
+				if (parts.includes(undefined)) {
+					request.unset?.push(...unset);
+					return;
+				}
 				matches.push(row.price);
 			}
 			return matches.length === 1 && matches[0] ? number(matches[0]) : undefined;
@@ -154,7 +152,12 @@ function acceptable(property: JsonSchema | undefined): Json[] {
 	else if (forms) {
 		const lists = forms.map(acceptable);
 		if (lists.every((list) => list.length)) values = lists.flat();
-	} else if (type === "integer" && minimum !== undefined && maximum !== undefined) {
+	} else if (
+		type === "integer" &&
+		Number.isInteger(step) &&
+		minimum !== undefined &&
+		maximum !== undefined
+	) {
 		const first = Math.ceil(minimum / step);
 		const count = Math.floor(maximum / step) - first + 1;
 		if (count > 0 && count <= trialLimit)

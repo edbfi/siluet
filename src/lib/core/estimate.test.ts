@@ -77,6 +77,18 @@ test("names the unset fields only when any accepted value for them gives a total
 	expect(unset(perSecond, { duration: 11 })).toEqual([]);
 	expect(unset({ kind: "table", rows: [row("720p")] }, {})).toEqual([]);
 	expect(unset({ kind: "table", rows: [row("720p"), row("1080p")] }, {})).toEqual([["resolution"]]);
+	// A row that does not apply asks for nothing.
+	const rows = [
+		{
+			when: [
+				{ on: field("resolution"), equals: "720p" },
+				{ on: field("style"), equals: "ink" },
+			],
+			price: number(1),
+		},
+		{ when: [{ on: field("resolution"), equals: "1080p" }], price: field("duration") },
+	];
+	expect(unset({ kind: "table", rows }, { resolution: "1080p" })).toEqual([["duration"]]);
 	// These take values that nobody can list, or that leave the choice to the provider.
 	for (const name of ["style", "automatic", "open"])
 		expect(unset({ kind: "product", of: [number(2), field(name)] }, {})).toEqual([]);
@@ -86,29 +98,6 @@ test("names the unset fields only when any accepted value for them gives a total
 	};
 	expect(unset(clip, { clips: ["a"] })).toEqual([]);
 	expect(unset(clip, { clips: ["a"] }, { clipSeconds: { a: 2 } })).toEqual([["duration"]]);
-});
-
-test("a value that the model refuses beside the others does not count against a price", () => {
-	const price = {
-		currency: "credits",
-		rule: {
-			kind: "table",
-			rows: [{ when: [{ on: field("size"), equals: "1K" }], price: number(1) }],
-		},
-		basis: "exact",
-		text: "",
-		readAt: "",
-	} satisfies Price;
-	const properties: JsonSchema["properties"] = {
-		size: { type: "string", enum: ["1K", "4K"] },
-		fast: { type: "boolean" },
-	};
-	const schema: JsonSchema = {
-		properties,
-		not: { required: ["fast", "size"], properties: { size: { const: "4K" } } },
-	};
-	expect(unsetForPrice(price, { input: { fast: true }, schema })).toEqual([["size"]]);
-	expect(unsetForPrice(price, { input: {}, schema })).toEqual([]);
 });
 
 test("needs exactly one matching row", () => {

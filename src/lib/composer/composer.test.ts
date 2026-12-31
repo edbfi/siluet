@@ -229,6 +229,18 @@ test("a rule between options uses their labels", () => {
 	expect(composer.warnings).toContain("This request must not include Shots and Prompt together.");
 });
 
+test("help does not open by repeating its label", () => {
+	const { composer } = setUp();
+	const help = (text: string) => composer.helpText(text, "Size");
+	expect(["Size", "size.", "Size:\n- 1K", "Size. In pixels.", "Size of it"].map(help)).toEqual([
+		undefined,
+		undefined,
+		"- 1K",
+		"In pixels.",
+		"Size of it",
+	]);
+});
+
 test("the price line names what the price waits for", () => {
 	const field = (name: string) => ({ kind: "field", path: [name] }) as const;
 	const price = {
