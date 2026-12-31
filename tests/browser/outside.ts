@@ -12,6 +12,7 @@ export function openOutside() {
 	/** What the provider says of a task. Until a test says otherwise, it is running. */
 	const tasks = new Map<string, TaskState>();
 	const files = new Map<string, Uint8Array | string>();
+	const clock = { ahead: 0 };
 	const account = { credits: 1250 as number | null };
 
 	async function provider(request: Request, path: string) {
@@ -46,6 +47,7 @@ export function openOutside() {
 		fetch(request) {
 			const path = new URL(request.url).pathname;
 			if (request.headers.get("host") === fixtureHost) return provider(request, path);
+			if (path === "/clock") return Response.json(clock.ahead);
 			const file = files.get(path);
 			return file ? new Response(file as BodyInit) : new Response("Not found", { status: 404 });
 		},
@@ -58,6 +60,8 @@ export function openOutside() {
 		replies,
 		answers,
 		tasks,
+		/** How many milliseconds the studio's clock is ahead, as after a sleep. */
+		clock,
 		/** What the owner has left at the provider. With null, it does not say. */
 		account,
 		/** Finish a task with these files, for this charge. */

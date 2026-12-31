@@ -2,8 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { TOTP } from "otpauth";
-import { fixtureKeys } from "../fixtures/driver";
-import { claimStudio, enterStudio, password, reopen, signIn, test } from "./studio-test";
+import { claimStudio, enterStudio, password, reopen, sendVideo, signIn, test } from "./studio-test";
 
 test("a new studio is claimed, shows its recovery key until it was copied, and opens", async ({
 	page,
@@ -113,39 +112,91 @@ test("a second browser keeps the studio open, and the last one to sign out locks
 	await elsewhere.close();
 });
 
-test("signing out with a running job says what happens to it, and its file is there after the next sign-in", async ({
+test("signing out with a running job saves its file, and only then locks", async ({
 	page,
 	studio,
 	folder,
 	outside,
 }) => {
 	const { origin } = studio;
-	await page.goto(`${origin}/settings/providers`);
-	await page.getByLabel("API key").fill(fixtureKeys.valid);
-	await page.getByRole("button", { name: "Connect" }).click();
-	await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-	await page.goto(`${origin}/video`);
-	await page.getByRole("combobox", { name: "Model" }).fill("reel");
-	await page.getByRole("option", { name: "Reel 2 (Generate)" }).click();
-	await page.getByLabel("Prompt", { exact: true }).fill("A harbor at dawn");
-	await page.getByRole("button", { name: "Send", exact: true }).click();
-	await expect.poll(() => outside.submissions.length).toBe(1);
-
+	await sendVideo(page, studio, outside);
 	await page.getByRole("link", { name: "Studio home" }).click();
 	const unfinished = page.getByRole("region", { name: "Unfinished jobs" });
 	await expect(unfinished.getByText("Running")).toBeVisible();
 	await page.getByRole("button", { name: "Sign out" }).click();
 	const dialog = page.getByRole("alertdialog", { name: "Sign out?" });
-	await expect(dialog).toContainText("Siluet saves their files after your next sign-in");
+	await expect(dialog).toContainText(
+		"1 job is running. Siluet tries to finish it, then locks, after 1 hour at the latest.",
+	);
 	await dialog.getByRole("button", { name: "Sign out" }).click();
 	await expect(page).toHaveURL(`${origin}/sign-in`);
+	const locked = studio.locked();
 	outside.finish("task-1", [await readFile(join(folder, "tide.webm"))]);
+	await locked;
 
 	await signIn(page);
 	const recent = page.getByRole("region", { name: "Recent work" });
 	await expect(recent.getByRole("link", { name: /^Open A harbor at dawn, / })).toBeVisible();
 	await expect(unfinished).toHaveCount(0);
 	expect(outside.submissions).toHaveLength(1);
+});
+
+test("a studio that nobody uses finishes its job, then locks, and keeps the draft", async ({
+	page,
+	studio,
+	folder,
+	outside,
+}) => {
+	await page.goto(`${studio.origin}/settings/security`);
+	const lockAfter = page.getByRole("combobox", { name: "Lock after" });
+	await expect(lockAfter).toHaveValue("60");
+	await lockAfter.selectOption("15 minutes");
+	await expect(page.getByText("Saved.")).toBeVisible();
+	await page.reload();
+	await expect(lockAfter).toHaveValue("15");
+
+	await sendVideo(page, studio, outside);
+	const prompt = page.getByLabel("Prompt", { exact: true });
+	await prompt.fill("A draft to keep");
+	outside.clock.ahead += 15 * 60_000;
+	// The tab learns it from its own refresh.
+	const finishing = "Siluet is finishing your jobs";
+	const dialog = page.getByRole("dialog", { name: finishing });
+	await expect(dialog).toContainText("Your draft is still here.");
+	outside.finish("task-1", [await readFile(join(folder, "tide.webm"))]);
+	await reopen(page, password, finishing);
+	await expect(prompt).toHaveValue("A draft to keep");
+	await expect(page.getByLabel(/^2.+ 1\.webm$/)).toBeVisible();
+
+	const locked = studio.locked();
+	outside.clock.ahead += 15 * 60_000;
+	await locked;
+	await reopen(page);
+	await expect(prompt).toHaveValue("A draft to keep");
+});
+
+test("Lock now locks every browser at once, and the password is enough to go on", async ({
+	page,
+	browser,
+	studio,
+	outside,
+}) => {
+	const elsewhere = await browser.newContext();
+	const second = await elsewhere.newPage();
+	await enterStudio(second, studio);
+	await sendVideo(page, studio, outside);
+	await page.getByRole("link", { name: "Studio home" }).click();
+	await page.getByRole("button", { name: "Sign out" }).click();
+	const dialog = page.getByRole("alertdialog", { name: "Sign out?" });
+	await expect(dialog).toContainText("Lock now locks it there as well.");
+	const locked = studio.locked();
+	await dialog.getByRole("button", { name: "Lock now" }).click();
+	await locked;
+	await reopen(page);
+	await expect(page.getByRole("region", { name: "Unfinished jobs" })).toBeVisible();
+	await reopen(second);
+	await expect(second.getByText("ada", { exact: true })).toBeVisible();
+	await elsewhere.close();
 });
 
 test("an authenticator is added, asked for at sign-in, and recovered with a code", async ({

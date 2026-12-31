@@ -17,3 +17,14 @@ const redirected = (input: string | URL | Request, init?: BunFetchRequestInit) =
 	});
 };
 globalThis.fetch = Object.assign(redirected, { preconnect: direct.preconnect });
+
+// The test also sets how far this process's clock is ahead.
+if (port) {
+	const real = Date.now;
+	let ahead = 0;
+	Date.now = () => real() + ahead;
+	setInterval(async () => {
+		const reply = await direct(`http://127.0.0.1:${port}/clock`).catch(() => null);
+		if (reply?.ok) ahead = Number(await reply.json());
+	}, 100).unref();
+}
