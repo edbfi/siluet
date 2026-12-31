@@ -96,13 +96,6 @@ async function main() {
 			words += ` ${await prompt(`${count} of 24 words. Go on: `)}`;
 		}
 	}
-	async function newPassword(check: (password: string) => void) {
-		const password = await prompt("New password: ");
-		check(password);
-		if (password !== (await prompt("Confirm password: ")))
-			throw new RecoveryError("Passwords did not match.");
-		return password;
-	}
 	let studio: Awaited<ReturnType<typeof recovery.open>> | undefined;
 	try {
 		for (const signal of signals) process.on(signal, abort);
@@ -111,30 +104,17 @@ async function main() {
 		input.setEncoding("utf8");
 		input.on("data", receive);
 		input.once("end", abort);
-		output.write("1  Set a new password with your recovery key\n2  Turn off two-step sign-in\n");
-		const choice = (await prompt("Type 1 or 2, then press Enter: ")).trim();
-		if (choice !== "1" && choice !== "2") throw new RecoveryError("Type 1 or 2.");
-		if (choice === "1") {
-			studio = await recovery.open({ words: await promptWords() });
-			ensureActive();
-			output.write(`Your username is ${studio.username}.\n`);
-			const password = await newPassword(studio.check);
-			ensureActive();
-			await studio.setPassword(password);
-			output.write("Password changed. Start Siluet and sign in with it.\n");
-			if (studio.hasFactor)
-				output.write("Two-step sign-in is still on. Run this again to turn it off.\n");
-		} else {
-			const username = (await prompt("Username, or only Enter to use your recovery key: ")).trim();
-			studio = await recovery.open(
-				username
-					? { username, password: await prompt("Password: ") }
-					: { words: await promptWords() },
-			);
-			ensureActive();
-			await studio.turnOffFactor();
-			output.write("Two-step sign-in is off. Start Siluet and sign in with your password.\n");
-		}
+		output.write("This turns off two-step sign-in. It needs your password or your recovery key.\n");
+		const username = (await prompt("Username, or only Enter to use your recovery key: ")).trim();
+		if (!username) recovery.requireRecoveryKey();
+		studio = await recovery.open(
+			username
+				? { username, password: await prompt("Password: ") }
+				: { words: await promptWords() },
+		);
+		ensureActive();
+		await studio.turnOffFactor();
+		output.write("Two-step sign-in is off. Start Siluet and sign in with your password.\n");
 	} finally {
 		input.off("end", abort);
 		input.off("data", receive);

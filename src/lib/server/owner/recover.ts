@@ -1,17 +1,16 @@
 import { sql } from "drizzle-orm";
-import { type ArgonProfile, type Login, SlotError } from "../crypto/slot";
+import { type ArgonProfile, SlotError } from "../crypto/slot";
 import { findKeyring } from "../storage/claim";
 import { holdDirectory } from "../storage/directory";
-import { changePassword, type OwnerSecret, openKeyring } from "../storage/keyring";
+import { type OwnerSecret, openKeyring } from "../storage/keyring";
 import { DirectoryError } from "../storage/private-directory";
 import { openStorage } from "../storage/storage";
-import { normalUsername, requireGoodPassword } from "./credentials";
-import { AccessError } from "./errors";
-import { adoptKeyring } from "./sessions";
+import { AccessError, setupUnfinished, wrongRecoveryKey } from "./errors";
 
 /**
- * What the owner can do in a terminal while Siluet is stopped. Everything needs the password or the
- * recovery key, since nothing opens without one of them.
+ * Turn off two-step sign-in in a terminal while Siluet is stopped, for an owner who has lost the
+ * authenticator and the backup codes. It needs the password or the recovery key, since nothing opens
+ * without one of them.
  */
 export async function openRecovery(directory: string, profile?: ArgonProfile) {
 	const held = await holdDirectory(directory, { create: false });
@@ -22,10 +21,7 @@ export async function openRecovery(directory: string, profile?: ArgonProfile) {
 				"This studio has no owner yet. Start Siluet and open its setup URL.",
 			);
 		const requireRecoveryKey = () => {
-			if (!keyring.slots.recovery)
-				throw new DirectoryError(
-					`Setup was not finished, so this studio has no recovery key and holds no work yet. Start Siluet and sign in with your password to go on. If you forgot it, start over: delete everything in ${held.path}, or set SILUET_DATA_DIR to an empty directory.`,
-				);
+			if (!keyring.slots.recovery) throw new DirectoryError(setupUnfinished(held.path));
 		};
 		return {
 			/** Refuse before the owner types words that cannot help. */
@@ -35,49 +31,12 @@ export async function openRecovery(directory: string, profile?: ArgonProfile) {
 				if ("words" in secret) requireRecoveryKey();
 				const master = await openKeyring(keyring, secret, profile).catch((error: unknown) => {
 					if (!(error instanceof SlotError)) throw error;
-					if (error.reason === "mistyped")
-						throw new AccessError(
-							"These are not the 24 words of a recovery key. Check each word.",
-							403,
-						);
-					throw new AccessError(
-						"words" in secret
-							? "This recovery key does not open this studio. Check each word."
-							: "Check your username and password.",
-						403,
-					);
+					throw "words" in secret
+						? wrongRecoveryKey(error.reason)
+						: new AccessError("Check your username and password.", 403);
 				});
-				const storage = await openStorage(held, Buffer.from(master));
-				const { username, hasFactor } = (await storage.use((db) =>
-					db.get<{ username: string; hasFactor: number }>(
-						sql`SELECT username, factor IS NOT NULL AS hasFactor FROM owner`,
-					),
-				)) ?? { username: "", hasFactor: 0 };
+				const storage = await openStorage(held, master);
 				return {
-					username,
-					hasFactor: !!hasFactor,
-					/** Refuse a password that would not be accepted, before it is typed again. */
-					check: (password: string) => requireGoodPassword(password, username),
-					/** Set a new password and end every session. The recovery key stays as it is. */
-					async setPassword(password: string) {
-						requireGoodPassword(password, username);
-						const login: Login = { username: normalUsername(username), password };
-						const changed = await changePassword(held.path, keyring, master, login, profile).catch(
-							(error: unknown) => {
-								if (error instanceof DirectoryError) throw error;
-								throw new DirectoryError(
-									"Siluet could not finish. Try the new password first, and then the old one.",
-								);
-							},
-						);
-						await storage
-							.transaction((tx) => adoptKeyring(tx, changed.revision))
-							.catch(() => {
-								throw new DirectoryError(
-									"Your new password already applies, but Siluet could not write its database. Check the free space on the disk. The earlier sessions end when you sign in.",
-								);
-							});
-					},
 					/** Turn off two-step sign-in and end every session. */
 					turnOffFactor: () =>
 						storage.transaction(async (tx) => {
@@ -86,10 +45,7 @@ export async function openRecovery(directory: string, profile?: ArgonProfile) {
 							for (const table of ["backup_code", "session"])
 								await tx.run(sql`DELETE FROM ${sql.identifier(table)}`);
 						}),
-					async close() {
-						master.fill(0);
-						await storage.close();
-					},
+					close: storage.close,
 				};
 			},
 			release: held.release,
