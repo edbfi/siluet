@@ -1,0 +1,6473 @@
+[
+	{
+		"provider": "poyo",
+		"added": [
+			{
+				"provider": "poyo",
+				"operation": "generate",
+				"id": "qwen-image-3.5"
+			}
+		],
+		"changed": [
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "bria-rmbg-3.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-2-flex"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-2-flex-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-2-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-2-pro-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3-klein"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3-klein-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3-max/image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3-max/keyframes-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3-max/text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3.1-fast/text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3.1-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3.1-image-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3.1/image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3.1/reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3.1/text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3/extend-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3/first-last-frame-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3/image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3/keyframes-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-3/text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-dev"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-kontext-max"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-kontext-max-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-kontext-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-kontext-pro-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "flux-schnell"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gemini-omni-1.1-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gemini-omni-1.2-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-4o-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-4o-image-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-1-edit-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-1-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-1.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-1.5-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-1.5-edit-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-1.5-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2.5-fixed"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2.5-flare"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2.5-sunburst"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2.6-fixed"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2.6-flare"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "gpt-image-2.6-sunburst"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "grok-imagine"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "grok-imagine-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "grok-imagine-image-2.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "grok-imagine-image-quality"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "grok-imagine-video-1.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "h3-max"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "h3-max-turbo"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "hailuo-02"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "hailuo-02-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "hailuo-03"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "hailuo-2.3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "happy-horse"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "happy-horse-1.1"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "happywan"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "happywan-prime"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "heygen-avatar-6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "heygen-avatar-6-turbo"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ideogram-v4.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ideogram-v4.5-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ideogram-v4.6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ideogram-v4.6-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ideogram-vector-1.0/image-to-vector"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ideogram-vector-1.0/text-to-vector"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-1.6/pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-1.6/standard"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-2.1/pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-2.1/standard"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-2.5-turbo-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-2.6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-2.6-motion-control"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-3.0-motion-control"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-3.0-turbo/pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-3.0-turbo/standard"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-3.0/4K"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-3.0/pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-3.0/standard"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-4.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-4.0-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-4.0-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-4.0-long-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-4.5-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-avatar-2.0/pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-avatar-2.0/standard"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-o1-image-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-o3-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-o3-image-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-o3/4K"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-o3/pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "kling-o3/standard"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ltx-2.5-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "ltx-2.5-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "magi-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "magi-2.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "mai-image-2.6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "mai-image-2.6-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "mai-image-2.7"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "mai-image-2.7-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney"
+				},
+				"what": [
+					"Added thinking",
+					"Changed hd",
+					"Changed iw",
+					"Changed speed",
+					"Changed style",
+					"Changed prompt",
+					"Changed version",
+					"Changed negative_prompt",
+					"Changed the price",
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-blend"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-edit"
+				},
+				"what": [
+					"Changed negative_prompt",
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-inpaint"
+				},
+				"what": [
+					"Changed task_id",
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-pan"
+				},
+				"what": [
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-remix"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-reroll"
+				},
+				"what": [
+					"Changed task_id",
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-upscale"
+				},
+				"what": [
+					"Changed task_id",
+					"Changed the price",
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-variation"
+				},
+				"what": [
+					"Changed task_id",
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-video"
+				},
+				"what": [
+					"Changed task_id",
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney-zoom"
+				},
+				"what": [
+					"Changed task_id",
+					"Changed the name or maker",
+					"Changed the description"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "minimax-h3-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "muse-image-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "muse-video-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-lite"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-lite-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-new"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-new-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2-official-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-2.1"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "nano-banana-pro-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "omnihuman-2.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "pixverse-v6-max"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "pixverse-v7"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "poyo-ai/image-translator"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "poyo-ai/video-background-removal"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "poyo-ai/video-translator"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "poyo-ai/video-upscaler"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "qwen-image-2.1"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "qwen-image-3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "qwen-image-3-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "recraft-v4.1"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "recraft-v4.1-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "recraft-v4.1-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "recraft-v4.1-pro-vector"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "recraft-v4.1-vector"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "runway-gen-4.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-1.0-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-2-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-2-mini"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-2.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-2.5-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-2.6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedance-2.6-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-4.5-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-flash-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-lite"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-lite-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.0-pro-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "seedream-5.5-layerize"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "sync-lipsync-3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "veo3.1-extend"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "veo3.1-fast-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "veo3.1-lite"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "veo3.1-lite-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "veo3.1-quality-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "vidu-q4"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-2.7-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-2.7-image-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-animate-move"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan-animate-replace"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.2-image-to-video-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.2-text-to-video-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.5-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.5-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.6-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.6-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.6-video-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.7-edit-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.7-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.7-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan2.7-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan3.0-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan3.0-prime-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan3.0-prime-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan3.0-prime-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan3.0-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "wan3.0-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "z-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			}
+		],
+		"withdrawn": [],
+		"kept": [],
+		"notes": [
+			{
+				"about": "page",
+				"subject": "https://api.poyo.ai/v1/catalog/models",
+				"text": "Left out these categories: 3d, audio, audio2audio, chat, moderation, text2audio."
+			},
+			{
+				"about": "price",
+				"subject": "flux-dev",
+				"text": "Not understood: a price for each \"output_megapixel\". [21ec2251f56d665b]"
+			},
+			{
+				"about": "price",
+				"subject": "flux-schnell",
+				"text": "Not understood: a price for each \"output_megapixel\". [d3e84dc0738710eb]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1-edit-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1.5-edit-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1.5-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "hailuo-02-pro",
+				"text": "The price does not say whether duration changes it. [8ca2963a160fa8f8]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-2.6-motion-control",
+				"text": "The price does not say whether video_urls changes it. [6f8fcbc245a8cae5]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-3.0-motion-control",
+				"text": "The price does not say whether video_urls changes it. [d36ca2c8239be4ee]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-avatar-2.0/pro",
+				"text": "Not understood: \"14 credits per second of driving audio, rounded up to the next whole second\". [05b8e146e32beb2f]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-avatar-2.0/standard",
+				"text": "Not understood: \"7 credits per second of driving audio, rounded up to the next whole second\". [05b8e146e32beb2f]"
+			},
+			{
+				"about": "price",
+				"subject": "magi-2.5",
+				"text": "Not understood: \"4 to 30 whole seconds, default 5, for generation and extension\". [a8d9f6851df4b7f9]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.6",
+				"text": "Not understood: a price of the type \"token\". [389a7e11ef794b80]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.6-flash",
+				"text": "Not understood: a price of the type \"token\". [389a7e11ef794b80]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.7",
+				"text": "Not understood: a price of the type \"token\". [c5369c9d12e7a8b3]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.7-flash",
+				"text": "Not understood: a price of the type \"token\". [c5369c9d12e7a8b3]"
+			},
+			{
+				"about": "price",
+				"subject": "midjourney",
+				"text": "The price text changed since it was reviewed. It is now da35a142481d87d6. [da35a142481d87d6]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "midjourney-upscale",
+				"text": "Not understood: \"27 credits per version 9 4K upscale task\". [89be250826d15b08]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "omnihuman-2.0",
+				"text": "Not understood: \"Generated video duration returned by the service, including fractional seconds\". [6799993912531596]"
+			},
+			{
+				"about": "price",
+				"subject": "poyo-ai/video-background-removal",
+				"text": "Not understood: \"0.7 credits per second of input video, billed on the exact duration\". [c2e2e3a938d2d1fa]"
+			},
+			{
+				"about": "price",
+				"subject": "poyo-ai/video-translator",
+				"text": "Not understood: a price for each \"started_minute\". [def16fdd33df1cbc]"
+			},
+			{
+				"about": "price",
+				"subject": "poyo-ai/video-upscaler",
+				"text": "Not understood: a price for each \"output_megapixel\". [c5cf05efb3469b48]"
+			},
+			{
+				"about": "price",
+				"subject": "qwen-image-3.5",
+				"text": "does not explain output_credits_per_image [9f1776489c0bfd56]"
+			},
+			{
+				"about": "price",
+				"subject": "veo3.1-extend",
+				"text": "Not understood: \"Length of the extension in whole seconds (1-7)\". [123b4a9fd68768f6]"
+			},
+			{
+				"about": "price",
+				"subject": "wan-animate-move",
+				"text": "The price does not say whether video_url changes it. [e859d0c7737efaee]"
+			},
+			{
+				"about": "price",
+				"subject": "wan-animate-replace",
+				"text": "The price does not say whether video_url changes it. [e859d0c7737efaee]"
+			}
+		]
+	},
+	{
+		"provider": "toapis",
+		"added": [
+			{
+				"provider": "toapis",
+				"operation": "image.generate",
+				"id": "qwen-image-3.5"
+			}
+		],
+		"changed": [
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-H3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-H3-Highspeed"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-H3-Lite"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-H3-Max"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-Hailuo-02"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-Hailuo-2.3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "MiniMax-Hailuo-2.3-Fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "Veo3.1-fast-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "Veo3.1-lite-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "Veo3.1-quality-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "bach-1.0-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "bach-1.0-pro-ads"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "bach-1.0-pro-film"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "doubao-seedance-1-0-pro-quality"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "doubao-seedance-1-5-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "doubao-seedream-5-0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "doubao-seedream-5-0-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "doubao-seedream-5-0-pro-global"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "doubao-seedream-5-5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "flux-2-flex"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "flux-2-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "flux-kontext-max"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "flux-kontext-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-2.5-flash-image-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-2.5-flash-image-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-3-pro-image-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-3-pro-image-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-3.1-flash-image-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-3.1-flash-image-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-nano-banana-2.1"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-nano-banana-2.1-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-nano-banana-3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gemini-nano-banana-3-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.create",
+					"id": "gemini-omni-1.1-flash-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "gemini-omni-1.1-flash-preview-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.create",
+					"id": "gemini-omni-1.1-flash-preview-vip"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.create",
+					"id": "gemini-omni-1.2-flash-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "gemini-omni-flash-preview-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2-vip"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.5-flare"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.5-flare-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.5-sunburst"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.5-sunburst-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.6-flare"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.6-flare-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.6-sunburst"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "gpt-image-2.6-sunburst-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "grok-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "grok-image-2.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "grok-imagine-video-1.5-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.extend",
+					"id": "grok-imagine-video-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.extend-url",
+					"id": "grok-imagine-video-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "grok-imagine-video-official"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.extend",
+					"id": "grok-video-1.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "grok-video-1.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.remix",
+					"id": "grok-video-1.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "grok-video-1.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "happyhorse-1.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "happyhorse-1.1"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "happywan"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "happywan-prime"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-3.0-turbo"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-4.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-4.0-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-4.5-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "kling-image-4.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "kling-image-4.0-long"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-v2-6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-v3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-v3-omni"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "kling-video-o1"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "magi-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "magi-2.5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.blend",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.edits",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.high-variation",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.imagine",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.inpaint",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.low-variation",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.modal",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.pan",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.remix-strong",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.remix-subtle",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.reroll",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.upscale",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.variation",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.video",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "midjourney.zoom",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "minimax-h3-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "muse-image-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "muse-video-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "pixverse-v7"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "qwen-image-3.0"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "qwen-image-3.0-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-5-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-6-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-ext"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-mini"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2.5-ext"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "veo3.1-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "veo3.1-lite"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "vidu-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "viduq2-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "viduq2-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq3"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq3-ad"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq3-drama"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "image.generate",
+					"id": "viduq3-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq3-mix"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq3-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq3-pro-fast"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq3-turbo"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "viduq4-preview"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "wan2.6"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "wan2.6-flash"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "wan3.0-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "wan3.0-video-prime"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			}
+		],
+		"withdrawn": [],
+		"kept": [],
+		"notes": [
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-sunburst-official",
+				"text": "image_urls appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "image_urls appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "mask_url appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "markup_url appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "frame_count appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "frame_duration_ms appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "image_urls appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "svg appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "seedance-2-5",
+				"text": "prompt appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "seedance-2-5",
+				"text": "duration appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "viduq4-preview",
+				"text": "images appears only in an example."
+			},
+			{
+				"about": "model",
+				"subject": "gemini-3.1-flash-lite-image-official",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-5-flash-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-5-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-fast-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-mini-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-5",
+				"text": "It needs a reviewed name and shows its ID, since its title says something else: Seedance 2.5 Draft Mode.",
+				"urgent": true
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro-ads",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro-film",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "price",
+				"subject": "gemini-3-pro-image-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
+			},
+			{
+				"about": "price",
+				"subject": "gemini-3.1-flash-image-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [f04e6d38c087a98a]"
+			},
+			{
+				"about": "option",
+				"subject": "gemini-3.1-flash-image-official",
+				"text": "Only the price list offers resolution 512."
+			},
+			{
+				"about": "price",
+				"subject": "gemini-nano-banana-2.1-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
+			},
+			{
+				"about": "price",
+				"subject": "gemini-nano-banana-3-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [5fec2e6b97d558b9]"
+			},
+			{
+				"about": "option",
+				"subject": "gemini-omni-1.1-flash-preview-vip",
+				"text": "Only the price list offers duration vidref."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11ce60e2f69a37b4]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-flare",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.5-flare-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-sunburst",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.5-sunburst-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare",
+				"text": "Only the price list offers quality low, medium."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "Only the price list offers size WxH."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst",
+				"text": "Only the price list offers quality low, medium."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "Only the price list offers size WxH."
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.extend: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.extend-url: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.generate: The page does not say which operation its prices are for."
+			},
+			{
+				"about": "option",
+				"subject": "grok-imagine-video-official",
+				"text": "Only the price list offers resolution 1080p."
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.extend: No option of the model states the length. [2be6245091a5b534]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.generate: The page does not say which operation its prices are for."
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.remix: No option of the model states the length. [2be6245091a5b534]"
+			},
+			{
+				"about": "option",
+				"subject": "grok-video-1.0",
+				"text": "Only the price list offers aspect_ratio 1:1, 4:3, 3:4, 3:2, 2:3."
+			},
+			{
+				"about": "option",
+				"subject": "happywan-prime",
+				"text": "Only the price list offers ratio DCI."
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2",
+				"text": "video.generate: It is billed by tokens, which are counted later. [ae896db50c1a4c89]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-5",
+				"text": "video.generate: It is billed by tokens, which are counted later. [351992b3b2e20969]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-5-flash",
+				"text": "video.generate: It is billed by tokens, which are counted later. [a2c082e23136128c]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-6",
+				"text": "video.generate: It is billed by tokens, which are counted later. [2a03450ddb256c47]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-6-flash",
+				"text": "video.generate: It is billed by tokens, which are counted later. [7f44fa9ae6c02265]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-fast",
+				"text": "video.generate: It is billed by tokens, which are counted later. [1c085384d815e1e3]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-mini",
+				"text": "video.generate: It is billed by tokens, which are counted later. [7a53fc237d41322b]"
+			},
+			{
+				"about": "option",
+				"subject": "seedance-2.5-ext",
+				"text": "Only the price list offers resolution 480p, 1080p, 4K."
+			}
+		]
+	},
+	{
+		"provider": "siray",
+		"added": [
+			{
+				"provider": "siray",
+				"operation": "video.generate",
+				"id": "alibaba/wan-2.7-i2v-spicy-test"
+			}
+		],
+		"changed": [
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-image-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-image-to-video-spicy-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-image-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-image-to-video-spicy-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-reference-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-reference-to-video-spicy-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-text-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-text-to-video-spicy-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-video-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-video-edit-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-video-extend"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-prime-video-extend-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-reference-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-reference-to-video-spicy-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-text-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-text-to-video-spicy-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-video-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-video-edit-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-video-extend"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/happywan-video-extend-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/qwen-image-3-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/qwen-image-3-edit-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/qwen-image-3-pro-edit-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/qwen-image-3-pro-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/qwen-image-3-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/qwen-image-3-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-2.7-i2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-2.7-i2v-uncensored"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/wan-2.7-image-i2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/wan-2.7-image-pro-i2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/wan-2.7-image-pro-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/wan-2.7-image-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-2.7-ref2v-uncensored"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-2.7-t2v-uncensored"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-i2v-prime-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-i2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-ref2v-prime-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-ref2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-t2v-prime-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "alibaba/wan-3.0-t2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/z-image-spicy-pro-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "alibaba/z-image-turbo-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-1.1-pro-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-1.1-pro-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-1.1-pro-ultra-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-1.1-pro-ultra-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "black-forest-labs/flux-3-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "black-forest-labs/flux-3-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "black-forest-labs/flux-3-v2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-kontext-i2i-max"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-kontext-i2i-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-kontext-t2i-max"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "black-forest-labs/flux-kontext-t2i-pro"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.0-lite-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.0-lite-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.0-pro-fast-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.0-pro-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.0-pro-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.5-pro-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.5-pro-se2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-1.5-pro-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-fast-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-fast-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-i2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-ref2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.0-t2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-flash-i2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-flash-ref2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-flash-t2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-i2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-i2v-variant"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-ref2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-ref2v-variant"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-t2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.5-t2v-variant"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-flash-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-flash-image-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-flash-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-flash-reference-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-flash-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-flash-text-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-image-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-reference-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "bytedance/seedance-2.6-text-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.0-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.0-ref2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.0-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.5-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.5-i2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.5-ref2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.5-ref2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.5-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-4.5-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-5.0-flash-i2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-5.0-flash-layerize-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-5.0-flash-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-5.0-pro-i2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-5.0-pro-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-5.5-i2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "bytedance/seedream-5.5-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/google-omni-1.1-flash-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/google-omni-1.1-flash-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/google-omni-1.1-flash-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/google-omni-1.2-flash-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/google-omni-1.2-flash-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/google-omni-1.2-flash-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-2-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-2-lite-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-2-lite-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-2-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-2.1-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-2.1-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-pro-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-pro-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "google/nano-banana-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/veo-3.1-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "google/veo-3.1-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-2.6-motion-control"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-2.6-pro-motion-control"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-3-motion-control"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-3.0-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-3.0-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-flash-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-flash-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-flash-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-flash-video-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.0-video-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.5-preview-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "kuaishou/kling-4.5-preview-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "kuaishou/kling-image-4.0-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "kuaishou/kling-image-4.0-image-set"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "kuaishou/kling-image-4.0-long-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "kuaishou/kling-image-4.0-text-to-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "lightricks/ltx-2.3-22b-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "lightricks/ltx-2.3-22b-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "meta/muse-video-2-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "meta/muse-video-2-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "meta/muse-video-2-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "midjourney/midjourney-niji-6-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "midjourney/midjourney-niji-7-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "midjourney/midjourney-v6-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "midjourney/midjourney-v6.1-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "midjourney/midjourney-v7-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "midjourney/midjourney-v8.2-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-i2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "minimax/minimax-h3-image-edit-enhanced"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "minimax/minimax-h3-image-edit-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "minimax/minimax-h3-image-t2i-enhanced"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "minimax/minimax-h3-image-t2i-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-max-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-max-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-max-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-ref2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "minimax/minimax-h3-t2v-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "moss/moss-image-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.5-flare-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.5-flare-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.5-sunburst-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.5-sunburst-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.6-flare-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.6-flare-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.6-sunburst-edit"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "openai/gpt-image-2.6-sunburst-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-c1-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-c1-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-v5.6-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-v5.6-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-v6-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-v6-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-v7-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-v7-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "pixverse/pixverse-v7-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "sand-ai/magi-2-image-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "sand-ai/magi-2-reference-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "sand-ai/magi-2-text-to-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "tencent/hunyuan-image-3-instruct-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "tencent/hunyuan-image-3-instruct-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-adjust-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "topaz/topaz-deblur-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-denoise-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "topaz/topaz-denoise-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "topaz/topaz-interpolate-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-restore-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "topaz/topaz-sdr-to-hdr-video"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-sharpen-image"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-upscale-image-creative"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-upscale-image-generative"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-upscale-image-precision"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "topaz/topaz-upscale-image-transparent"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "topaz/topaz-upscale-video-creative"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "topaz/topaz-upscale-video-generative"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "topaz/topaz-upscale-video-precision"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q2-pro-fast-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q2-pro-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q2-pro-se2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q2-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q3-image-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q3-pro-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q3-pro-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q3-reference-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q3-start-end-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q3-text-to-video-spicy"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q4-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "vidu/vidu-q4-ref2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "x-ai/grok-imagine-image-2-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "x-ai/grok-imagine-image-2-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "x-ai/grok-imagine-image-i2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "image.generate",
+					"id": "x-ai/grok-imagine-image-t2i"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "x-ai/grok-imagine-video-extension"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "x-ai/grok-imagine-video-i2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			},
+			{
+				"model": {
+					"provider": "siray",
+					"operation": "video.generate",
+					"id": "x-ai/grok-imagine-video-t2v"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			}
+		],
+		"withdrawn": [],
+		"kept": [],
+		"notes": [
+			{
+				"about": "route",
+				"subject": "POST /v1/chat/completions",
+				"text": "Linked pages left out for this unknown route: 40."
+			},
+			{
+				"about": "route",
+				"subject": "POST /v1/audio/generations",
+				"text": "Linked pages left out for this unknown route: 1."
+			},
+			{
+				"about": "route",
+				"subject": "POST /v1/3d/generations",
+				"text": "Linked pages left out for this unknown route: 3."
+			},
+			{
+				"about": "page",
+				"subject": "https://docs.siray.ai/_llms/api-reference.txt",
+				"text": "Links pages without a description: https://docs.siray.ai/api-reference/openapi-spec/example-usage-image.json, https://docs.siray.ai/api-reference/openapi-spec/example-usage-genai-embedding.json"
+			},
+			{
+				"about": "example",
+				"subject": "https://docs.siray.ai/api-reference/openapi-spec/",
+				"text": "Examples left out for their placeholder values: 239."
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-prime-reference-to-video-spicy-pro",
+				"text": "It charges for input video, but no option is known to hold it. [950393c1cf4157b0]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-prime-video-edit",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-prime-video-edit-spicy",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-reference-to-video-spicy-pro",
+				"text": "It charges for input video, but no option is known to hold it. [df8cfd151e3f2c6a]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-video-edit",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-video-edit-spicy",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/wan-2.7-i2v-spicy-test",
+				"text": "The page does not say whether size changes the price. [b038a8154fc347a7]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-fast-i2v",
+				"text": "It is billed by tokens, which are counted later. [cd07c122ebac2544]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-fast-t2v",
+				"text": "It is billed by tokens, which are counted later. [cd07c122ebac2544]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-i2v",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-i2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-ref2v",
+				"text": "It is billed by tokens, which are counted later. [f58ecb3829094459]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-ref2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [f58ecb3829094459]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-t2v",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-t2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-flash-i2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [5baad5d27689decc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-flash-ref2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [028e1a2d13ed53dc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-flash-t2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [5baad5d27689decc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-i2v",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-i2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-i2v-variant",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-ref2v",
+				"text": "It is billed by tokens, which are counted later. [9f468b22f513b9ab]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-ref2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [9f468b22f513b9ab]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-ref2v-variant",
+				"text": "It is billed by tokens, which are counted later. [9f468b22f513b9ab]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-t2v",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-t2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-t2v-variant",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-image-to-video",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-image-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-reference-to-video",
+				"text": "It is billed by tokens, which are counted later. [d6584d12b2e6bf9c]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-reference-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [d6584d12b2e6bf9c]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-text-to-video",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-text-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-image-to-video",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-image-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-reference-to-video",
+				"text": "It is billed by tokens, which are counted later. [a4c71e3518d6d302]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-reference-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [a4c71e3518d6d302]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-text-to-video",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-text-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.0-flash-layerize-spicy",
+				"text": "Not understood: \"This layered model outputs a variable number of images per request.\". [35e3dc46e91d6620]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.0-pro-i2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [ce9512051dec0ce6]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.0-pro-t2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [8a2f6fe109438583]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.5-i2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [36576746c849a2ed]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.5-t2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [8a2f6fe109438583]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-2.6-motion-control",
+				"text": "No option of the model states the length. [8e295f312d7e62d4]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-2.6-pro-motion-control",
+				"text": "No option of the model states the length. [8e295f312d7e62d4]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-3-motion-control",
+				"text": "No option of the model states the length. [8e295f312d7e62d4]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-4.0-flash-video-edit",
+				"text": "The page does not say whether video changes the price. [ce484de34b789616]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-4.0-video-edit",
+				"text": "The page does not say whether video changes the price. [4bf30e4219c4a9ca]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-image-4.0-long-image",
+				"text": "The page does not say whether length changes the price. [9b72179793c17627]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2-edit",
+				"text": "It is billed by tokens, which are counted later. [17b1d889bbf08053]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2-t2i",
+				"text": "It is billed by tokens, which are counted later. [963c3f01e76e7d72]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-flare-edit",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-flare-t2i",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-sunburst-edit",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-sunburst-t2i",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-flare-edit",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-flare-t2i",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-sunburst-edit",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-sunburst-t2i",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "pixverse/pixverse-v5.6-i2v",
+				"text": "The page shows the rate of the shortest video, and longer ones cost more for each second. [a2e549c381fcdaed]"
+			},
+			{
+				"about": "price",
+				"subject": "pixverse/pixverse-v5.6-t2v",
+				"text": "The page shows the rate of the shortest video, and longer ones cost more for each second. [a2e549c381fcdaed]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-adjust-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [c9e0e4467c36a027]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-deblur-video",
+				"text": "No option of the model states the length. [94a4cc9d6a8e1774]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-denoise-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [2f3304f9ee597fb3]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-denoise-video",
+				"text": "No option of the model states the length. [f52c3149ce23fc21]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-interpolate-video",
+				"text": "No option of the model states the length. [60d7fc4459b589b3]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-restore-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [6554903aa7d6baa1]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-sdr-to-hdr-video",
+				"text": "No option of the model states the length. [2deadc2d59a6c2b1]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-sharpen-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [bc41d477890f517f]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-creative",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [5f85e08ad4127b6e]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-generative",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [0cbeeddb2cf980cc]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-precision",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [c9e0e4467c36a027]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-transparent",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [c9e0e4467c36a027]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-video-creative",
+				"text": "No option of the model states the length. [98307ea52834f1ba]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-video-generative",
+				"text": "No option of the model states the length. [09f4407abb9a2a34]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-video-precision",
+				"text": "No option of the model states the length. [a7f4a0b33386c512]"
+			}
+		]
+	}
+]
