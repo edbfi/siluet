@@ -116,7 +116,8 @@ test("a searched number means a version, and finds more only when no version fit
 		).flatMap(({ groups }) => groups.map(({ title }) => title));
 	expect(titles("sketch 5", "4.5", "5", "5.5")).toEqual(["Sketch 5", "Sketch 5.5"]);
 	expect(titles("sketch 2", "02", "1 i2v", "2.3")).toEqual(["Sketch 02", "Sketch 2.3"]);
-	expect(titles("sketch 3", "2", "q3")).toEqual(["Sketch q3"]);
+	expect(titles("sketch 3", "2.3", "3.0", "v3")).toEqual(["Sketch 3.0", "Sketch v3"]);
+	expect(titles("sketch 5,5", "5", "5.5")).toEqual(["Sketch 5.5"]);
 	expect(titles("sketch 2", "1 i2v")).toEqual([]);
 	expect(titles("sketch 4 5", "4.5", "5")).toEqual(["Sketch 4.5"]);
 });

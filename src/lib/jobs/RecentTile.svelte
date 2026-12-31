@@ -39,7 +39,13 @@ const caption = useTooltip(() => ({
 	interactive: true,
 	closeOnScroll: false,
 	// The strip scrolls, and would cut off what leaves it.
-	positioning: { strategy: "fixed" as const, placement: "top", gutter: 10, overflowPadding: 12 },
+	positioning: {
+		strategy: "fixed" as const,
+		placement: "top",
+		gutter: 10,
+		overflowPadding: 12,
+		hideWhenDetached: true,
+	},
 }));
 const tone = $derived(stateTone(job));
 /** Once, as the tile appears. */

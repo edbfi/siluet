@@ -16,14 +16,17 @@ type ModelGroup = {
 const plain = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, " ")} `;
 
 /**
- * Where a searched number may stand, strictest first. `sketch 5` means version 5 and not 4.5, which
- * the list would even put first. A looser place counts only while no model fits a stricter one, and
- * the 2 of `i2v` never does.
+ * Where a searched number may stand. `sketch 5` means version 5, 5.5 or V5 and not 4.5, which the list
+ * would even put first. Inside another number counts only while no model fits otherwise, and the 2 of
+ * `i2v` never does.
  */
 const inTask = "\\p{L}(?=\\d\\p{L})";
-const numberPlaces = ["(?<= )0*", `(?<![\\d.]|${inTask})0*`, `(?<!${inTask})`];
+const numberPlaces = [`(?<![\\d.]|${inTask})0*`, `(?<!${inTask})`];
 function searches(query: string) {
-	const words = plain(query).split(" ").filter(Boolean);
+	// Some write 5,5 for 5.5.
+	const words = plain(query.replace(/(\d),(\d)/g, "$1.$2"))
+		.split(" ")
+		.filter(Boolean);
 	return numberPlaces.map((place) => {
 		const inside = words.map(
 			(word) => new RegExp((/^\d/.test(word) ? place : "") + word.replaceAll(".", "\\."), "u"),
