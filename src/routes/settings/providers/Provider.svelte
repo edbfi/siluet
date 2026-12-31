@@ -25,7 +25,6 @@ const id = $props.id();
 const states = {
 	disconnected: { label: "Not connected", badge: badges.neutral },
 	connected: { label: "Connected", badge: badges.success },
-	unreadable: { label: "Enter the key again", badge: badges.warning },
 };
 const progress = { connect: "Checking the key…", check: "Checking the key…", remove: "Removing…" };
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });

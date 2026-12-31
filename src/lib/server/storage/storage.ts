@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
-import { createSecrets, type Secrets } from "../crypto/seal";
+import { createSecrets } from "../crypto/seal";
 import { type Directory, holdDirectory, unrecognized } from "./directory";
 import { createKey, keyFile, readKey } from "./key-file";
 import { DirectoryError } from "./private-directory";
@@ -18,9 +18,7 @@ const exists = (path: string) =>
 	);
 
 /** Open the data directory. Recovery needs one that an owner has already set up. */
-export function openStorage(path: string, mode?: "studio"): Promise<Storage>;
-export function openStorage(path: string, mode: Mode): Promise<Opened>;
-export async function openStorage(path: string, mode: Mode = "studio"): Promise<Opened> {
+export async function openStorage(path: string, mode: "studio" | "recovery" = "studio") {
 	const recovery = mode === "recovery";
 	const held = await holdDirectory(path, { create: !recovery });
 	try {
@@ -62,10 +60,7 @@ async function openDatabase({ id, path: directory, release }: Directory, recover
 				"This studio has no owner yet. Start Siluet and open its setup URL.",
 			);
 		if (!key && !row.owned) key = await createKey(directory, keyPath);
-		if (!key && !recovery)
-			throw new DirectoryError(
-				`${keyPath} is missing. Restore it from your backup, or run bun run owner:recover to replace it and the secrets it protects.`,
-			);
+		if (!key) throw new DirectoryError(`${keyPath} is missing. Restore it from your backup.`);
 
 		// One connection, so work that arrives during a transaction waits for it to end.
 		let tail: Promise<unknown> = Promise.resolve();
@@ -79,17 +74,11 @@ async function openDatabase({ id, path: directory, release }: Directory, recover
 		return {
 			id,
 			directory,
-			/** Null only in recovery, when the key file was missing. */
-			secrets: key && createSecrets(key, id),
+			secrets: createSecrets(key, id),
 			use,
 			transaction: <T>(
 				work: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
 			) => use((connection) => connection.transaction(work, { behavior: "immediate" })),
-			/** Whether the key file holds a key now, which the owner may have put back since. */
-			hasKey: async () => !!(await readKey(keyPath)),
-			async replaceKey() {
-				await createKey(directory, keyPath);
-			},
 			close() {
 				closing ??= use(async () => {
 					await opened.close();
@@ -104,8 +93,6 @@ async function openDatabase({ id, path: directory, release }: Directory, recover
 	}
 }
 
-type Mode = "studio" | "recovery";
-export type Opened = Awaited<ReturnType<typeof openDatabase>>;
-export type Storage = Opened & { secrets: Secrets };
-export type Connection = Parameters<Parameters<Opened["use"]>[0]>[0];
-export type Transaction = Parameters<Parameters<Opened["transaction"]>[0]>[0];
+export type Storage = Awaited<ReturnType<typeof openDatabase>>;
+export type Connection = Parameters<Parameters<Storage["use"]>[0]>[0];
+export type Transaction = Parameters<Parameters<Storage["transaction"]>[0]>[0];

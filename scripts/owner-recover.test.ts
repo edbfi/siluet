@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, rm } from "node:fs/promises";
 import { createOwnerAccess } from "../src/lib/server/owner/access";
 import { openStorage } from "../src/lib/server/storage/storage";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
@@ -101,32 +100,17 @@ test("a cancelled, mismatched or short password changes nothing", async () => {
 	});
 }, 30_000);
 
-test.each(["present", "missing", "restored"])(
-	"recovery restores access (key file: %s)",
-	async (state) => {
-		const file = join(directory, "studio.key");
-		const lost = state === "missing";
-		await setUp();
-		const key = await Bun.file(file).bytes();
-		if (state !== "present") await rm(file);
-		const recovery = recover();
-		await recovery.type("New password:", `${after}\r`);
-		if (state === "restored") await writeFile(file, key, { mode: 0o600 });
-		await recovery.type("Confirm password:", `${after}\r`);
-		expect(await recovery.finish()).toBe(0);
-		expect(recovery.output()).toContain("Access restored");
-		for (const text of [
-			"missing, so connect your providers and the prompt enhancer again",
-			"Save now for jobs marked Not saved",
-		])
-			expect(recovery.output().includes(text)).toBe(lost);
-		expect(recovery.output()).not.toContain(after);
-		expect(Buffer.from(key).equals(await Bun.file(file).bytes())).toBe(!lost);
-		await withAccess(async (access) => {
-			expect(await access.resume("key", undefined)).toBeNull();
-			await expect(access.signIn("ada", before, "key")).rejects.toThrow("password");
-			expect((await access.signIn("ada", after, "key")).kind).toBe("session");
-		});
-	},
-	30_000,
-);
+test("recovery restores access", async () => {
+	await setUp();
+	const recovery = recover();
+	await recovery.type("New password:", `${after}\r`);
+	await recovery.type("Confirm password:", `${after}\r`);
+	expect(await recovery.finish()).toBe(0);
+	expect(recovery.output()).toContain("Access restored");
+	expect(recovery.output()).not.toContain(after);
+	await withAccess(async (access) => {
+		expect(await access.resume("key", undefined)).toBeNull();
+		await expect(access.signIn("ada", before, "key")).rejects.toThrow("password");
+		expect((await access.signIn("ada", after, "key")).kind).toBe("session");
+	});
+}, 30_000);

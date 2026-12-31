@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
@@ -348,8 +348,6 @@ test("a hundred wrong codes in a row leave only recovery on this computer", asyn
 
 test("recovery sets the password, turns off the authenticator and ends every session", async () => {
 	const enabled = await enable((await claim()).digest);
-	await storage.use((db) => db.run(sql`INSERT INTO provider_key VALUES ('one', 3, 'sealed', 5)`));
-	await storage.use((db) => db.run(sql`INSERT INTO enhancer VALUES (1, 7, 'sealed')`));
 	await storage.close();
 	const next = "another sensible passphrase";
 	const recovering = await openStorage(directory, "recovery");
@@ -359,36 +357,5 @@ test("recovery sets the password, turns off the authenticator and ends every ses
 	expect(await access.session(enabled.bearer)).toBeNull();
 	expect(await access.resume("a", undefined)).toBeNull();
 	await expect(access.signIn("ada", password, "a")).rejects.toThrow("password");
-	expect((await access.signIn("ada", next, "a")).kind).toBe("session");
-	const keys = () => storage.use((db) => db.all(sql`SELECT revision, sealed FROM provider_key`));
-	const enhancer = () => storage.use((db) => db.get(sql`SELECT revision, sealed FROM enhancer`));
-	expect(await keys()).toEqual([{ revision: 3, sealed: "sealed" }]);
-	expect(await enhancer()).toEqual({ revision: 7, sealed: "sealed" });
-
-	// A key file put back while recovery asked for the password is used, unless it is damaged.
-	const file = `${directory}/studio.key`;
-	const key = await Bun.file(file).bytes();
-	await storage.close();
-	await rm(file);
-	const waiting = await openStorage(directory, "recovery");
-	await writeFile(file, key.slice(1), { mode: 0o600 });
-	await expect(recoverOwner(waiting, "unused")).rejects.toThrow("damaged");
-	await writeFile(file, key);
-	expect(await recoverOwner(waiting, await Bun.password.hash(next))).toBe(false);
-	await waiting.close();
-	expect(await Bun.file(file).bytes()).toEqual(key);
-	await open();
-	expect(await keys()).toEqual([{ revision: 3, sealed: "sealed" }]);
-	expect(await enhancer()).toEqual({ revision: 7, sealed: "sealed" });
-
-	// Without its key file, the studio also forgets what that key protected.
-	await storage.close();
-	await rm(file);
-	const keyless = await openStorage(directory, "recovery");
-	expect(await recoverOwner(keyless, await Bun.password.hash(next))).toBe(true);
-	await keyless.close();
-	await open();
-	expect(await keys()).toEqual([{ revision: 4, sealed: null }]);
-	expect(await enhancer()).toEqual({ revision: 8, sealed: null });
 	expect((await access.signIn("ada", next, "a")).kind).toBe("session");
 });
