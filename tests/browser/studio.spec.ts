@@ -5,7 +5,7 @@ import { TOTP } from "otpauth";
 import type { SendRequest } from "../../src/lib/core/contract";
 import { fixtureHost, fixtureKeys } from "../fixtures/driver";
 import type { BuiltStudio } from "./built-studio";
-import { openFile, password, test, tileName } from "./studio-test";
+import { openFile, password, reopen, test, tileName } from "./studio-test";
 
 async function connect(page: Page, studio: BuiltStudio) {
 	await page.goto(`${studio.origin}/settings/providers`);
@@ -1185,18 +1185,17 @@ test("a key the browser cannot read for a while costs no draft, and Sign out say
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A tide pool at dusk");
 
-	// A restart forgets the tab's bearer, so its next request needs the key.
+	// A restart locks the studio. The dialog cannot sign without the key, and says so.
 	await studio.stop();
 	await start({ port: new URL(studio.origin).port });
+	const dialog = page.getByRole("dialog", { name: "Siluet is locked" });
+	await expect(dialog).toContainText("Your draft is still here.", { timeout: 20_000 });
 	await setReadable(false);
-	await page
-		.getByRole("navigation", { name: "Studio navigation" })
-		.getByRole("link", { name: "Gallery" })
-		.click();
-	await expect(page.getByRole("alert")).toContainText(unreadable);
+	await dialog.getByLabel("Password").fill(password);
+	await dialog.getByRole("button", { name: "Sign in" }).click();
+	await expect(dialog.getByRole("alert")).toContainText(unreadable);
 	await setReadable(true);
-	await page.getByRole("link", { name: "Open the studio" }).click();
-	await page.getByRole("link", { name: "Create an image" }).click();
+	await reopen(page);
 	await expect(prompt(page)).toHaveValue("A tide pool at dusk");
 
 	await page.getByRole("link", { name: "Studio home" }).click();

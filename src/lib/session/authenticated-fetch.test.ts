@@ -141,6 +141,7 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 			base: async () => ({ expected: stored?.spki ?? null, base: stored }),
 			candidate: async () => key,
 			commit: async () => true,
+			forget: async () => {},
 		},
 	);
 	const fetchWithSession = authenticatedFetch(client, native);
@@ -767,4 +768,70 @@ describe("other tabs and requests", () => {
 		expect(h.sent.map((r) => r.headers.has("authorization"))).toEqual([false]);
 		expect(h.client.mode).toBe("cold");
 	});
+});
+
+const closed = (reason: string): Answer => ({ status: 423, body: { message: "Closed.", reason } });
+
+test.each(transports)(
+	"a read waits for the password, and a change is given back unsent (%s)",
+	async (transport) => {
+		const h = harness({ transport });
+		h.resumes.push(session("s1"), session("s1", "bearer-2"));
+		h.routes.push(
+			() => ({ status: 200, body: {} }),
+			() => closed("locked"),
+		);
+		await h.fetch("/activity");
+		const read = h.fetch("/gallery/__data.json");
+		expect(await settled(read)).toBe("pending");
+		expect(h.navigations).toEqual([]);
+		const change = await h.fetch("/jobs/one/cancel", { method: "POST" });
+		expect(change.status).toBe(503);
+		expect(await change.json()).toMatchObject({ unsent: true });
+
+		// Another tab gave the password.
+		await h.client.check();
+		expect((await read).status).toBe(200);
+		expect(h.sent.map(({ url }) => new URL(url).pathname)).toEqual([
+			"/activity",
+			"/gallery/__data.json",
+			"/owner/session",
+			"/gallery/__data.json",
+		]);
+		expect(h.sent.at(-1)?.headers.get("authorization")).toBe("Bearer bearer-2");
+	},
+);
+
+test("a change that Siluet refused because it locks is not sent again by itself", async () => {
+	const h = harness();
+	h.resumes.push(session("s1"), closed("locked"));
+	h.routes.push(() => closed("locking"));
+	const send = await h.fetch("/send", { method: "POST", body: "{}" });
+	expect(await send.json()).toMatchObject({ unsent: true });
+	await Bun.sleep(10);
+	expect(h.sent.filter(({ url }) => url.endsWith("/send"))).toHaveLength(1);
+});
+
+test("a read that falls between two processes waits, and a change is not sent again", async () => {
+	const h = harness();
+	const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+	h.resumes.push(session("s1"), session("s1", "bearer-2"));
+	h.routes.push(
+		() => ({ status: 200, body: {} }),
+		lost,
+		() => ({ status: 503 }),
+		() => ({ status: 200 }),
+	);
+	await h.fetch("/activity");
+	expect((await h.fetch("/gallery/__data.json")).status).toBe(200);
+	expect(h.sent.map(({ url }) => new URL(url).pathname)).toEqual([
+		"/activity",
+		"/gallery/__data.json",
+		"/healthz",
+		"/healthz",
+		"/gallery/__data.json",
+	]);
+	h.routes.push(lost);
+	await expect(h.fetch("/send", { method: "POST", body: "{}" })).rejects.toThrow("Failed to fetch");
+	expect(h.sent.filter(({ url }) => url.endsWith("/send"))).toHaveLength(1);
 });

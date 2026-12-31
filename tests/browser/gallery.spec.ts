@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { addFile, withStorage } from "./first-studio";
-import { claimStudio, openFile, test, tileName } from "./studio-test";
+import { enterStudio, openFile, test, tileName } from "./studio-test";
 
 test("Gallery needs nothing but the studio, shows a job's files and removes one", async ({
 	page,
@@ -109,7 +109,7 @@ test("Gallery reads older files on request, and Back closes a file", async ({
 			);
 	});
 	const studio = await start();
-	await claimStudio(page, studio);
+	await enterStudio(page, studio);
 	await page.goto(`${studio.origin}/gallery`);
 	const files = page.getByRole("button", { name: /^Open File/ });
 	await expect(files).toHaveCount(60);

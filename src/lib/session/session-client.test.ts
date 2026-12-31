@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { toBase64Url } from "../core/key-message";
 import type { BrowserKey, StoredKey } from "./key-store";
 import { createSessionClient } from "./session-client";
@@ -37,6 +37,10 @@ function harness() {
 	/** What the next reads of the store find; without one they find `key`. */
 	const reads: (StoredKey | Promise<StoredKey>)[] = [];
 	const requests: string[] = [];
+	/** Answers to `/healthz`; without one the studio is there. */
+	const health: number[] = [];
+	const outs: Answer[] = [];
+	const forgotten: string[] = [];
 	/** Paths whose answer the client has read. What follows the read runs without a timer. */
 	const answered: string[] = [];
 	const native = (async (input: RequestInfo | URL) => {
@@ -48,7 +52,9 @@ function harness() {
 				? (resumes.shift() ?? { status: 500 })
 				: path === "/owner/session"
 					? (checks.shift() ?? { status: 200, body: {} })
-					: { status: 200, body: {} });
+					: path === "/healthz"
+						? { status: health.shift() ?? 200 }
+						: ((path === "/owner/sign-out" ? outs.shift() : null) ?? { status: 200, body: {} }));
 		const response = new Response(JSON.stringify(answer.body ?? null), { status: answer.status });
 		const json = response.json.bind(response);
 		response.json = async () => {
@@ -71,6 +77,7 @@ function harness() {
 			base: async () => ({ expected: key.spki, base: key }),
 			candidate: async () => key,
 			commit: async () => true,
+			forget: async (_installation, spki) => void forgotten.push(spki),
 		},
 	);
 	const states: unknown[] = [];
@@ -79,7 +86,20 @@ function harness() {
 		status: 200,
 		body: { bearer: `bearer-${sessionId}`, sessionId, loginId },
 	});
-	return { client, resumes, checks, navigations, reads, requests, answered, states, session };
+	return {
+		client,
+		resumes,
+		checks,
+		navigations,
+		reads,
+		requests,
+		answered,
+		states,
+		session,
+		health,
+		outs,
+		forgotten,
+	};
 }
 const count = (paths: string[], path: string) => paths.filter((p) => p === path).length;
 /** Wait for observable state; a timer drains every promise step the client queued first. */
@@ -403,4 +423,66 @@ test("sign-out without the key says so and keeps the tab, since the studio was n
 		expect(await h.client.signOut()).toBe("signed-out");
 		expect(h.navigations).toEqual(["assign /sign-in"]);
 	}
+});
+
+const closed = (reason: string): Answer => ({ status: 423, body: { reason } });
+const shown = (h: ReturnType<typeof harness>) => h.states.at(-1) as { lock: string | null };
+
+test("a tab with a session waits behind the lock, keeps its drafts and goes on with the same session", async () => {
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("locked"));
+	await h.client.classify(await h.client.renew());
+	expect(shown(h)).toMatchObject({ lock: "locked", loginKey: 0, remountKey: 0 });
+	expect(h.client.closed).not.toBeNull();
+	// Coming back to the tab asks again, and another tab has given the password since.
+	h.resumes.push(h.session("s1"));
+	const waiting = h.client.closed;
+	await h.client.check(true);
+	await waiting;
+	expect(shown(h)).toMatchObject({ lock: null, loginKey: 0 });
+	expect(h.navigations).toEqual([]);
+});
+
+test("a tab without a session goes to the sign-in page, or to the recovery key that is still missing", async () => {
+	const h = harness();
+	h.resumes.push(closed("locked"));
+	await h.client.classify(await h.client.renew());
+	expect(h.navigations).toEqual(["assign /sign-in"]);
+	const claimed = harness();
+	await bound(claimed);
+	claimed.client.close("recovery-key");
+	expect(claimed.navigations).toEqual(["assign /recovery-key"]);
+});
+
+test("while Siluet locks, a tab asks until it answers again, and says when that takes long", async () => {
+	using timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+		queueMicrotask(run);
+		return 0;
+	}) as unknown as typeof setTimeout);
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("locking"), closed("locked"));
+	h.health.push(...Array(45).fill(503));
+	await h.client.classify(await h.client.renew());
+	expect(shown(h).lock).toBe("locking");
+	while (shown(h).lock !== "locked") await new Promise((resolve) => setImmediate(resolve));
+	expect(h.states.map((state) => (state as { lock: string | null }).lock)).toContain("silent");
+	expect(count(h.requests, "/healthz")).toBe(46);
+	expect(timers).toHaveBeenCalled();
+	expect(h.navigations).toEqual([]);
+});
+
+test("the sign-out that locks forgets the key, drops the drafts and leaves once Siluet answers", async () => {
+	const h = harness();
+	await bound(h);
+	h.outs.push({ status: 200, body: { signedOut: true, locking: true } });
+	h.health.push(503);
+	const out = h.client.signOut();
+	await until(() => shown(h).lock === "locking" && count(h.requests, "/healthz") > 0);
+	expect(shown(h)).toMatchObject({ loginKey: 1 });
+	expect(h.navigations).toEqual([]);
+	expect(await out).toBe("signed-out");
+	expect(h.forgotten).toEqual([key.spki]);
+	expect(h.navigations).toEqual(["assign /sign-in"]);
 });

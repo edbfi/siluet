@@ -1,7 +1,10 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { isMoving } from "#lib/activity/activity.ts";
 import dusk from "#lib/assets/after-dusk.webp";
+import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
+import { isUnsent } from "#lib/core/job.ts";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
 import RecentWork from "#lib/jobs/RecentWork.svelte";
@@ -89,6 +92,12 @@ const live = followJobs(
 );
 const unfinished = $derived(data.unfinished.items.map(live));
 let signingOut = $state(false);
+/** Signing out has effects that the owner should know before. */
+let asksFirst = $state(false);
+const moving = $derived(unfinished.filter(isMoving));
+const losesPrompt = $derived(
+	moving.some(({ state, promptLine }) => isUnsent(state) && !promptLine),
+);
 let signOutProblem = $state<Exclude<SignOut, "signed-out"> | null>(null);
 const signOutProblems = {
 	other: "This browser signed in again since. Sign out again to end that session.",
@@ -97,14 +106,20 @@ const signOutProblems = {
 	keyless:
 		"This browser no longer has the key for this session, so Siluet could not end it. It ends by itself after 7 days without use. Reload every Siluet tab to leave it, and sign out again if you are still signed in.",
 };
-async function signOut() {
+async function signOut(event: SubmitEvent) {
+	event.preventDefault();
+	if (signingOut) return;
+	if (!asksFirst && (moving.length || data.unfinished.more || data.openElsewhere)) {
+		asksFirst = true;
+		return;
+	}
 	signingOut = true;
 	signOutProblem = null;
 	try {
 		const outcome = await sessionClient().signOut();
 		if (outcome !== "signed-out") signOutProblem = outcome;
 	} finally {
-		signingOut = false;
+		signingOut = asksFirst = false;
 	}
 }
 onMount(() => {
@@ -147,9 +162,28 @@ onMount(() => {
 			{#if data.connected}
 				<a href="/settings/providers" class={textAction}>Manage providers</a>
 			{/if}
-			<button type="button" class={textAction} disabled={signingOut} onclick={signOut}>
-				Sign out
-			</button>
+			<form onsubmit={signOut}>
+				<button type="submit" class={textAction} disabled={signingOut}>Sign out</button>
+				<ConfirmDialog
+					bind:open={asksFirst}
+					title="Sign out?"
+					action="Sign out"
+					trigger={null}
+					pending={signingOut}
+				>
+					{#if data.openElsewhere}
+						<p>Siluet stays open, since another browser is signed in. Jobs go on.</p>
+					{:else}
+						<p>
+							Siluet then locks. Jobs that were sent go on at their provider, and Siluet saves their
+							files after your next sign-in. A provider can delete them after 24 hours.
+						</p>
+						{#if losesPrompt}
+							<p>A job that is not sent yet will not be sent, and its prompt is lost.</p>
+						{/if}
+					{/if}
+				</ConfirmDialog>
+			</form>
 		</div>
 		{#if signOutProblem}
 			<p role="alert" class={css({ color: "danger" })}>

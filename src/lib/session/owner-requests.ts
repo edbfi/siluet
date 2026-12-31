@@ -1,4 +1,5 @@
 import {
+	type ClosedReason,
 	type Issued,
 	type KeyPurpose,
 	type RefusalReason,
@@ -7,7 +8,11 @@ import {
 import { type BrowserKey, signWith } from "./key-store";
 
 export type Resumed =
-	({ kind: "session" } & Issued) | { kind: "gone"; location: string } | { kind: "failure" };
+	| ({ kind: "session" } & Issued)
+	| { kind: "gone"; location: string }
+	/** The studio did nothing, since it is not open for this browser now. */
+	| { kind: "closed"; reason: ClosedReason }
+	| { kind: "failure" };
 export type Answer =
 	| ({ kind: "session" } & Issued)
 	| { kind: "proof"; proof: string }
@@ -16,9 +21,12 @@ export type Answer =
 	| { kind: "retry"; message: string }
 	| { kind: "invalid"; message: string }
 	| { kind: "lost" };
-/** What a claim or sign-in sends: the candidate key, the base it replaces and the form's fields. */
+/**
+ * What a claim or sign-in sends: the candidate key, the base it replaces and the form's fields. To
+ * `reopen` is to give the password for the stored key, whose session goes on.
+ */
 export type Credentials = {
-	kind: "claim" | "sign-in";
+	kind: "claim" | "sign-in" | "reopen";
 	candidate: BrowserKey;
 	base: BrowserKey | null;
 	proof: string | null;
@@ -36,9 +44,9 @@ const hex = async (text: string) =>
 const readBody = (response: Response) => response.json().catch(() => null);
 
 function sessionIn(body: Partial<Issued> | null): ({ kind: "session" } & Issued) | null {
-	const { bearer, sessionId, loginId } = body ?? {};
+	const { bearer, sessionId, loginId, username } = body ?? {};
 	return typeof bearer === "string" && typeof sessionId === "string" && typeof loginId === "string"
-		? { kind: "session", bearer, sessionId, loginId }
+		? { kind: "session", bearer, sessionId, loginId, username: username ?? "" }
 		: null;
 }
 
@@ -59,9 +67,15 @@ async function answerOf(response: Response | null): Promise<Answer> {
 			reason: typeof body?.reason === "string" ? (body.reason as RefusalReason) : undefined,
 			message,
 		};
-	if (response.status === 429 || response.status === 503) return { kind: "retry", message };
+	if ([423, 429, 503].includes(response.status)) return { kind: "retry", message };
 	if (response.status === 400) return { kind: "invalid", message };
 	return { kind: "lost" };
+}
+
+/** Why the studio does not answer now, if that is what it said. */
+export async function closedReason(response: Response): Promise<ClosedReason | null> {
+	if (response.status !== 423) return null;
+	return (await readBody(response.clone()))?.reason ?? "locked";
 }
 
 /** The requests a browser key signs. Each spends a fresh challenge and keeps nothing afterwards. */
@@ -114,6 +128,8 @@ export function createOwnerRequests({
 						previous: previous ?? undefined,
 					});
 				}
+				const reason = await closedReason(response);
+				if (reason) return { kind: "closed", reason };
 				const body = await readBody(response);
 				if (response.status === 403) continue;
 				const session = response.ok ? sessionIn(body) : null;
@@ -130,14 +146,15 @@ export function createOwnerRequests({
 	}
 
 	/**
-	 * End the key's session of this login. "keyless" is a login that another key holds. `retry` gives
+	 * End the key's session of this login. "locking" is a sign-out too, of the last browser.
+	 * "keyless" is a login that another key holds. `retry` gives
 	 * a 403 one fresh challenge.
 	 */
 	async function signOut(
 		key: BrowserKey,
 		loginId: string,
 		{ retry }: { retry: boolean },
-	): Promise<"signed-out" | "other" | "keyless" | "failed"> {
+	): Promise<"signed-out" | "locking" | "other" | "keyless" | "failed"> {
 		try {
 			const challenge = await ask("sign-out");
 			if (!challenge.ok) return "failed";
@@ -145,7 +162,7 @@ export function createOwnerRequests({
 			const signature = await sign(key, loginId);
 			const response = await post("/owner/sign-out", { loginId, key: key.spki, nonce, signature });
 			if (response.status === 403 && retry) return signOut(key, loginId, { retry: false });
-			if (response.ok) return "signed-out";
+			if (response.ok) return (await readBody(response))?.locking ? "locking" : "signed-out";
 			if (response.status !== 409) return "failed";
 			const reason: RefusalReason | undefined = (await readBody(response))?.reason;
 			return reason === "other-key" ? "keyless" : "other";

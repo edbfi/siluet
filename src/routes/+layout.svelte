@@ -3,14 +3,15 @@ import "../app.css";
 import { onMount, tick } from "svelte";
 import { activityPoller } from "#lib/activity/poller.ts";
 import icon from "#lib/assets/siluet-icon.svg";
-import RecoveryCodes from "#lib/components/owner/RecoveryCodes.svelte";
+import BackupCodes from "#lib/components/owner/BackupCodes.svelte";
+import LockDialog from "#lib/components/owner/LockDialog.svelte";
 import StudioShell from "#lib/components/shell/StudioShell.svelte";
 import { readSeconds } from "#lib/composer/attachments.ts";
 import { setWorkspace, Workspace } from "#lib/jobs/workspace.svelte.ts";
 import { isDownloadUnload } from "#lib/media/download.ts";
-import { type CodesView, sessionClient } from "#lib/session/session-client.ts";
+import { type CodesView, type Lock, sessionClient } from "#lib/session/session-client.ts";
 import { authenticatedUpload } from "#lib/session/upload.ts";
-import { goto } from "$app/navigation";
+import { goto, invalidateAll } from "$app/navigation";
 import { page } from "$app/state";
 import type { LayoutProps } from "./$types";
 
@@ -19,8 +20,11 @@ let remountKey = $state(0);
 let menuOpen = $state(false);
 // The dialog opens only after the drawer has closed, so no other modal holds the top layer.
 let shown = $state<CodesView | null>(null);
+let lock = $state<Lock | null>(null);
 /** Every page except Setup, Sign in and errors sits inside the shell. */
-const inShell = $derived(!page.error && !["/setup", "/sign-in"].includes(page.url.pathname));
+const inShell = $derived(
+	!page.error && !["/setup", "/recovery-key", "/sign-in"].includes(page.url.pathname),
+);
 
 const workspace = setWorkspace(
 	new Workspace({
@@ -41,6 +45,9 @@ onMount(() => {
 		if (state.loginKey !== loginKey) workspace.reset();
 		loginKey = state.loginKey;
 		remountKey = state.remountKey;
+		// What the page showed is from before the lock.
+		if (lock && !state.lock && !client.leaving) void invalidateAll();
+		lock = state.lock;
 		if (state.codes && !shown) {
 			menuOpen = false;
 			await tick();
@@ -82,13 +89,17 @@ function done() {
 </script>
 
 <svelte:head><link rel="icon" href={icon}></svelte:head>
-{#key remountKey}
-	{#if inShell}
-		<StudioShell pathname={page.url.pathname} bind:menuOpen> {@render children()} </StudioShell>
-	{:else}
-		{@render children()}
-	{/if}
-{/key}
+{#if lock}
+	<LockDialog {lock} holdsWork={workspace.holdsWork} />
+{:else}
+	{#key remountKey}
+		{#if inShell}
+			<StudioShell pathname={page.url.pathname} bind:menuOpen> {@render children()} </StudioShell>
+		{:else}
+			{@render children()}
+		{/if}
+	{/key}
+{/if}
 {#if shown}
-	<RecoveryCodes codes={shown.codes} notice={shown.notice} ondone={done} />
+	<BackupCodes codes={shown.codes} notice={shown.notice} ondone={done} />
 {/if}

@@ -23,7 +23,7 @@ const [candidate, base] = await Promise.all([newKey(), newKey()]);
 
 type Answer = { status: number; body?: unknown } | Error;
 type Body = Record<string, unknown>;
-const issued = { bearer: "bearer-1", sessionId: "s1", loginId: "login-1" };
+const issued = { bearer: "bearer-1", sessionId: "s1", loginId: "login-1", username: "ada" };
 const session = { kind: "session", ...issued } as const;
 const lost = new TypeError("Failed to fetch");
 

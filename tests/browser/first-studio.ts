@@ -4,8 +4,12 @@ import { sql } from "drizzle-orm";
 import type { ModelSpec } from "../../src/lib/core/model";
 import { reel, sketch } from "../../src/lib/core/models.fixture";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
+import { createRecoveryWords } from "../../src/lib/server/crypto/slot";
 import { insertJob } from "../../src/lib/server/jobs/table";
 import { writePreference } from "../../src/lib/server/preferences";
+import { claimDirectory, findKeyring } from "../../src/lib/server/storage/claim";
+import { holdDirectory } from "../../src/lib/server/storage/directory";
+import { changeRecoveryWords, openKeyring } from "../../src/lib/server/storage/keyring";
 import { openRequestFiles } from "../../src/lib/server/storage/request-files";
 import { openStorage, type Storage } from "../../src/lib/server/storage/storage";
 
@@ -50,31 +54,64 @@ export async function addFile(
 	);
 }
 
+export const login = { username: "ada", password: "a sensible local passphrase" };
+
 /** Change a studio's data while it is stopped. */
 export async function withStorage(directory: string, work: (storage: Storage) => Promise<void>) {
-	const storage = await openStorage(directory);
+	const held = await holdDirectory(directory, { create: false });
 	try {
-		await work(storage);
+		const keyring = await findKeyring(held);
+		if (!keyring) throw new Error("This studio has no owner.");
+		const storage = await openStorage(held, await openKeyring(keyring, login));
+		try {
+			await work(storage);
+		} finally {
+			await storage.close();
+		}
 	} finally {
-		await storage.close();
+		held.release();
+	}
+}
+
+/** The models of the fixture provider. The test build comes with none. */
+async function writeCatalog(directory: string) {
+	const models = JSON.stringify({ provider: "fixture", models: [priced, own(reel), extend] });
+	const builtAt = new Date(Date.now() - 2 * day).toISOString();
+	await writeFiles(
+		join(directory, "catalog", "a".repeat(40)),
+		withIndex({ "fixture/models.json": models }, builtAt),
+	);
+	return builtAt;
+}
+
+/** A studio that waits for its owner. */
+export async function createUnclaimedStudio(directory: string) {
+	(await holdDirectory(directory, { create: true })).release();
+	await writeCatalog(directory);
+}
+
+/** Claim an empty directory and save a recovery key, as Setup does. */
+async function claim(directory: string) {
+	const held = await holdDirectory(directory, { create: true });
+	try {
+		const { keyring, master } = await claimDirectory(held, login, (tx) =>
+			tx.run(sql`INSERT INTO owner (singleton, username, created_at, keyring_revision)
+				VALUES (1, ${login.username}, ${Date.now()}, 2)`),
+		);
+		await changeRecoveryWords(held.path, keyring, master, createRecoveryWords());
+	} finally {
+		held.release();
 	}
 }
 
 /**
- * A studio without an owner that already has three models, one finished job and three files. Saving
+ * A studio that already has its owner, three models, one finished job and three files. Saving
  * prompts is on, and the job has its prompt.
  */
-export const createFirstStudio = (directory: string, media: string) =>
-	withStorage(directory, async (storage) => {
-		const models = JSON.stringify({
-			provider: "fixture",
-			models: [priced, own(reel), extend],
-		});
-		const builtAt = new Date(Date.now() - 2 * day).toISOString();
-		await writeFiles(
-			join(directory, "catalog", "a".repeat(40)),
-			withIndex({ "fixture/models.json": models }, builtAt),
-		);
+export async function createFirstStudio(directory: string, media: string) {
+	await claim(directory);
+	await withStorage(directory, async (storage) => {
+		const builtAt = await writeCatalog(directory);
 		const createdAt = Date.now() - 60_000;
 		await storage.transaction((tx) =>
 			insertJob(tx, {
@@ -127,3 +164,4 @@ export const createFirstStudio = (directory: string, media: string) =>
 		])
 			await addFile(storage, join(media, file.id), file);
 	});
+}
