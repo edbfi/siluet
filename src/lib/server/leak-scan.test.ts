@@ -122,14 +122,15 @@ test("a studio that was killed at any time leaves nothing to read", async () => 
 	const { child, ready } = start("work");
 	await ready;
 	const deadline = Date.now() + 700;
-	while (Date.now() < deadline) {
+	// The words have to be there to be found: in a long log of changes, which Turso empties now and then.
+	const log = Bun.file(join(data, "database", "studio.db-wal"));
+	while (Date.now() < deadline || (await log.stat()).size < 100_000) {
 		expect(await spilled()).toEqual([]);
 		await Bun.sleep(2);
 	}
 	child.kill("SIGKILL");
 	await child.exited;
-	// The words were there to be found: a long log of changes, and a saved prompt.
-	expect((await readFile(join(data, "database", "studio.db-wal"))).length).toBeGreaterThan(100_000);
+	// And in a saved prompt.
 	expect((await readdir(join(data, "requests"))).length).toBeGreaterThan(0);
 	await expectNothing();
 }, 60_000);
