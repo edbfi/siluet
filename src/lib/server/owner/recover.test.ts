@@ -11,7 +11,6 @@ import {
 	task,
 } from "../../../../tests/fixtures/jobs";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { asRelease010 } from "../../../../tests/fixtures/release-010";
 import {
 	type ScriptedProvider,
 	scriptedProvider,
@@ -25,11 +24,7 @@ import { recoverOwner } from "./recover";
 const down = () => new Response("", { status: 500 });
 
 /** The studio after recovery without its key file, which was stopped half way and run again. */
-async function recovered(
-	test: TestStudio,
-	provider: ScriptedProvider,
-	prepare?: (directory: string) => Promise<void>,
-) {
+async function recovered(test: TestStudio, provider: ScriptedProvider) {
 	const directory = await createOwnerDirectory("siluet-recovered-");
 	await cp(test.directory, directory, { recursive: true });
 	const owned = await openStorage(directory);
@@ -39,7 +34,6 @@ async function recovered(
 		),
 	);
 	await owned.close();
-	await prepare?.(directory);
 	await rm(join(directory, "studio.key"));
 	const stopped = await openStorage(directory, "recovery");
 	const replaceKey = () => Promise.reject(new Error("Stopped."));
@@ -355,24 +349,4 @@ test("saved prompts are gone with the key, and a job that needs one is given up 
 	// The owner's choice stands, and new prompts are sealed with the new key.
 	const fresh = await first(test.send({ prompt: "Silver harbor" }));
 	expect((await test.job(fresh)).promptLine).toBe("Silver harbor");
-});
-
-test("prompts that 0.1.0 saved survive a key that was lost before they were sealed", async () => {
-	const provider = scriptedProvider();
-	await using before = await testStudio(provider, { savePrompts: true });
-	const kept = await first(before.send({ prompt: "Copper whale" }));
-	const sealed = await first(before.send({ prompt: "Velvet orchard" }));
-	await before.studio.settled();
-	await using test = await recovered(before, provider, async (directory) => {
-		const requests = join(directory, "requests");
-		const old = await readFile(join(requests, `${sealed}.sealed`));
-		await asRelease010(directory);
-		// A conversion with the old key was stopped after this one.
-		await writeFile(join(requests, `${sealed}.sealed`), old);
-		await rm(join(requests, `${sealed}.json`));
-	});
-	expect(await readdir(join(test.directory, "requests"))).toEqual([`${kept}.sealed`]);
-	expect((await test.job(kept)).input).toEqual({ prompt: "Copper whale" });
-	expect((await test.job(sealed)).input).toBeUndefined();
-	expect(await test.studio.savedPrompts()).toBe(1);
 });

@@ -2,13 +2,11 @@
 
 A local studio for image and video models. [README.md](README.md) covers running and checking it.
 
-## Released
+## In development
 
-People keep their pictures, jobs and keys in Siluet.
-
-- **Stored data.** A change to what Siluet stores comes with a conversion from every released version, in `server/storage/storage.ts`, and a new schema name. The name is a hash of the SQL statements, comments included, so a change to what a column holds, to the files beside the database or to how secrets are sealed needs one too, for example through a comment in the schema.
-- **The catalog.** Released versions read the catalog, which is published every day. Raise `catalogFormat` for a change that they could not read, and release that version as soon as it is merged.
-- Apart from that, write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
+- **Stored data.** Write no conversion. A studio opens only a data directory with its own schema name, and refuses any other. The name is a hash of the SQL statements, comments included, so a change to what a column holds, to the files beside the database or to how secrets are sealed needs a new one too, for example through a comment in the schema.
+- **The catalog.** Every running copy reads the catalog, which is published every day. Raise `catalogFormat` for a change that it could not read.
+- Write no compatibility code, redirect or version chain. Code, comments, names, tests and docs describe only what exists now, never an earlier design.
 
 ## Rules
 
@@ -40,7 +38,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 | `jobs/` | What a tab keeps between pages, and how jobs are shown |
 | `activity/`, `components/`, `styles/`, `assets/` | What pages are built from |
 | `pipeline/` | Builds the catalog from the providers' public pages and publishes it |
-| `catalog/`, `prompts/` | The catalog that comes with a release, and the prompt styles of the enhancer |
+| `catalog/`, `prompts/` | The catalog that comes with the app, and the prompt styles of the enhancer |
 
 - `tests/imports.test.ts` holds the direction of imports. `core/` imports nothing outside itself, the server no page folder, a page folder never the server, the composer never `jobs/`, and the app never the pipeline. Move what two sides need into `core/`.
 - In the app, only a driver knows a provider's addresses, field names and errors. The form may recognize general names, such as `image_url`, but holds no rule for one provider. Drivers never import each other, and neither do the pipeline's page readers. A driver reaches the network only through the `fetch` it is given.
@@ -60,7 +58,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 - Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs a whole studio with a scripted provider and clock.
 - While working, run focused tests. Run the manual prek hooks, the build, the smoke test and the journeys once before you push.
 - Use signed-off Conventional Commits (`git commit -s`) and Conventional PR titles. Changes reach `main` through pull requests.
-- The last pull request before a tag sets the new version in `package.json` and in the README's `git clone` command. The tag is the plain version, such as `0.1.0`, and the GitHub release is titled `v0.1.0`.
+- There is no release yet, and `package.json` says `0.0.0`. The last pull request before a release sets its version there and adds `--branch` with its tag to the README's `git clone` command. The tag is the plain version, such as `1.2.3`, and the GitHub release is titled `v1.2.3`.
 - Take workflow changes from the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/shared_ci/templates).
 - For interface work, use the pinned skills `impeccable` and `frontend-design`, and the Panda tokens and recipes in `panda.config.ts`.
 - Keep plans and notes out of the repository. Leave generated files to their tools, and preserve license notices.

@@ -1,43 +1,15 @@
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { syncDirectory } from "./directory-sync";
-import { DirectoryError } from "./private-directory";
 import type { Secrets } from "./secrets";
 
 /** What is kept of a job: its request, and what the provider said that may quote a request. */
 type Kind = "request" | "message";
 const ends = { request: ".sealed", message: ".message" } as const satisfies Record<Kind, string>;
-const plainEnd = ".json";
-const folderOf = (directory: string) => join(directory, "requests");
-const namesIn = (folder: string) =>
-	readdir(folder).catch((error: NodeJS.ErrnoException) => {
-		if (error.code === "ENOENT") return [];
-		throw error;
-	});
-
-/** Put a sealed file in place, whole or not at all. The caller flushes the folder. */
-async function writeSealed(
-	folder: string,
-	secrets: Secrets,
-	kind: Kind,
-	job: string,
-	text: string,
-) {
-	const path = join(folder, job + ends[kind]);
-	const partial = `${path}.partial`;
-	const file = await open(partial, "w", 0o600);
-	try {
-		await file.writeFile(secrets.seal(kind, [job], text));
-		await file.sync();
-	} finally {
-		await file.close();
-	}
-	await rename(partial, path);
-}
 
 /** The saved requests and messages of jobs, each sealed in a file of its own and bound to its job. */
 export async function openRequestFiles(directory: string, secrets: Secrets) {
-	const folder = folderOf(directory);
+	const folder = join(directory, "requests");
 	await mkdir(folder, { recursive: true, mode: 0o700 });
 	const pathOf = (kind: Kind, job: string) => join(folder, job + ends[kind]);
 	const jobsIn = (names: string[], kind: Kind) =>
@@ -45,7 +17,19 @@ export async function openRequestFiles(directory: string, secrets: Secrets) {
 			.filter((name) => name.endsWith(ends[kind]))
 			.map((name) => name.slice(0, -ends[kind].length));
 	return {
-		write: (kind: Kind, job: string, text: string) => writeSealed(folder, secrets, kind, job, text),
+		/** Put a sealed file in place, whole or not at all. The caller flushes the folder. */
+		async write(kind: Kind, job: string, text: string) {
+			const path = pathOf(kind, job);
+			const partial = `${path}.partial`;
+			const file = await open(partial, "w", 0o600);
+			try {
+				await file.writeFile(secrets.seal(kind, [job], text));
+				await file.sync();
+			} finally {
+				await file.close();
+			}
+			await rename(partial, path);
+		},
 		/**
 		 * Null when the file is gone, damaged, another job's, or sealed with a key that was lost. Fails
 		 * when it is there and may be readable later.
@@ -92,35 +76,4 @@ export async function openRequestFiles(directory: string, secrets: Secrets) {
 			return gone;
 		},
 	};
-}
-
-const plainIn = (names: string[]) =>
-	names.filter((name) => name.endsWith(plainEnd)).map((name) => name.slice(0, -plainEnd.length));
-/** The jobs whose requests Siluet 0.1.0 saved as plain text and that are not sealed yet. */
-export const plainRequests = async (directory: string) =>
-	plainIn(await namesIn(folderOf(directory)));
-
-/**
- * Seal what Siluet 0.1.0 saved as plain text. Every sealed file is safely on the disk before any
- * plain one is deleted, so this can stop anywhere and run again.
- */
-export async function sealPlainRequests(directory: string, secrets: Secrets) {
-	const folder = folderOf(directory);
-	const names = await namesIn(folder);
-	const jobs = plainIn(names);
-	for (const job of jobs) {
-		const path = join(folder, job + plainEnd);
-		const text = await readFile(path, "utf8").catch(() => {
-			throw new DirectoryError(
-				`Siluet could not read ${path} to encrypt it. Check the file, or move it elsewhere, then start again.`,
-			);
-		});
-		await writeSealed(folder, secrets, "request", job, text);
-	}
-	if (jobs.length) await syncDirectory(folder);
-	const plain = names.filter(
-		(name) => name.endsWith(plainEnd) || name.endsWith(`${plainEnd}.partial`),
-	);
-	for (const name of plain) await rm(join(folder, name), { force: true });
-	if (plain.length) await syncDirectory(folder);
 }

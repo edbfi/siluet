@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
 	copyFile,
-	cp,
 	mkdir,
 	readdir,
 	readFile,
@@ -22,8 +21,6 @@ import {
 	serve,
 	task,
 } from "../../../../tests/fixtures/jobs";
-import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { asRelease010 } from "../../../../tests/fixtures/release-010";
 import { temporaryStorage } from "../../../../tests/fixtures/storage";
 import {
 	attachmentId,
@@ -32,7 +29,6 @@ import {
 	testStudio,
 } from "../../../../tests/fixtures/studio";
 import type { TaskState } from "../../core/driver";
-import { openStorage } from "../storage/storage";
 import { createRequests } from "./requests";
 
 const saving = { savePrompts: true };
@@ -305,58 +301,4 @@ test("a job whose prompt cannot be read for a while waits, and is sent once it c
 	await writeFile(pathOf(restarted, id), sealed);
 	await restarted.after(60_000);
 	expect(next.submissions.map(({ input }) => input.prompt)).toEqual(["Velvet orchard"]);
-});
-
-/** The studio as 0.1.0 would have left it, opened by this version. */
-async function upgraded(test: TestStudio, provider = scriptedProvider(), choice?: boolean) {
-	const directory = await createOwnerDirectory("siluet-upgraded-");
-	await cp(test.directory, directory, { recursive: true });
-	const storage = await openStorage(directory);
-	await storage.use((db) => db.run(sql`DELETE FROM setting WHERE name='savePrompts'`));
-	if (choice !== undefined)
-		await storage.use((db) =>
-			db.run(sql`INSERT INTO setting VALUES ('savePrompts', ${String(choice)})`),
-		);
-	await storage.close();
-	await asRelease010(directory);
-	return testStudio(provider, { directory, at: test.clock.now });
-}
-
-test("a 0.1.0 studio keeps its saved prompts and saves no others until the owner says so", async () => {
-	const provider = scriptedProvider();
-	provider.driver.limits.submit = { count: 1, perMs: 1000 };
-	await using before = await testStudio(provider, saving);
-	const sent = await first(before.send({ prompt: "Amber lighthouse" }));
-	await before.studio.settled();
-	const waiting = await first(before.send({ prompt: "Velvet orchard" }));
-
-	const next = scriptedProvider();
-	await using test = await upgraded(before, next);
-	expect((await test.studio.preferences.read()).savePrompts).toBe(false);
-	expect(await test.studio.savedPrompts()).toBe(2);
-	expect(await linesOf(test)).toEqual(["Velvet orchard", "Amber lighthouse"]);
-	expect((await test.job(sent)).input).toEqual({ prompt: "Amber lighthouse" });
-	expect(await filesOf(test)).toEqual([`${sent}.sealed`, `${waiting}.sealed`].sort());
-	// What had not left yet is still sent, once.
-	await test.after(hour);
-	expect(next.submissions.map(({ input }) => input.prompt)).toEqual(["Velvet orchard"]);
-
-	const fresh = await first(test.send({ prompt: "Copper whale" }));
-	expect((await test.job(fresh)).promptLine).toBeUndefined();
-	expect(await test.studio.savedPrompts()).toBe(2);
-
-	// Saving is off already. Turning it off again deletes what is left.
-	await test.studio.preferences.set("savePrompts", false);
-	expect(await test.studio.savedPrompts()).toBe(0);
-	expect(await filesOf(test)).toEqual([]);
-	expect(await linesOf(test)).toEqual([undefined, undefined, undefined]);
-});
-
-test("a choice that was made in 0.1.0 stays as it is", async () => {
-	const provider = scriptedProvider();
-	await using before = await testStudio(provider, saving);
-	for (const choice of [true, false]) {
-		await using test = await upgraded(before, scriptedProvider(), choice);
-		expect((await test.studio.preferences.read()).savePrompts).toBe(choice);
-	}
 });

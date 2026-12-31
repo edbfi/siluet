@@ -221,10 +221,10 @@ test("five quick sends each take the draft as it is, share one upload and show u
 	outside.answers.push(holdOff);
 	await send(page).click();
 	await visit(page, "Jobs");
-	// Prompts are not saved, so these jobs go by their model. An earlier one has kept its prompt.
-	await expect(page.getByRole("heading", { name: "Sketch 1" })).toHaveCount(6);
+	await expect(page.getByRole("heading", { name: "A harbor at dawn" })).toHaveCount(3);
+	await expect(page.getByRole("heading", { name: "A harbor at dusk" })).toHaveCount(3);
 	await expect(page.getByRole("heading", { name: "Tide over black sand" })).toBeVisible();
-	await page.getByRole("button", { name: "Cancel: Sketch 1" }).click();
+	await page.getByRole("button", { name: "Cancel: A harbor at dusk" }).click();
 	await expect(page.getByRole("main").getByText("Not sent", { exact: true })).toBeVisible();
 	await visit(page, "Image Studio");
 	await expect(prompt(page)).toHaveValue("A harbor at dusk");
@@ -521,7 +521,7 @@ test("run again, continue with and continue fill a studio and send nothing by th
 	await expect(prompt(page)).toHaveValue("My own draft");
 
 	await visit(page, "Jobs");
-	await page.getByRole("link", { name: "Open job, Reel 2" }).click();
+	await page.getByRole("link", { name: "Open job, Waves" }).click();
 	await expect(page.getByText("Needs a mask")).toBeVisible();
 	await page.getByRole("button", { name: "Continue" }).click();
 	await expect(page.getByText("This continues your Reel 2 (Generate) job.")).toBeVisible();
@@ -551,6 +551,10 @@ test("run again, continue with and continue fill a studio and send nothing by th
 
 test("options come back without a saved prompt", async ({ page, studio, outside }) => {
 	await connect(page, studio);
+	await page.goto(`${studio.origin}/settings/privacy`);
+	await page.getByRole("switch", { name: "Save prompts" }).click();
+	await page.getByRole("alertdialog").getByRole("button", { name: "Delete saved prompts" }).click();
+	await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A private harbor");
@@ -559,7 +563,9 @@ test("options come back without a saved prompt", async ({ page, studio, outside 
 	await expect.poll(() => outside.submissions[0]?.input.n).toBe(3);
 	await page.reload();
 	await visit(page, "Jobs");
-	await page.getByRole("link", { name: "Open job, Sketch 1" }).click();
+	// Without prompts, jobs go by their model.
+	await expect(page.getByRole("heading", { name: "Sketch 1" })).toHaveCount(2);
+	await page.getByRole("link", { name: "Open job, Sketch 1" }).first().click();
 	await expect(page.getByText("A private harbor")).toHaveCount(0);
 	await expect(page.getByRole("link", { name: "Save prompts" })).toHaveAttribute(
 		"href",
@@ -580,10 +586,6 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 }) => {
 	outside.tasks.set("task-1", { state: "running", progress: 42 });
 	await connect(page, studio);
-	await page.goto(`${studio.origin}/settings/privacy`);
-	const saving = page.getByRole("switch", { name: "Save prompts" });
-	await saving.click();
-	await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("\nA harbor at dawn\nwith gulls");
@@ -618,6 +620,7 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	await expect(gallery.getByRole("dialog", { name: "A harbor at dawn" })).toBeVisible();
 
 	await page.goto(`${studio.origin}/settings/privacy`);
+	const saving = page.getByRole("switch", { name: "Save prompts" });
 	await expect(saving).toBeChecked();
 	await saving.click();
 	const dialog = page.getByRole("alertdialog", { name: "Delete saved prompts?" });
@@ -686,7 +689,7 @@ test("the jobs page follows a job until its files are there", async ({
 	const dialog = page.getByRole("alertdialog");
 	await dialog.getByRole("button", { name: "Remove" }).click();
 	await expect(jobs.getByText("Siluet will not send it again.")).toHaveCount(0);
-	for (const name of ["Sketch 1", "Tide over black sand"]) {
+	for (const name of ["A harbor", "Tide over black sand"]) {
 		await jobs.getByRole("button", { name: `Remove: ${name}` }).click();
 		await expect(jobs.getByRole("heading", { name })).toHaveCount(0);
 	}
@@ -749,7 +752,7 @@ test("a job that waits after a key change says so and goes on when asked", async
 	await expect(jobs.getByText("Paused", { exact: true })).toBeVisible();
 	await expect(jobs.getByText("key changed after you sent this")).toBeVisible();
 	expect(outside.submissions).toHaveLength(1);
-	await jobs.getByRole("button", { name: "Resume: Sketch 1" }).click();
+	await jobs.getByRole("button", { name: "Resume: A harbor" }).click();
 	await expect(jobs.getByText("Running")).toBeVisible();
 	expect(outside.submissions).toHaveLength(2);
 });

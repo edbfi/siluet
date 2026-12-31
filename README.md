@@ -23,7 +23,7 @@ Siluet runs on your own computer, with your own API keys for [Poyo.ai](https://p
 You need Git and [Bun](https://bun.sh) 1.5 on Linux or macOS.
 
 ```sh
-git clone --branch 0.1.0 https://github.com/edbfi/siluet.git
+git clone https://github.com/edbfi/siluet.git
 cd siluet
 bun ci
 bun run --bun build
@@ -36,13 +36,15 @@ Siluet runs at `http://127.0.0.1:3000`. Set `SILUET_SERVER_PORT` to use another 
 
 ## Updating
 
-Back up your data, run `git fetch --tags`, check out the newest [release](https://github.com/edbfi/siluet/releases), then repeat the last three commands above.
+Siluet is in development. When its stored format changes, it refuses a studio made before the change, and nothing converts it. Before you update, let your jobs finish, download what you want to keep and note the commit that `git rev-parse HEAD` shows. To open that studio again, check out its commit and repeat the last three commands above.
+
+To update, stop Siluet, run `git switch main` and `git pull`, then repeat the last three commands above.
 
 ## Your data
 
 Everything is in `~/.local/share/siluet`, or `$XDG_DATA_HOME/siluet`. Set `SILUET_DATA_DIR` to change it. Finished files are in `gallery`.
 
-Siluet does not save your prompts unless you turn on **Save prompts** in **Settings → Privacy**. It then encrypts them with `studio.key`. That file is in the same directory, so whoever can read all of it can read your prompts. Version 0.1.0 saved prompts as plain text unless you turned that off. An update encrypts and keeps them, and Privacy can delete them. Older backups still hold the plain text.
+Siluet does not save your prompts unless you turn on **Save prompts** in **Settings → Privacy**. It then encrypts them with `studio.key`. That file is in the same directory, so whoever can read all of it can read your prompts.
 
 To back up, let unsent jobs finish or cancel them, stop Siluet and copy the whole directory. A restored backup can send, and charge for, a job that was still unsent. Keep backups private: `studio.key` unlocks your API keys and saved prompts.
 
@@ -55,7 +57,7 @@ bun run dev                                   # http://127.0.0.1:5173, with its 
 prek run --all-files --hook-stage manual      # formatting, lint, types and unit tests
 bun run --bun build
 bunx --bun --no-install playwright install --only-shell chromium
-bun run --bun smoke                           # the released build
+bun run --bun smoke                           # the production build
 bun run --bun test:browser --project=chromium # browser journeys
 ```
 

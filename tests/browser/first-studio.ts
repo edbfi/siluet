@@ -5,6 +5,7 @@ import type { ModelSpec } from "../../src/lib/core/model";
 import { reel, sketch } from "../../src/lib/core/models.fixture";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
 import { insertJob } from "../../src/lib/server/jobs/table";
+import { writePreference } from "../../src/lib/server/preferences";
 import { openRequestFiles } from "../../src/lib/server/storage/request-files";
 import { openStorage, type Storage } from "../../src/lib/server/storage/storage";
 
@@ -60,8 +61,8 @@ export async function withStorage(directory: string, work: (storage: Storage) =>
 }
 
 /**
- * A studio without an owner that already has three models, one finished job and three files. The
- * job's prompt is saved, although saving is off, as in a studio that comes from 0.1.0.
+ * A studio without an owner that already has three models, one finished job and three files. Saving
+ * prompts is on, and the job has its prompt.
  */
 export const createFirstStudio = (directory: string, media: string) =>
 	withStorage(directory, async (storage) => {
@@ -111,6 +112,7 @@ export const createFirstStudio = (directory: string, media: string) =>
 				chargeAt: null,
 			}),
 		);
+		await storage.transaction((tx) => writePreference(tx, "savePrompts", true));
 		const requests = await openRequestFiles(directory, storage.secrets);
 		await requests.write(
 			"request",

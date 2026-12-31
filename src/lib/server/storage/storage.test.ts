@@ -3,8 +3,6 @@ import { chmod, mkdtemp, readdir, rm, symlink, unlink, writeFile } from "node:fs
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { asRelease010, marker010 } from "../../../../tests/fixtures/release-010";
-import { schemaId } from "./schema";
 import { createKey, readKey } from "./secrets";
 import { databaseFile, keyFile, lockFile, markerFile, openStorage } from "./storage";
 
@@ -32,36 +30,6 @@ test("an empty directory becomes a studio and opens again with the same ID", asy
 	expect(again.id).toBe(id);
 	expect(await again.use((db) => db.all(sql`SELECT id FROM installation`))).toEqual([{ id }]);
 	await again.close();
-});
-
-test("a 0.1.0 studio keeps its owner and keys through conversion, even if interrupted", async () => {
-	const id = await setUp();
-	const storage = await openStorage(directory);
-	const sealed = storage.secrets.seal("provider-key", ["one", 1], "the key");
-	await storage.transaction(async (tx) => {
-		await tx.run(sql`INSERT INTO provider_key VALUES ('one', 1, ${sealed}, NULL)`);
-	});
-	await storage.close();
-	await asRelease010(directory);
-	const marker = join(directory, markerFile);
-
-	const upgraded = await openStorage(directory);
-	expect(await Bun.file(marker).text()).toBe(`siluet ${schemaId} ${id}\n`);
-	await upgraded.use(async (db) => {
-		expect(await db.get(sql`SELECT username FROM owner`)).toEqual({ username: "ada" });
-		const row = await db.get<{ sealed: string }>(sql`SELECT sealed FROM provider_key`);
-		expect(upgraded.secrets.open("provider-key", ["one", 1], row?.sealed ?? "")).toBe("the key");
-		expect(await db.all(sql`SELECT * FROM enhancer`)).toEqual([]);
-		expect(await db.all(sql`SELECT * FROM enhancement`)).toEqual([]);
-	});
-	await upgraded.close();
-
-	// The transaction committed but the marker rename never happened.
-	await writeFile(marker, marker010(id));
-	const resumed = await openStorage(directory, "recovery");
-	expect(resumed.id).toBe(id);
-	expect(await Bun.file(marker).text()).toBe(`siluet ${schemaId} ${id}\n`);
-	await resumed.close();
 });
 
 test("a directory with anything unknown in it is refused and left untouched", async () => {
@@ -126,7 +94,7 @@ test("a key that cannot be written whole never appears", async () => {
 
 test("a directory that never got its marker becomes a studio", async () => {
 	const partial = `${markerFile}.${crypto.randomUUID()}`;
-	for (const names of [[markerFile], [partial], [lockFile, `${lockFile}-journal`, partial]]) {
+	for (const names of [[partial], [lockFile, `${lockFile}-journal`, partial]]) {
 		await rm(directory, { recursive: true, force: true });
 		directory = await createOwnerDirectory();
 		for (const name of names) await writeFile(join(directory, name), "");
@@ -136,22 +104,18 @@ test("a directory that never got its marker becomes a studio", async () => {
 	}
 });
 
-test("an empty or unfinished key file counts as no key", async () => {
+test("an unfinished key file counts as no key, and an empty one as damaged", async () => {
 	const path = join(directory, keyFile);
 	const id = await setUp(false);
-	await writeFile(path, "");
+	await unlink(path);
 	// Left by a stop between writing a key and moving it into place.
 	await writeFile(`${path}.${crypto.randomUUID()}`, "part");
 	expect(await setUp()).toBe(id);
 	expect(await readKey(path)).toHaveLength(32);
 
 	await writeFile(path, "");
-	await expect(openStorage(directory)).rejects.toThrow("studio.key is missing or empty");
-
-	// The database existed before the key file, so it was lost.
-	for (const file of await readdir(directory))
-		if (file.startsWith(databaseFile)) await unlink(join(directory, file));
-	await expect(openStorage(directory)).rejects.toThrow("studio.db is missing");
+	for (const mode of ["studio", "recovery"] as const)
+		await expect(openStorage(directory, mode)).rejects.toThrow("damaged");
 });
 
 test("a new key never replaces a file that may hold one", async () => {

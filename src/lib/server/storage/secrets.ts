@@ -9,7 +9,7 @@ const keyBytes = 32;
 const nonceBytes = 12;
 const tagBytes = 16;
 
-/** The data directory's key, or null when it has none. An empty file never held one. */
+/** The data directory's key, or null when it has none. */
 export async function readKey(path: string) {
 	// O_NONBLOCK: opening a pipe left at this path must not hang.
 	const file = await open(
@@ -26,7 +26,6 @@ export async function readKey(path: string) {
 			throw new DirectoryError(
 				`The key file must be private. Run chmod 600 ${path}, then try again.`,
 			);
-		if (!info.size) return null;
 		if (info.size !== keyBytes)
 			throw new DirectoryError(`The key file ${path} is damaged. Restore it from your backup.`);
 		return await file.readFile();
@@ -47,7 +46,7 @@ export async function createKey(directory: string, path: string) {
 			() => false,
 		);
 		if (!linked) {
-			// An empty file is in the way, or the filesystem has no links.
+			// A key is there by now, or the filesystem has no links.
 			const restored = await readKey(path);
 			if (restored) return restored;
 			await rename(partial, path);
