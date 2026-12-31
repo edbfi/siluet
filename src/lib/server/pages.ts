@@ -11,6 +11,20 @@ const withoutRule = ({ rule: _, ...price }: Price): Price => ({
 	text: `The last charges did not match this price, so Siluet shows no total.\n${price.text}`,
 });
 
+/** Home shows a few of each, and leads to the rest. */
+const homeJobs = 3;
+const homeFiles = 5;
+
+export async function loadHomePage({ access, providerKeys, jobs, gallery }: Studio) {
+	const statuses = await providerKeys.statuses();
+	return {
+		username: await access.username(),
+		connected: statuses.some(({ state }) => state === "connected"),
+		unfinished: await jobs.unfinished(homeJobs),
+		recent: await gallery.recent(homeFiles),
+	};
+}
+
 export async function loadStudioPage(
 	{ catalog, drivers, providerKeys, jobs, enhancer, preferences }: Studio,
 	output: OutputKind,

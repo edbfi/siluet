@@ -486,7 +486,7 @@ test("without a key the studio links to Settings and sends nothing", async ({
 	expect(sends).toEqual([]);
 });
 
-test("run again, use in and continue fill a studio and send nothing by themselves", async ({
+test("run again, continue with and continue fill a studio and send nothing by themselves", async ({
 	page,
 	studio,
 	outside,
@@ -540,7 +540,7 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 
 	const finished = recent(page).filter({ hasText: "Done" });
 	await finished.getByRole("link").click();
-	await page.getByLabel("Use in…").selectOption({ label: "Reel 2 (Extend)" });
+	await page.getByLabel("Continue with…").selectOption({ label: "Reel 2 (Extend)" });
 	await page.getByRole("button", { name: "Open", exact: true }).click();
 	await expect(page).toHaveURL(`${studio.origin}/video`);
 	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-1");

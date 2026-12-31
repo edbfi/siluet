@@ -18,6 +18,7 @@ const activity = (change: Partial<Activity> = {}): Activity => ({
 	more: 0,
 	charging: [],
 	catalog: "1",
+	files: "1",
 	deletion: "1",
 	...change,
 });
@@ -54,6 +55,11 @@ test("pages are read again when saved prompts were deleted, also without a job u
 	const quiet = activity({ items: [] });
 	expect(isBehind([], quiet, read(quiet), second)).toBe(false);
 	expect(isBehind([], { ...quiet, deletion: "2" }, read(quiet), second)).toBe(true);
+});
+
+test("pages are read again when a job came, ended and left its files between two polls", () => {
+	const quiet = activity({ items: [] });
+	expect(isBehind([], { ...quiet, files: "2" }, read(quiet), second)).toBe(true);
 });
 
 test("a job that ended between two polls is noticed", () => {
