@@ -17,6 +17,7 @@ import { label, note, panel, panelHeading, textAction } from "#lib/styles/contro
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 import { afterNavigate, goto, invalidate } from "$app/navigation";
+import { page } from "$app/state";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -26,7 +27,8 @@ const live = followJobs(() => [data.job], refresh);
 const job = $derived(live(data.job));
 
 let chosen = $state<string>();
-const file = $derived(job.files.find(({ id }) => id === chosen) ?? job.files[0]);
+const wanted = $derived(chosen ?? page.url.searchParams.get("file"));
+const file = $derived(job.files.find(({ id }) => id === wanted) ?? job.files[0]);
 const prompt = $derived(typeof job.input?.prompt === "string" ? job.input.prompt : "");
 const links = $derived(job.links.filter(({ url }) => isSecureLink(url)));
 let use = $state("0");
@@ -220,7 +222,7 @@ const shown = (value: unknown) =>
 				</button>
 			{/if}
 			{#if data.uses.length}
-				<label class={label} for="use">Use in…</label>
+				<label class={label} for="use">Continue with…</label>
 				<div class={css({ display: "flex", gap: "0.5rem" })}>
 					<div class={css({ flex: "1 1 auto", minWidth: 0 })}>
 						<Select

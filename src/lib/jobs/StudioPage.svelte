@@ -14,7 +14,7 @@ import { invalidate } from "$app/navigation";
 import { modelsKey } from "./keys.ts";
 import { followJobs } from "./live.svelte.ts";
 import RecentJobs from "./RecentJobs.svelte";
-import { ageText, timeText } from "./words.ts";
+import { ageText, jobLabel, timeText } from "./words.ts";
 import { getWorkspace } from "./workspace.svelte.ts";
 
 let {
@@ -90,8 +90,10 @@ const recent = $derived(
 		.map(live),
 );
 const earlierJobs = $derived(
-	(jobs ?? []).flatMap(({ task, state, title, model, createdAt }) =>
-		task && state === "done" ? { task, title: `${title}, ${timeText(createdAt)}`, model } : [],
+	(jobs ?? []).flatMap((job) =>
+		job.task && job.state === "done"
+			? { task: job.task, title: jobLabel(job), model: job.model }
+			: [],
 	),
 );
 

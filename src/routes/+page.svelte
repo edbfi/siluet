@@ -2,36 +2,49 @@
 import { onMount } from "svelte";
 import dusk from "#lib/assets/after-dusk.webp";
 import Icon from "#lib/components/Icon.svelte";
+import { jobsKey } from "#lib/jobs/keys.ts";
+import { followJobs } from "#lib/jobs/live.svelte.ts";
+import RecentWork from "#lib/jobs/RecentWork.svelte";
+import UnfinishedJobs from "#lib/jobs/UnfinishedJobs.svelte";
 import { keyUnreadable } from "#lib/session/key-store.ts";
 import { type SignOut, sessionClient } from "#lib/session/session-client.ts";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { studioButton } from "#styled-system/recipes";
+import { invalidate } from "$app/navigation";
+import type { PageProps } from "./$types";
 
+const phone = "@media (max-width: 760px)";
 const workspace = css({
 	display: "grid",
 	gridTemplateColumns: "minmax(17rem, 1fr) minmax(0, 1.85fr)",
-	gap: "clamp(2rem, 5vw, 4rem)",
-	alignItems: "center",
-	minHeight: "min(42rem, 69svh)",
-	"@media (max-width: 760px)": {
+	gridTemplateAreas: '"start picture" "account picture"',
+	columnGap: "clamp(2rem, 5vw, 4rem)",
+	rowGap: "2rem",
+	// Until there is work, the example picture stands in the middle.
+	"&:has(> img)": { alignContent: "center", minHeight: "min(42rem, 69svh)" },
+	[phone]: {
 		gridTemplateColumns: "minmax(0, 1fr)",
-		minHeight: 0,
-		gap: "1.5rem",
+		gridTemplateAreas: '"start" "picture" "account"',
+		"&:has(> img)": { minHeight: 0 },
 	},
 });
 const picture = css({
+	gridArea: "picture",
 	width: "100%",
 	height: "auto",
 	borderRadius: "6px",
-	"@media (max-width: 760px)": {
-		gridRow: 1,
-		maxHeight: "32svh",
-		objectFit: "cover",
-		objectPosition: "center 44%",
+	[phone]: { maxHeight: "32svh", objectFit: "cover", objectPosition: "center 44%" },
+});
+const actions = css({
+	display: "grid",
+	gap: "0.75rem",
+	marginBlockStart: "1.5rem",
+	"& > div": {
+		display: "grid",
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(10rem, 100%), 1fr))",
+		gap: "inherit",
 	},
 });
-const actions = css({ display: "grid", gap: "0.75rem", marginBlock: "2rem" });
 const launch = css({
 	display: "flex",
 	alignItems: "center",
@@ -46,7 +59,7 @@ const launch = css({
 	color: "ink",
 	background: "surface",
 	_hover: { borderColor: "accent" },
-	"&:first-child": {
+	"&[data-main]": {
 		background: "accent",
 		color: "accentInk",
 		borderColor: "accent",
@@ -54,17 +67,27 @@ const launch = css({
 	},
 });
 const account = css({
-	display: "flex",
-	alignItems: "center",
-	justifyContent: "space-between",
-	gap: "1rem",
+	gridArea: "account",
+	alignSelf: "end",
 	borderBlockStart: "1px solid {colors.line}",
-	paddingBlockStart: "1.25rem",
-	fontSize: "0.875rem",
-	overflowWrap: "anywhere",
-	"& button": { flexShrink: 0 },
+	paddingBlockStart: "0.5rem",
+	fontSize: "0.85rem",
+	color: "muted",
+	"& > div": {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		gap: "0 1.25rem",
+	},
+	"& > div > p": { flex: "1 1 auto", overflowWrap: "anywhere" },
 });
-let { data } = $props();
+let { data }: PageProps = $props();
+// A job that changes may have saved new files.
+const live = followJobs(
+	() => data.unfinished.items,
+	() => invalidate(jobsKey, true),
+);
+const unfinished = $derived(data.unfinished.items.map(live));
 let signingOut = $state(false);
 let signOutProblem = $state<Exclude<SignOut, "signed-out"> | null>(null);
 const signOutProblems = {
@@ -91,23 +114,40 @@ onMount(() => {
 </script>
 <svelte:head><title>Studio home · Siluet</title></svelte:head>
 <div class={workspace}>
-	<div>
+	<div class={css({ gridArea: "start", minWidth: 0 })}>
 		<h1>Studio home</h1>
 		<div class={actions}>
-			<a class={launch} href="/image"><Icon name="image" />Create an image</a>
-			<a class={launch} href="/video"><Icon name="video" />Create a video</a>
-		</div>
-		<div class={account}>
+			{#if !data.connected}
+				<p class={css({ color: "muted", maxWidth: "60ch", marginBlockEnd: "0.5rem" })}>
+					To create images and videos, Siluet needs your API key from a provider.
+				</p>
+				<a class={launch} href="/settings/providers" data-main>
+					<Icon name="link" />Connect a provider
+				</a>
+			{/if}
 			<div>
-				<span class={css({ display: "block", color: "muted" })}>Signed in as</span
-				><strong>{data.username}</strong>
+				<a class={launch} href="/image" data-main={data.connected || undefined}>
+					<Icon name="image" />Create an image
+				</a>
+				<a class={launch} href="/video"><Icon name="video" />Create a video</a>
 			</div>
-			<button
-				type="button"
-				class={studioButton({ appearance: "secondary" })}
-				disabled={signingOut}
-				onclick={signOut}
-			>
+		</div>
+		{#if unfinished.length}
+			<UnfinishedJobs jobs={unfinished} more={data.unfinished.more} />
+		{/if}
+	</div>
+	{#if data.recent.length}
+		<RecentWork files={data.recent} />
+	{:else}
+		<img src={dusk} width="1200" height="750" alt="" class={picture}>
+	{/if}
+	<div class={account}>
+		<div>
+			<p>Signed in as <strong>{data.username}</strong></p>
+			{#if data.connected}
+				<a href="/settings/providers" class={textAction}>Manage providers</a>
+			{/if}
+			<button type="button" class={textAction} disabled={signingOut} onclick={signOut}>
 				Sign out
 			</button>
 		</div>
@@ -116,7 +156,5 @@ onMount(() => {
 				{signOutProblems[signOutProblem]}
 			</p>
 		{/if}
-		<a href="/settings/providers" class={textAction}>Manage providers</a>
 	</div>
-	<img src={dusk} width="1200" height="750" alt="" class={picture}>
 </div>

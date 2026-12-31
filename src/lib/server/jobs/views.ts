@@ -1,7 +1,14 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { Activity, ActivityItem, JobDetail, JobSummary, Page } from "../../core/contract";
-import { isUnsent, type JobState, jobStates } from "../../core/job";
+import type {
+	Activity,
+	ActivityItem,
+	JobDetail,
+	JobSummary,
+	OpenJob,
+	Page,
+} from "../../core/contract";
+import { type JobState, jobStates } from "../../core/job";
 import { isSecureLink } from "../../core/link";
 import { promptLine } from "../../core/prompt-line";
 import { filesOf } from "../gallery";
@@ -21,6 +28,23 @@ const activitySize = 20;
 const recentMs = 10 * minute;
 /** Jobs that need the owner come first, then those that ended badly, then those under way. */
 const urgency: JobState[] = ["needs-input", "uncertain", "not-saved", "failed", "not-sent"];
+
+const ended: JobState[] = ["done", "continued", "failed", "not-sent"];
+const open = jobStates.filter((state) => !ended.includes(state));
+
+function rank({ state, paused }: Job) {
+	if (paused) return 0;
+	const at = urgency.indexOf(state);
+	return at < 0 ? urgency.length : at;
+}
+/** Jobs under way or in need of the owner, and those that `also` adds, most urgent first. */
+async function readOpen(db: Connection, also = sql`0`) {
+	const rows = await readJobs(
+		db,
+		sql`state IN (${listOf(open)}) OR (${also}) ORDER BY created_at, position`,
+	);
+	return rows.filter(({ claimedBy }) => !claimedBy).sort((a, b) => rank(a) - rank(b));
+}
 
 /** What pages show of jobs. Nothing here changes one. */
 export function createViews({
@@ -104,6 +128,10 @@ export function createViews({
 		const { job, title, provider, state, paused, progress, upload, details } = summary;
 		return { job, title, provider, state, paused, progress, upload, details };
 	};
+	const toOpenJob = (summary: JobSummary): OpenJob => {
+		const { promptLine, message, createdAt, batch } = summary;
+		return { ...toActivity(summary), promptLine, message, createdAt, batch };
+	};
 	async function readTransfers(db: Connection, jobs: Job[]) {
 		const transfers = new Map<string, NonNullable<ReturnType<Uploads["progress"]>>>();
 		for (const { id, provider, state } of jobs) {
@@ -164,30 +192,36 @@ export function createViews({
 		},
 		/** The models, by key, whose estimates cannot be trusted until the next catalog. */
 		unreliablePrices: (builtAt: string) => storage.use((db) => unreliablePrices(db, builtAt)),
+		/** The jobs that are not over, for Home. */
+		async unfinished(limit: number): Promise<{ items: OpenJob[]; more: number }> {
+			const { items, more } = await storage.use(async (db) => {
+				const jobs = await readOpen(db);
+				const items = await summarize(db, jobs.slice(0, limit));
+				return { items, more: jobs.length - items.length };
+			});
+			return { items: (await named(items)).map(toOpenJob), more };
+		},
 		async activity(): Promise<Activity> {
-			const ended: JobState[] = ["done", "continued", "failed", "not-sent"];
-			const open = jobStates.filter((state) => !ended.includes(state));
 			const builtAt = catalogBuiltAt();
 			// Read before the jobs, so a deletion meanwhile is told by the next answer.
 			const deletion = requests.deletion();
 			return storage.use(async (db) => {
-				const rows = await readJobs(
+				const items = await readOpen(
 					db,
-					sql`state IN (${listOf(open)}) OR (state IN ('failed','not-sent')
-						AND ended_at>${now() - recentMs} AND message IS NOT ${cancelled}) ORDER BY created_at, position`,
+					sql`state IN ('failed','not-sent') AND ended_at>${now() - recentMs}
+						AND message IS NOT ${cancelled}`,
 				);
-				const rank = (job: Job) => {
-					if (job.paused && isUnsent(job.state)) return 0;
-					const at = urgency.indexOf(job.state);
-					return at < 0 ? urgency.length : at;
-				};
-				const items = rows.filter(({ claimedBy }) => !claimedBy).sort((a, b) => rank(a) - rank(b));
 				const shown = items.slice(0, activitySize);
 				const charging = await db.all<{ id: string }>(
 					sql`SELECT id FROM job WHERE charge_at IS NOT NULL ORDER BY seq`,
 				);
+				const files = await db.get<{ last: number | null; all: number; ofJobs: number }>(
+					sql`SELECT max(seq) AS last, count(*) AS "all", count(job) AS ofJobs FROM asset
+						WHERE missing=0`,
+				);
 				return {
 					items: (await summarize(db, shown)).map(toActivity),
+					files: [files?.last, files?.all, files?.ofJobs].join(),
 					charging: charging.map(({ id }) => id),
 					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
 					more: items.length - shown.length,

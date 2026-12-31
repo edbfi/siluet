@@ -130,7 +130,7 @@ test("every studio page fits a phone", async ({ page, studio }) => {
 		expect
 			.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
 			.toBeLessThanOrEqual(0);
-	for (const path of ["/image", "/video", "/jobs", "/jobs/tide", "/gallery"]) {
+	for (const path of ["/", "/image", "/video", "/jobs", "/jobs/tide", "/gallery"]) {
 		await page.goto(studio.origin + path);
 		await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 		await fits();

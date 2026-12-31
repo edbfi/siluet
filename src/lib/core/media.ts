@@ -9,6 +9,8 @@ const shown: Record<string, OutputKind> = {
 	"video/mp4": "video",
 	"video/webm": "video",
 };
+/** The types that have a picture to show. */
+export const shownTypes = Object.keys(shown);
 /** How a page shows a file of this type, or null when it can only be downloaded. */
 export const shownAs = (type: string) => (Object.hasOwn(shown, type) ? shown[type] : null);
 

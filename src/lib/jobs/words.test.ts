@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import type { JobSummary } from "#lib/core/contract.ts";
-import { ageText, costText, removalWarning, sizeText, stateHelp } from "./words.ts";
+import {
+	ageText,
+	costText,
+	jobLabel,
+	removalWarning,
+	sizeText,
+	stateHelp,
+	timeText,
+} from "./words.ts";
 
 const job: JobSummary = {
 	job: "1",
@@ -43,6 +51,14 @@ test("removing a job that may still be charged asks first and says so", () => {
 	expect(removalWarning({ ...job, state: "running" })).toContain("charged");
 	expect(removalWarning({ ...job, state: "uncertain" })).toContain("charged");
 	expect(removalWarning(job)).toBeUndefined();
+});
+
+test("a job in a list leads with its saved prompt, and is told apart from others like it", () => {
+	expect(jobLabel(job)).toBe(`Sketch 1, ${timeText(0)}`);
+	expect(jobLabel({ ...job, promptLine: "A harbor" })).toBe(`A harbor, Sketch 1, ${timeText(0)}`);
+	expect(jobLabel({ ...job, batch: { id: "b", position: 2, jobs: 3 } })).toBe(
+		`Sketch 1, ${timeText(0)}, job 2 of 3`,
+	);
 });
 
 test("words sizes and ages", () => {

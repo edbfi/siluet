@@ -11,8 +11,8 @@ import {
 } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
-import type { GalleryPage } from "../core/contract";
-import { type MediaItem, mediaUrl, shownAs } from "../core/media";
+import type { GalleryItem, GalleryPage, RecentFile } from "../core/contract";
+import { type MediaItem, mediaUrl, shownAs, shownTypes } from "../core/media";
 import type { Diagnostics } from "./diagnostics";
 import type { Disk } from "./files/disk";
 import { detectType, extensionOf } from "./files/file-type";
@@ -176,6 +176,22 @@ export async function createGallery({
 			db.get<Asset>(sql`SELECT ${columns} FROM asset WHERE id=${id} AND missing=0`),
 		);
 
+	/** With the first lines of their jobs' prompts. */
+	async function describe(assets: Asset[]): Promise<Omit<GalleryItem, "kind">[]> {
+		const lines = await requests.lines(assets.flatMap(({ job }) => job ?? []));
+		return assets.map((asset) => {
+			const promptLine = asset.job && lines.get(asset.job);
+			return {
+				...toItem(asset),
+				...(asset.job ? { job: asset.job } : {}),
+				...(promptLine ? { promptLine } : {}),
+				title: asset.title,
+				savedAt: asset.savedAt,
+				size: asset.size,
+			};
+		});
+	}
+
 	async function storePreview(id: string, source: Buffer | string) {
 		const image = await createThumbnail(source).catch(() => null);
 		if (image) {
@@ -213,23 +229,22 @@ export async function createGallery({
 				db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE missing=0
 					AND (${before} IS NULL OR seq<${before}) ORDER BY seq DESC LIMIT ${pageSize + 1}`),
 			);
-			const shown = rows.slice(0, pageSize);
-			const lines = await requests.lines(shown.flatMap(({ job }) => job ?? []));
-			const items = shown.map((asset) => {
-				const promptLine = asset.job && lines.get(asset.job);
-				return {
-					...toItem(asset),
-					kind: shownAs(asset.type) ?? ("other" as const),
-					...(asset.job ? { job: asset.job } : {}),
-					...(promptLine ? { promptLine } : {}),
-					title: asset.title,
-					savedAt: asset.savedAt,
-					size: asset.size,
-				};
-			});
+			const files = await describe(rows.slice(0, pageSize));
+			const items = files.map((file) => ({
+				...file,
+				kind: shownAs(file.type) ?? ("other" as const),
+			}));
 			const last = rows[pageSize - 1];
 			const page = { items, deletion };
 			return rows.length > pageSize && last ? { ...page, next: String(last.seq) } : page;
+		},
+		/** The newest pictures and videos. */
+		async recent(limit: number): Promise<RecentFile[]> {
+			const rows = await storage.use((db) =>
+				db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE missing=0
+					AND type IN (${listOf(shownTypes)}) ORDER BY seq DESC LIMIT ${limit}`),
+			);
+			return (await describe(rows)).map(({ size: _, ...file }) => file);
 		},
 		/** Delete a file for good. */
 		async remove(id: string) {

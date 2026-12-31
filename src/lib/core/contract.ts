@@ -107,6 +107,8 @@ export type Activity = {
 	charging: string[];
 	/** The version of the models and prices, as a studio page shows it. */
 	catalog: string;
+	/** Another value once a file was saved or removed, or lost its job. */
+	files: string;
 	/** Another value once saved prompts were deleted, and after a restart. */
 	deletion: string;
 };
@@ -134,6 +136,10 @@ export type JobSummary = ActivityItem & {
 	actions: JobAction[];
 };
 
+/** A job on Home that is under way or needs the owner. */
+export type OpenJob = ActivityItem &
+	Pick<JobSummary, "promptLine" | "message" | "createdAt" | "batch">;
+
 export type JobDetail = JobSummary & {
 	/** Absent when prompts were not saved. `Run again` then has only the safe options. */
 	input?: JsonObject;
@@ -158,6 +164,9 @@ export type GalleryItem = MediaItem & {
 	savedAt: number;
 	size: number;
 };
+
+/** A picture or video on Home. */
+export type RecentFile = Omit<GalleryItem, "kind" | "size">;
 
 export type GalleryPage = Page<GalleryItem> & {
 	/** As in `Activity`, from before the items were read. */

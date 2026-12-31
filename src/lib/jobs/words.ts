@@ -29,6 +29,12 @@ export function ageText(from: number, now: number) {
 /** What a job, or a file of one, is called: its prompt if that was saved, or else its model. */
 export const nameOf = ({ promptLine, title }: Pick<JobSummary, "promptLine" | "title">) =>
 	promptLine ?? title;
+/** When a job was sent, and its place among those sent with it. */
+export const sentText = ({ createdAt, batch }: Pick<JobSummary, "createdAt" | "batch">) =>
+	`${timeText(createdAt)}${batch.jobs > 1 ? `, job ${batch.position} of ${batch.jobs}` : ""}`;
+/** Tells jobs with the same name apart, in a line of text. */
+export const jobLabel = (job: Pick<JobSummary, "promptLine" | "title" | "createdAt" | "batch">) =>
+	[...(job.promptLine ? [job.promptLine] : []), job.title, sentText(job)].join(", ");
 /** Tells files with the same prompt apart. */
 export const fileLabel = ({ promptLine }: Pick<JobSummary, "promptLine">, { name }: MediaItem) =>
 	promptLine ? `${promptLine}, ${name}` : name;
@@ -64,7 +70,14 @@ export function removalWarning({ state, provider }: JobSummary) {
 }
 
 /** What the state means for the user, beyond its name and the provider's message. */
-export function stateHelp({ state, provider, files, message, paused }: JobSummary) {
+export function stateHelp({
+	state,
+	provider,
+	files,
+	message,
+	paused,
+}: Pick<JobSummary, "state" | "provider" | "message" | "paused"> &
+	Partial<Pick<JobSummary, "files">>) {
 	switch (state) {
 		case "uncertain":
 			return `The answer from ${provider} was lost, so this job may have run and may have been charged. Siluet will not send it again. Check your ${provider} account. If the job is not there, open this one and choose Run again.`;
@@ -75,7 +88,7 @@ export function stateHelp({ state, provider, files, message, paused }: JobSummar
 		case "continued":
 			return "Another job went on with this task.";
 		case "done":
-			return files.length || message ? "" : `${provider} returned no file.`;
+			return files?.length || message ? "" : `${provider} returned no file.`;
 		case "needs-input":
 			return message ? "" : `${provider} waits for something from you.`;
 		default:
