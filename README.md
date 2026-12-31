@@ -48,9 +48,9 @@ Everything is in `~/.local/share/siluet`, or `$XDG_DATA_HOME/siluet`. Set `SILUE
 
 Your password encrypts the database, with your jobs, history, API keys and settings, and the prompts that Siluet saves if you turn on **Save prompts** in **Settings → Privacy**. **Pictures, videos, previews and attached files are not encrypted**: whoever can read the directory can open them, and the names in `gallery` show the model and the date.
 
-Siluet opens when you sign in, and locks when the last browser that gave the password signs out or when you stop it. While it is locked, jobs wait. A job that was already sent goes on at its provider, and Siluet saves its files after you sign in again. A provider can delete them after 24 hours. A job that was not sent yet ends as Not sent, unless its prompt is saved.
+This protects what is encrypted, on a stolen disk, in a copied directory or in a backup. It does not protect against someone who controls the computer while Siluet is open, or against what the system writes to swap or a hibernation file. Use full-disk encryption for that, and for your pictures and videos.
 
-This protects a stolen disk, a copied directory and a backup. It does not protect against someone who controls the computer while Siluet is open, or against what the system writes to swap or a hibernation file. Use full-disk encryption for that.
+Siluet opens when you sign in, and locks when the last browser that gave the password signs out or when you stop it. While it is locked, jobs wait. A job that was already sent goes on at its provider, and Siluet saves its files after you sign in again. A provider can delete them after 24 hours. A job that was not sent yet ends as Not sent, unless its prompt is saved.
 
 To back up, let unsent jobs finish or cancel them, stop Siluet and copy the whole directory. Without the file `keyring` nothing in a backup can be opened. A restored backup can send, and charge for, a job that was still unsent. A copy opens with the password and recovery key it had when it was made, also after you change them.
 
