@@ -11,7 +11,7 @@ import { setWorkspace, Workspace } from "#lib/jobs/workspace.svelte.ts";
 import { isDownloadUnload } from "#lib/media/download.ts";
 import { type CodesView, type Lock, sessionClient } from "#lib/session/session-client.ts";
 import { authenticatedUpload } from "#lib/session/upload.ts";
-import { goto, invalidateAll } from "$app/navigation";
+import { goto, refreshAll } from "$app/navigation";
 import { page } from "$app/state";
 import type { LayoutProps } from "./$types";
 
@@ -46,7 +46,7 @@ onMount(() => {
 		loginKey = state.loginKey;
 		remountKey = state.remountKey;
 		// What the page showed is from before the lock.
-		if (lock && !state.lock && !client.leaving) void invalidateAll();
+		if (lock && !state.lock && !client.leaving) void refreshAll();
 		lock = state.lock;
 		if (state.codes && !shown) {
 			menuOpen = false;
