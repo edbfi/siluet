@@ -605,6 +605,8 @@ test("a lock says what counts after a change that it interrupted, until the page
 	const h = harness();
 	await bound(h);
 	const release = h.client.keepPage("It may have changed.");
+	// As when the owner leaves the page before the answer.
+	h.client.dropNote();
 	h.client.close("locked");
 	expect(shown(h)).toMatchObject({ lock: "locked", note: "It may have changed." });
 	release("It has changed.");

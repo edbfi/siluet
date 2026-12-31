@@ -708,11 +708,15 @@ export async function openDoor({
 					async allow() {
 						if (find() !== step || !(await opened?.access.isLive(session))) throw staleProof();
 					},
-					write: (seen, master) => step.confirm(held.path, seen, master),
+					async write(seen, master) {
+						const changed = await step.confirm(held.path, seen, master);
+						// Before the next step, which may ask to keep the earlier key.
+						if (opened) opened.replacedBy = session;
+						return changed;
+					},
 					unsure: recoveryKeyUnsure,
 				},
 			);
-			if (opened) opened.replacedBy = session;
 			return true;
 		},
 
