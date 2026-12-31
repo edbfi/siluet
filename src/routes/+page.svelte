@@ -93,6 +93,7 @@ const unfinished = $derived(data.unfinished.items.map(live));
 let signingOut = $state(false);
 /** Signing out has effects that the owner should know before. */
 let asksFirst = $state(false);
+let hasLeft = false;
 const moving = $derived(unfinished.filter(isMoving));
 const losesOne = $derived(data.lostByLocking === 1);
 let signOutProblem = $state<Exclude<SignOut, "signed-out"> | null>(null);
@@ -107,9 +108,20 @@ async function signOut(event: SubmitEvent) {
 	event.preventDefault();
 	if (signingOut) return;
 	signingOut = true;
+	signOutProblem = null;
 	if (!asksFirst) {
 		// Other browsers come and go, and jobs go on, without this page.
-		await invalidate(jobsKey, true).catch(() => {});
+		const isCurrent = await invalidate(jobsKey, true).then(
+			() => true,
+			() => false,
+		);
+		// Siluet can have locked meanwhile, and then the owner who comes back did not ask to leave.
+		if (hasLeft) return;
+		if (!isCurrent) {
+			signOutProblem = "retry";
+			signingOut = false;
+			return;
+		}
 		asksFirst =
 			moving.length > 0 || data.unfinished.more > 0 || data.lostByLocking > 0 || data.openElsewhere;
 		if (asksFirst) {
@@ -117,7 +129,6 @@ async function signOut(event: SubmitEvent) {
 			return;
 		}
 	}
-	signOutProblem = null;
 	try {
 		const outcome = await sessionClient().signOut();
 		if (outcome !== "signed-out") signOutProblem = outcome;
@@ -128,6 +139,9 @@ async function signOut(event: SubmitEvent) {
 onMount(() => {
 	// A sign-out that found another sign-in left this offer for the session it joined.
 	if (sessionClient().takeSignOutOffer()) signOutProblem = "other";
+	return () => {
+		hasLeft = true;
+	};
 });
 </script>
 <svelte:head><title>Studio home · Siluet</title></svelte:head>

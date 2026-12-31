@@ -60,6 +60,8 @@ export type Lock = "locking" | "silent" | "locked";
 const bearerMs = 9 * 60000;
 /** How often a tab asks whether Siluet answers again, and when it says that this takes long. */
 const askMs = 250;
+/** Longer than Siluet takes to say that it is there. */
+const answerMs = 5000;
 const silentAfter = { locking: 40, unreachable: 8 };
 const isPublicPath = (path: string) => path === "/sign-in" || path === "/setup";
 /** Set before a document load that should offer to sign out the session it joins. */
@@ -244,7 +246,12 @@ export function createSessionClient(
 		waiting?.open();
 	}
 	const answers = async () =>
-		!!(await nativeFetch("/healthz", { cache: "no-store" }).catch(() => null))?.ok;
+		!!(
+			await nativeFetch("/healthz", {
+				cache: "no-store",
+				signal: AbortSignal.timeout(answerMs),
+			}).catch(() => null)
+		)?.ok;
 	const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 	/** Ask until Siluet answers again. A locked one has taken the place of the one that locks. */
 	async function served(why: keyof typeof silentAfter) {
@@ -640,7 +647,11 @@ export function createSessionClient(
 			const row = await classify(await renew());
 			if (row.kind === "other" || row.kind === "gone") leave(row, null);
 			// A player can be the first to meet a studio that locks or stops.
-			if (row.kind === "failure") void this.reaches();
+			if (row.kind === "failure")
+				void this.reaches().then((isThere) => {
+					// Another process can have taken its place already.
+					if (isThere) void check(true);
+				});
 			return row.kind === "bound" ? liveBearer() : null;
 		},
 
