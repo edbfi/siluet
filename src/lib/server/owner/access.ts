@@ -123,7 +123,7 @@ export function createOwnerAccess(
 			present.delete(digest);
 		}
 	}
-	/** Let this session's browser in. */
+	/** Let in the browser of this login. Using its first bearer shows that it got the answer. */
 	async function issue(
 		db: Pick<Connection, "get">,
 		{ digest, sessionId, loginId }: SessionIds,
@@ -187,7 +187,7 @@ export function createOwnerAccess(
 		ended: string[],
 	) {
 		const initiator = await liveSession(tx, { digest: session }, now());
-		if (!initiator) throw staleProof();
+		if (!initiator || !present.has(session)) throw staleProof();
 		await tx.run(sql`UPDATE owner SET revision=revision+1, factor_failures=0,
 			factor=${factor?.sealed ?? null}, factor_step=${factor?.step ?? -1}`);
 		await tx.run(sql`DELETE FROM backup_code`);
@@ -311,9 +311,11 @@ export function createOwnerAccess(
 				});
 				return null;
 			}
-			present.set(digest, null);
 			if (!peek && now() - found.lastActivity > activityMs)
 				await storage.use((db) => touchSession(db, digest, now()));
+			// It can have ended while the database was asked.
+			if (!present.has(digest)) return null;
+			present.set(digest, null);
 			return found;
 		},
 		isLive: (digest: string) =>
@@ -327,9 +329,11 @@ export function createOwnerAccess(
 			return storage.use(async (db) => {
 				const found = await liveSession(db, { key }, now());
 				if (!found) return null;
-				if (!present.has(found.digest)) throw closed("locked");
-				bearers.retire(previous, found.digest);
-				return issue(db, found);
+				const { digest, sessionId, loginId } = found;
+				const username = (await readOwner(db))?.username ?? "";
+				if (!present.has(digest)) throw closed("locked");
+				bearers.retire(previous, digest);
+				return { digest, sessionId, loginId, username, bearer: bearers.issue(digest) };
 			});
 		},
 		/**
@@ -376,7 +380,8 @@ export function createOwnerAccess(
 				const setup = action === "enable" || action === "replace";
 				const result = await commit(async (tx, ended) => {
 					const owner = await sameOwner(tx, verified);
-					if (!(await liveSession(tx, { digest: session }, now()))) throw staleProof();
+					if (!(await liveSession(tx, { digest: session }, now())) || !present.has(session))
+						throw staleProof();
 					if (release) await consumeCode(tx, owner, code);
 					if (setup) return { kind: "candidate" as const };
 					const used = (await readOwner(tx))?.factor_step ?? -1;

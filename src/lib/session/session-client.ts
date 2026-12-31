@@ -639,6 +639,8 @@ export function createSessionClient(
 			if (live) return live;
 			const row = await classify(await renew());
 			if (row.kind === "other" || row.kind === "gone") leave(row, null);
+			// A player can be the first to meet a studio that locks or stops.
+			if (row.kind === "failure") void this.reaches();
 			return row.kind === "bound" ? liveBearer() : null;
 		},
 

@@ -6,7 +6,7 @@ import { type AttachmentReply, maxAttachmentBytes } from "../../core/contract";
 import type { Diagnostics } from "../diagnostics";
 import { type Disk, DiskFull } from "../files/disk";
 import { detectType } from "../files/file-type";
-import { FileError, writeFile } from "../files/write-file";
+import { FileError, stallMs, writeFile } from "../files/write-file";
 import { readPreference } from "../preferences";
 import { Refused } from "../refused";
 import { syncDirectory } from "../storage/directory-sync";
@@ -64,6 +64,16 @@ export async function createAttachments({
 	const receiving = new Map<string, number>();
 	/** Large images need much memory, so one is cleaned at a time. */
 	let cleaning: Promise<unknown> = Promise.resolve();
+
+	/** Read a body that nobody needs, for as long as it keeps coming. */
+	async function drain(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+		const stalled = new AbortController();
+		const timer = setTimeout(() => stalled.abort(), stallMs);
+		const stop = AbortSignal.any([signal, stopping, stalled.signal]);
+		const nowhere = new WritableStream({ write: () => void timer.refresh() });
+		await body.pipeTo(nowhere, { signal: stop }).catch(() => {});
+		clearTimeout(timer);
+	}
 
 	async function store(
 		id: string,
@@ -152,7 +162,7 @@ export async function createAttachments({
 			if (!body) throw new Refused(400, `${options.name} is empty.`);
 			if (earlier) {
 				// Read to the end, since a browser takes an early answer for a broken connection.
-				for await (const _ of body);
+				await drain(body, options.signal);
 				return { treatment: earlier.treatment };
 			}
 			receiving.set(id, (receiving.get(id) ?? 0) + 1);

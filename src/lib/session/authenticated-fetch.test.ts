@@ -835,3 +835,39 @@ test("a read that falls between two processes waits, and a change is not sent ag
 	await expect(h.fetch("/send", { method: "POST", body: "{}" })).rejects.toThrow("Failed to fetch");
 	expect(h.sent.filter(({ url }) => url.endsWith("/send"))).toHaveLength(1);
 });
+
+test("a read without a bearer that falls between two processes waits as well", async () => {
+	const h = harness();
+	h.resumes.push(session("s1"), { status: 500 }, session("s1", "bearer-2"));
+	h.routes.push(
+		() => ({ status: 200, body: {} }),
+		() => ({ status: 503 }),
+		() => ({ status: 200 }),
+	);
+	await h.fetch("/activity");
+	// As when a player met the closing studio, which left the tab without a bearer.
+	h.client.refused("bearer-s1");
+	expect((await h.fetch("/activity")).status).toBe(200);
+	expect(h.sent.map(({ url }) => new URL(url).pathname)).toEqual([
+		"/activity",
+		"/healthz",
+		"/healthz",
+		"/activity",
+	]);
+	expect(h.sent.at(-1)?.headers.get("authorization")).toBe("Bearer bearer-2");
+});
+
+test("a player that meets a studio that is gone makes the tab look for it at once", async () => {
+	const h = harness();
+	h.resumes.push(session("s1"), { status: 500 }, closed("locked"));
+	h.routes.push(
+		() => ({ status: 200, body: {} }),
+		() => ({ status: 503 }),
+		() => ({ status: 200 }),
+	);
+	await h.fetch("/activity");
+	expect(await h.client.mediaBearer("bearer-s1")).toBeNull();
+	const deadline = performance.now() + 3000;
+	while (!h.client.hidden && performance.now() < deadline) await Bun.sleep(5);
+	expect(h.client.hidden).toBe(true);
+});

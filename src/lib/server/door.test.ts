@@ -1,13 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
-import { cp, readdir, rm, writeFile } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TOTP } from "otpauth";
 import { password, profile, type TestDoor, testDoor } from "../../../tests/fixtures/door";
 import { finished, first, image, serve } from "../../../tests/fixtures/jobs";
-import { createOwnerDirectory } from "../../../tests/fixtures/owner-directory";
 import {
 	attachmentId,
 	publish,
+	type ScriptedProvider,
 	scriptedProvider,
 	sketchModel,
 	sketchRequest,
@@ -19,6 +19,8 @@ import { arrivalMs, proofMs } from "./owner/access";
 import { idleMs } from "./owner/sessions";
 import { changePassword, openKeyring, readKeyring } from "./storage/keyring";
 import { DirectoryError } from "./storage/private-directory";
+import * as storage from "./storage/storage";
+import * as studio from "./studio";
 
 const minute = 60_000;
 const day = 24 * 60 * minute;
@@ -214,56 +216,103 @@ test("locking waits for the answer to a submission, and its file is saved after 
 	expect(test.provider.submissions).toHaveLength(1);
 });
 
-test("a stop at any moment of a sign-in leaves nothing running, and no task without its ID", async () => {
-	const provider = scriptedProvider();
-	provider.driver.limits.submit = { count: 1, perMs: 1000 };
-	await using test = await testDoor({ provider });
-	await test.setUp();
-	await connect(test);
-	await test.studio().preferences.set("savePrompts", true);
-	await send(test, "First");
-	const waiting = await send(test, "Second");
-	await test.studio().settled();
-	expect(await test.studio().jobs.detail(waiting)).toMatchObject({ state: "waiting" });
-	test.clock.now += 5000;
-	await Promise.all(
-		Array.from({ length: 16 }, async (_, moment) => {
-			// Each answers slowly, so a submission is still under way when the door closes.
-			const own = scriptedProvider();
-			own.answers.push(async () => {
-				await Bun.sleep(10);
-				return { outcome: "accepted", task: "task-own" };
-			});
-			const copy = await createOwnerDirectory("siluet-door-");
-			await cp(test.directory, copy, { recursive: true });
-			await using stopped = await testDoor({
-				provider: own,
-				directory: copy,
-				at: test.clock.now,
-			});
-			const entering = stopped.signIn("b").then(
-				() => null,
-				(error: unknown) => error,
-			);
-			await Bun.sleep(moment);
-			await stopped.door.close();
-			const refusal = await entering;
-			if (refusal) expect(refusal).toMatchObject({ reason: "locking" });
-			expect(stopped.door.state).toBe("locking");
-			const sent = own.submissions.length;
-			await Bun.sleep(15);
-			expect(own.submissions).toHaveLength(sent);
-
-			await using next = await stopped.restart();
-			await next.signIn("c");
-			await next.studio().settled();
-			expect(own.submissions).toHaveLength(1);
-			expect(await next.studio().jobs.detail(waiting)).toMatchObject({
-				state: "running",
-				task: "task-own",
-			});
-		}),
+/** Do something just before or after a function that the door calls, for as long as this is in use. */
+function around<Name extends string>(
+	module: Record<Name, (...args: never[]) => unknown>,
+	name: Name,
+	{ before = () => {}, after = () => {} }: { before?: () => void; after?: () => void },
+) {
+	const real = module[name] as (...args: unknown[]) => unknown;
+	return spyOn(module as Record<string, (...args: unknown[]) => unknown>, name).mockImplementation(
+		async (...args) => {
+			before();
+			const result = await real(...args);
+			after();
+			return result;
+		},
 	);
+}
+type Moment = (close: () => void, provider: ScriptedProvider) => Disposable | undefined;
+const moments: Record<string, Moment> = {
+	"before the password is checked": (before) => around(slot, "openPasswordSlot", { before }),
+	"before the database opens": (before) => around(storage, "openStorage", { before }),
+	"after the database opened": (after) => around(storage, "openStorage", { after }),
+	"before the studio is built": (before) => around(studio, "openStudio", { before }),
+	"once its worker runs": (after) => around(studio, "openStudio", { after }),
+	"while a submission waits for its answer"(close, provider) {
+		provider.answers.unshift(async () => {
+			close();
+			await Bun.sleep(20);
+			return { outcome: "accepted", task: "task-own" };
+		});
+	},
+};
+test.each(Object.entries(moments))(
+	"a stop %s leaves nothing running, and no task without its ID",
+	async (_name, arrange) => {
+		const provider = scriptedProvider();
+		provider.driver.limits.submit = { count: 1, perMs: 1000 };
+		await using test = await testDoor({ provider });
+		await test.setUp();
+		await connect(test);
+		await test.studio().preferences.set("savePrompts", true);
+		await send(test, "First");
+		const waiting = await send(test, "Second");
+		await test.studio().settled();
+		expect(await test.studio().jobs.detail(waiting)).toMatchObject({ state: "waiting" });
+		test.clock.now += 5000;
+
+		await using stopped = await test.restart();
+		const { promise: reached, resolve } = Promise.withResolvers<void>();
+		let closing: Promise<void> | undefined;
+		{
+			using _moment = arrange(() => {
+				closing ??= stopped.door.close();
+				resolve();
+			}, provider);
+			const entering = stopped.signIn("b").catch((error: unknown) => error);
+			await reached;
+			await closing;
+			const answer = await entering;
+			if (answer instanceof Error) expect(answer).toMatchObject({ reason: "locking" });
+		}
+		expect(stopped.door.state).toBe("locking");
+		const sent = provider.submissions.length;
+		await Bun.sleep(20);
+		expect(provider.submissions).toHaveLength(sent);
+
+		await using next = await stopped.restart();
+		await next.signIn("c");
+		await next.studio().settled();
+		expect(provider.submissions).toHaveLength(2);
+		const { state, task } = (await next.studio().jobs.detail(waiting)) ?? {};
+		expect([state, task]).toEqual(["running", expect.stringMatching(/^task-(?:own|2)$/)]);
+	},
+);
+
+test("a password that was checked before it changed does not get in after the change", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.claim();
+	const { recovery } = test.door;
+	if (!recovery) throw new Error("There is no recovery step.");
+	const { confirm } = recovery;
+	const goOn = Promise.withResolvers<void>();
+	recovery.confirm = async (...given) => {
+		await goOn.promise;
+		return confirm(...given);
+	};
+	const saving = test.saveRecoveryKey(digest);
+	// Its password is right for the keyring of now, and its turn comes after the change.
+	const checked = Promise.withResolvers<void>();
+	using _slot = around(slot, "openPasswordSlot", { after: checked.resolve });
+	const late = test.signIn("b").catch((error: unknown) => error);
+	await checked.promise;
+	await Bun.sleep(5);
+	goOn.resolve();
+	expect(await saving).toBe(true);
+	expect(await late).toMatchObject({ reason: "stale-proof" });
+	expect(test.door.access?.present()).toEqual([digest]);
+	await test.signIn("b");
 });
 
 test("closing waits for the step under way, so the keyring and the database agree afterwards", async () => {

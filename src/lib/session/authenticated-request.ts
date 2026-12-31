@@ -175,11 +175,21 @@ export async function authenticatedRequest(
 		return { bearer };
 	}
 
+	/** As `renewed`. For a read, a renewal that got no answer is one more sign that nothing listens. */
+	async function renewedOrHeld() {
+		const next = await renewed();
+		if (!("row" in next) || next.row.kind !== "failure") return next;
+		if (!reads || client.leaving || client.mode !== "bound") return next;
+		const isThere = await client.reaches();
+		checkAbort(signal);
+		return isThere ? renewed() : { row: { kind: "closed" } satisfies Row };
+	}
+
 	async function keyed(first: string | null): Promise<Response> {
 		let bearer = first;
 		for (let attempt = 0; ; attempt++) {
 			if (!bearer) {
-				const next = await renewed();
+				const next = await renewedOrHeld();
 				if (client.leaving) return pending();
 				if ("row" in next) return settle(next.row);
 				bearer = next.bearer;

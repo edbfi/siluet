@@ -5,7 +5,7 @@ import { TOTP } from "otpauth";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { openTestStorage } from "../../../../tests/fixtures/storage";
 import type { Storage } from "../storage/storage";
-import { createOwnerAccess, type OwnerAccess, proofMs } from "./access";
+import { arrivalMs, createOwnerAccess, type OwnerAccess, proofMs } from "./access";
 import { type Attempts, createAttempts } from "./attempts";
 import { AccessError, recoverMessage } from "./errors";
 import { adoptKeyring, idleMs, lifetimeMs } from "./sessions";
@@ -335,4 +335,27 @@ test("a change needs the password, and wrong codes are throttled for a while", a
 	for (let i = 0; i < 5; i++)
 		await expect(access.completeSignIn(proof, "b", "wrong")).rejects.toThrow("unused code");
 	await expect(access.completeSignIn(proof, "b", codes[0])).rejects.toThrow("Try again in 300");
+});
+
+test("a session that ends while its bearer is looked up is refused, and does not come back", async () => {
+	const kept = await claim();
+	const other = await signIn("b");
+	const asked = access.session(other.bearer);
+	const renewed = access.resume("b", undefined).catch((error: unknown) => error);
+	const changed = access.followKeyring(2, kept.digest);
+	expect(await asked).toBeNull();
+	expect(await renewed).toMatchObject({ reason: "locked" });
+	await changed;
+	expect(access.present()).toEqual([kept.digest]);
+});
+
+test("a browser has two minutes to come, however often its bearer is renewed", async () => {
+	await claim();
+	time += arrivalMs - 1;
+	await access.resume("a", undefined);
+	await access.sweep();
+	expect(access.present()).toHaveLength(1);
+	time += 1;
+	await access.sweep();
+	expect(access.present()).toEqual([]);
 });

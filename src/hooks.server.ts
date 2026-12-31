@@ -103,8 +103,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 		else {
 			const { locals } = event;
 			response = await door.admit(() => {
-				Object.assign(locals, { door, browserSessions, studio: door.studio });
-				return admit(event, resolve, door);
+				Object.assign(locals, { door, browserSessions });
+				// The studio can open while admission waits, so a route gets the one that is there then.
+				const enter: typeof resolve = (event, options) => {
+					Object.assign(locals, { studio: door.studio });
+					return resolve(event, options);
+				};
+				return admit(event, enter, door);
 			});
 		}
 	} catch (error) {

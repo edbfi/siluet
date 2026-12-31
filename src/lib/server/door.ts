@@ -171,7 +171,10 @@ export async function openDoor({
 		state = next;
 	}
 
-	/** The master key, if this is the owner's login. Whoever calls this overwrites it after use. */
+	/**
+	 * The master key, if this is the owner's login, and the keyring it was checked against. Whoever calls
+	 * this overwrites the key after use.
+	 */
 	async function unwrap(username: string, password: string) {
 		const seen = keyring;
 		const release = attempts.start("sign-in");
@@ -185,13 +188,12 @@ export async function openDoor({
 			},
 		);
 		release();
-		// The password changed while this one was checked.
-		if (seen !== keyring) {
-			master.fill(0);
-			throw staleProof();
-		}
-		return master;
+		return { master, seen };
 	}
+	/** The password was checked against this keyring, and may have changed since. */
+	const requireSame = (seen: Keyring) => {
+		if (seen !== keyring) throw staleProof();
+	};
 
 	/**
 	 * Open the database with a master key that belongs to the keyring, before anybody is let in. This
@@ -215,10 +217,11 @@ export async function openDoor({
 			present,
 			onChange: judge,
 			async checkPassword(username, password) {
-				const found = await unwrap(username, password);
+				const { master: found, seen } = await unwrap(username, password);
 				const same = timingSafeEqual(found, master);
 				found.fill(0);
 				if (!same) throw staleProof();
+				requireSame(seen);
 			},
 		});
 		opened = { storage, access, master, recovery: null };
@@ -476,17 +479,18 @@ export async function openDoor({
 			{ base = null, reopen = false }: { base?: string | null; reopen?: boolean } = {},
 		) {
 			refuseLocking();
-			const master = await unwrap(name, password);
-			return inStep(async () => {
-				try {
-					const { access } = opened ?? (await unlock(Buffer.from(master), keyring?.revision ?? 0));
+			const { master, seen } = await unwrap(name, password);
+			try {
+				return await inStep(async () => {
+					requireSame(seen);
+					const { access } = opened ?? (await unlock(Buffer.from(master), seen.revision));
 					const result = await access.signIn(key, base, { reopen });
 					await advance();
 					return result;
-				} finally {
-					master.fill(0);
-				}
-			});
+				});
+			} finally {
+				master.fill(0);
+			}
 		},
 		completeSignIn(proof: string, key: string, code: string, base: string | null = null) {
 			return inStep(async () => {
@@ -506,7 +510,9 @@ export async function openDoor({
 		async signOut(key: string, loginId: string) {
 			refuseLocking();
 			if (!opened) throw closed("locked");
-			const outcome = await opened.access.signOut(key, loginId);
+			const { access } = opened;
+			// In its turn, so that the answer knows whether the studio locks.
+			const outcome = await inStep(() => access.signOut(key, loginId));
 			return { outcome, locking: isLocking() };
 		},
 		/** Finish the recovery step with words from the copy that the owner made. */

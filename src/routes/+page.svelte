@@ -94,6 +94,7 @@ let signingOut = $state(false);
 /** Signing out has effects that the owner should know before. */
 let asksFirst = $state(false);
 const moving = $derived(unfinished.filter(isMoving));
+const losesOne = $derived(data.lostByLocking === 1);
 let signOutProblem = $state<Exclude<SignOut, "signed-out"> | null>(null);
 const signOutProblems = {
 	other: "This browser signed in again since. Sign out again to end that session.",
@@ -105,14 +106,17 @@ const signOutProblems = {
 async function signOut(event: SubmitEvent) {
 	event.preventDefault();
 	if (signingOut) return;
-	if (
-		!asksFirst &&
-		(moving.length || data.unfinished.more || data.lostByLocking || data.openElsewhere)
-	) {
-		asksFirst = true;
-		return;
-	}
 	signingOut = true;
+	if (!asksFirst) {
+		// Other browsers come and go, and jobs go on, without this page.
+		await invalidate(jobsKey, true).catch(() => {});
+		asksFirst =
+			moving.length > 0 || data.unfinished.more > 0 || data.lostByLocking > 0 || data.openElsewhere;
+		if (asksFirst) {
+			signingOut = false;
+			return;
+		}
+	}
 	signOutProblem = null;
 	try {
 		const outcome = await sessionClient().signOut();
@@ -171,20 +175,25 @@ onMount(() => {
 					pending={signingOut}
 				>
 					{#if data.openElsewhere}
-						<p>Siluet stays open, since another browser is signed in. Jobs go on.</p>
+						<p>
+							Siluet stays open, and jobs go on, until the other browser that is signed in leaves
+							too. Then it locks.
+						</p>
 					{:else}
 						<p>
 							Siluet then locks. Jobs that were sent go on at their provider, and Siluet saves their
 							files after your next sign-in. A provider can delete them after 24 hours.
 						</p>
-						{#if data.lostByLocking === 1}
-							<p>1 job was not sent yet. It will not be sent, and its prompt is lost.</p>
-						{:else if data.lostByLocking}
-							<p>
-								{data.lostByLocking} jobs were not sent yet. They will not be sent, and their
-								prompts are lost.
-							</p>
-						{/if}
+					{/if}
+					{#if data.lostByLocking}
+						<p>
+							{losesOne ? "1 job was" : `${data.lostByLocking} jobs were`}
+							not sent yet.
+							{data.openElsewhere ? "If Siluet locks first," : "When Siluet locks,"}
+							{losesOne
+								? "it is not sent, and its prompt is lost."
+								: "they are not sent, and their prompts are lost."}
+						</p>
 					{/if}
 				</ConfirmDialog>
 			</form>

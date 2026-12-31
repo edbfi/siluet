@@ -46,8 +46,9 @@ export async function enterStudio(page: Page, studio: BuiltStudio) {
 /** Give the password in the dialog of a tab that stayed open. */
 export async function reopen(page: Page) {
 	const dialog = page.getByRole("dialog", { name: "Siluet is locked" });
-	// An idle tab asks every 15 seconds.
-	await expect(dialog.getByLabel("Username")).toHaveValue(login.username, { timeout: 20_000 });
+	// An idle tab asks every 15 seconds, and at once when its owner comes back to it.
+	await page.evaluate(() => dispatchEvent(new Event("focus")));
+	await expect(dialog.getByLabel("Username")).toHaveValue(login.username);
 	await dialog.getByLabel("Password").fill(password);
 	await dialog.getByRole("button", { name: "Sign in" }).click();
 	await expect(dialog).toHaveCount(0);
