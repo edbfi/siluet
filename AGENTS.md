@@ -25,11 +25,11 @@ Paths are under `src/lib/`, except those of the last two rows.
 | --- | --- |
 | `core/` | Shared types and pure rules, without input or output. `contract.ts` is what pages and server tell each other, and `form/` reads a model's schema as a form. |
 | `providers/` | One folder for each provider: its driver, and the `source.ts` and corrections that the pipeline reads. A new one is added to `index.ts`. |
-| `server/` | `door.ts` decides when the studio is open, and works while it is locked. `studio.ts` is everything that works only while it is open or finishes its jobs. `sources.ts` names the providers it uses. |
+| `server/` | `door.ts` decides when the studio is open. `studio.ts` is everything that works only then, or while jobs finish. `sources.ts` names the providers it uses. |
 | `server/jobs/` | From Send to a saved file. `worker.ts` decides which job is due and hands it to one step: `prepare.ts`, `submit.ts`, `follow.ts`, `charges.ts` or `save.ts`. `send.ts`, `actions.ts` and `views.ts` answer pages. |
 | `server/catalog/` | Checking a catalog and keeping it up to date. The pipeline checks its output with the same code. |
-| `server/crypto/` | Deriving keys, with every label in `derive.ts`, wrapping the master key with the owner's secrets in `slot.ts`, sealing small values in `seal.ts`, and the format of encrypted files in `stream.ts` |
-| `server/storage/` | `directory.ts` decides who may use the data directory: its checks, marker and lock. `keyring.ts` keeps the wrapped master key, `claim.ts` gives a directory its owner, and `storage.ts` opens the encrypted database, with the tables of `schema.ts`. |
+| `server/crypto/` | `derive.ts` has every key label, `slot.ts` wraps the master key, `seal.ts` seals small values, and `stream.ts` is the format of encrypted files. |
+| `server/storage/` | `directory.ts` decides who may use the data directory, `keyring.ts` keeps the wrapped master key, `claim.ts` gives a directory its owner, and `storage.ts` opens the database. |
 | `server/files/` | Writing encrypted files without filling the disk, reading them, and telling their type |
 | `server/owner/` | The signed endpoints, sessions, the authenticator and the recovery key |
 | `server/http/`, `server/net/` | What comes in, and the only ways out to the network: pinned to public addresses, with limits |
@@ -51,13 +51,12 @@ Paths are under `src/lib/`, except those of the last two rows.
 - Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
 - Request text never enters the database. It lives in `requests.ts`, and in sealed files only if the owner turned on "Save prompts". Lists show the first line of a saved prompt. Activity, Diagnostics, addresses and page titles never do. Provider text about a job passes `quote.ts` before it is stored: the database and Diagnostics get none that may repeat a request, and what was left out is sealed beside the saved prompts, for as long as every prompt it may quote is saved.
 - Only `door.ts` and, in a terminal, `owner/recover.ts` hold the master key, and only after the owner's password or recovery key. Opening the keyring is the only check of a password: store nothing else that could test one.
-- Locking ends the process, the only sure way to forget the key, but first waits for the answer to a submission. Nothing leads out of `locking`, so `door.ts` looks at its state again after every wait.
-- While the studio is not open, requests get 423 and nothing is done. The tab repeats only reads.
-- Only `changeKeyring` in `door.ts` replaces the keyring: after the answers to submissions, and before the database.
-- Write nothing private in plain, also not to `$TMPDIR`. `leak-scan.test.ts` checks this.
-- Only `files/encrypted-folder.ts` writes pictures, videos, previews and attachments. Record a file before `place` puts it into its folder.
+- Locking ends the process, the only sure way to forget the key, but first waits for the answer to a submission. After every wait, `door.ts` looks at its state again.
+- Only `changeKeyring` replaces the keyring: after the answers to submissions, and before the database.
+- While the studio is not open, requests get 423 and do nothing. The tab repeats only reads.
+- Write nothing private in plain, also not to `$TMPDIR`. Only `files/encrypted-folder.ts` writes media: record a file before `place`.
 - Use `sharp` only in memory and inside `imageTurn`. Its process must start with `VIPS_DISC_THRESHOLD`.
-- Turso's encryption is experimental. Pin its exact version, and before an update read its release notes and run the storage and leak tests, on ARM too.
+- Turso's encryption is experimental. Pin its exact version. Before an update, read its release notes and run the storage and leak tests, on ARM too.
 - Seal secrets in the database with `storage.secrets`, and pass provider text through `redact` before storing it.
 - Drafts, uploads, prompt reviews and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID, and a prompt review never repeats a request.
 
