@@ -36,9 +36,9 @@ Siluet runs at `http://127.0.0.1:3000`. Set `SILUET_SERVER_PORT` to use another 
 
 ## Updating
 
-Siluet is in development. When its stored format changes, it refuses a studio made before the change, and nothing converts it. Download what you want to keep before you update. To open an older studio again, check out the commit that made it.
+Siluet is in development. When its stored format changes, it refuses a studio made before the change, and nothing converts it. Before you update, let your jobs finish, download what you want to keep and note the commit that `git rev-parse HEAD` shows. To open that studio again, check out its commit and repeat the last three commands above.
 
-Stop Siluet, run `git pull`, then repeat the last three commands above.
+To update, stop Siluet, run `git switch main` and `git pull`, then repeat the last three commands above.
 
 ## Your data
 

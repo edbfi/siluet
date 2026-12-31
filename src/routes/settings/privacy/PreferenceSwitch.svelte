@@ -77,8 +77,8 @@ const id = $props.id();
 		{/if}
 		{#if saved && !enabled}
 			<p class={setting.para}>
-				Saving is off, but the prompts of {saved === 1 ? "1 job" : `${saved} jobs`} could not be
-				deleted.
+				Saving is off, but {saved === 1 ? "the prompt of 1 job" : `the prompts of ${saved} jobs`}
+				could not be deleted.
 			</p>
 		{/if}
 		{#if saved !== undefined && (enabled || saved || asking)}

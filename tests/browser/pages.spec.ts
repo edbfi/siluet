@@ -118,7 +118,7 @@ test("privacy and appearance choices are kept", async ({ page, studio, folder })
 	// As when a file could not be deleted.
 	await writeFile(join(folder, "data", "requests", "tide.sealed"), "");
 	await page.reload();
-	await expect(page.getByText("the prompts of 1 job could not be deleted")).toBeVisible();
+	await expect(page.getByText("the prompt of 1 job could not be deleted")).toBeVisible();
 	await page.getByRole("button", { name: "Delete saved prompts" }).click();
 	await dialog.getByRole("button", { name: "Delete saved prompts" }).click();
 	await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
