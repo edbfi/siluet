@@ -942,6 +942,10 @@ test("a session that ran out while locked asks for a code in the same place", as
 	h.queue("/owner/reopen", proof());
 	await h.client.attempts.submit("reopen", signIn);
 	expect(h.view()).toMatchObject({ step: "factor" });
+	// Back from the authenticator app, the tab asks for its session, which is gone.
+	h.queue("/owner/resume", gone);
+	await h.client.check(true);
+	expect(h.view()).toMatchObject({ step: "factor" });
 	h.queue("/owner/factor", session("s2"));
 	await h.client.attempts.next({ code: "123456" });
 	expect(h.client.closed).toBeNull();

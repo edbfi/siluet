@@ -502,6 +502,8 @@ export function createSessionClient(
 				// An earlier pass may have started a document load or a hold.
 				if (!row && settled()) return;
 				row ??= await classify(await renew());
+				// The sign-in under way brings the owner back to this page, so it is not left for another.
+				if (row.kind === "gone" && isForPassword(state.lock) && attempts.holding) return;
 				if (row.kind === "other" || row.kind === "gone") leave(row, null);
 				// A stale answer applies nothing; ask again where the tab is now.
 				if (row.kind === "stale") recheck = true;
