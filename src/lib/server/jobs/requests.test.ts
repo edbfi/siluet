@@ -18,13 +18,20 @@ import {
 	first,
 	hour,
 	image,
+	needsMask,
 	serve,
 	task,
 } from "../../../../tests/fixtures/jobs";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { asRelease010 } from "../../../../tests/fixtures/release-010";
 import { temporaryStorage } from "../../../../tests/fixtures/storage";
-import { scriptedProvider, type TestStudio, testStudio } from "../../../../tests/fixtures/studio";
+import {
+	attachmentId,
+	scriptedProvider,
+	type TestStudio,
+	testStudio,
+} from "../../../../tests/fixtures/studio";
+import type { TaskState } from "../../core/driver";
 import { openStorage } from "../storage/storage";
 import { createRequests } from "./requests";
 
@@ -197,8 +204,12 @@ test("a lost, damaged or outdated message leaves the stored text, and never cost
 			ids.map((_, count) => `Portrait of Siobhan ${count}`),
 		);
 	}
-	await test.studio.jobs.act(whole, "remove");
-	expect(await filesOf(test)).not.toContain(`${whole}.message`);
+	// Without its prompt it goes as well.
+	await rm(pathOf(test, whole));
+	{
+		await using restarted = await test.crash();
+		expect(await filesOf(restarted)).not.toContain(`${whole}.message`);
+	}
 
 	const id = await first(test.send({ prompt: "Portrait of Aoife" }));
 	await test.studio.settled();
@@ -212,6 +223,34 @@ test("a lost, damaged or outdated message leaves the stored text, and never cost
 	provider.tasks.set(task, { state: "running" });
 	await test.after(hour);
 	expect((await test.job(id)).message).toBeUndefined();
+});
+
+test("an answer that comes too late for its job shows nothing", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider, saving);
+	const parent = await first(test.send({ prompt: "Portrait of Siobhan" }));
+	await test.studio.settled();
+	provider.tasks.set("task-1", needsMask("task-1"));
+	await test.after(2000);
+	const asked = Promise.withResolvers<void>();
+	const late = Promise.withResolvers<TaskState>();
+	const { status } = provider.driver;
+	provider.driver.status = () => {
+		provider.driver.status = status;
+		asked.resolve();
+		return late.promise;
+	};
+	await test.studio.jobs.act(parent, "check");
+	await asked.promise;
+	const mask = attachmentId();
+	await test.attach(mask, image);
+	await test.send({ task_id: "task-1", mask_url: mask }, { operation: "mask", continues: parent });
+	while ((await test.job(parent)).state !== "continued") await Bun.sleep(5);
+	test.clock.now += 1000;
+	late.resolve({ ...finished([test.host("a", serve(image))]), message: "Ready Siobhan" });
+	await test.studio.settled();
+	const { state, message } = await test.job(parent);
+	expect([state, message]).toEqual(["continued", undefined]);
 });
 
 test("a message that cannot be written is left out, and its job goes on", async () => {

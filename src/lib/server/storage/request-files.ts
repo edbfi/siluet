@@ -69,8 +69,8 @@ export async function openRequestFiles(directory: string, secrets: Secrets) {
 			for (const each of [path, `${path}.partial`]) await rm(each, { force: true }).catch(() => {});
 		},
 		/**
-		 * Delete every file but the requests of these jobs and the messages that `isWanted` accepts, and
-		 * say whether all of them are gone.
+		 * Delete every file but the requests of these jobs and the messages that `isWanted` accepts, given
+		 * the jobs whose requests are there. Says whether all of them are gone.
 		 */
 		async keepOnly(
 			jobs: () => Promise<Set<string>>,
@@ -78,7 +78,7 @@ export async function openRequestFiles(directory: string, secrets: Secrets) {
 		) {
 			const names = await readdir(folder);
 			if (!names.length) return true;
-			const kept = await jobs();
+			const kept = (await jobs()).intersection(new Set(jobsIn(names, "request")));
 			const wanted = new Set([...kept].map((job) => job + ends.request));
 			for (const job of jobsIn(names, "message"))
 				if (await isWanted(job, kept)) wanted.add(job + ends.message);

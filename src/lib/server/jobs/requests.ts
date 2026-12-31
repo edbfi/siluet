@@ -9,8 +9,9 @@ import { type Job, list } from "./table";
 /** What a page shows in place of a job's stored text, which leaves out what may quote a request. */
 export type Message = {
 	column: "message" | "notice";
-	/** The stored text. Once the job says something else, this message is over. */
+	/** The stored text and answer it belongs to. Once the job has others, this message is over. */
 	stored: string | null;
+	answeredAt: number | null;
 	shown: string;
 	/** Every job whose request it may quote. It is kept only as long as all their requests are. */
 	jobs: string[];
@@ -65,7 +66,7 @@ export async function createRequests(storage: Storage) {
 		files.keepOnly(
 			() => storage.use((db) => keptJobs(db)),
 			async (job, kept) => {
-				const message = await readMessage(job);
+				const message = kept.has(job) ? await readMessage(job) : null;
 				return !!message && isAllowed(message, kept);
 			},
 		);
@@ -146,7 +147,10 @@ export async function createRequests(storage: Storage) {
 			const kept = await keptJobs(db, sql`id IN (${list([...new Set(quoted)])})`);
 			return jobs.map((job, at) => {
 				const message = read[at];
-				return message && isAllowed(message, kept) && job[message.column] === message.stored
+				return message &&
+					isAllowed(message, kept) &&
+					job[message.column] === message.stored &&
+					job.answeredAt === message.answeredAt
 					? { ...job, [message.column]: message.shown }
 					: job;
 			});

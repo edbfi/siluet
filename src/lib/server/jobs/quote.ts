@@ -36,9 +36,15 @@ export function createQuote({ storage, requests }: { storage: Storage; requests:
 	/**
 	 * The provider's words without the request. `text` is held to the strict comparison, so the
 	 * database and Diagnostics may have it, and is missing when it may still repeat something. Whoever
-	 * stores them asks for them and stores them in one `requests.inTurn`.
+	 * stores them asks for them and stores them in one `requests.inTurn`, with `answeredAt` if that
+	 * changes.
 	 */
-	return async function quote(job: Job, text: string | undefined, key: string) {
+	return async function quote(
+		job: Job,
+		text: string | undefined,
+		key: string,
+		answeredAt = job.answeredAt,
+	) {
 		const sources = text ? await sourcesOf(job) : null;
 		const compare = (strict: boolean) => {
 			if (!text || !sources) return;
@@ -55,9 +61,10 @@ export function createQuote({ storage, requests }: { storage: Storage; requests:
 			async store(column: Message["column"], say: (text?: string) => string | null) {
 				const stored = say(strict);
 				const isSaved = sources?.jobs.every(({ requestKept }) => requestKept);
-				const shown = isSaved ? say(compare(false)) : stored;
+				const shown = isSaved ? say(strict ?? compare(false)) : stored;
 				const jobs = sources?.jobs.map(({ id }) => id) ?? [];
-				const message = shown && shown !== stored ? { column, stored, shown, jobs } : null;
+				const message =
+					shown && shown !== stored ? { column, stored, answeredAt, shown, jobs } : null;
 				await requests.keepMessage(job.id, message);
 				return stored;
 			},

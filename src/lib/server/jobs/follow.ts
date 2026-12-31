@@ -81,13 +81,14 @@ export function createFollowing({
 		key: string,
 	) {
 		const gap = checkGap(now() - (job.sentAt ?? job.createdAt));
-		const words = await quote(job, task.message, key);
+		const answeredAt = now();
+		const words = await quote(job, task.message, key, answeredAt);
 		const seen = {
-			answeredAt: now(),
+			answeredAt,
 			progress: task.progress ?? null,
 			...(task.charge?.state === "settled" ? { charge: latestCharge(job, task.charge) } : {}),
 		};
-		if (task.state === "finished") return finished(job, driver, task, words);
+		if (task.state === "finished") return finished(job, driver, task, words, answeredAt);
 		if (task.state === "failed") {
 			const reason = task.message
 				? `${driver.name} reported a failure. ${withheld}`
@@ -134,9 +135,9 @@ export function createFollowing({
 		driver: Driver,
 		{ files, notice, charge }: Extract<TaskState, { state: "finished" }>,
 		words: Awaited<ReturnType<Quote>>,
+		at: number,
 	) {
 		const empty = files.length ? null : `${driver.name} returned no file.`;
-		const at = now();
 		const cost = chargeChanges(job, charge, at);
 		const said = await words.store(
 			"notice",
