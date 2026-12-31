@@ -601,7 +601,7 @@ test("a player that gets no bearer brings up the lock, also if another process a
 	expect(count(h.requests, "/healthz")).toBe(1);
 });
 
-test("a lock says what counts after a change that it interrupted, and forgets it when it ends", async () => {
+test("a lock says what counts after a change that it interrupted, until the page has shown it", async () => {
 	const h = harness();
 	await bound(h);
 	const release = h.client.keepPage("It may have changed.");
@@ -611,6 +611,14 @@ test("a lock says what counts after a change that it interrupted, and forgets it
 	expect(shown(h)).toMatchObject({ keepsPage: false, note: "It has changed." });
 	h.resumes.push(h.session("s1"));
 	await h.client.check(true);
+	// The page has not shown it yet, and another lock can come first.
+	expect(shown(h)).toMatchObject({ lock: null, note: "It has changed." });
+	h.client.close("locked");
+	h.client.dropNote();
+	expect(shown(h)).toMatchObject({ lock: "locked", note: "It has changed." });
+	h.resumes.push(h.session("s1"));
+	await h.client.check(true);
+	h.client.dropNote();
 	expect(shown(h)).toMatchObject({ lock: null, note: null });
 
 	// The answer can come before the tab notices the lock.

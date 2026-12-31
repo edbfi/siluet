@@ -106,7 +106,6 @@ async function main() {
 		input.once("end", abort);
 		output.write("This turns off two-step sign-in. It needs your password or your recovery key.\n");
 		const username = (await prompt("Username, or only Enter to use your recovery key: ")).trim();
-		if (!username) recovery.requireRecoveryKey();
 		studio = await recovery.open(
 			username
 				? { username, password: await prompt("Password: ") }
@@ -114,7 +113,7 @@ async function main() {
 		);
 		ensureActive();
 		await studio.turnOffFactor();
-		output.write("Two-step sign-in is off. Start Siluet and sign in with your password.\n");
+		output.write("Two-step sign-in is off. Start Siluet and sign in.\n");
 	} finally {
 		input.off("end", abort);
 		input.off("data", receive);

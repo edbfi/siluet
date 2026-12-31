@@ -33,9 +33,13 @@ export const actions = {
 		const { door, session } = locals;
 		return (await confirmWords(door, session.digest, await request.formData())) ?? { isDone: true };
 	},
-	cancel: ({ locals }) => {
+	cancel: async ({ locals }) => {
 		if (!locals.session) error(401);
-		locals.door.keepRecoveryKey(locals.session.digest);
+		try {
+			await locals.door.keepRecoveryKey(locals.session.digest);
+		} catch (error) {
+			return refusal(error);
+		}
 		redirect(303, "/settings/security");
 	},
 } satisfies Actions;

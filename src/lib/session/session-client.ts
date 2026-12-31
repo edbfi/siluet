@@ -250,7 +250,6 @@ export function createSessionClient(
 		shut = null;
 		if (state.lock) {
 			state.lock = null;
-			state.note = null;
 			changed();
 		}
 		// What the lock dialog held was meant for this lock only.
@@ -633,18 +632,24 @@ export function createSessionClient(
 		keepPage(note?: string) {
 			keepers++;
 			let isKept = true;
-			const settle = (note: string | null | undefined) => {
+			const settle = (note: string | undefined) => {
 				state.keepsPage = keepers > 0;
 				if (note !== undefined) state.note = note;
 				changed();
 			};
 			settle(note);
-			return (note?: string | null) => {
+			return (note?: string) => {
 				if (!isKept) return;
 				isKept = false;
 				keepers--;
 				settle(note);
 			};
+		},
+		/** The page shows what counts, so a later lock need not. */
+		dropNote() {
+			if (state.lock || !state.note) return;
+			state.note = null;
+			changed();
 		},
 		/** A read got no answer. True if Siluet is there after all, and otherwise requests wait for it. */
 		async reaches() {

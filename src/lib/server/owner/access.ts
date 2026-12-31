@@ -62,7 +62,7 @@ type Pending = {
 	code?: string;
 };
 /** Who goes on after a new password or recovery key: a session, or the browser key that recovered. */
-export type Heir = { session: string } | { key: string; revision: number };
+export type Heir = { session: string } | { key: string };
 type Candidate = {
 	digest: string;
 	action: "enable" | "replace";
@@ -89,6 +89,7 @@ export function createOwnerAccess(
 	{
 		attempts,
 		checkPassword,
+		inTurn,
 		onChange,
 		present: earlier = [],
 		bearers = createBearers(),
@@ -97,6 +98,8 @@ export function createOwnerAccess(
 		attempts: Attempts;
 		/** Rejects if this is not the owner's password. */
 		checkPassword: (username: string, password: string) => Promise<void>;
+		/** Runs a change of the authenticator, never at the same time as one of the password. */
+		inTurn: <T>(work: () => Promise<T>) => Promise<T>;
 		/** A browser came, went or gave up. */
 		onChange: () => void;
 		/** Sessions that gave the password before `vite dev` loaded the server again. */
@@ -115,6 +118,12 @@ export function createOwnerAccess(
 	const pending = new Map<string, Pending>();
 	/** An authenticator being set up, by session. */
 	const candidates = new Map<string, Candidate>();
+	/** While a new keyring is written: the session that goes on, and the end of the wait for others. */
+	let hold: { asked: string | null; over: Promise<void> } | null = null;
+	/** Wait until it is known whether this session goes on. */
+	const settled = async (digest: string) => {
+		if (hold && hold.asked !== digest) await hold.over;
+	};
 
 	/**
 	 * Commit `work`, then end the sessions it deleted and register a bearer for the one it created,
@@ -240,11 +249,21 @@ export function createOwnerAccess(
 		await checkPassword(owner.username, password);
 		return owner;
 	}
+	/** The owner, while this session may still make the change that `seen` was read for. */
+	async function current(db: Pick<Connection, "get">, seen: Owner, session: string) {
+		const owner = await sameOwner(db, seen);
+		if (!(await liveSession(db, { digest: session }, now())) || !present.has(session))
+			throw staleProof();
+		return owner;
+	}
+	/** Count the code for a change, if two-step sign-in is on. A change that comes too late costs none. */
+	async function startChange(seen: Owner, session: string, code: string) {
+		await storage.use((db) => current(db, seen, session));
+		return seen.factor ? startCode(code) : null;
+	}
 	/** Let this session change something. It uses up a code if two-step sign-in is on. */
 	async function allow(tx: Transaction, seen: Owner, session: string, code: string, at = now()) {
-		const owner = await sameOwner(tx, seen);
-		if (!(await liveSession(tx, { digest: session }, now())) || !present.has(session))
-			throw staleProof();
+		const owner = await current(tx, seen, session);
 		if (owner.factor) await consumeCode(tx, owner, code, at);
 		return owner;
 	}
@@ -279,21 +298,32 @@ export function createOwnerAccess(
 			});
 		},
 		/**
-		 * After a new password or recovery key, only `heir` goes on. The others are shut out at once, and
-		 * their rows go with the transaction. A browser that recovered keeps its session if that is still
-		 * live, and otherwise gets a new one.
+		 * Let every session but the heir's wait while a new keyring is written. Call what this returns once
+		 * it is known whether they go on, or are shut out.
+		 */
+		holdOthers(heir: Heir) {
+			const asked = "session" in heir ? heir.session : null;
+			const { promise, resolve } = Promise.withResolvers<void>();
+			hold = { asked, over: promise };
+			return (goOn: boolean) => {
+				hold = null;
+				if (!goOn) {
+					leave([...present.keys()].filter((digest) => digest !== asked));
+					pending.clear();
+				}
+				resolve();
+			};
+		},
+		/**
+		 * Store the revision of a new keyring, and delete the sessions that it shut out. A browser that
+		 * recovered keeps its session if that is still live, and otherwise gets a new one.
 		 */
 		async followKeyring(revision: number, heir: Heir) {
-			const asked = "session" in heir ? heir.session : null;
-			leave([...present.keys()].filter((digest) => digest !== asked));
-			pending.clear();
 			const { issued } = await commit(async (tx, ended) => {
 				if ("session" in heir) {
 					ended.push(...(await adoptKeyring(tx, revision, heir.session)));
 					return {};
 				}
-				// Two-step sign-in may have been turned on since the recovery key was right.
-				await sameOwner(tx, heir);
 				const live = await liveSession(tx, { key: heir.key }, now());
 				ended.push(...(await adoptKeyring(tx, revision, live?.digest)));
 				if (live) await touchSession(tx, live.digest, now());
@@ -403,19 +433,23 @@ export function createOwnerAccess(
 			}
 			if (!peek && now() - found.lastActivity > activityMs)
 				await storage.use((db) => touchSession(db, digest, now()));
-			// It can have ended while the database was asked.
+			// It can have ended while the database was asked, or end with the password.
+			await settled(digest);
 			if (!present.has(digest)) return null;
 			present.set(digest, null);
 			return found;
 		},
-		isLive: (digest: string) =>
-			storage.use(async (db) => !!(await liveSession(db, { digest }, now()))),
+		async isLive(digest: string) {
+			await settled(digest);
+			return storage.use(async (db) => !!(await liveSession(db, { digest }, now())));
+		},
 		ended: bearers.ended,
 		/**
 		 * A new bearer for this key's live session, replacing `previous`. Null when the session is over,
 		 * and refused until its browser has given the password since the studio was opened.
 		 */
-		resume(key: string, previous: unknown): Promise<NewSession | null> {
+		async resume(key: string, previous: unknown): Promise<NewSession | null> {
+			if (hold) await hold.over;
 			return storage.use(async (db) => {
 				const found = await liveSession(db, { key }, now());
 				if (!found) return null;
@@ -464,7 +498,7 @@ export function createOwnerAccess(
 			verify,
 			/** Use up a code, if two-step sign-in is on, for a change by the owner that `verify` gave. */
 			async giveCode(seen: Owner, session: string, code: string, at: number) {
-				const release = seen.factor ? await startCode(code) : null;
+				const release = await startChange(seen, session, code);
 				await commit(async (tx) => {
 					await allow(tx, seen, session, code, at);
 					return {};
@@ -475,46 +509,49 @@ export function createOwnerAccess(
 			async change(action: SecurityChange, session: string, password: string, code: string) {
 				const verified = await verify(password);
 				if ((action === "enable") === !!verified.factor) throw staleProof();
-				const release = verified.factor ? await startCode(code) : null;
-				const setup = action === "enable" || action === "replace";
-				const result = await commit(async (tx, ended) => {
-					const owner = await allow(tx, verified, session, code);
-					if (setup) return { kind: "candidate" as const };
-					const used = (await readOwner(tx))?.factor_step ?? -1;
-					const kept =
-						action === "regenerate" && owner.factor ? { sealed: owner.factor, step: used } : null;
-					return changeSecurity(tx, session, kept, ended);
+				return inTurn(async () => {
+					const release = await startChange(verified, session, code);
+					const setup = action === "enable" || action === "replace";
+					const result = await commit(async (tx, ended) => {
+						const owner = await allow(tx, verified, session, code);
+						if (setup) return { kind: "candidate" as const };
+						const used = (await readOwner(tx))?.factor_step ?? -1;
+						const kept =
+							action === "regenerate" && owner.factor ? { sealed: owner.factor, step: used } : null;
+						return changeSecurity(tx, session, kept, ended);
+					});
+					release?.();
+					if (result.kind === "changed")
+						return { kind: result.kind, codes: result.codes, ...(result.issued as NewSession) };
+					const candidate: Candidate = {
+						digest: digestOf(randomToken()),
+						action: action === "enable" ? "enable" : "replace",
+						seed: randomBytes(20),
+						revision: verified.revision,
+						expires: now() + proofMs,
+					};
+					candidates.set(session, candidate);
+					return describe(candidate);
 				});
-				release?.();
-				if (result.kind === "changed")
-					return { kind: result.kind, codes: result.codes, ...(result.issued as NewSession) };
-				const candidate: Candidate = {
-					digest: digestOf(randomToken()),
-					action: action === "enable" ? "enable" : "replace",
-					seed: randomBytes(20),
-					revision: verified.revision,
-					expires: now() + proofMs,
-				};
-				candidates.set(session, candidate);
-				return describe(candidate);
 			},
 			/** Finish the setup named by `digest` with a code from the new authenticator. */
-			async activate(session: string, digest: string, code: string) {
-				const { issued, codes } = await commit(async (tx, ended) => {
-					const owner = await readOwner(tx);
-					const candidate = owner && readCandidate(session, digest, owner);
-					if (!candidate) throw staleProof();
-					const step = checkStep(candidate.seed, code, now(), -1);
-					if (step === null) throw invalidCode();
-					const sealed = storage.secrets.seal(
-						"authenticator",
-						[],
-						candidate.seed.toString("base64"),
-					);
-					return changeSecurity(tx, session, { sealed, step }, ended);
-				});
-				return { kind: "changed" as const, codes, ...(issued as NewSession) };
-			},
+			activate: (session: string, digest: string, code: string) =>
+				inTurn(async () => {
+					const { issued, codes } = await commit(async (tx, ended) => {
+						const owner = await readOwner(tx);
+						const candidate = owner && readCandidate(session, digest, owner);
+						if (!candidate) throw staleProof();
+						const step = checkStep(candidate.seed, code, now(), -1);
+						if (step === null) throw invalidCode();
+						const sealed = storage.secrets.seal(
+							"authenticator",
+							[],
+							candidate.seed.toString("base64"),
+						);
+						return changeSecurity(tx, session, { sealed, step }, ended);
+					});
+					return { kind: "changed" as const, codes, ...(issued as NewSession) };
+				}),
 		},
 	};
 }

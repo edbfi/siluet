@@ -1,19 +1,17 @@
 import { AccessError } from "./errors";
 
 const windowMs = 5 * 60_000;
-const limits = { claim: 5, "sign-in": 10, "recovery-key": 10, factor: 5 };
+const limits = { claim: 5, "sign-in": 10, factor: 5 };
 
 /**
- * How often someone may try within five minutes, held in memory. Only the right password can end this
- * process and so clear it, and the lasting count of wrong codes is in the database.
+ * How often someone may try within five minutes, held in memory. Only the right password or recovery key
+ * can end this process and so clear it, and the lasting count of wrong codes is in the database.
  */
 export function createAttempts(now: () => number) {
-	const started = {
-		claim: new Map(),
-		"sign-in": new Map(),
-		"recovery-key": new Map(),
-		factor: new Map(),
-	} satisfies Record<keyof typeof limits, Map<symbol, number>>;
+	const started = { claim: new Map(), "sign-in": new Map(), factor: new Map() } satisfies Record<
+		keyof typeof limits,
+		Map<symbol, number>
+	>;
 	return {
 		/** Count one attempt, before its answer is known. Call what this returns if it was right. */
 		start(kind: keyof typeof limits) {

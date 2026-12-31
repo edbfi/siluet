@@ -12,26 +12,30 @@ export type Standing = {
 
 /**
  * Follow a change from its request to its answer. The page stays until then, also behind a lock, and
- * the lock dialog says what counts. Call what this returns with the answer, before `update()`. It gives
- * what the page has to say itself, when there was no answer.
+ * the lock dialog says what counts until the page has shown it. Call what this returns with the answer
+ * and `update()`, if the page is still there. It gives what the page has to say without an answer.
  */
 export function followChange({ unsure, done, refused }: Standing) {
 	const client = sessionClient();
 	const release = client.keepPage(unsure);
-	return (result: ActionResult) => {
-		// Without a session the change was refused. Any other redirect goes on after it.
-		const isDone =
-			result.type === "success" || (result.type === "redirect" && result.location !== "/sign-in");
+	return async (result: ActionResult, show: (() => Promise<void>) | null) => {
 		const isUnsent = result.type === "error" && result.error.unsent;
 		if (result.type === "error" && !isUnsent) {
-			release(unsure);
+			release();
 			return unsure;
 		}
 		// Siluet could not finish and locks. Its message says what to do.
-		if (result.type === "failure" && result.status === 409) release(String(result.data?.message));
-		// The page itself shows how it ended, unless it is hidden.
-		else if (client.hidden) release(isDone ? done : refused);
-		else release(null);
+		if (result.type === "failure" && result.status === 409) {
+			release(String(result.data?.message));
+			await show?.();
+			return null;
+		}
+		// Without a session the change was refused. Any other redirect goes on after it.
+		const isDone =
+			result.type === "success" || (result.type === "redirect" && result.location !== "/sign-in");
+		release(isDone ? done : refused);
+		if (!isUnsent) await show?.();
+		client.dropNote();
 		return isUnsent ? result.error.message : null;
 	};
 }

@@ -82,6 +82,8 @@ type Opened = {
 
 const passwordUnsure =
 	"Siluet could not finish, and locks now. Sign in with your new password first, and with the old one if that does not work.";
+const recoveryUnsure =
+	"Siluet could not finish, and locks now. Sign in with your new password first. If that does not work, start again from your recovery key.";
 const recoveryKeyUnsure =
 	"Siluet could not finish, and locks now. Keep this recovery key and any earlier one until you have made another in Settings → Security.";
 
@@ -213,9 +215,8 @@ export async function openDoor({
 		if (seen !== keyring) throw staleProof();
 	};
 
-	/** As `unwrap`, with the words of the recovery key. */
+	/** As `unwrap`, with the words of the recovery key. Nobody can guess those, so tries are not counted. */
 	async function unwrapWords(words: string) {
-		const release = attempts.start("recovery-key");
 		if (isBackupCode(words)) throw backupCodeGiven();
 		const seen = keyring;
 		if (!seen) throw wrongRecoveryKey("wrong");
@@ -224,7 +225,6 @@ export async function openDoor({
 		const master = await openKeyring(seen, { words }).catch((error: unknown) => {
 			throw error instanceof SlotError ? wrongRecoveryKey(error.reason) : error;
 		});
-		release();
 		return { master, seen };
 	}
 
@@ -248,6 +248,7 @@ export async function openDoor({
 			attempts,
 			now,
 			present,
+			inTurn: inStep,
 			onChange: judge,
 			async checkPassword(username, password) {
 				const { master: found, seen } = await unwrap(username, password);
@@ -322,12 +323,12 @@ export async function openDoor({
 				// Also when the studio has opened only since then.
 				if (studio && !resume)
 					throw new AccessError(
-						"Siluet waited for a provider's answer to a job, but none came. Nothing has changed. Try again in a few minutes.",
+						"Siluet could not pause jobs. Nothing has changed. Try again.",
 						503,
 					);
+				requireSame(seen);
 				await allow();
 				refuseLocking();
-				requireSame(seen);
 				try {
 					const issued = await replaceKeyring(opened, heir, seen, write);
 					await advance();
@@ -343,17 +344,28 @@ export async function openDoor({
 			resume?.();
 		}
 	}
-	/** Only after a `DirectoryError` is the earlier keyring still in place for certain. */
+	/**
+	 * Only after a `DirectoryError` is the earlier keyring still in place for certain. Until then no other
+	 * session gets anything, and after any other end none goes on.
+	 */
 	async function replaceKeyring(
 		current: Opened,
 		heir: Heir,
 		seen: Keyring,
 		write: (seen: Keyring, master: Buffer) => Promise<Keyring>,
 	) {
-		keyring = await write(seen, current.master);
+		const { access, master } = current;
+		const release = access.holdOthers(heir);
+		const next = await write(seen, master).catch((error: unknown) => {
+			const isInPlace = error instanceof DirectoryError;
+			if (!isInPlace) lock();
+			release(isInPlace);
+			throw error;
+		});
+		keyring = next;
 		current.replacement = null;
-		const { revision } = keyring;
-		return current.access.followKeyring(revision, heir).catch((cause: unknown) => {
+		release(false);
+		return access.followKeyring(next.revision, heir).catch((cause: unknown) => {
 			throw new Error("The database does not follow the new keyring.", { cause });
 		});
 	}
@@ -606,14 +618,14 @@ export async function openDoor({
 			refuseLocking();
 			if (!opened) throw staleProof();
 			const { recovery } = opened.access;
-			const { username, revision } = await recovery.allowed(proof, key);
+			const { username } = await recovery.allowed(proof, key);
 			requireGoodPassword(password, username);
 			const issued = await changeKeyring(
-				{ key, revision },
+				{ key },
 				{
 					allow: () => recovery.allowed(proof, key),
 					write: writePassword({ username, password }),
-					unsure: passwordUnsure,
+					unsure: recoveryUnsure,
 				},
 			);
 			if (!issued) throw staleProof();
@@ -653,21 +665,25 @@ export async function openDoor({
 			);
 		},
 		/** Make another recovery key for this session to confirm. The one in use works until then. */
-		renewRecoveryKey(session: string, given: { password: string; code: string }) {
+		async renewRecoveryKey(session: string, given: { password: string; code: string }) {
 			const at = now();
-			return inStep(async () => {
-				if (!opened || !studio) throw closed("locked");
-				const { security } = opened.access;
-				await security.giveCode(await security.verify(given.password), session, given.code, at);
+			refuseLocking();
+			if (!opened) throw closed("locked");
+			const { security } = opened.access;
+			const owner = await security.verify(given.password);
+			await inStep(async () => {
+				if (!opened) throw closed("locked");
+				await security.giveCode(owner, session, given.code, at);
 				const step = createRecoveryStep();
 				step.expires = now() + recoveryMs;
 				opened.replacement = { step, session };
 			});
 		},
 		recoveryStep,
-		keepRecoveryKey(session: string) {
-			if (opened?.replacement?.session === session) opened.replacement = null;
-		},
+		keepRecoveryKey: (session: string) =>
+			inStep(async () => {
+				if (opened?.replacement?.session === session) opened.replacement = null;
+			}),
 		/** Finish the recovery step with words from the copy that the owner made. */
 		async confirmRecoveryKey(session: string, words: string[]) {
 			const find = () => {

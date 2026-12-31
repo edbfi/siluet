@@ -197,6 +197,7 @@ export async function testStudio(
 		access: createOwnerAccess(storage, {
 			attempts: createAttempts(now),
 			checkPassword: async () => {},
+			inTurn: (work) => work(),
 			onChange: () => {},
 			now,
 		}),

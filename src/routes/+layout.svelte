@@ -49,7 +49,8 @@ onMount(() => {
 		loginKey = state.loginKey;
 		remountKey = state.remountKey;
 		// What the page showed is from before the lock.
-		if (lock && !state.lock && !client.leaving && client.mode !== "held") void refreshAll();
+		if (lock && !state.lock && !client.leaving && client.mode !== "held")
+			void refreshAll().then(client.dropNote, () => {});
 		lock = state.lock;
 		keepsPage = state.keepsPage;
 		note = state.note;

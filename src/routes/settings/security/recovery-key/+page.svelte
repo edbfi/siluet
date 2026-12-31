@@ -33,9 +33,9 @@ const message = $derived(form && "message" in form ? form.message : undefined);
 				These 24 words replace your earlier recovery key, which works until you have confirmed them.
 				Keep them away from this computer.
 			{/snippet}
-			{#snippet cancel()}
+			{#snippet cancel(isBusy: boolean)}
 				<form method="POST" action="?/cancel" {@attach enhance()}>
-					<button class={textAction} type="submit">Keep the earlier key</button>
+					<button class={textAction} type="submit" disabled={isBusy}>Keep the earlier key</button>
 				</form>
 			{/snippet}
 		</RecoveryKey>
@@ -52,7 +52,7 @@ const message = $derived(form && "message" in form ? form.message : undefined);
 	>
 		{#snippet lead()}
 			Make one if you lost your recovery key, or if someone may have seen it. Other browsers are
-			signed out.
+			signed out. An old copy of your data still opens with the key it had then.
 		{/snippet}
 	</SecurityStep>
 {/if}

@@ -36,7 +36,8 @@ let {
 	/** What counts if a lock comes before the answer. */
 	standing: Standing;
 	lead: Snippet;
-	cancel?: Snippet;
+	/** What else the owner can do, unless the words are being confirmed. */
+	cancel?: Snippet<[boolean]>;
 } = $props();
 /** The words are away while the owner types two of them. */
 let asking = $state(false);
@@ -114,8 +115,7 @@ async function copy() {
 				const answered = followChange(standing);
 				return async ({ result, update }) => {
 					const isHere = mounted;
-					failure = answered(result);
-					if (isHere && !failure) await update({ reset: false });
+					failure = await answered(result, isHere ? () => update({ reset: false }) : null);
 					sending = false;
 				};
 			})}
@@ -160,5 +160,5 @@ async function copy() {
 		</button>
 		<button class={primary} type="button" onclick={() => show(true)}>I have saved them</button>
 	{/if}
-	{@render cancel?.()}
+	{@render cancel?.(sending)}
 </div>

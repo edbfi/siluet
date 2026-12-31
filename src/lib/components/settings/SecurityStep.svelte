@@ -69,10 +69,11 @@ const text = css({ color: "muted", fontSize: "0.95rem" });
 					const answered = standing && followChange(standing);
 					return async ({ result, update }) => {
 						const isHere = mounted;
-						if (answered) failure = answered(result);
+						const show = () => update({ reset: result.type === "success" });
+						if (answered) failure = await answered(result, isHere ? show : null);
 						else if (result.type === "error")
 							failure = "The studio could not complete the request. Try again.";
-						if (isHere && !failure) await update({ reset: result.type === "success" });
+						else if (isHere) await show();
 						// SvelteKit has moved the focus to the page. A next step begins at its heading.
 						document.querySelector<HTMLElement>("h2[tabindex]")?.focus();
 						sending = false;
