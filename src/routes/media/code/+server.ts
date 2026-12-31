@@ -12,6 +12,6 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if (ids.length > maxDownloadFiles)
 		error(413, `Siluet downloads up to ${maxDownloadFiles} files at once.`);
 	return locals.studio.media
-		.createCode(ids, locals.session.digest)
+		.createCode(ids, locals.session.digest, request.signal)
 		.then((code) => json({ code }), refuse);
 };

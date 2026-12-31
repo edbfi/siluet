@@ -97,6 +97,44 @@ test("two selected files download as one ZIP, by keyboard and pointer", async ({
 	await expect(page.getByRole("button", { name: tileName("Tide loop.webm") })).toBeVisible();
 });
 
+test("a download that is cancelled while its files are checked never starts", async ({
+	page,
+	studio,
+}) => {
+	await page.goto(`${studio.origin}/gallery`);
+	const select = page.getByRole("button", { name: "Select", exact: true });
+	const bar = page.getByRole("region", { name: "Selected files" });
+	const answer = Promise.withResolvers<void>();
+	await page.route("**/media/code", async (route) => {
+		await answer.promise;
+		await route.fallback().catch(() => {});
+	});
+	const downloads: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().endsWith("/download")) downloads.push(request.url());
+	});
+	for (const cancel of [
+		() => page.keyboard.press("Escape"),
+		() => bar.getByRole("button", { name: "Cancel" }).click(),
+		() => page.getByRole("link", { name: "Jobs", exact: true }).click(),
+	]) {
+		await select.click();
+		await bar.getByRole("button", { name: "Select all" }).click();
+		await bar.getByRole("button", { name: "Download" }).click();
+		await expect(bar.getByRole("status")).toHaveText("Checking files…");
+		const tile = page.getByRole("button", { name: /^Select .*Tide study/ });
+		await tile.click({ force: true });
+		await expect(tile).toHaveAttribute("aria-pressed", "true");
+		const [stopped] = await Promise.all([page.waitForEvent("requestfailed"), cancel()]);
+		expect(stopped.url()).toBe(`${studio.origin}/media/code`);
+		await expect(bar).toHaveCount(0);
+	}
+	answer.resolve();
+	await expect(page.getByRole("heading", { level: 1, name: "Jobs" })).toBeVisible();
+	await page.waitForTimeout(300);
+	expect(downloads).toEqual([]);
+});
+
 test("a video opens even if its preview appears during the press", async ({ page, studio }) => {
 	await page.addInitScript(() => {
 		const { toBlob } = HTMLCanvasElement.prototype;

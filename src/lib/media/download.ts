@@ -10,17 +10,20 @@ export function isDownloadUnload() {
 }
 
 /**
- * Save a file, or several as one ZIP, through the browser. Gives the refusal if there is one. The
- * one-use code goes in a form's body, so no address, history entry or log ever holds it.
+ * Save a file, or several as one ZIP, through the browser. Gives the refusal if there is one.
+ * Nothing is saved once `signal` aborts. The one-use code goes in a form's body, so no address,
+ * history entry or log ever holds it.
  */
-export async function downloadFiles(ids: string[]): Promise<Refusal | null> {
+export async function downloadFiles(ids: string[], signal?: AbortSignal): Promise<Refusal | null> {
 	const response = await fetch("/media/code", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ ids }),
+		signal,
 	});
 	if (!response.ok) return readRefusal(response);
 	const body = await response.json();
+	signal?.throwIfAborted();
 	const form = document.createElement("form");
 	form.method = "post";
 	form.action = "/download";

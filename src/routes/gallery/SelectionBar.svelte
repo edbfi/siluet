@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onDestroy } from "svelte";
 import type { GalleryItem } from "#lib/core/contract.ts";
 import { maxDownloadFiles } from "#lib/core/media.ts";
 import { sizeText } from "#lib/jobs/words.ts";
@@ -11,28 +12,42 @@ import { studioButton } from "#styled-system/recipes";
 let {
 	items,
 	chosen,
+	hasMore,
+	checking = $bindable(false),
 	onchoose,
 	onclose,
 }: {
 	/** The files that are shown. */
 	items: GalleryItem[];
 	chosen: GalleryItem[];
+	/** Whether older files are not shown yet. */
+	hasMore: boolean;
+	/** While the server looks at the files, the selection stays as it is. */
+	checking?: boolean;
 	onchoose: (ids: string[]) => void;
 	onclose: () => void;
 } = $props();
-let pending = $state(false);
 let problem = $state("");
+
+const cancelled = new AbortController();
+// Cancel, Escape and leaving the page all take the bar away.
+onDestroy(() => cancelled.abort());
 
 const most = $derived(Math.min(items.length, maxDownloadFiles));
 const isFull = $derived(chosen.length >= maxDownloadFiles);
 const total = $derived(sizeText(chosen.reduce((sum, { size }) => sum + size, 0)));
 
 async function download() {
-	if (pending || !chosen.length) return;
-	pending = true;
+	if (checking || !chosen.length) return;
+	const { signal } = cancelled;
+	checking = true;
 	problem = "";
 	try {
-		const refusal = await downloadFiles(chosen.map(({ id }) => id));
+		const refusal = await downloadFiles(
+			chosen.map(({ id }) => id),
+			signal,
+		);
+		if (signal.aborted) return;
 		if (!refusal) return onclose();
 		const { message, unavailable } = refusal;
 		problem = message;
@@ -42,10 +57,18 @@ async function download() {
 			onchoose(others);
 		}
 	} catch {
-		problem = "The download did not start. Try again.";
+		if (!signal.aborted) problem = "The download did not start. Try again.";
 	} finally {
-		pending = false;
+		if (!signal.aborted) checking = false;
 	}
+}
+
+/** Keeps what is chosen, and adds the newest of the others. */
+function chooseAll() {
+	if (checking) return;
+	if (chosen.length >= most) return onchoose([]);
+	const others = items.filter((item) => !chosen.includes(item));
+	onchoose([...chosen, ...others].slice(0, most).map(({ id }) => id));
 }
 </script>
 
@@ -67,24 +90,33 @@ async function download() {
 		background: "surface",
 	})}
 >
-	<p class={css({ flex: "1 1 14rem", fontVariantNumeric: "tabular-nums" })} role="status">
-		{#if chosen.length}
+	<p
+		class={css({ flex: "1 1 14rem", fontVariantNumeric: "tabular-nums" })}
+		id="selection-status"
+		role="status"
+	>
+		{#if checking}
+			<strong>Checking files…</strong>
+		{:else if chosen.length}
 			<strong>{chosen.length} {chosen.length === 1 ? "file" : "files"}, {total}</strong>
 		{:else}
 			Choose files to download.
 		{/if}
-		<span class={css({ color: "muted", fontSize: "0.85rem" })}>
-			{isFull ? "This is the most for one download." : `Up to ${maxDownloadFiles} at once.`}
-		</span>
+		{#if !checking}
+			<span class={css({ color: "muted", fontSize: "0.85rem" })}>
+				{isFull ? "This is the most for one download." : `Up to ${maxDownloadFiles} at once.`}
+			</span>
+		{/if}
 	</p>
 	<div class={css({ display: "flex", flexWrap: "wrap", gap: "0.5rem" })}>
 		<button
 			type="button"
 			class={[toolAction, css({ height: "44px" })]}
-			onclick={() => onchoose(chosen.length < most ? items.slice(0, most).map(({ id }) => id) : [])}
+			aria-disabled={checking}
+			onclick={chooseAll}
 			{@attach (button) => button.focus()}
 		>
-			{chosen.length < most ? "Select all" : "Select none"}
+			{chosen.length >= most ? "Select none" : hasMore ? "Select all shown" : "Select all"}
 		</button>
 		<button
 			type="button"
@@ -95,7 +127,7 @@ async function download() {
 					"&[aria-disabled=true]": { background: "field", color: "muted", cursor: "default" },
 				}),
 			]}
-			aria-disabled={pending || !chosen.length}
+			aria-disabled={checking || !chosen.length}
 			onclick={download}
 		>
 			Download

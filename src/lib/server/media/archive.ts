@@ -5,15 +5,31 @@ import type { MediaFile } from "./reply";
 
 const chunkBytes = 64 * 1024;
 
-/** With a number behind each name that another file has. Some systems ignore the case of a name. */
-function withOwnNames(files: SavedFile[]) {
+/** The longest name, in bytes, that common file systems take. */
+const maxNameBytes = 255;
+/** Its beginning, then the job and position that end each name in Gallery, then its extension. */
+const nameParts = /^(.*?)((?: [0-9a-f]{12} \d+)?)((?:\.[^.]{1,16})?)$/s;
+
+/**
+ * Give each file a name that it can be unpacked with: of its own, also where the case of letters
+ * does not count, and not too long. Only the beginning of a name is ever cut.
+ */
+export function withOwnNames(files: SavedFile[]) {
 	const taken = new Set<string>();
 	return files.map((file) => {
-		const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(file.name) ?? ["", file.name, ""];
-		let name = file.name;
-		for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} (${n})${extension ?? ""}`;
-		taken.add(name.toLowerCase());
-		return { ...file, name };
+		const plain = file.name.toWellFormed().replace(/[/\\\p{Cc}]/gu, "-");
+		const [, start = "", job, extension] =
+			nameParts.exec(/^\.*$/.test(plain) ? "file" : plain) ?? [];
+		for (let n = 1; ; n++) {
+			const end = `${job}${n > 1 ? ` (${n})` : ""}${extension}`;
+			const room = Buffer.from(start).subarray(0, maxNameBytes - Buffer.byteLength(end));
+			// As a stream, the decoder leaves out a letter that was cut in two.
+			const name = new TextDecoder().decode(room, { stream: true }) + end;
+			const key = name.normalize().toLowerCase();
+			if (taken.has(key)) continue;
+			taken.add(key);
+			return { ...file, name };
+		}
 	});
 }
 
@@ -46,12 +62,16 @@ export function openArchive(
 	};
 	async function* entries() {
 		for (const { id, name, size, savedAt } of files) {
-			current = await open(id, true);
-			if (closed) await closeCurrent();
-			// Its place in the archive is fixed, so nothing can take it.
-			if (current?.size !== size) throw new DamagedFile();
-			yield { name, size, lastModified: savedAt, input: chunksOf(current) };
-			await closeCurrent();
+			if (closed) return;
+			try {
+				current = await open(id, true);
+				if (closed) return;
+				// Its place in the archive is fixed, so nothing can take it.
+				if (current?.size !== size) throw new DamagedFile();
+				yield { name, size, lastModified: savedAt, input: chunksOf(current) };
+			} finally {
+				await closeCurrent();
+			}
 		}
 	}
 	const reader = makeZip(entries()).getReader();
@@ -62,7 +82,13 @@ export function openArchive(
 		size: Number(predictLength(files.map(({ name, size }) => ({ name, size })))),
 		handle: {
 			async read(buffer, offset, length) {
-				if (!rest.length) rest = (await reader.read()).value ?? rest;
+				if (!rest.length) {
+					// Whatever a file cannot be read for, the archive is not whole.
+					const next = await reader.read().catch(() => {
+						throw new DamagedFile();
+					});
+					rest = next.value ?? rest;
+				}
 				const part = rest.subarray(0, length);
 				buffer.set(part, offset);
 				rest = rest.subarray(part.length);

@@ -251,32 +251,28 @@ export async function createGallery({
 		async open(id, isExpected = false) {
 			const isPreview = id.endsWith(previewSuffix);
 			const asset = await read(isPreview ? id.slice(0, -previewSuffix.length) : id);
-			const noteMissing = () =>
-				diagnostics.record({
-					level: "warning",
-					type: "gallery.missing",
-					message: "A saved file is no longer in the gallery folder.",
-					job: asset?.job ?? undefined,
-				});
-			if (!asset && isExpected) noteMissing();
+			const warn = (type: string, message: string) =>
+				diagnostics.record({ level: "warning", type, message, job: asset?.job ?? undefined });
+			if (!asset && isExpected) warn("gallery.removed", "A file was removed during a download.");
 			if (!asset || (isPreview && !asset.preview)) return null;
 			const { name, type, size } = isPreview
 				? { name: "preview.webp", type: "image/webp", size: asset.preview ?? 0 }
 				: asset;
+			const kind = isPreview ? "preview" : "file";
 			const note = async (error: unknown): Promise<never> => {
-				if (!(error instanceof DamagedFile)) throw error;
-				diagnostics.record({
-					level: "warning",
-					type: "gallery.damaged",
-					message: `A ${isPreview ? "preview" : "file"} in Gallery is damaged and does not open.`,
-					job: asset.job ?? undefined,
-				});
+				if (!(error instanceof DamagedFile)) {
+					// Only the system gives its errors a code. A lock closes files too, which is no fault.
+					if (!stopping.aborted && typeof (error as NodeJS.ErrnoException)?.code === "string")
+						warn("gallery.unreadable", `The system could not read a ${kind} in Gallery.`);
+					throw error;
+				}
+				warn("gallery.damaged", `A ${kind} in Gallery is damaged and does not open.`);
 				if (isPreview) await dropPreview(asset.id).catch(() => {});
 				throw error;
 			};
 			const file = await (isPreview ? previews : files).open(asset.id, size).catch(note);
 			if (!file) {
-				if (!isPreview) noteMissing();
+				if (!isPreview) warn("gallery.missing", "A saved file is no longer in the gallery folder.");
 				return null;
 			}
 			const { read: readAt, close } = file;

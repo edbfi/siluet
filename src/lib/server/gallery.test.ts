@@ -13,6 +13,7 @@ import { maxRangeBytes } from "./media/reply";
 import { refuse } from "./refused";
 
 const mb = 1024 * 1024;
+const going = new AbortController().signal;
 /** Where the second and third segment of an encrypted file begin, in the file's own bytes. */
 const [second, third] = [mb - 56, 2 * mb - 72];
 function clipOf(size: number) {
@@ -36,7 +37,9 @@ beforeAll(async () => {
 		async fetch(request) {
 			const [, id = "", download] = new URL(request.url).pathname.split("/");
 			const reply = download
-				? media.createCode(id.split(","), "session").then((code) => media.download(request, code))
+				? media
+						.createCode(id.split(","), "session", going)
+						.then((code) => media.download(request, code))
 				: media.reply(request, id, "session");
 			return (await reply.catch(refuse)) ?? new Response(null, { status: 404 });
 		},
@@ -208,16 +211,26 @@ test("several files come as one archive, with names of their own and the time th
 });
 
 test("an archive with a file that is damaged or gone is refused by name, or breaks off", async () => {
-	const files = await save(image, image, image, clip);
-	const [good = "", damaged = "", gone = "", late = ""] = files.map(({ id }) => id);
+	const files = await save(image, image, image, clip, image);
+	const [good = "", damaged = "", gone = "", late = "", unreadable = ""] = files.map(
+		({ id }) => id,
+	);
 	await flip(pathOf(damaged), 60);
 	await rm(pathOf(gone));
-	const refused = await get(`/${[good, damaged, gone, "never"].join()}/download`);
+	await rm(pathOf(unreadable));
+	await symlink(pathOf(good), pathOf(unreadable));
+	const refused = await get(`/${[good, damaged, gone, unreadable, "never"].join()}/download`);
 	expect(refused.status).toBe(422);
 	expect(await refused.json()).toEqual({
-		message: `Nothing was downloaded. Damaged or missing: ${files[1]?.name}, ${files[2]?.name}, a removed file.`,
-		unavailable: [damaged, gone, "never"],
+		message: `Nothing was downloaded. These files cannot be read: ${files[1]?.name}, ${files[2]?.name}, ${files[4]?.name}, a removed file.`,
+		unavailable: [damaged, gone, unreadable, "never"],
 	});
+	const { events: found } = await studio.studio.diagnostics.list({ level: "warning" });
+	expect(found.slice(0, 3).map(({ type }) => type)).toEqual([
+		"gallery.unreadable",
+		"gallery.missing",
+		"gallery.damaged",
+	]);
 
 	await studio.studio.diagnostics.clear();
 	await flip(pathOf(late), 8 * mb);
@@ -230,12 +243,12 @@ test("an archive with a file that is damaged or gone is refused by name, or brea
 	const live = { ended: () => new AbortController().signal, isLive: async () => true };
 	const media = createMedia(studio.studio.gallery, live, { shutdown: live.ended() });
 	const [removed = ""] = (await save(image)).map(({ id }) => id);
-	const code = await media.createCode([good, removed], "session");
+	const code = await media.createCode([good, removed], "session", going);
 	await studio.studio.gallery.remove(removed);
 	await expect(media.download(new Request("http://127.0.0.1/"), code)).rejects.toThrow("gone");
-	const { events: noted } = await studio.studio.diagnostics.list({});
-	expect(noted.filter(({ level }) => level === "warning")).toMatchObject([
-		{ type: "gallery.missing" },
+	const { events: noted } = await studio.studio.diagnostics.list({ level: "warning" });
+	expect(noted).toMatchObject([
+		{ type: "gallery.removed", message: "A file was removed during a download." },
 	]);
 });
 
@@ -267,27 +280,30 @@ test("a code for several files works once and only while its session lives, and 
 	);
 	const download = (code: string) => media.download(new Request("http://127.0.0.1/"), code);
 
-	const whole = await download(await media.createCode(ids, "one"));
+	const whole = await download(await media.createCode(ids, "one", going));
 	expect((await whole?.bytes())?.length).toBeGreaterThan(2 * clip.length);
 	expect({ open, most }).toEqual({ open: 0, most: 1 });
 
-	const code = await media.createCode(ids, "one");
+	const code = await media.createCode(ids, "one", going);
 	const reader = (await download(code))?.body?.getReader();
 	expect((await reader?.read())?.done).toBe(false);
 	expect(await download(code)).toBeNull();
-	const signedOut = await media.createCode(ids, "two");
+	const signedOut = await media.createCode(ids, "two", going);
 	over.add("two");
 	expect(await download(signedOut)).toBeNull();
-	const old = await media.createCode(ids, "one");
+	const old = await media.createCode(ids, "one", going);
 	time += codeMs;
 	expect(await download(old)).toBeNull();
+
+	const cancelled = media.createCode(ids, "one", AbortSignal.abort());
+	await expect(cancelled).rejects.toThrow("cancelled");
 
 	shutdown.abort();
 	const drain = async () => {
 		while (!(await reader?.read())?.done);
 	};
 	await expect(drain()).rejects.toThrow("closed");
-	await expect(media.createCode(ids, "one")).rejects.toThrow("locking");
+	await expect(media.createCode(ids, "one", going)).rejects.toThrow("locking");
 	expect(open).toBe(0);
 });
 

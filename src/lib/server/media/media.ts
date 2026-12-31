@@ -12,7 +12,7 @@ export type SavedFile = { id: string; name: string; size: number; savedAt: numbe
 export type MediaSource = {
 	/** Those of these files that are on record, in any order. */
 	find(ids: string[]): Promise<SavedFile[]>;
-	/** With `isExpected`, one that is gone by now is noted in Diagnostics. */
+	/** With `isExpected`, one that was removed by now is noted in Diagnostics. */
 	open(id: string, isExpected?: boolean): Promise<MediaFile | null>;
 };
 
@@ -84,20 +84,20 @@ export function createMedia(
 	}
 
 	/** What is on record of these files. Refuses, with their names, if some do not open. */
-	async function check(ids: string[]) {
+	async function check(ids: string[], request: AbortSignal) {
 		const found = new Map((await source.find(ids)).map((file) => [file.id, file]));
 		const files: SavedFile[] = [];
 		const unavailable: string[] = [];
-		for (const id of ids) {
+		const goOn = () => {
 			if (shutdown.aborted) throw new Refused(409, "Siluet is locking. Try again after that.");
+			if (request.aborted) throw new Refused(409, "This download was cancelled.");
+		};
+		for (const id of ids) {
+			goOn();
 			const saved = found.get(id);
-			const file =
-				saved &&
-				(await source.open(id).catch((error) => {
-					if (error instanceof DamagedFile) return null;
-					throw error;
-				}));
+			const file = saved && (await source.open(id).catch(() => null));
 			await file?.handle.close();
+			goOn();
 			if (saved && file) files.push(saved);
 			else unavailable.push(id);
 		}
@@ -105,7 +105,9 @@ export function createMedia(
 		const names = [...new Set(unavailable.map((id) => found.get(id)?.name ?? "a removed file"))];
 		const more = names.splice(maxNames).length;
 		const list = names.join(", ") + (more ? ` and ${more} more` : "");
-		throw new Refused(422, `Nothing was downloaded. Damaged or missing: ${list}.`, { unavailable });
+		throw new Refused(422, `Nothing was downloaded. These files cannot be read: ${list}.`, {
+			unavailable,
+		});
 	}
 
 	return {
@@ -113,11 +115,12 @@ export function createMedia(
 			send(request, session, () => source.open(id)),
 		/**
 		 * A code that downloads one file, or several as a ZIP, once, for this session, within a minute.
-		 * Several are checked first, since an archive that has started can only break off.
+		 * Several are checked first, since an archive that has started can only break off. The check ends
+		 * when `request` aborts.
 		 */
-		async createCode(ids: string[], session: string) {
+		async createCode(ids: string[], session: string, request: AbortSignal) {
 			const [id = "", ...others] = new Set(ids);
-			const files = others.length ? await check([id, ...others]) : id;
+			const files = others.length ? await check([id, ...others], request) : id;
 			for (const [digest, { expires }] of codes) if (expires <= now()) codes.delete(digest);
 			while (codes.size >= maxCodes) codes.delete(codes.keys().next().value as string);
 			const code = randomToken();

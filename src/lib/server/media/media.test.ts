@@ -7,6 +7,7 @@ import { maxRangeBytes } from "./reply";
 
 /** Larger than a reply that is read whole. */
 const bytes = new Uint8Array(9 * 1024 * 1024).map((_, i) => i % 251);
+const going = new AbortController().signal;
 let directory: string;
 let ended: AbortController;
 let live: boolean;
@@ -120,6 +121,29 @@ test("a file stays closed when its session ends while that is asked", async () =
 	expect(opened).toBe(0);
 });
 
+test.each(["session", "request"])("a small file is not sent once its %s ends", async (what) => {
+	const request = new AbortController();
+	let [reads, closes] = [0, 0];
+	const handle = {
+		async read(_: Uint8Array, _offset: number, length: number) {
+			if (++reads === 2) (what === "session" ? ended : request).abort();
+			return { bytesRead: length };
+		},
+		close: async () => void closes++,
+	};
+	const media = createMedia(
+		{
+			find: async () => [],
+			open: async () => ({ name: "a.png", type: "image/png", size: 4 * 1024 * 1024, handle }),
+		},
+		{ ended: () => ended.signal, isLive: async () => true },
+		{ shutdown: new AbortController().signal },
+	);
+	const { signal } = request;
+	expect(await media.reply(new Request("http://127.0.0.1/", { signal }), "a", "one")).toBeNull();
+	expect({ reads, closes }).toEqual({ reads: 2, closes: 1 });
+});
+
 test("an open file closes when its session ends", async () => {
 	const response = await reply();
 	const reader = response.body?.getReader();
@@ -153,18 +177,18 @@ test("an open file closes when its session runs out", async () => {
 test("a download code works once, for a minute, for its own file and live session", async () => {
 	const media = create();
 	const download = (code: string) => media.download(get("bytes=0-9"), code);
-	const code = await media.createCode(["clip"], "session");
+	const code = await media.createCode(["clip"], "session", going);
 	const response = await download(code);
 	expect(response?.status).toBe(200);
 	expect(response?.headers.get("content-disposition")).toStartWith("attachment");
 	expect(await response?.bytes()).toEqual(bytes);
 	expect(await download(code)).toBeNull();
 	expect(await download("guess")).toBeNull();
-	expect(await download(await media.createCode(["missing"], "session"))).toBeNull();
-	const late = await media.createCode(["clip"], "session");
+	expect(await download(await media.createCode(["missing"], "session", going))).toBeNull();
+	const late = await media.createCode(["clip"], "session", going);
 	time += codeMs;
 	expect(await download(late)).toBeNull();
-	const signedOut = await media.createCode(["clip"], "session");
+	const signedOut = await media.createCode(["clip"], "session", going);
 	live = false;
 	expect(await download(signedOut)).toBeNull();
 	expect(opened).toBe(1);

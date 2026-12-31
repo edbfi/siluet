@@ -91,15 +91,20 @@ function takeOut(item: GalleryItem) {
 /** The IDs of the files to download, while they are being chosen. */
 let picked = $state.raw<string[] | null>(null);
 const chosen = $derived(items.filter(({ id }) => picked?.includes(id)));
+/** While the server looks at them, they stay as they are. */
+let checking = $state(false);
+const isFull = $derived(chosen.length >= maxDownloadFiles);
 let selectButton = $state<HTMLButtonElement>();
 
 function toggle({ id }: GalleryItem) {
+	if (checking) return;
 	const ids = chosen.map((item) => item.id);
 	if (ids.includes(id)) picked = ids.filter((other) => other !== id);
-	else if (ids.length < maxDownloadFiles) picked = [...ids, id];
+	else if (!isFull) picked = [...ids, id];
 }
 async function stopSelecting() {
 	picked = null;
+	checking = false;
 	await tick();
 	selectButton?.focus();
 }
@@ -157,7 +162,14 @@ async function stopSelecting() {
 </header>
 {#if items.length}
 	{#if picked}
-		<SelectionBar {items} {chosen} onchoose={(ids) => (picked = ids)} onclose={stopSelecting} />
+		<SelectionBar
+			{items}
+			{chosen}
+			hasMore={!!next}
+			bind:checking
+			onchoose={(ids) => (picked = ids)}
+			onclose={stopSelecting}
+		/>
 	{/if}
 	{#each days as day (day.day)}
 		<section class={css({ marginBlockStart: "1.5rem" })} aria-label={day.label}>
@@ -187,6 +199,7 @@ async function stopSelecting() {
 				})}
 			>
 				{#each day.items as item (item.id)}
+					{const isOver = $derived(!!picked && isFull && !chosen.includes(item))}
 					<li>
 						<button
 							type="button"
@@ -210,10 +223,16 @@ async function stopSelecting() {
 									boxShadow: "0 0 0 2px {colors.accent}",
 									_focusVisible: { outlineOffset: "5px" },
 								},
+								"&[data-over]": { cursor: "not-allowed", "& > *": { opacity: 0.4 } },
 							})}
 							aria-label={`${picked ? "Select" : "Open"} ${fileLabel(item, item)}`}
 							aria-pressed={picked ? chosen.includes(item) : undefined}
-							title={item.promptLine}
+							aria-disabled={isOver || (!!picked && checking) || undefined}
+							aria-describedby={isOver ? "selection-status" : undefined}
+							data-over={isOver || undefined}
+							title={isOver
+								? `${maxDownloadFiles} files are the most for one download`
+								: item.promptLine}
 							onclick={() => (picked ? toggle(item) : pushState("", { file: item.id }))}
 						>
 							<Thumbnail {item} />
