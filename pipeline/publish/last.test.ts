@@ -35,12 +35,12 @@ const entries = ["left", "right"].map(
 const providers = trusted(entries);
 const dayOf = (day: number) => `2025-01-0${day}T00:00:00.000Z`;
 
-/** Pages with these models. Their title tells which day they were read. */
-const pages = (title: string, ids: string[]) => async () => {
+/** Pages with these models. Their title and description tell which day they were read. */
+const pages = (day: string, ids: string[]) => async () => {
 	const input_schema = { type: "object", properties: { prompt: { type: "string" } } };
 	const billed = { billing: { credits: 2, unit: "request" }, examples: [] };
 	const items = ids.map((model_id) => ({
-		...{ model_id, title, category: "image", input_schema },
+		...{ model_id, title: day, description: day, category: "image", input_schema },
 		...billed,
 	}));
 	return JSON.stringify({ data: { items } });
@@ -81,13 +81,15 @@ async function run(day: number, get: () => Promise<string>) {
 	const base = (await prepare({ out, entries, bundled, from: to, now, get })) ?? "";
 	const outcome = await publish({ folder: out, providers, base, bundled, to });
 	const { models, findings } = await receive(out, providers);
-	const titles = Object.fromEntries(models.map(({ provider, title }) => [provider, title]));
+	const days = Object.fromEntries(
+		models.map(({ provider, description }) => [provider, description]),
+	);
 	const notes = findings.flatMap(({ provider, notes }) =>
 		notes
 			.filter(({ text }) => text.includes("published catalog"))
 			.map(({ text }) => [provider, text]),
 	);
-	return { outcome, titles, notes, issue: composeIssue({ url: "", failed: false, findings }) };
+	return { outcome, days, notes, issue: composeIssue({ url: "", failed: false, findings }) };
 }
 
 type Texts = Record<string, string>;
@@ -156,7 +158,7 @@ const pathless = JSON.stringify([
 	},
 ]);
 /**
- * The damage, the titles that a run without any page then publishes, who hears of it, and the title
+ * The damage, the days whose models a run without any page then publishes, who hears of it, and the day
  * that the evidence of `left` quotes if it is older than the models.
  */
 const damages: [string, (files: Texts) => Texts, Texts, string[], string?][] = [
@@ -206,10 +208,10 @@ const damages: [string, (files: Texts) => Texts, Texts, string[], string?][] = [
 
 test.each(damages)(
 	"repairs %s on the next run",
-	async (_, change, titles, noted, quoted = titles.left) => {
+	async (_, change, days, noted, quoted = days.left) => {
 		const damaged = await damage(change);
 		const repaired = await run(4, noPages);
-		expect(repaired).toMatchObject({ outcome: "published", titles });
+		expect(repaired).toMatchObject({ outcome: "published", days });
 		expect(repaired.notes.map(([provider]) => provider)).toEqual(noted);
 		expect(repaired.issue).toContain("published catalog");
 		// The damaged commit stays in the history, for a person to look at.
@@ -226,7 +228,7 @@ test.each(damages)(
 
 test("a byte order mark is not damage, since the app reads past it", async () => {
 	await damage(indexed((files) => ({ ...files, [models]: `\ufeff${files[models]}` })));
-	expect(await run(4, noPages)).toMatchObject({ titles: neither, notes: [] });
+	expect(await run(4, noPages)).toMatchObject({ days: neither, notes: [] });
 });
 
 test("the days after a repair are ordinary ones", async () => {
@@ -241,14 +243,14 @@ test("goes back as far as needed, and to the bundled copy if no commit is good",
 	const [good, bad] = [await tip(), { "index.json": "{" }];
 	await overwrite(bad, await overwrite(bad, good));
 	const found = await run(4, noPages);
-	expect(found).toMatchObject({ outcome: "published", titles: neither });
+	expect(found).toMatchObject({ outcome: "published", days: neither });
 	expect(found.notes[0]?.[1]).toContain("2025-01-03");
 
 	await overwrite(bad);
 	const lost = await run(5, noPages);
 	expect(lost).toMatchObject({
 		outcome: "published",
-		titles: { left: "Bundled", right: "Bundled" },
+		days: { left: "Bundled", right: "Bundled" },
 	});
 	expect(lost.notes[0]?.[1]).toContain("the copy that comes with Siluet");
 });
@@ -282,7 +284,7 @@ test("an older format is not damage, and the next build replaces it", async () =
 	const replaced = await older();
 	const same = pages("Four", all);
 	expect(await run(4, same)).toMatchObject({
-		...{ outcome: "published", titles: { left: "Four", right: "Four" } },
+		...{ outcome: "published", days: { left: "Four", right: "Four" } },
 		...{ notes: [], issue: undefined },
 	});
 	expect(await parentOfTip()).toBe(replaced);
@@ -293,7 +295,7 @@ test("an older format is not damage, and the next build replaces it", async () =
 	const repaired = await run(6, noPages);
 	expect(repaired).toMatchObject({
 		outcome: "published",
-		titles: { left: "Bundled", right: "Bundled" },
+		days: { left: "Bundled", right: "Bundled" },
 	});
 	expect(repaired.notes.map(([provider]) => provider)).toEqual(["left", "right"]);
 });
@@ -331,7 +333,7 @@ test("a provider without a file is new, also if it was published long ago", asyn
 	const next = await run(4, noPages);
 	expect(next).toMatchObject({
 		outcome: "published",
-		titles: { left: "Bundled", right: "Three" },
+		days: { left: "Bundled", right: "Three" },
 		notes: [],
 	});
 });

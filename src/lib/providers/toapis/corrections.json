@@ -1,4 +1,12 @@
 {
+	"names": {
+		"doubao-seedance-1-0-pro-quality": "Seedance 1.0 Pro Quality",
+		"gemini-omni-1.1-flash-preview": "Gemini Omni 1.1 Flash Preview",
+		"gemini-omni-1.2-flash-preview": "Gemini Omni 1.2 Flash Preview",
+		"happyhorse-1.0": "HappyHorse 1.0",
+		"veo3.1-fast": "Veo 3.1 Fast",
+		"veo3.1-lite": "Veo 3.1 Lite"
+	},
 	"exclude": {
 		"midjourney.describe": "It returns text.",
 		"POST /v1/midjourney/generations": "Another address for imagine.",

@@ -1,9 +1,9 @@
-import { readableName, wordsOf } from "./form/names";
+import { sentence, wordsOf } from "./form/names";
 import { type ModelKey, type ModelSpec, modelKey } from "./model";
 
 /** `video.remix-strong` gives `Remix strong`. */
 export const operationName = (operation: string) =>
-	readableName(operation.slice(operation.lastIndexOf(".") + 1));
+	sentence(wordsOf(operation.slice(operation.lastIndexOf(".") + 1)));
 
 /**
  * Whether one of two models may continue a task of the other: they are of one provider, and their IDs
@@ -28,11 +28,19 @@ function sharedTitle([first = "", ...others]: string[]) {
 	return isShared(words.length) ? words.join(" ") : first;
 }
 
+/** The title of an entry without its own operation, which the catalog adds when a model has several. */
+export function withoutOperation({ title, operation }: ModelSpec) {
+	const end = ` ${operationName(operation)}`;
+	return title.endsWith(end) ? title.slice(0, -end.length) : title;
+}
+
 /** What each entry is called where it stands alone, with its operation when the model has several. */
 export function namesOf(models: ModelSpec[]) {
 	const names = new Map<string, { family: string; several: boolean; full: string }>();
 	for (const specs of Map.groupBy(models, familyKey).values()) {
-		const family = sharedTitle(specs.map(({ title }) => title));
+		const family = sharedTitle(
+			specs.map(specs.length > 1 ? withoutOperation : ({ title }) => title),
+		);
 		const several = specs.length > 1;
 		for (const spec of specs)
 			names.set(modelKey(spec), {
@@ -43,3 +51,9 @@ export function namesOf(models: ModelSpec[]) {
 	}
 	return names;
 }
+
+/** What one entry of these models is called where it stands alone. */
+export const nameIn = (models: ModelSpec[], spec: ModelSpec) => {
+	const family = models.filter((other) => familyKey(other) === familyKey(spec));
+	return namesOf(family).get(modelKey(spec))?.full ?? spec.title;
+};

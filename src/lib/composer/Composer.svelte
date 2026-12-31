@@ -1,5 +1,6 @@
 <script lang="ts">
 import Icon from "#lib/components/Icon.svelte";
+import { nameIn } from "#lib/core/model-names.ts";
 import { caution, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { Composer, type ComposerProps, emptyDraft, setComposer } from "./composer.svelte.ts";
@@ -114,8 +115,8 @@ function paste(event: ClipboardEvent) {
 		{/if}
 		{#if composer.spec && composer.leftOut.length}
 			<p class={note} role="status">
-				Not used with {composer.spec.title}: {composer.leftOut.join(", ")}. Kept for a model that
-				takes {composer.leftOut.length === 1 ? "it" : "them"}.
+				Not used with {nameIn(rest.models, composer.spec)}: {composer.leftOut.join(", ")}. Kept for
+				a model that takes {composer.leftOut.length === 1 ? "it" : "them"}.
 			</p>
 		{/if}
 		{#if composer.spec}

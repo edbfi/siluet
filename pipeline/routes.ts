@@ -15,7 +15,9 @@ export function matchOperation(operations: Source["operations"], route: string) 
 			continue;
 		}
 		const action = route.slice(before.length, after ? -after.length : undefined);
-		if (route.startsWith(before) && route.endsWith(after) && /^[a-z-]{1,40}$/.test(action))
+		// One hyphen between words, so no two actions read the same.
+		const isPlain = action.length <= 40 && /^[a-z]+(?:-[a-z]+)*$/.test(action);
+		if (route.startsWith(before) && route.endsWith(after) && isPlain)
 			return { name: name.replace(placeholder, action), output, isTemplate: true };
 	}
 }

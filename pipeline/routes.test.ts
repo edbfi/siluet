@@ -15,6 +15,7 @@ test("accepts only plain actions in a route", () => {
 		"/v1/studio/../keys",
 		"/v1/studio/a/b",
 		"/v1/studio/{action}",
+		"/v1/studio/high--variation",
 	])
 		expect(name(route)).toBeUndefined();
 	expect(name("/v1/videos/{video_id}/extend")).toBe("video.extend");

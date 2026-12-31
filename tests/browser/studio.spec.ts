@@ -54,6 +54,45 @@ async function watch(page: Page) {
 /** The provider takes no more requests for now, so whatever is sent next has to wait. */
 const holdOff = { outcome: "refused", message: "Slow down.", retryAfterMs: 60_000 } as const;
 
+test("the open model list starts with recent models, and a search in it stays", async ({
+	page,
+	studio,
+}) => {
+	const answer = Promise.withResolvers<void>();
+	await page.route("**/jobs/recent*", async (route) => {
+		await answer.promise;
+		await route.continue();
+	});
+	await page.goto(`${studio.origin}/image`);
+	const field = page.getByRole("combobox", { name: "Model" });
+	const list = page.getByRole("listbox", { name: "Model" });
+	const used = page.getByRole("group", { name: "Recently used" });
+	await field.click();
+	await expect(list.getByRole("option")).toHaveText(["Sketch 1 Takes images"]);
+	await expect(list.getByText("Key needed")).toBeVisible();
+	await list.getByRole("option").click();
+
+	// The recent jobs arrive during a search.
+	await field.fill("sket");
+	const arrived = page.waitForResponse("**/jobs/recent*");
+	answer.resolve();
+	await arrived;
+	await expect(recent(page)).not.toHaveCount(0);
+	await expect(field).toHaveValue("sket");
+	await page.keyboard.press("Escape");
+	await expect(field).toHaveValue("Sketch 1");
+
+	// The model is in the list twice, and only its place at the top is marked.
+	await field.click();
+	const marked = list.getByRole("option", { selected: true });
+	await expect(marked).toHaveCount(1);
+	await expect(used.getByRole("option", { selected: true })).toBeVisible();
+	await field.fill("sketch");
+	await expect(list.getByRole("option")).toHaveCount(1);
+	await expect(marked).toHaveCount(1);
+	await expect(field).toHaveValue("sketch");
+});
+
 test("the enhancer formats a draft before taking instructions and never sends it", async ({
 	page,
 	studio,
@@ -485,7 +524,7 @@ test("run again, use in and continue fill a studio and send nothing by themselve
 	await page.getByRole("link", { name: "Open job, Reel 2" }).click();
 	await expect(page.getByText("Needs a mask")).toBeVisible();
 	await page.getByRole("button", { name: "Continue" }).click();
-	await expect(page.getByText("This continues your Reel 2 job.")).toBeVisible();
+	await expect(page.getByText("This continues your Reel 2 (Generate) job.")).toBeVisible();
 	await expect(page.getByPlaceholder("Task ID")).toHaveValue("task-1");
 	await expect(page.getByLabel("Jobs per Send")).toHaveCount(0);
 	expect(seen.sends).toHaveLength(1);

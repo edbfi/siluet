@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Driver } from "../core/driver";
 import { modelKey } from "../core/model";
+import { nameIn } from "../core/model-names";
 import { openCatalog, type Refreshed } from "./catalog/catalog";
 import { fileLimit } from "./catalog/check";
 import { createDiagnostics } from "./diagnostics";
@@ -108,6 +109,7 @@ export async function openStudio({
 				...parts,
 				worker,
 				findModel: (key) => catalog.models.find((spec) => modelKey(spec) === modelKey(key)),
+				modelName: (spec) => nameIn(catalog.models, spec),
 			}),
 			act: createAct({ ...parts, worker }),
 			...createViews({ ...parts, catalogBuiltAt: () => catalog.builtAt }),

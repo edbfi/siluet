@@ -68,6 +68,7 @@ export function createSend({
 	storage,
 	drivers,
 	findModel,
+	modelName,
 	keys,
 	requests,
 	uploads,
@@ -77,6 +78,8 @@ export function createSend({
 	storage: Storage;
 	drivers: readonly Driver[];
 	findModel: (key: ModelKey) => ModelSpec | undefined;
+	/** Its name where it stands alone, as on the page of a job. */
+	modelName: (spec: ModelSpec) => string;
 	keys: Pick<ProviderKeys, "credential">;
 	requests: Requests;
 	uploads: Uploads;
@@ -149,7 +152,7 @@ export function createSend({
 						provider: driver.id,
 						operation: spec.operation,
 						model: spec.id,
-						title: spec.title,
+						title: modelName(spec),
 						output: spec.output,
 						options: safeOptions(readForm(spec.input, reserved), input),
 						estimate: keptEstimate(request.estimate, spec),

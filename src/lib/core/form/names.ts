@@ -19,7 +19,8 @@ const spelled: Record<string, string> = {
 	urls: "URLs",
 };
 
-function sentence(words: string[]) {
+/** Words as they stand in the page, such as `Last frame URL`. */
+export function sentence(words: string[]) {
 	const text = words.map((word) => spelled[word] ?? word).join(" ");
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }

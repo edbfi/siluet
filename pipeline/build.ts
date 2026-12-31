@@ -10,6 +10,7 @@ import { modelKey } from "../src/lib/core/model";
 import { check } from "./check";
 import { changesOf, keyOf, merge } from "./compare";
 import { politeGet } from "./get";
+import { nameModels } from "./names";
 import { applyPrices } from "./price";
 import { type Entry, loadProviders } from "./providers";
 import type { Context, Draft, Get, Note, PriceBook, Reading } from "./source";
@@ -86,14 +87,16 @@ export async function buildProvider(
 	const drafts = new Map(
 		[...broken, ...sorted.passed].map((draft) => [modelKey(draft.key), draft]),
 	);
-	const priced = applyPrices(merged.models, previous.models, book, drafts);
+	const evidence = [
+		...previous.evidence.filter(({ model }) => kept.has(modelKey(model))),
+		...fresh.flatMap(({ evidence }) => evidence),
+	];
+	const named = nameModels(merged.models, evidence, corrections);
+	const priced = applyPrices(named.models, previous.models, book, drafts);
 	return {
 		provider,
 		models: priced.models,
-		evidence: [
-			...previous.evidence.filter(({ model }) => kept.has(modelKey(model))),
-			...fresh.flatMap(({ evidence }) => evidence),
-		],
+		evidence,
 		changes: {
 			added: merged.added,
 			changed: changesOf(previous.models, priced.models),
@@ -106,6 +109,7 @@ export async function buildProvider(
 			...undescribed(reading, book),
 			...book.notes,
 			...merged.notes,
+			...named.notes,
 			...priced.notes,
 		],
 		examples: checked.examples,
