@@ -765,7 +765,7 @@ test("an open file stays open while a job changes in the background", async ({
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A harbor");
 	await send(page).click();
-	await expect(recent(page).getByText("Running 10%")).toBeVisible();
+	await expect(recent(page).getByRole("link", { name: /^Running 10%, / })).toBeVisible();
 	await openFile(page, studio, "Tide study.webp");
 	const refreshed = page.waitForResponse((response) => response.url().includes("/gallery/__data"));
 	outside.finish("task-1", ["a new file"]);
@@ -1103,10 +1103,13 @@ test("while the studio is slow to answer for a result, typing, a download and an
 
 	await button("Show Tide over black sand, Tide study.webp").click();
 	const answerDownload = await useSlowly(/^Make into a video/);
-	// The Firefox of these tests reports no download for a WebP picture, so its reply has to do.
-	const downloaded = page.waitForResponse("**/download");
-	await button("Download").click();
-	expect((await downloaded).status()).toBe(200);
+	// The Firefox of these tests never ends the download of a WebP picture, whoever serves it.
+	await page.route("**/download", async (route) => {
+		const response = await route.fetch();
+		const headers = { ...response.headers(), "content-type": "image/png" };
+		await route.fulfill({ response, headers });
+	});
+	await Promise.all([page.waitForEvent("download"), button("Download").click()]);
 	answerDownload();
 	await expect(page).toHaveURL(`${studio.origin}/video`);
 	await expect(tile).toHaveCount(1);
