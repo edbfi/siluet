@@ -1,6 +1,5 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { isMoving } from "#lib/activity/activity.ts";
 import dusk from "#lib/assets/after-dusk.webp";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
@@ -8,6 +7,7 @@ import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
 import RecentWork from "#lib/jobs/RecentWork.svelte";
 import UnfinishedJobs from "#lib/jobs/UnfinishedJobs.svelte";
+import { leavingText } from "#lib/jobs/words.ts";
 import { keyUnreadable } from "#lib/session/key-store.ts";
 import { type SignOut, sessionClient } from "#lib/session/session-client.ts";
 import { textAction } from "#lib/styles/controls.ts";
@@ -94,10 +94,15 @@ let signingOut = $state(false);
 /** Signing out has effects that the owner should know before. */
 let asksFirst = $state(false);
 let hasLeft = false;
-const moving = $derived(unfinished.filter(isMoving));
-const losesOne = $derived(data.lostByLocking === 1);
-let signOutProblem = $state<Exclude<SignOut, "signed-out"> | null>(null);
-const signOutProblems = {
+const open = $derived(data.leaving.running + data.leaving.waiting);
+/** Jobs that signing out loses, and those that a lock loses if it comes first. */
+const stuck = $derived(data.openElsewhere ? 0 : data.leaving.stuck);
+const lost = $derived(data.leaving.lost - stuck);
+/** Jobs that Siluet cannot finish first, but that go on later. */
+const later = $derived(data.openElsewhere ? 0 : data.leaving.later);
+let signOutProblem = $state<keyof typeof signOutProblems | null>(null);
+const signOutProblems: Record<Exclude<SignOut, "signed-out"> | "open", string> = {
+	open: "Siluet did not lock. Retry.",
 	other: "This browser signed in again since. Sign out again to end that session.",
 	retry: "Sign-out did not finish. Retry.",
 	unreadable: `You are still signed in. ${keyUnreadable}`,
@@ -114,8 +119,7 @@ async function signOut(event: SubmitEvent) {
 		await invalidate(jobsKey, true);
 		// Siluet can have locked meanwhile, and then the owner who comes back did not ask to leave.
 		if (hasLeft) return;
-		asksFirst =
-			moving.length > 0 || data.unfinished.more > 0 || data.lostByLocking > 0 || data.openElsewhere;
+		asksFirst = open + later + data.leaving.lost > 0 || data.openElsewhere;
 		if (asksFirst) {
 			signingOut = false;
 			return;
@@ -127,6 +131,15 @@ async function signOut(event: SubmitEvent) {
 	} finally {
 		signingOut = asksFirst = false;
 	}
+}
+/** This browser stays signed in, so its password is enough to go on. */
+async function lockNow() {
+	signingOut = true;
+	signOutProblem = null;
+	const response = await fetch("/owner/lock", { method: "POST" }).catch(() => null);
+	signingOut = asksFirst = false;
+	if (response?.ok) sessionClient().close("locking");
+	else signOutProblem = "open";
 }
 onMount(() => {
 	// A sign-out that found another sign-in left this offer for the session it joined.
@@ -179,23 +192,47 @@ onMount(() => {
 					action="Sign out"
 					trigger={null}
 					pending={signingOut}
+					other={{ action: "Lock now", run: lockNow }}
 				>
 					{#if data.openElsewhere}
 						<p>
 							Siluet stays open, and jobs go on, until the other browser that is signed in leaves
-							too. Then it locks.
+							too. Lock now locks it there as well.
+						</p>
+					{:else if open}
+						<p>
+							{leavingText(data.leaving)}
+							Siluet tries to finish {open === 1 ? "it" : "them"}, then locks, after 1 hour at the
+							latest. Lock now does not wait for {open === 1 ? "it" : "them"}.
 						</p>
 					{:else}
+						<p>Siluet then locks.</p>
+					{/if}
+					{#if later}
+						<p>{later === 1 ? "1 job" : `${later} jobs`} cannot be finished before the lock.</p>
+					{/if}
+					{#if open || later}
 						<p>
-							Siluet then locks. Jobs that were sent go on at their provider, and Siluet saves their
-							files after your next sign-in. A provider can delete them after 24 hours.
+							After a lock, jobs go on with your next sign-in. A provider can delete a result after
+							24 hours.
 						</p>
 					{/if}
-					{#if data.lostByLocking}
+					{#if stuck}
 						<p>
-							{losesOne ? "1 job is" : `${data.lostByLocking} jobs are`}
-							not sent yet. If Siluet locks first,
-							{losesOne ? "it ends" : "they end"}
+							{stuck === 1
+								? "1 job cannot be sent before the lock. It ends"
+								: `${stuck} jobs cannot be sent before the lock. They end`}
+							as Not sent, and a prompt that is not saved is lost.
+						</p>
+					{/if}
+					{#if data.leaving.sending}
+						<p>A job that is being sent right now may still be accepted.</p>
+					{/if}
+					{#if lost}
+						<p>
+							{lost === 1
+								? "1 job is not sent yet. If Siluet locks before it is, it ends"
+								: `${lost} jobs are not sent yet. If Siluet locks before they are, they end`}
 							as Not sent, and a prompt that is not saved is lost.
 						</p>
 					{/if}

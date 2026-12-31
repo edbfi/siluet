@@ -11,6 +11,7 @@ import type { Filling, JobSummary } from "#lib/core/contract.ts";
 import { type MediaItem, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { downloadFiles } from "#lib/media/download.ts";
+import { countUse } from "#lib/session/use.ts";
 import { iconAction, textAction, toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { invalidate, preloadData } from "$app/navigation";
@@ -96,6 +97,7 @@ const splitLabel = $derived(portrait.current ? "Stack images" : "Side by side");
 const example = $derived(jobs?.length === 0 && !failed);
 
 function pick(file: MediaItem) {
+	countUse();
 	if (file.id === pinned?.id) reference = current?.item.id;
 	if (shownAs(file.type) !== "image") reference = undefined;
 	selected = file.id;

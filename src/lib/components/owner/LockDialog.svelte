@@ -23,9 +23,10 @@ const first = () =>
 	content?.querySelector<HTMLElement>(
 		`${username ? "[type=password], [name=code], textarea" : "input"}, [role=status], button`,
 	);
-// The dialog stays while one state follows another, and its focus moves on.
+const asksPassword = $derived(lock === "locked" || lock === "finishing");
+// The dialog stays while one state follows another, and its focus moves on, unless the form stays too.
 $effect(() => {
-	if (lock) first()?.focus();
+	if (asksPassword || lock) first()?.focus();
 });
 const form = css({ "& form": { width: "100%" }, "& h1": { fontSize: "1.65rem" } });
 const quiet = css({
@@ -36,10 +37,16 @@ const quiet = css({
 
 <StayingDialog titleId="lock-title" {first}>
 	<div bind:this={content}>
-		{#if lock === "locked"}
+		{#if asksPassword}
 			<div class={form}>
-				<SignInForm kind="reopen" title="Siluet is locked" titleId="lock-title" {username}>
+				<SignInForm
+					kind="reopen"
+					title={lock === "locked" ? "Siluet is locked" : "Siluet is finishing your jobs"}
+					titleId="lock-title"
+					{username}
+				>
 					{#snippet lead()}
+						{lock === "finishing" ? "Then it locks." : ""}
 						{note ?? "Enter your password to go on."}
 						{holdsWork ? "Your draft is still here." : ""}
 					{/snippet}

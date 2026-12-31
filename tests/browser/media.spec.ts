@@ -54,6 +54,52 @@ test("private images and video load, and again after a restart", async ({
 	expect(direct.status()).toBe(401);
 });
 
+test("looking through files, playing and saving one count as use, and what the page loads does not", async ({
+	page,
+	context,
+	studio,
+	browserName,
+}) => {
+	test.skip(browserName !== "chromium", "Only Chromium shows what its worker sends.");
+	const sent: string[] = [];
+	context.on("request", async (request) => {
+		const { pathname } = new URL(request.url());
+		const mark = (await request.allHeaders())["x-siluet-automatic"];
+		const isWorker = !!request.serviceWorker();
+		if (pathname === "/owner/session" && mark === "false") sent.push("use");
+		if (isWorker && pathname.startsWith("/media/")) sent.push(`${pathname} ${mark}`);
+	});
+	const uses = () => sent.filter((entry) => entry === "use").length;
+	await openFile(page, studio, "Tide study.webp");
+	await expect.poll(uses).toBe(1);
+	await expect.poll(() => sent).toContain("/media/tide.webp true");
+	await page.getByRole("button", { name: "Older file" }).click();
+	await loaded(page);
+	await expect.poll(uses).toBe(2);
+	expect(sent).not.toContain("/media/tide.webm false");
+	await video(page).evaluate((player: HTMLVideoElement) => {
+		player.muted = true;
+		return player.play();
+	});
+	await expect.poll(uses).toBe(3);
+	// As "Save to…" asks for it.
+	await page.evaluate(() =>
+		fetch("/media/tide.webm", { headers: { "x-siluet-automatic": "false" } }).then((reply) =>
+			reply.arrayBuffer(),
+		),
+	);
+	await expect.poll(() => sent).toContain("/media/tide.webm false");
+
+	// Choosing files asks the studio for nothing either.
+	await page.goto(`${studio.origin}/gallery`);
+	await page.getByRole("button", { name: "Select", exact: true }).click();
+	const before = uses();
+	await page.getByRole("button", { name: /^Select .*Tide study\.webp$/ }).press("Space");
+	await expect.poll(uses).toBe(before + 1);
+	await page.getByRole("button", { name: "Select all" }).click();
+	await expect.poll(uses).toBe(before + 2);
+});
+
 test("a forced reload still shows private files", async ({ page, studio, browserName }) => {
 	await openFile(page, studio, "Tide study.webp");
 	await expect.poll(() => imageWidth(page)).toBeGreaterThan(0);

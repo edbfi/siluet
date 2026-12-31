@@ -4,6 +4,7 @@ import {
 	ageText,
 	costText,
 	jobLabel,
+	leavingText,
 	removalWarning,
 	sizeText,
 	stateHelp,
@@ -75,5 +76,20 @@ test("words sizes and ages", () => {
 		"1 minute ago",
 		"1 hour ago",
 		"3 days ago",
+	]);
+});
+
+test("the owner reads how many jobs are finished first", () => {
+	const texts = [
+		[1, 0],
+		[0, 2],
+		[2, 1],
+		[1, 3],
+	].map(([running = 0, waiting = 0]) => leavingText({ running, waiting }));
+	expect(texts).toEqual([
+		"1 job is running.",
+		"2 jobs are waiting to be sent.",
+		"2 jobs are running and 1 is waiting to be sent.",
+		"1 job is running and 3 are waiting to be sent.",
 	]);
 });

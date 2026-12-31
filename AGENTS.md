@@ -25,7 +25,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 | --- | --- |
 | `core/` | Shared types and pure rules, without input or output. `contract.ts` is what pages and server tell each other, and `form/` reads a model's schema as a form. |
 | `providers/` | One folder for each provider: its driver, and the `source.ts` and corrections that the pipeline reads. A new one is added to `index.ts`. |
-| `server/` | `door.ts` decides when the studio is open, and works while it is locked. `studio.ts` is everything that works only while it is open. `sources.ts` names the providers it uses. |
+| `server/` | `door.ts` decides when the studio is open, and works while it is locked. `studio.ts` is everything that works only while it is open or finishes its jobs. `sources.ts` names the providers it uses. |
 | `server/jobs/` | From Send to a saved file. `worker.ts` decides which job is due and hands it to one step: `prepare.ts`, `submit.ts`, `follow.ts`, `charges.ts` or `save.ts`. `send.ts`, `actions.ts` and `views.ts` answer pages. |
 | `server/catalog/` | Checking a catalog and keeping it up to date. The pipeline checks its output with the same code. |
 | `server/crypto/` | Deriving keys, with every label in `derive.ts`, wrapping the master key with the owner's secrets in `slot.ts`, sealing small values in `seal.ts`, and the format of encrypted files in `stream.ts` |
@@ -45,7 +45,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 - In the app, only a driver knows a provider's addresses, field names and errors. The form may recognize general names, such as `image_url`, but holds no rule for one provider. Drivers never import each other, and neither do the pipeline's page readers. A driver reaches the network only through the `fetch` it is given.
 - The pipeline, and the app code it loads, import no npm package, since its daily jobs install none. A refactor of it leaves the published catalog byte for byte the same: record the pages once, then give them to `buildAll` as its `get` on both versions.
 - `pipeline/names.ts` names a model after its ID, and shows the ID itself where that gives no clear and distinct name. Reviewed spellings and makers are in `names.json`, and names that no rule gets right in a provider's `corrections.json`.
-- Only `server/http/admission.ts` decides whether a request needs a session. A route that is not listed there does.
+- Only `server/http/admission.ts` decides whether a request needs a session, and whether it counts as use of the studio. A route that is not listed there needs one. `authenticated-fetch.ts` and the service worker mark automatic reads, which do not count.
 - A provider's limits count starts, also across a restart. Take one with `takeStart` in the transaction that records the request.
 - Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
 - Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.

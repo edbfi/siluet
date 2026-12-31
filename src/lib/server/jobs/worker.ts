@@ -9,6 +9,7 @@ import type { Attachments } from "./attachments";
 import { createFollowCharge } from "./charges";
 import { createFollowing } from "./follow";
 import { createJournal } from "./journal";
+import type { KeyRefusals } from "./key-refusals";
 import { createPreparation } from "./prepare";
 import { createQuote } from "./quote";
 import type { Requests } from "./requests";
@@ -27,6 +28,7 @@ type Dependencies = {
 	storage: Storage;
 	drivers: readonly Driver[];
 	keys: Pick<ProviderKeys, "credential">;
+	refusals: KeyRefusals;
 	requests: Requests;
 	attachments: Attachments;
 	uploads: Uploads;
@@ -34,6 +36,8 @@ type Dependencies = {
 	diagnostics: Diagnostics;
 	network?: Network;
 	now: () => number;
+	/** Whether there is time left to wait for the answer to a submission. */
+	maySubmit: () => boolean;
 	/**
 	 * Aborts when Siluet stops, before `close` is called. Submissions get longer, since a lost reply
 	 * cannot be repeated.
@@ -48,6 +52,7 @@ type Dependencies = {
 export function createWorker(dependencies: Dependencies) {
 	const { storage, drivers, requests, attachments, uploads, gallery, diagnostics, now, signal } =
 		dependencies;
+	const { maySubmit } = dependencies;
 	const driverOf = (job: Job) => drivers.find(({ id }) => id === job.provider);
 	const replies = new AbortController();
 	const closed = new AbortController();
@@ -152,7 +157,7 @@ export function createWorker(dependencies: Dependencies) {
 		for (const { key, job, forCharge } of due) {
 			if (isStopping()) return;
 			if (busy.has(key) || held.has(key)) continue;
-			if (pauses && !forCharge && isSending(job)) continue;
+			if ((pauses || !maySubmit()) && !forCharge && isSending(job)) continue;
 			const saving = [...busy.values()].filter((work) => work.saving).length;
 			if (!forCharge && isSaving(job) && saving >= maxSaving) continue;
 			begin(key, job, forCharge);
@@ -224,6 +229,8 @@ export function createWorker(dependencies: Dependencies) {
 			wake();
 		},
 		wake,
+		/** Whether it still finishes files that a stopped process left, which can bring back a job. */
+		isFinishingFiles: () => finishing !== undefined,
 		/** Stop working on a job that was removed. */
 		drop(id: string) {
 			busy.get(id)?.stop.abort();

@@ -39,6 +39,15 @@ export const jobLabel = (job: Pick<JobSummary, "promptLine" | "title" | "created
 export const fileLabel = ({ promptLine }: Pick<JobSummary, "promptLine">, { name }: MediaItem) =>
 	promptLine ? `${promptLine}, ${name}` : name;
 
+/** The jobs that Siluet finishes before it locks. */
+export function leavingText({ running, waiting }: { running: number; waiting: number }) {
+	const jobs = (count: number) => `${count} ${count === 1 ? "job is" : "jobs are"}`;
+	const wait = "waiting to be sent.";
+	if (!running) return `${jobs(waiting)} ${wait}`;
+	if (!waiting) return `${jobs(running)} running.`;
+	return `${jobs(running)} running and ${waiting} ${waiting === 1 ? "is" : "are"} ${wait}`;
+}
+
 /** The estimate beside what the provider charged. */
 export function costText({ estimate, charge, state, continues }: JobSummary) {
 	const expected = estimate.known ? priceText(estimate, 1).toLowerCase() : "unknown";

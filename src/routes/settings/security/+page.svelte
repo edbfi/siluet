@@ -8,6 +8,7 @@ import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
+import LockAfter from "./LockAfter.svelte";
 
 let { data, form }: PageProps = $props();
 const result = $derived(form ?? data.candidate);
@@ -136,6 +137,7 @@ const choices = [
 			</div>
 			<a class={textAction} href="/settings/security/recovery-key">New recovery key</a>
 		</section>
+		<LockAfter minutes={data.lockAfter} />
 	{/if}
 	<section class={panel} aria-labelledby="security-title">
 		<div class={setting.title}>

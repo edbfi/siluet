@@ -7,6 +7,18 @@ import type { Estimate } from "./price";
 
 // What pages and the server tell each other.
 
+/**
+ * Set to `true` on a request that nobody asked for, such as the refresh of an open tab. It does not count
+ * as use of the studio. The page's `fetch` decides it for every read, unless the caller already has.
+ */
+export const automaticHeader = "x-siluet-automatic";
+
+/** After how many unused minutes the studio can lock. */
+export const lockAfterChoices = [15, 60, 480] as const;
+export type LockAfter = (typeof lockAfterChoices)[number];
+export const isLockAfter = (value: unknown): value is LockAfter =>
+	(lockAfterChoices as readonly unknown[]).includes(value);
+
 /** A provider as a studio page knows it. */
 export type Provider = {
 	id: string;

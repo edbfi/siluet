@@ -7,9 +7,10 @@ const next = "/settings/security?offer";
 
 export const load: PageServerLoad = ({ locals }) => {
 	if (!locals.session) error(401);
-	const { recovery } = locals.door;
-	if (!recovery) redirect(303, next);
-	const { words, asked } = recovery;
+	const { door, session } = locals;
+	const step = door.recovery && door.recoveryStep(session.digest);
+	if (!step) redirect(303, next);
+	const { words, asked } = step;
 	return { words, asked };
 };
 

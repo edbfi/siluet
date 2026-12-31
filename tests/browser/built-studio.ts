@@ -30,6 +30,7 @@ export async function startStudio(
 	if (!stdout || !stderr) throw new Error("The launcher has no output.");
 	let output = "";
 	let token = "";
+	let starts = 0;
 	const listening = Promise.withResolvers<URL>();
 	stderr.on("data", (chunk) => {
 		output += chunk;
@@ -38,7 +39,10 @@ export async function startStudio(
 	lines.on("line", (line) => {
 		output += `${line}\n`;
 		const address = /^Listening on (http:\/\/\S+?)\/?$/.exec(line)?.[1];
-		if (address) listening.resolve(new URL(address));
+		if (address) {
+			starts++;
+			listening.resolve(new URL(address));
+		}
 		if (line.startsWith("Claim token: ")) token = line.slice("Claim token: ".length);
 	});
 	const closed = once(launcher, "close").then(([code]) => code as number);
@@ -51,6 +55,11 @@ export async function startStudio(
 			async claimToken() {
 				await expect.poll(() => token).not.toBe("");
 				return token;
+			},
+			/** Wait until it has locked, so that another process has taken its place. */
+			async locked() {
+				const before = starts;
+				await expect.poll(() => starts, { timeout: 15_000 }).toBeGreaterThan(before);
 			},
 			async stop() {
 				if (launcher.connected) launcher.send("stop", () => {});

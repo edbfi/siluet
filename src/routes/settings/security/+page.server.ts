@@ -12,6 +12,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const resume = url.searchParams.get("resume") ?? undefined;
 	return {
 		...(await locals.studio.access.security.status(locals.session.digest, resume)),
+		lockAfter: locals.studio.lockAfter.minutes,
 		offer: url.searchParams.has("offer"),
 	};
 };

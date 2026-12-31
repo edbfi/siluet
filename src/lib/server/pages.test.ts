@@ -84,19 +84,95 @@ test("a job whose saving stopped comes before those that Siluet tries again", as
 	]);
 });
 
-test("Home counts every job that a lock would lose, also those it does not show", async () => {
-	for (const [savePrompts, lost] of [
-		[false, 4],
-		[true, 0],
-	] as const) {
-		const provider = scriptedProvider();
-		provider.driver.limits.submit = { count: 1, perMs: 60_000 };
-		await using test = await testStudio(provider, { savePrompts });
-		await test.send({ prompt: "Waiting" }, { jobs: 5 });
-		await test.studio.settled();
-		expect((await loadHomePage(test.studio)).lostByLocking).toBe(lost);
-		// Its file is still in the tab.
-		await test.send({ prompt: "Uploading", image_urls: [attachmentId()] });
-		expect((await loadHomePage(test.studio)).lostByLocking).toBe(lost + 1);
-	}
+test("Home tells jobs that Siluet can finish by itself from those that a lock ends", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: 60_000 };
+	await using test = await testStudio(provider);
+	const leaving = async () => (await loadHomePage(test.studio)).leaving;
+	await test.send({ prompt: "One at once" }, { jobs: 5 });
+	await test.studio.settled();
+	expect(await leaving()).toEqual({
+		running: 1,
+		waiting: 4,
+		sending: 0,
+		lost: 4,
+		stuck: 0,
+		later: 0,
+	});
+	// Its file is still in the tab.
+	await test.send({ prompt: "Uploading", image_urls: [attachmentId()] });
+	expect(await leaving()).toEqual({
+		running: 1,
+		waiting: 4,
+		sending: 0,
+		lost: 5,
+		stuck: 1,
+		later: 0,
+	});
+	// Those that were sent with the earlier key wait for the owner.
+	await test.studio.providerKeys.connect(provider.driver, "key-two");
+	await test.after(minute);
+	expect(await leaving()).toMatchObject({ waiting: 0, stuck: 5, later: 0 });
+
+	await using saving = await testStudio(provider, { savePrompts: true });
+	await saving.send({ prompt: "Kept" }, { jobs: 5 });
+	await saving.studio.settled();
+	expect((await loadHomePage(saving.studio)).leaving.lost).toBe(0);
+});
+
+test("a job that needs the owner, or whose charge is open, is not one to finish", async () => {
+	const provider = scriptedProvider({ find: true });
+	await using test = await testStudio(provider);
+	await task(test, provider, needsMask("task-1"));
+	await task(test, provider, {
+		state: "failed",
+		message: "Blocked.",
+		charge: { state: "pending" },
+	});
+	provider.answers.push(() => ({ outcome: "unknown", message: "No reply." }));
+	await test.send({ prompt: "Lost" });
+	await test.studio.settled();
+	const none = { running: 0, waiting: 0, sending: 0, lost: 0, stuck: 0, later: 0 };
+	expect((await loadHomePage(test.studio)).leaving).toEqual(none);
+	// Siluet goes on trying to save this one.
+	const failing = { url: test.host("failing", () => new Response("", { status: 500 })) };
+	await task(test, provider, { state: "finished", files: [failing] });
+	expect((await loadHomePage(test.studio)).leaving).toEqual({ ...none, running: 1 });
+	// It looks for the task of this one, but not for ever.
+	provider.answers.push(() => ({ outcome: "unknown", message: "No reply." }));
+	await test.send({ prompt: "Referenced" }, { operation: "referenced" });
+	await test.studio.settled();
+	expect((await loadHomePage(test.studio)).leaving.running).toBe(2);
+	await test.after(60 * minute);
+	expect((await loadHomePage(test.studio)).leaving.running).toBe(1);
+});
+
+test("a job that is being sent is not called lost, since it may still be accepted", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const answered = Promise.withResolvers<void>();
+	provider.answers.push(async () => {
+		await answered.promise;
+		return { outcome: "accepted", task: "task-late" };
+	});
+	await test.send({ prompt: "On its way" });
+	while (!provider.submissions.length) await Bun.sleep(1);
+	const { leaving } = await loadHomePage(test.studio);
+	answered.resolve();
+	expect(leaving).toEqual({ running: 1, waiting: 0, sending: 1, lost: 0, stuck: 0, later: 0 });
+});
+
+test("Home names jobs that nothing but the owner's key can move apart from those it finishes", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: 60_000 };
+	await using test = await testStudio(provider);
+	await test.send({ prompt: "Two" }, { jobs: 2 });
+	await test.studio.settled();
+	await test.studio.providerKeys.remove(provider.driver);
+	const leaving = async () => (await loadHomePage(test.studio)).leaving;
+	const none = { running: 0, waiting: 0, sending: 0 };
+	expect(await leaving()).toEqual({ ...none, lost: 1, stuck: 1, later: 1 });
+	// Another key helps the job that runs already. The other one still asks the owner first.
+	await test.studio.providerKeys.connect(provider.driver, "key-two");
+	expect(await leaving()).toEqual({ ...none, running: 1, lost: 1, stuck: 1, later: 0 });
 });

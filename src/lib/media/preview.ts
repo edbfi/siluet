@@ -1,3 +1,4 @@
+import { automaticHeader } from "#lib/core/contract.ts";
 import { type MediaItem, mediaUrl } from "#lib/core/media.ts";
 import { capturePoster } from "./poster.ts";
 import { mediaReady } from "./worker-client.ts";
@@ -15,7 +16,8 @@ export function posterOf({ id }: MediaItem) {
 		poster = last.then(async () => {
 			const still = (await mediaReady()) ? await capturePoster(mediaUrl(id)) : null;
 			if (!still) return null;
-			void fetch(`${mediaUrl(id)}/poster`, { method: "PUT", body: still }).catch(() => {});
+			const headers = { [automaticHeader]: "true" };
+			void fetch(`${mediaUrl(id)}/poster`, { method: "PUT", headers, body: still }).catch(() => {});
 			return URL.createObjectURL(still);
 		});
 		last = poster;

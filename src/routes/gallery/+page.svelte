@@ -8,6 +8,7 @@ import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
 import { fileLabel } from "#lib/jobs/words.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
+import { countUse } from "#lib/session/use.ts";
 import { toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -76,6 +77,7 @@ $effect(() => {
 	const { file } = page.state;
 	const last = opened;
 	opened = file;
+	if (file && file !== last) countUse();
 	if (last && !file) void tick().then(() => document.getElementById(`file-${last}`)?.focus());
 });
 
@@ -98,6 +100,7 @@ let selectButton = $state<HTMLButtonElement>();
 
 function toggle({ id }: GalleryItem) {
 	if (checking) return;
+	countUse();
 	const ids = chosen.map((item) => item.id);
 	if (ids.includes(id)) picked = ids.filter((other) => other !== id);
 	else if (!isFull) picked = [...ids, id];

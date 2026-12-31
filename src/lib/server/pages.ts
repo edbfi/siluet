@@ -2,6 +2,7 @@ import type { Provider } from "../core/contract";
 import { modelKey, type OutputKind } from "../core/model";
 import type { Price } from "../core/price";
 import { catalogVersion } from "./jobs/price-check";
+import { finishMs } from "./jobs/timing";
 import { reuse } from "./reuse";
 import type { Studio } from "./studio";
 
@@ -26,7 +27,7 @@ export async function loadHomePage(
 		openElsewhere: access.present().some((digest) => digest !== session),
 		connected: statuses.some(({ state }) => state === "connected"),
 		unfinished: await jobs.unfinished(homeJobs),
-		lostByLocking: await jobs.lostByLocking(),
+		leaving: await jobs.atLeaving(finishMs),
 		recent: await gallery.recent(homeFiles),
 	};
 }

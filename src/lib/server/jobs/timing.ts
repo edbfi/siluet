@@ -8,3 +8,8 @@ export const clamp = (value: number, low: number, high: number) =>
 export const checkGap = (age: number) => clamp(age / 10, 2 * second, 30 * second);
 export const backoff = (attempts: number, longest: number) =>
 	Math.min(longest, 2 * second * 2 ** Math.min(attempts, 20));
+
+/** How long jobs go on after the owner has left. */
+export const finishMs = hour;
+/** Before that time is over, no submission starts any more. This is longer than one can take. */
+export const lastSubmitMs = 3 * minute;

@@ -37,6 +37,7 @@ export function createSubmission({
 	quote,
 	preparation,
 	now,
+	maySubmit,
 	signal,
 	replies,
 	closed,
@@ -50,6 +51,8 @@ export function createSubmission({
 	quote: Quote;
 	preparation: Preparation;
 	now: () => number;
+	/** Whether there is time left to wait for the answer. */
+	maySubmit: () => boolean;
 	/** Aborts when Siluet stops, after which nothing more is sent. */
 	signal: AbortSignal;
 	/** Aborts when Siluet stops waiting for a reply, which is later, since a lost one cannot be repeated. */
@@ -108,7 +111,8 @@ export function createSubmission({
 			});
 			return { links, start: start.start };
 		});
-		if (!claimed || signal.aborted) {
+		// The preparation can have taken long, or the computer slept.
+		if (!claimed || signal.aborted || !maySubmit()) {
 			// Nothing left yet, so the job simply goes back.
 			if (claimed)
 				await recordSurely(() =>

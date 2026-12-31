@@ -1,5 +1,6 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
+import { automaticHeader } from "../../core/contract";
 import type { ClosedReason } from "../../core/key-message";
 import type { Door } from "../door";
 import { closed } from "../owner/errors";
@@ -38,8 +39,6 @@ export const selfCheckedRoutes: ReadonlySet<string> = new Set([
 	"/owner/sign-in",
 	"/owner/sign-out",
 ]);
-/** Polled by open tabs, so they do not keep an idle session alive. */
-const idleRoutes: ReadonlySet<string> = new Set(["/activity", "/owner/session"]);
 
 type Admission = "document" | "health" | "self-checked" | "public-data" | "private";
 
@@ -83,7 +82,7 @@ export function isTooLarge({ request, route }: RequestEvent) {
 }
 
 type Resolve = (event: RequestEvent, options?: ResolveOptions) => Response | Promise<Response>;
-type Gate = Pick<Door, "id" | "hasOwner" | "state" | "studio"> & {
+type Gate = Pick<Door, "id" | "hasOwner" | "state" | "studio" | "use"> & {
 	access: Pick<NonNullable<Door["access"]>, "session"> | null;
 	recovery: object | null;
 };
@@ -98,6 +97,7 @@ export async function admit(event: RequestEvent, resolve: Resolve, door: Gate) {
 	/** Nothing was done. The tab waits, asks for the password or opens the recovery step. */
 	const refuse = (reason: ClosedReason) => json({ message: closed(reason).message, reason }, 423);
 	locals.session = null;
+	locals.onBytes = () => {};
 
 	const kind = classify(request.method, route.id, event.isDataRequest);
 	if (door.state === "locking") {
@@ -106,7 +106,14 @@ export async function admit(event: RequestEvent, resolve: Resolve, door: Gate) {
 			? new Response("Siluet is locking. Reload this page in a moment.", { status: 503 })
 			: refuse("locking");
 	}
-	if (kind === "self-checked" && route.id === "/download" && !door.studio) return refuse("locked");
+	/** Why no browser gets anything before it gives the password. */
+	const shut = () => {
+		const { state } = door;
+		return state === "locked" || state === "finishing" || state === "locking" ? state : null;
+	};
+	if (kind === "self-checked" && route.id === "/download" && (shut() || !door.studio))
+		return refuse(shut() ?? "locked");
+	if (kind === "self-checked") locals.onBytes = door.use;
 	if (kind === "health" || kind === "self-checked") return resolve(event);
 	if (route.id === "/setup" && kind !== "private" && door.hasOwner)
 		return new Response("Not Found", { status: 404 });
@@ -120,11 +127,23 @@ export async function admit(event: RequestEvent, resolve: Resolve, door: Gate) {
 	}
 	const header = request.headers.get("authorization");
 	const bearer = header?.startsWith("Bearer ") ? header.slice(7) : null;
-	if (bearer && door.state === "locked" && kind === "private") return refuse("locked");
-	locals.session =
-		(await door.access?.session(bearer, {
-			peek: route.id !== null && idleRoutes.has(route.id),
-		})) ?? null;
+	const turnAway = () => {
+		const reason = shut();
+		return reason && (reason === "locking" || (bearer && kind === "private")) && refuse(reason);
+	};
+	const early = turnAway();
+	if (early) return early;
+	// An open tab reads by itself, which keeps neither its session nor the studio from running out.
+	const peek = request.headers.get(automaticHeader) === "true";
+	const session = (await door.access?.session(bearer, { peek })) ?? null;
+	// Siluet can have locked meanwhile, or the owner left.
+	const late = turnAway();
+	if (late) return late;
+	locals.session = session;
+	if (session && !peek) {
+		door.use();
+		locals.onBytes = door.use;
+	}
 	if (kind === "public-data") return resolve(event);
 	if (locals.session) {
 		if (door.studio || (door.recovery && route.id && recoveryRoutes.has(route.id)))

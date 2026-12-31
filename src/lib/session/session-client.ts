@@ -1,3 +1,4 @@
+import { automaticHeader } from "../core/contract";
 import type { ClosedReason, Issued } from "../core/key-message";
 import {
 	type BrowserKey,
@@ -57,8 +58,9 @@ type ClientState = {
  * - `locking`: Siluet locks, and a locked one takes its place in a moment.
  * - `silent`: it has not answered for a while, as when it was stopped.
  * - `locked`: it waits for the password of this browser's session.
+ * - `finishing`: so it does, while it finishes jobs.
  */
-export type Lock = "locking" | "silent" | "locked";
+export type Lock = "locking" | "silent" | "locked" | "finishing";
 
 /** A bearer lives ten minutes on the server; renew a little earlier. */
 const bearerMs = 9 * 60000;
@@ -66,6 +68,8 @@ const bearerMs = 9 * 60000;
 const askMs = 250;
 /** Longer than Siluet takes to say that it is there. */
 const answerMs = 5000;
+/** How often a tab looks whether Siluet still finishes jobs, while its owner reads so. */
+const finishingMs = 10_000;
 const silentAfter = { locking: 40, unreachable: 8 };
 const isPublicPath = (path: string) => path === "/sign-in" || path === "/setup";
 /** Set before a document load that should offer to sign out the session it joins. */
@@ -132,6 +136,8 @@ export function createSessionClient(
 	let username = "";
 	/** What waits until the studio answers this tab again. */
 	let shut: { opened: Promise<void>; open: () => void } | null = null;
+	const isForPassword = (why: ClosedReason | Lock | null) =>
+		why === "locked" || why === "finishing";
 	/** The stored key was refused only because the studio waits for its password. */
 	let keyLocked = false;
 	let bearer: { value: string; sessionId: string; expires: number } | null = null;
@@ -228,7 +234,7 @@ export function createSessionClient(
 		const result = await requests.resume(key, retired);
 		if (result.kind === "session" && previous === retired) previous = null;
 		if (result.kind !== "failure")
-			keyLocked = result.kind === "closed" && result.reason === "locked";
+			keyLocked = result.kind === "closed" && isForPassword(result.reason);
 		return result;
 	}
 
@@ -279,8 +285,8 @@ export function createSessionClient(
 			if (found === "locking") {
 				silences = 0;
 				patience = silentAfter.locking;
-				if (state.lock !== "locked") show("locking");
-			} else if (++silences === patience && state.lock !== "locked") show("silent");
+				if (!isForPassword(state.lock)) show("locking");
+			} else if (++silences === patience && !isForPassword(state.lock)) show("silent");
 			await pause(silences < patience ? askMs : 8 * askMs);
 		}
 	}
@@ -293,14 +299,28 @@ export function createSessionClient(
 			if (location.pathname !== "/recovery-key") navigate.assign("/recovery-key");
 			return;
 		}
-		if (reason === "locked") {
-			if (mode === "bound") show("locked");
+		if (reason !== "locking") {
+			if (mode === "bound") {
+				show(reason);
+				if (reason === "finishing") void followFinishing();
+			}
 			// A tab that never had a session has nothing to keep, so it signs in on the page for that.
 			else if (!isPublicPath(location.pathname)) navigate.assign("/sign-in");
 			return;
 		}
-		show("locking");
+		// The form that asks for the password stays, with what was typed into it.
+		if (!isForPassword(state.lock)) show("locking");
 		wait("locking");
+	}
+	let isFollowing = false;
+	async function followFinishing() {
+		if (isFollowing) return;
+		isFollowing = true;
+		while (state.lock === "finishing" && !leaving) {
+			await pause(finishingMs);
+			if (state.lock === "finishing" && document.visibilityState !== "hidden") await check(true);
+		}
+		isFollowing = false;
 	}
 	/** Go on once Siluet answers again: with this session, or with the password for it. */
 	function wait(why: keyof typeof silentAfter) {
@@ -319,7 +339,7 @@ export function createSessionClient(
 			if (mode !== "bound") return reopened();
 			if (!shut || leaving) return;
 			const row = await classify(await renew());
-			if (row.kind === "bound" || state.lock === "locked" || leaving) return;
+			if (row.kind === "bound" || isForPassword(state.lock) || leaving) return;
 			if (row.kind === "other" || row.kind === "gone") return leave(row, null);
 			// The dialog says so when the password cannot be signed either.
 			if (row.kind === "unreadable") return show("locked");
@@ -470,7 +490,7 @@ export function createSessionClient(
 				if (live && mode === "bound") {
 					const response = await nativeFetch("/owner/session", {
 						credentials: "omit",
-						headers: { authorization: `Bearer ${live}` },
+						headers: { authorization: `Bearer ${live}`, [automaticHeader]: "true" },
 					}).catch(() => null);
 					const body = await response?.json().catch(() => null);
 					if (response?.ok && typeof body?.sessionId === "string")
@@ -482,6 +502,8 @@ export function createSessionClient(
 				// An earlier pass may have started a document load or a hold.
 				if (!row && settled()) return;
 				row ??= await classify(await renew());
+				// The sign-in under way brings the owner back to this page, so it is not left for another.
+				if (row.kind === "gone" && isForPassword(state.lock) && attempts.holding) return;
 				if (row.kind === "other" || row.kind === "gone") leave(row, null);
 				// A stale answer applies nothing; ask again where the tab is now.
 				if (row.kind === "stale") recheck = true;
@@ -535,7 +557,7 @@ export function createSessionClient(
 				const result = await requests.resume(stored, null);
 				// Only a conclusive answer settles the key; a failed check stays pending.
 				if (result.kind === "session" || result.kind === "gone") noteKey(stored);
-				keyLocked = result.kind === "closed" && result.reason === "locked";
+				keyLocked = result.kind === "closed" && isForPassword(result.reason);
 				if (result.kind !== "session" || leaving) continue;
 				if (mode === "held") joinedInHold();
 				else if (isPublicPath(location.pathname)) {

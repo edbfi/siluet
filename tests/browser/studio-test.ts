@@ -2,6 +2,7 @@ import { appendFile, copyFile, cp, mkdtemp, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import { fixtureKeys } from "../fixtures/driver";
 import { type BuiltStudio, startStudio } from "./built-studio";
 import { createFirstStudio, createUnclaimedStudio, login } from "./first-studio";
 import { type Outside, openOutside } from "./outside";
@@ -50,14 +51,28 @@ export async function enterStudio(page: Page, studio: BuiltStudio) {
 	await expect(page).toHaveURL(`${studio.origin}/`);
 }
 /** Give the password in the dialog of a tab that stayed open. */
-export async function reopen(page: Page, secret = password) {
-	const dialog = page.getByRole("dialog", { name: "Siluet is locked" });
+export async function reopen(page: Page, secret = password, name = "Siluet is locked") {
+	const dialog = page.getByRole("dialog", { name });
 	// An idle tab asks every 15 seconds, and at once when its owner comes back to it.
 	await page.evaluate(() => dispatchEvent(new Event("focus")));
 	await expect(dialog.getByLabel("Username")).toHaveValue(login.username);
 	await dialog.getByLabel("Password").fill(secret);
 	await dialog.getByRole("button", { name: "Sign in" }).click();
 	await expect(dialog).toHaveCount(0);
+}
+
+/** Send a video that the provider goes on with until the test finishes it. */
+export async function sendVideo(page: Page, { origin }: BuiltStudio, outside: Outside) {
+	await page.goto(`${origin}/settings/providers`);
+	await page.getByLabel("API key").fill(fixtureKeys.valid);
+	await page.getByRole("button", { name: "Connect" }).click();
+	await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+	await page.goto(`${origin}/video`);
+	await page.getByRole("combobox", { name: "Model" }).fill("reel");
+	await page.getByRole("option", { name: "Reel 2 (Generate)" }).click();
+	await page.getByLabel("Prompt", { exact: true }).fill("A harbor at dawn");
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect.poll(() => outside.submissions.length).toBe(1);
 }
 
 /** What Gallery calls the button of a file, which its prompt can precede. */

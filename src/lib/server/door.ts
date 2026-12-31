@@ -4,9 +4,11 @@ import { sql } from "drizzle-orm";
 import type { Driver } from "../core/driver";
 import { openCatalog, type Refreshed } from "./catalog/catalog";
 import { fileLimit } from "./catalog/check";
+import { createClock } from "./clock";
 import { type ArgonProfile, type Login, SlotError } from "./crypto/slot";
 import type { NewEvent } from "./diagnostics";
 import type { Disk } from "./files/disk";
+import { finishMs, lastSubmitMs } from "./jobs/timing";
 import type { Network } from "./net/network";
 import { createProviderFetch } from "./net/provider-fetch";
 import { oneAtATime } from "./one-at-a-time";
@@ -63,12 +65,19 @@ const catalogEvents: Record<Refreshed["result"], { level: "info" | "warning"; me
  * - `locked`: the key is not in memory.
  * - `opening`: the password was right. A code or the recovery key is still to come.
  * - `open`: everything works.
+ * - `finishing`: the owner has left. Jobs that were sent go on for a while, and no browser gets anything
+ *   before it has signed in again.
  * - `locking`: nothing new starts, and the process ends once what is under way has ended.
  */
-export type DoorState = "unclaimed" | "locked" | "opening" | "open" | "locking";
+export type DoorState = "unclaimed" | "locked" | "opening" | "open" | "finishing" | "locking";
 
-/** An open studio as `vite dev` keeps it while it loads the server again. */
-export type Kept = { master: Buffer; present: string[] };
+/** An open studio as `vite dev` keeps it while it loads the server again, with its limits in time. */
+export type Kept = {
+	master: Buffer;
+	present: [session: string, until: number][];
+	clock: () => number;
+	lastUse: number;
+};
 
 type Opened = {
 	storage: Storage;
@@ -91,8 +100,8 @@ const recoveryKeyUnsure =
 
 /**
  * Decides when the studio is open. The master key is in memory only from the owner's password until
- * the last browser that gave it has signed out. JavaScript cannot erase it for certain, so locking
- * ends the process, and the launcher starts a locked one in its place.
+ * the last browser that gave it has signed out and the jobs it sent are finished. JavaScript cannot erase
+ * the key for certain, so locking ends the process, and the launcher starts a locked one in its place.
  */
 export async function openDoor({
 	directory,
@@ -130,7 +139,8 @@ export async function openDoor({
 }) {
 	const held = await holdDirectory(directory, { create: true });
 	const shutdown = new AbortController();
-	const attempts = createAttempts(now);
+	const clock = kept?.clock ?? createClock(now);
+	const attempts = createAttempts(clock);
 	const inOrder = oneAtATime();
 	let state: DoorState;
 	let keyring: Keyring | null;
@@ -139,6 +149,7 @@ export async function openDoor({
 	let claimToken: { digest: string; expires: number } | null = null;
 	/** An opening that is under way. Who is there is looked at once it has ended. */
 	let entering = 0;
+	let lastUse = kept?.lastUse ?? clock();
 	let ending: Promise<void> | undefined;
 	let claimTimer: ReturnType<typeof setTimeout> | undefined;
 	let catalogTimer: ReturnType<typeof setTimeout> | undefined;
@@ -188,9 +199,25 @@ export async function openDoor({
 		if (isLocking()) throw closed("locking");
 	};
 	/** Every change of state but the last. Nothing leads out of `locking`. */
-	function become(next: "opening" | "open") {
+	function become(next: "opening" | "open" | "finishing") {
 		refuseLocking();
 		state = next;
+	}
+	/**
+	 * How long the owner has been away: since the last browser left, or since all have gone unused for as
+	 * long as the owner chose. Below 0 while somebody is there. Everything asks here, and gets the same
+	 * answer whatever is the first to run after a sleep.
+	 */
+	function awayMs() {
+		if (!opened || !studio) return -1;
+		const unusedAt = lastUse + studio.lockAfter.minutes * 60_000;
+		return clock() - Math.min(opened.access.lastThere(), unusedAt);
+	}
+	/** Whether a submission that starts now gets its answer before the lock. */
+	const maySubmit = () => awayMs() < finishMs - lastSubmitMs;
+	/** A browser came in, so the time begins again for all. */
+	function arrive() {
+		lastUse = clock();
 	}
 
 	/**
@@ -234,7 +261,7 @@ export async function openDoor({
 	 * Open the database with a master key that belongs to the keyring, before anybody is let in. This
 	 * takes the key over. If it fails, the key was in memory for nothing, and the process ends.
 	 */
-	async function unlock(master: Buffer, revision: number, present?: string[]) {
+	async function unlock(master: Buffer, revision: number, present?: Kept["present"]) {
 		let storage: Storage | undefined;
 		try {
 			storage = await openStorage(held, Buffer.from(master));
@@ -249,6 +276,7 @@ export async function openDoor({
 		const access = createOwnerAccess(storage, {
 			attempts,
 			now,
+			clock,
 			present,
 			inTurn: inStep,
 			onChange: judge,
@@ -261,18 +289,23 @@ export async function openDoor({
 			},
 		});
 		opened = { storage, access, master, recovery: null, replacement: null, replacedBy: null };
-		watch = setInterval(tick, 1000).unref();
+		watch = setInterval(look, 1000).unref();
 		return opened;
 	}
 
 	/** Go as far as the owner has come: to the recovery key, or all the way. */
 	async function advance() {
 		refuseLocking();
-		if (!opened || studio || !opened.access.present().length) return;
+		if (!opened?.access.present().length) return;
+		if (studio) {
+			if (state === "finishing") become("open");
+			// Jobs may have been held back.
+			return studio.wake();
+		}
 		if (!keyring?.slots.recovery) {
 			// Everyone who signs in gets the whole time.
 			opened.recovery ??= createRecoveryStep();
-			opened.recovery.expires = now() + recoveryMs;
+			opened.recovery.expires = clock() + recoveryMs;
 			return;
 		}
 		opened.recovery = null;
@@ -287,13 +320,14 @@ export async function openDoor({
 			network,
 			now,
 			disk,
+			maySubmit,
 			signal,
 		}).catch((error: unknown) => {
 			refuseLocking();
 			throw error;
 		});
 		become("open");
-		keep?.(() => ({ master: Buffer.from(master), present: access.present() }));
+		keep?.(() => ({ master: Buffer.from(master), present: access.kept(), clock, lastUse }));
 		if (unrecorded) studio.diagnostics.record(unrecorded);
 		unrecorded = null;
 	}
@@ -333,6 +367,7 @@ export async function openDoor({
 				refuseLocking();
 				try {
 					const issued = await replaceKeyring(opened, heir, seen, write);
+					arrive();
 					await advance();
 					refuseLocking();
 					return issued;
@@ -375,33 +410,58 @@ export async function openDoor({
 	function recoveryStep(session: string) {
 		const { recovery, replacement } = opened ?? {};
 		const step = recovery ?? (replacement?.session === session ? replacement.step : null);
-		return step && now() < step.expires ? step : null;
+		return step && clock() < step.expires ? step : null;
 	}
 	const writePassword = (login: Login) => (seen: Keyring, master: Buffer) =>
 		changePassword(held.path, seen, master, login, profile);
 
-	/** Lock once nobody is there any more, or an opening has run out. */
+	/** Lock when an opening was given up or has run out, and begin to finish once the owner is away. */
 	function judge() {
 		if (!opened || entering || isLocking()) return;
-		const { access, recovery } = opened;
-		if (access.present().length) {
-			if (state === "open" || (recovery && now() < recovery.expires)) return;
-		} else if (state === "opening" && access.waiting()) return;
+		const { access, recovery, replacement } = opened;
+		access.sweep();
+		if (replacement && clock() >= replacement.step.expires) opened.replacement = null;
+		if (state === "opening") {
+			const isThere = access.present().length > 0;
+			if (isThere ? recovery && clock() < recovery.expires : access.waiting()) return;
+			lock();
+		} else if (state === "open" && awayMs() >= 0) {
+			become("finishing");
+			opened.replacement = null;
+			// Those that are left have to give the password again.
+			access.dismiss();
+		}
+	}
+	/** Lock once the owner's jobs are finished, or have had their time. */
+	async function finish() {
+		if (state !== "finishing" || entering) return;
+		const away = awayMs();
+		if (studio && away < finishMs) {
+			const wasBusy = studio.isFinishingFiles();
+			// If they cannot be read, the next look may tell.
+			const left = await studio.jobs.atLeaving(finishMs - away).catch(() => null);
+			if (!left || left.running || left.waiting) return;
+			// Somebody may have come back meanwhile.
+			if (state !== "finishing" || entering || studio.isFinishingFiles()) return;
+			// Somebody gave the right password or recovery key, and types what comes next.
+			if (opened?.access.waiting()) return;
+			// It may have brought back a job that was not counted yet.
+			if (wasBusy) return finish();
+		}
 		lock();
 	}
 
-	/** What only the clock tells: who never came, whose session ran out, and which opening took too long. */
-	async function tick() {
-		if (entering || isLocking()) return;
-		const { replacement } = opened ?? {};
-		if (opened && replacement && now() >= replacement.step.expires) opened.replacement = null;
-		await opened?.access.sweep().catch(() => {});
+	/** Do what only the clock tells, before anything is answered. */
+	async function look() {
 		judge();
+		await finish();
 	}
 
 	/** One step through the door, after the one before it. */
 	function inStep<T>(work: () => Promise<T>) {
 		return inOrder(async () => {
+			// An opening may have run out since the last look.
+			judge();
 			entering++;
 			try {
 				refuseLocking();
@@ -488,11 +548,11 @@ export async function openDoor({
 		new AccessError("Check the claim token in your terminal.", 403, "invalid-claim");
 	const isClaimToken = (value: string) =>
 		claimToken !== null &&
-		now() < claimToken.expires &&
+		clock() < claimToken.expires &&
 		timingSafeEqual(Buffer.from(digestOf(value)), Buffer.from(claimToken.digest));
 	function createClaimToken() {
 		const token = randomToken();
-		claimToken = { digest: digestOf(token), expires: now() + claimMs };
+		claimToken = { digest: digestOf(token), expires: clock() + claimMs };
 		return token;
 	}
 	function checkLogin(name: string, password: string): Login {
@@ -544,6 +604,8 @@ export async function openDoor({
 
 		/** Let a request in. Locking waits for its answer. */
 		async admit<T>(work: () => Promise<T>) {
+			// The computer may have slept until this request.
+			await look();
 			if (isLocking()) return work();
 			const request = work();
 			underWay.add(request);
@@ -593,12 +655,18 @@ export async function openDoor({
 		) {
 			refuseLocking();
 			const { master, seen } = await unwrap(name, password);
-			return enter(master, seen, (access) => access.signIn(key, base, { reopen }));
+			return enter(master, seen, async (access) => {
+				const result = await access.signIn(key, base, { reopen });
+				// Without its code, a password is no use of the studio.
+				if (result.kind === "session") arrive();
+				return result;
+			});
 		},
 		completeSignIn(proof: string, key: string, code: string, base: string | null = null) {
 			return inStep(async () => {
 				if (!opened) throw staleProof();
 				const issued = await opened.access.completeSignIn(proof, key, code, base);
+				arrive();
 				await advance();
 				return issued;
 			});
@@ -639,7 +707,8 @@ export async function openDoor({
 		async resume(key: string, previous: unknown) {
 			refuseLocking();
 			if (state === "locked") throw closed("locked");
-			return opened ? opened.access.resume(key, previous) : null;
+			const reason = state === "finishing" ? state : "locked";
+			return opened ? opened.access.resume(key, previous, reason) : null;
 		},
 		async signOut(key: string, loginId: string) {
 			refuseLocking();
@@ -647,6 +716,7 @@ export async function openDoor({
 			const { access } = opened;
 			// In its turn, so that the answer knows whether the studio locks.
 			const outcome = await inStep(() => access.signOut(key, loginId));
+			await finish();
 			return { outcome, locking: isLocking() };
 		},
 		/** Replace the password. Only this session goes on. */
@@ -677,7 +747,7 @@ export async function openDoor({
 				if (!opened) throw closed("locked");
 				await security.giveCode(owner, session, given.code, at);
 				const step = createRecoveryStep();
-				step.expires = now() + recoveryMs;
+				step.expires = clock() + recoveryMs;
 				opened.replacement = { step, session };
 				opened.replacedBy = null;
 			});
@@ -720,8 +790,14 @@ export async function openDoor({
 			return true;
 		},
 
+		/** The owner did something, which an open studio waits for. */
+		use() {
+			if (awayMs() < 0) lastUse = clock();
+		},
+		/** Lock now, for every browser and without finishing any job. */
+		lock,
 		/** Look at the clock now, as the door does every second while its key is in memory. */
-		tick,
+		tick: look,
 		/** Close for a normal stop, or wait for a lock that is under way. */
 		close: () => end(stopReplyMs),
 	};

@@ -1,3 +1,4 @@
+import { automaticHeader } from "#lib/core/contract.ts";
 import { type MediaItem, mediaUrl } from "#lib/core/media.ts";
 
 type SaveWindow = {
@@ -16,7 +17,8 @@ export async function saveTo({ id, name }: MediaItem) {
 		if (error instanceof DOMException && error.name === "AbortError") return false;
 		throw error;
 	}
-	const response = await fetch(mediaUrl(id), { cache: "no-store" });
+	const headers = { [automaticHeader]: "false" };
+	const response = await fetch(mediaUrl(id), { cache: "no-store", headers });
 	if (!handle || !response.ok || !response.body) throw new Error("The file is not available.");
 	// The place gets the file only once every byte is written.
 	await response.body.pipeTo(await handle.createWritable());
