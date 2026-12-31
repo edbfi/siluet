@@ -1,4 +1,4 @@
-import type { JobSummary, OpenJob } from "#lib/core/contract.ts";
+import type { JobSummary } from "#lib/core/contract.ts";
 import type { MediaItem } from "#lib/core/media.ts";
 import { amountText, priceText } from "#lib/core/price-text.ts";
 
@@ -76,7 +76,8 @@ export function stateHelp({
 	files,
 	message,
 	paused,
-}: OpenJob & Partial<Pick<JobSummary, "files">>) {
+}: Pick<JobSummary, "state" | "provider" | "message" | "paused"> &
+	Partial<Pick<JobSummary, "files">>) {
 	switch (state) {
 		case "uncertain":
 			return `The answer from ${provider} was lost, so this job may have run and may have been charged. Siluet will not send it again. Check your ${provider} account. If the job is not there, open this one and choose Run again.`;
