@@ -147,7 +147,14 @@ export async function openEncrypted(handle: Handle, key: Bytes, associated: Byte
 	}
 
 	function segment(index: number) {
-		if (kept?.index !== index) kept = { index, body: decrypt(index) };
+		if (kept?.index !== index) {
+			const body = decrypt(index);
+			kept = { index, body };
+			// It may only have been a passing error of the disk.
+			body.catch(() => {
+				if (kept?.body === body) kept = undefined;
+			});
+		}
 		return kept.body;
 	}
 

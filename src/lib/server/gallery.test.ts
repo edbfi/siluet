@@ -217,6 +217,10 @@ test("a stopped save that cannot be read is downloaded again, and its file stays
 		expect(items).toHaveLength(1);
 		expect(items[0]?.id).not.toBe(old);
 		expect(await gallery(next)).toEqual([old, items[0]?.id ?? ""].sort());
+		// Nothing else names it any more.
+		const { events } = await next.studio.diagnostics.list({});
+		const noted = events.filter(({ type }) => type === "gallery.unreadable");
+		expect(noted.map(({ message }) => message.includes(old))).toEqual([true]);
 		await next.close();
 	}
 });

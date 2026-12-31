@@ -104,21 +104,29 @@ export async function createGallery({
 	const saveTurn = oneAtATime();
 
 	/** The file is in place, so show it, and mark the result it came from as saved. */
-	const show = (id: string) =>
-		storage.transaction(async (tx) => {
+	async function show(id: string) {
+		const unreadable = await storage.transaction(async (tx) => {
 			const asset = await tx.get<{ job: string | null; position: number }>(
 				sql`UPDATE asset SET missing=0, saved_at=${now()} WHERE id=${id} RETURNING job, position`,
 			);
-			if (!asset?.job) return;
+			if (!asset?.job) return [];
 			const { job, position } = asset;
 			await tx.run(sql`UPDATE result SET state='saved' WHERE job=${job} AND position=${position}`);
-			// An earlier one that could not be read is not needed any more.
-			await tx.run(sql`DELETE FROM asset
-				WHERE job=${job} AND position=${position} AND saved_at IS NULL`);
 			// A job that gave the file up looks again at what is left.
 			if ((await readJob(tx, job))?.paused)
 				await changeJob(tx, job, ["not-saved"], { paused: 0, actAt: now() });
+			// An earlier one that could not be read is not needed any more.
+			return tx.all<{ id: string; job: string }>(sql`DELETE FROM asset
+				WHERE job=${job} AND position=${position} AND saved_at IS NULL RETURNING id, job`);
 		});
+		for (const { id, job } of unreadable)
+			diagnostics.record({
+				level: "warning",
+				type: "gallery.unreadable",
+				message: `Siluet could not read a file and saved it again. The old one is still in the gallery folder, as ${id}.`,
+				job,
+			});
+	}
 
 	/** Finish a save that stopped once its file was on record. False if there is no whole file. */
 	const complete = (id: string) => saveTurn(() => completeInTurn(id));
@@ -324,8 +332,11 @@ export async function createGallery({
 					WHERE job=${job.id} AND position=${position} ORDER BY seq`),
 			);
 			// While one cannot be read, a new download can take its place.
-			for (const { id, size } of earlier)
-				if (await complete(id).catch(() => false)) return { size };
+			for (const { id, type, size } of earlier)
+				if (await complete(id).catch(() => false)) {
+					if (shownAs(type) === "image") await previewOf({ id, size });
+					return { size };
+				}
 			signal.throwIfAborted();
 			const isSaved = (db: Pick<Connection, "get">) =>
 				db.get(sql`SELECT 1 FROM result

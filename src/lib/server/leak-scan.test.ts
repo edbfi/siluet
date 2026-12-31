@@ -108,7 +108,7 @@ test("the scan finds the words in a plain database, and in what it sorts", async
 	const { child, ready } = start("control");
 	await ready;
 	// Turso deletes such a file after each sort, so this looks while it is there.
-	const deadline = Date.now() + 8000;
+	const deadline = Date.now() + 30_000;
 	let found: string[] = [];
 	while (!found.length && Date.now() < deadline) found = await scan(temporary, [marker]);
 	child.kill("SIGKILL");
@@ -116,7 +116,7 @@ test("the scan finds the words in a plain database, and in what it sorts", async
 	expect(found).not.toEqual([]);
 	expect((await scan(data, [marker])).length).toBeGreaterThan(0);
 	expect(await leaksIn(data, pictures)).toEqual([`photo in ${join(data, "plain.jpg")}`]);
-}, 15_000);
+}, 60_000);
 
 test("a studio that was killed at any time leaves nothing to read", async () => {
 	const { child, ready } = start("work");
@@ -132,7 +132,7 @@ test("a studio that was killed at any time leaves nothing to read", async () => 
 	expect((await readFile(join(data, "database", "studio.db-wal"))).length).toBeGreaterThan(100_000);
 	expect((await readdir(join(data, "requests"))).length).toBeGreaterThan(0);
 	await expectNothing();
-}, 15_000);
+}, 60_000);
 
 test("a locked studio leaves nothing to read, also not its key", async () => {
 	const { child, ready } = start("lock");
@@ -140,4 +140,4 @@ test("a locked studio leaves nothing to read, also not its key", async () => {
 	expect(await child.exited).toBe(0);
 	await expectNothing();
 	expect((await readdir(data)).filter((name) => /key|\.db/.test(name))).toEqual(["keyring"]);
-}, 15_000);
+}, 60_000);

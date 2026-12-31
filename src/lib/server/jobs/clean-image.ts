@@ -3,8 +3,8 @@ import { imageTurn } from "../media/image-turn";
 
 /**
  * An image keeps its format, since a mask needs exact pixels and its transparency. The most
- * megapixels are what 2 GB of memory can bear: 15 bytes for each pixel of a JPEG or GIF, and 50 for
- * a WebP with transparency.
+ * megapixels keep the memory for one image at about 1 GB, for a computer with 2 GB: a pixel takes up
+ * to 15 bytes in a JPEG, PNG or GIF, and 50 in a WebP with transparency.
  */
 const formats: Record<string, { encode: (image: Sharp) => Sharp; megapixels: number }> = {
 	"image/jpeg": {

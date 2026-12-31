@@ -46,8 +46,9 @@ export function createMedia(
 		if (!live) return null;
 		const { signal, release } = live;
 		const file = await source.open(id).catch((error) => {
+			if (!(error instanceof DamagedFile)) return null;
 			release();
-			return error instanceof DamagedFile ? refuseDamaged(error) : null;
+			return refuseDamaged(error);
 		});
 		if (!file) {
 			release();
