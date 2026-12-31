@@ -50,7 +50,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 - Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
 - Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
 - Request text never enters the database. It lives in `requests.ts`, and in sealed files only if the owner turned on "Save prompts". Lists show the first line of a saved prompt. Activity, Diagnostics, addresses and page titles never do. Provider text about a job passes `quote.ts` before it is stored: the database and Diagnostics get none that may repeat a request, and what was left out is sealed beside the saved prompts, for as long as every prompt it may quote is saved.
-- Only `door.ts` and, in a terminal, `owner/recover.ts` hold the master key. Opening the keyring is the only check of a password: store nothing else that could test one.
+- Only `door.ts` and, in a terminal, `owner/recover.ts` hold the master key, and only after the owner's password or recovery key. Opening the keyring is the only check of a password: store nothing else that could test one.
 - Locking ends the process, the only sure way to forget the key, but first waits for the answer to a submission. After every wait, `door.ts` looks at its state again.
 - Only `changeKeyring` replaces the keyring: after the answers to submissions, and before the database.
 - While the studio is not open, requests get 423 and do nothing. The tab repeats only reads.
