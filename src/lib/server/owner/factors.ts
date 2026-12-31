@@ -36,10 +36,18 @@ export function checkStep(seed: Buffer, code: string, now: number, used: number)
 	return matches.length === 1 && matches[0] > used ? matches[0] : null;
 }
 
+function backupDigits(text: string) {
+	const digits = text.replaceAll("-", "").toUpperCase();
+	return /^[0-9A-F]{32}$/.test(digits) ? digits : null;
+}
+export const isBackupCode = (text: string) => backupDigits(text.trim()) !== null;
+/** Whether the text can be 24 words, also without the spaces that a one-line field takes out. */
+export const isLikeRecoveryKey = (text: string) => text.length >= 72 && /[g-z]/i.test(text);
+
 /** What is stored for a backup code, or null when the text cannot be one. */
 export function backupDigest(installation: string, code: string) {
-	const digits = code.replaceAll("-", "").toUpperCase();
-	return /^[0-9A-F]{32}$/.test(digits) ? digestOf(`backup\0${installation}\0${digits}`) : null;
+	const digits = backupDigits(code);
+	return digits && digestOf(`backup\0${installation}\0${digits}`);
 }
 
 export const createBackupCodes = () =>

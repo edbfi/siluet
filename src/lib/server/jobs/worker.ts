@@ -68,7 +68,7 @@ export function createWorker(dependencies: Dependencies) {
 	const { check, lookUp } = createFollowing(shared);
 	const { save } = createSaving(shared);
 
-	type Work = { stop: AbortController; saving: boolean; done: Promise<void> };
+	type Work = { stop: AbortController; saving: boolean; sending: boolean; done: Promise<void> };
 	const busy = new Map<string, Work>();
 	/** Jobs whose step failed for a reason nobody foresaw, and when each may go on. */
 	const held = new Map<string, number>();
@@ -76,6 +76,8 @@ export function createWorker(dependencies: Dependencies) {
 	let turning: Promise<void> | undefined;
 	let again = false;
 	let closing = false;
+	/** How many changes of the password or recovery key are under way. No submission starts meanwhile. */
+	let pauses = 0;
 	const isStopping = () => closing || signal.aborted;
 	let housekeepingAt = 0;
 
@@ -117,8 +119,14 @@ export function createWorker(dependencies: Dependencies) {
 				busy.delete(key);
 				wake();
 			});
-		busy.set(key, { stop, saving: !forCharge && isSaving(job), done });
+		busy.set(key, {
+			stop,
+			saving: !forCharge && isSaving(job),
+			sending: !forCharge && isSending(job),
+			done,
+		});
 	}
+	const isSending = ({ state }: Job) => state === "waiting";
 	const isSaving = ({ state }: Job) => state === "saving" || state === "not-saved";
 
 	async function turn() {
@@ -142,6 +150,7 @@ export function createWorker(dependencies: Dependencies) {
 		for (const { key, job, forCharge } of due) {
 			if (isStopping()) return;
 			if (busy.has(key) || held.has(key)) continue;
+			if (pauses && !forCharge && isSending(job)) continue;
 			const saving = [...busy.values()].filter((work) => work.saving).length;
 			if (!forCharge && isSaving(job) && saving >= maxSaving) continue;
 			begin(key, job, forCharge);
@@ -221,6 +230,29 @@ export function createWorker(dependencies: Dependencies) {
 				else if (busy.size) await Promise.race([...busy.values()].map(({ done }) => done));
 				else return;
 			}
+		},
+		/**
+		 * Start no submission, and wait until those under way have recorded their answer. Answers what
+		 * ends the pause, or null if that took longer than `replyMs` or Siluet stops.
+		 */
+		async pauseSubmissions(replyMs: number) {
+			pauses++;
+			const resume = () => {
+				pauses--;
+				wake();
+			};
+			const { promise: tooLate, resolve } = Promise.withResolvers<false>();
+			const giveUp = () => resolve(false);
+			const timer = setTimeout(giveUp, replyMs);
+			signal.addEventListener("abort", giveUp);
+			if (signal.aborted) giveUp();
+			const sending = [...busy.values()].filter((work) => work.sending).map(({ done }) => done);
+			const areAnswered = await Promise.race([Promise.all(sending).then(() => true), tooLate]);
+			clearTimeout(timer);
+			signal.removeEventListener("abort", giveUp);
+			if (areAnswered) return resume;
+			resume();
+			return null;
 		},
 		/** Finish what is running. A submission may wait this long for its reply. */
 		async close(replyMs: number) {

@@ -63,6 +63,9 @@ async function studio() {
 			"sign-in": sessions.signIn,
 			reopen: sessions.reopen,
 			factor: sessions.factor,
+			recover: sessions.recover,
+			"recover-code": sessions.recoverCode,
+			"recover-password": sessions.recoverPassword,
 			resume: sessions.resume,
 			"sign-out": sessions.signOut,
 		}[purpose];
@@ -217,6 +220,32 @@ test("a browser whose session goes on opens a locked studio with its own key and
 	expect(await opened.json()).toMatchObject({ sessionId, username: "ada" });
 	expect(next.door.state).toBe("open");
 	expect(await (await ask("resume", {}, key.spki)).json()).toMatchObject({ sessionId });
+});
+
+test("each step of a recovery is signed for its own purpose and proof", async () => {
+	const s = await studio();
+	const [a, key, other] = await Promise.all([browserKey(), browserKey(), browserKey()]);
+	const token = s.door.createClaimToken();
+	await s.call("claim", a, { token, username: "ada", password });
+	const words = s.door.recovery?.words.join(" ") ?? "";
+	await s.opened.saveRecoveryKey(s.access.present()[0]);
+	const wrong = await s.call("recover", key, { words: "wrong" });
+	expect([wrong.status, "proof" in (await wrong.json())]).toEqual([403, false]);
+	const begun = await (await s.call("recover", key, { words })).json();
+	expect(begun).toEqual({ proof: expect.any(String), next: "password", username: "ada" });
+	const { proof } = begun;
+	const fields = { proof, password: "another sensible passphrase" };
+	const refused = [
+		await s.call("recover-password", key, fields),
+		await s.call("recover-password", other, fields, digestOf(proof)),
+		await s.call("recover-code", key, { proof, code: "123456" }, digestOf(proof)),
+	];
+	expect(refused.map(({ status }) => status)).toEqual([403, 403, 403]);
+	const weak = await s.call("recover-password", key, { ...fields, password: "x" }, digestOf(proof));
+	expect(weak.status).toBe(400);
+	const done = await s.call("recover-password", key, fields, digestOf(proof));
+	expect(await done.json()).toMatchObject({ bearer: expect.any(String), username: "ada" });
+	expect((await s.call("resume", a, {}, a.spki)).status).toBe(401);
 });
 
 test("raced claims: one claim wins; a key with a live session cannot sign in again", async () => {

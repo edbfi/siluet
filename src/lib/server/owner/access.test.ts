@@ -26,6 +26,7 @@ async function open() {
 		async checkPassword(_username, given) {
 			if (given !== password) throw new AccessError("Check your password.", 403, "invalid-login");
 		},
+		inTurn: (work) => work(),
 		onChange: () => {},
 		now: () => time,
 	});
@@ -342,7 +343,9 @@ test("a session that ends while its bearer is looked up is refused, and does not
 	const other = await signIn("b");
 	const asked = access.session(other.bearer);
 	const renewed = access.resume("b", undefined).catch((error: unknown) => error);
-	const changed = access.followKeyring(2, kept.digest);
+	const heir = { session: kept.digest };
+	access.holdOthers(heir)(false);
+	const changed = access.followKeyring(2, heir);
 	expect(await asked).toBeNull();
 	expect(await renewed).toMatchObject({ reason: "locked" });
 	await changed;

@@ -196,15 +196,15 @@ test("the factor step and its retries reuse the sign-in's candidate and base", a
 	const h = await harness({ stored: base });
 	h.queue("/owner/sign-in", proof());
 	expect(await h.client.attempts.submit("sign-in", signIn)).toBeNull();
-	expect(h.view()).toMatchObject({ factor: true });
+	expect(h.view()).toMatchObject({ step: "factor" });
 	// Sign-in settled with a pending proof: its credentials are not held any longer.
 	expect(h.client.attempts.held?.fields).toBeNull();
 	expect(storage.get("siluet-sign-in-pending")).toBe("1");
 	h.queue("/owner/factor", refused("invalid-code"), session("s1"));
-	await h.client.attempts.factor("000000");
-	expect(h.view()).toMatchObject({ factor: true, message: "Refused: invalid-code" });
+	await h.client.attempts.next({ code: "000000" });
+	expect(h.view()).toMatchObject({ step: "factor", message: "Refused: invalid-code" });
 	expect(h.client.attempts.held?.proof).toBe(true);
-	expect(await h.client.attempts.factor("123456")).toBe("/");
+	expect(await h.client.attempts.next({ code: "123456" })).toBe("/");
 	const keys = [...h.to("/owner/sign-in"), ...h.to("/owner/factor")].map((r) => r.body.key);
 	expect(new Set(keys)).toEqual(new Set([h.candidates[0].spki]));
 	for (const request of h.to("/owner/factor"))
@@ -227,7 +227,7 @@ test("a lost claim, sign-in or factor answer commits through the candidate's res
 		});
 		const destination =
 			step === "factor"
-				? await h.client.attempts.factor("123456")
+				? await h.client.attempts.next({ code: "123456" })
 				: await h.client.attempts.submit(step, step === "claim" ? claimFields : signIn);
 		expect(destination).toBe(step === "claim" ? "/recovery-key" : "/");
 		expect(h.store.record).toBe(h.candidates[0]);
@@ -258,15 +258,19 @@ test("a refused resend resumes once more: a session commits, a 401 applies its o
 	await f.client.attempts.submit("sign-in", signIn);
 	f.queue("/owner/factor", "network", refused("invalid-code"));
 	f.queue("/owner/resume", gone, gone);
-	await f.client.attempts.factor("123456");
-	expect(f.view()).toMatchObject({ factor: true, retry: false, message: "Refused: invalid-code" });
+	await f.client.attempts.next({ code: "123456" });
+	expect(f.view()).toMatchObject({
+		step: "factor",
+		retry: false,
+		message: "Refused: invalid-code",
+	});
 	expect(f.client.attempts.held?.proof).toBe(true);
 	// A resend refused as stale restarts the sign-in.
 	f.queue("/owner/factor", "network", refused("stale-proof"));
 	f.queue("/owner/resume", gone, gone);
-	await f.client.attempts.factor("654321");
+	await f.client.attempts.next({ code: "654321" });
 	expect(f.view()).toMatchObject({
-		factor: false,
+		step: "primary",
 		message: "Sign-in restarted. Enter your username and password again.",
 	});
 	expect(f.client.attempts.held).toBeNull();
@@ -314,9 +318,9 @@ test("refusals: stale-proof, a missing reason and others drop both and clear the
 		h.queue("/owner/sign-in", proof());
 		await h.client.attempts.submit("sign-in", signIn);
 		h.queue("/owner/factor", answer);
-		await h.client.attempts.factor("123456");
+		await h.client.attempts.next({ code: "123456" });
 		expect(h.view()).toMatchObject({
-			factor: false,
+			step: "primary",
 			message: "Sign-in restarted. Enter your username and password again.",
 		});
 		expect(h.client.attempts.held).toBeNull();
@@ -335,7 +339,7 @@ test("a submit, factor step or Retry after another tab's commit drops both and l
 	h.queue("/owner/sign-in", proof());
 	await h.client.attempts.submit("sign-in", signIn);
 	h.store.record = await newKey();
-	await h.client.attempts.factor("123456");
+	await h.client.attempts.next({ code: "123456" });
 	expect(h.navigations).toEqual(["assign /"]);
 	expect(h.to("/owner/factor")).toHaveLength(0);
 	// The pending marker stays, so `/sign-in` says the sign-in restarted unless `/` joins a session.
@@ -430,9 +434,9 @@ test("a failing put shows the key message, signs the candidate out and clears a 
 	h.store.failCommit = true;
 	h.queue("/owner/factor", session("s1", "login-1"));
 	h.queue("/owner/sign-out", refused(), { status: 200 });
-	expect(await h.client.attempts.factor("123456")).toBeNull();
+	expect(await h.client.attempts.next({ code: "123456" })).toBeNull();
 	expect(h.view()).toMatchObject({
-		factor: false,
+		step: "primary",
 		message: expect.stringContaining("cannot keep"),
 	});
 	expect(h.to("/owner/sign-out").map((r) => r.body.key)).toEqual([h.candidates[0].spki]);
@@ -452,7 +456,7 @@ test("cancel sends no replaces, retires nothing and drops both", async () => {
 	expect(cancel.body.cancel).toBe(true);
 	expect("replaces" in cancel.body).toBe(false);
 	expect(h.client.attempts.held).toBeNull();
-	expect(h.view()).toMatchObject({ factor: false });
+	expect(h.view()).toMatchObject({ step: "primary" });
 });
 
 test("pagehide stops every later step; a cache return restarts only a pending factor step", async () => {
@@ -465,7 +469,7 @@ test("pagehide stops every later step; a cache return restarts only a pending fa
 	g.client.pageshow(true);
 	// The return's own check settles first: no "Sign-in restarted" follows it.
 	await g.client.check(true);
-	expect(g.view()).toMatchObject({ factor: false, message: null });
+	expect(g.view()).toMatchObject({ step: "primary", message: null });
 	// During the answer: nothing is stored or bound.
 	for (const step of ["sign-in", "factor"] as const) {
 		const h = await harness();
@@ -477,7 +481,7 @@ test("pagehide stops every later step; a cache return restarts only a pending fa
 		h.queue(`/owner/${step}`, answer.promise);
 		const sent =
 			step === "factor"
-				? h.client.attempts.factor("123456")
+				? h.client.attempts.next({ code: "123456" })
 				: h.client.attempts.submit(step, signIn);
 		await until(() => h.to(`/owner/${step}`).length === 1);
 		h.client.pagehide();
@@ -490,7 +494,7 @@ test("pagehide stops every later step; a cache return restarts only a pending fa
 		// The return's own check settles first: no "Sign-in restarted" follows it.
 		else await h.client.check(true);
 		expect(h.view()).toMatchObject({
-			factor: false,
+			step: "primary",
 			message: step === "factor" ? restartedMessage : null,
 		});
 	}
@@ -514,7 +518,7 @@ test("pagehide while a step fetches its challenge sends no credential request", 
 		} else h.studio.challengeHold = challenge.promise;
 		const pending =
 			step === "factor"
-				? h.client.attempts.factor("123456")
+				? h.client.attempts.next({ code: "123456" })
 				: step === "cancel"
 					? h.client.attempts.cancel()
 					: h.client.attempts.submit("sign-in", signIn);
@@ -561,7 +565,7 @@ test("pagehide while a factor step or Retry reads the stored key or resumes the 
 		h.store.record = await newKey();
 		const reads = h.store.reads;
 		const pending =
-			step === "factor" ? h.client.attempts.factor("123456") : h.client.attempts.retry();
+			step === "factor" ? h.client.attempts.next({ code: "123456" }) : h.client.attempts.retry();
 		await until(() => h.store.reads > reads);
 		h.client.pagehide();
 		read.resolve();
@@ -593,7 +597,7 @@ test("pagehide while joining another tab's key after a lost factor answer keeps 
 	h.queue("/owner/sign-in", proof());
 	await h.client.attempts.submit("sign-in", signIn);
 	h.queue("/owner/factor", "network", "network");
-	await h.client.attempts.factor("123456");
+	await h.client.attempts.next({ code: "123456" });
 	expect(h.view()).toMatchObject({ retry: true });
 	h.store.record = await newKey();
 	const answer = Promise.withResolvers<Answer>();
@@ -616,7 +620,7 @@ test("a cache return after pagehide interrupted a commit re-reads the stored key
 		const write = Promise.withResolvers<void>();
 		h.store.hold = write.promise;
 		h.queue("/owner/factor", session("s1"));
-		const factor = h.client.attempts.factor("123456");
+		const factor = h.client.attempts.next({ code: "123456" });
 		await until(() => h.events.length === 1);
 		expect(h.events).toEqual(["commit"]);
 		h.client.pagehide();
@@ -851,7 +855,7 @@ test("a write that fails after pagehide does nothing more; the return restarts t
 	h.store.hold = write.promise;
 	h.store.failCommit = true;
 	h.queue("/owner/factor", session("s1"));
-	const factor = h.client.attempts.factor("123456");
+	const factor = h.client.attempts.next({ code: "123456" });
 	await until(() => h.events.length === 1);
 	h.client.pagehide();
 	write.resolve();
@@ -873,9 +877,11 @@ test("an unreadable key keeps the sign-in in progress, and Retry finishes it", a
 		// Neither another tab's notice nor the owner's own step takes it for a new key.
 		await h.client.check(true);
 		expect(h.client.attempts.held).not.toBeNull();
-		await (step === "factor" ? h.client.attempts.factor("123456") : h.client.attempts.retry());
+		await (step === "factor"
+			? h.client.attempts.next({ code: "123456" })
+			: h.client.attempts.retry());
 		expect(h.view()).toMatchObject({
-			factor: step === "factor",
+			step: step === "factor" ? "factor" : "primary",
 			retry: true,
 			message: expect.stringContaining("could not read its sign-in key"),
 		});
@@ -935,12 +941,96 @@ test("a session that ran out while locked asks for a code in the same place", as
 	await h.client.classify(await h.client.renew());
 	h.queue("/owner/reopen", proof());
 	await h.client.attempts.submit("reopen", signIn);
-	expect(h.view()).toMatchObject({ factor: true });
+	expect(h.view()).toMatchObject({ step: "factor" });
 	h.queue("/owner/factor", session("s2"));
-	await h.client.attempts.factor("123456");
+	await h.client.attempts.next({ code: "123456" });
 	expect(h.client.closed).toBeNull();
 	expect(h.client.bound()).toMatchObject({ sessionId: "s2" });
 	expect(h.navigations).toEqual([]);
+});
+
+const words = "abandon ".repeat(24).trim();
+const next = (step: "code" | "password", value = "proof-1"): Answer => ({
+	status: 200,
+	body: { proof: value, next: step, username: "ada" },
+});
+
+test("a recovery goes from the words to a code and a new password, and then signs in", async () => {
+	const old = await newKey();
+	const h = await harness({ stored: old });
+	h.queue("/owner/recover", refused(), next("code"));
+	await h.client.attempts.submit("recover", { words: "wrong" });
+	expect(h.view()).toMatchObject({ step: "primary", message: "Refused." });
+	await h.client.attempts.submit("recover", { words });
+	expect(h.view()).toMatchObject({ step: "factor", message: null });
+	h.queue("/owner/recover-code", refused("invalid-code"), next("password"));
+	await h.client.attempts.next({ code: "000000" });
+	expect(h.view()).toMatchObject({ step: "factor", message: "Refused: invalid-code" });
+	await h.client.attempts.next({ code: "123456" });
+	expect(h.view()).toMatchObject({ step: "password", username: "ada" });
+	// Another password can be tried, and a reload does not ask for the forgotten one.
+	h.queue(
+		"/owner/recover-password",
+		{ status: 400, body: { message: "Too short." } },
+		session("s1"),
+	);
+	await h.client.attempts.next({ password: "short" });
+	expect(h.view()).toMatchObject({ step: "password", message: "Too short." });
+	expect(h.client.attempts.held).toMatchObject({ fields: null, proof: true });
+	expect(storage.has("siluet-sign-in-pending")).toBe(false);
+	expect(await h.client.attempts.next({ password: "a new long passphrase" })).toBe("/");
+	expect(h.store.record).toBe(h.candidates[1]);
+	expect(h.client.bound()).toMatchObject({ sessionId: "s1" });
+	expect(h.sent.every(({ body }) => !("replaces" in body))).toBe(true);
+});
+
+test("a recovery that is over starts again, and one whose end is not sure says so", async () => {
+	for (const [answer, message] of [
+		[refused("stale-proof"), "Your recovery has to start again from your recovery key."],
+		[{ status: 409, body: { message: "Not finished." } }, "Not finished."],
+	] as const) {
+		const h = await harness();
+		h.queue("/owner/recover", next("password"));
+		await h.client.attempts.submit("recover", { words });
+		h.queue("/owner/recover-password", answer);
+		await h.client.attempts.next({ password: "a new long passphrase" });
+		expect(h.view()).toMatchObject({ step: "primary", message });
+		expect(h.client.attempts.held).toBeNull();
+	}
+});
+
+test("a lost answer to a recovery's code is asked for again, and one to its password may mean success", async () => {
+	const h = await harness();
+	h.queue("/owner/recover", next("code"));
+	await h.client.attempts.submit("recover", { words });
+	h.queue("/owner/recover-code", "network", next("password"));
+	await h.client.attempts.next({ code: "123456" });
+	expect(h.view()).toMatchObject({ step: "password", retry: false });
+	expect(h.to("/owner/recover-code").map(({ body }) => body.code)).toEqual(["123456", "123456"]);
+	// Siluet stops with the new password in place, and another process knows no such proof.
+	h.queue("/owner/recover-password", "network", refused("stale-proof"));
+	h.queue("/owner/resume", { status: 500 }, locked, locked);
+	await h.client.attempts.next({ password: "a new long passphrase" });
+	expect(h.view()).toMatchObject({ retry: true });
+	await h.client.attempts.retry();
+	expect(h.view()).toMatchObject({ step: "primary", retry: false });
+	expect(h.view().message).toStartWith("Your new password may work already.");
+});
+
+test("a locked tab recovers with its own key, and goes on where it was", async () => {
+	const stored = await newKey();
+	const h = await harness({ stored, path: "/image" });
+	h.queue("/owner/resume", session("s1"));
+	await h.client.classify(await h.client.renew());
+	// The lock was noticed by a request that needed the session, not by the key.
+	h.client.close("locked");
+	h.queue("/owner/recover", next("password"));
+	await h.client.attempts.submit("recover", { words });
+	h.queue("/owner/recover-password", session("s1"));
+	await h.client.attempts.next({ password: "a new long passphrase" });
+	expect(h.sent.at(-1)?.body.key).toBe(stored.spki);
+	expect([h.client.closed, h.candidates, h.navigations]).toEqual([null, [], []]);
+	expect(h.store.record).toBe(stored);
 });
 
 test("the sign-in page keeps a session that still goes on, so its other tabs keep their drafts", async () => {
@@ -979,7 +1069,7 @@ test("what the lock dialog held is gone once another tab has opened the studio",
 	h.queue("/owner/resume", session("s1"));
 	await h.client.check();
 	expect(h.client.closed).toBeNull();
-	const clean = { factor: false, busy: false, retry: false, message: null };
+	const clean = { step: "primary", busy: false, retry: false, message: null };
 	expect(h.view()).toMatchObject(clean);
 	answer.resolve(refused("invalid-login"));
 	await late;

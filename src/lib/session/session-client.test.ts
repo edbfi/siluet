@@ -428,7 +428,8 @@ test("sign-out without the key says so and keeps the tab, since the studio was n
 });
 
 const closed = (reason: string): Answer => ({ status: 423, body: { reason } });
-const shown = (h: ReturnType<typeof harness>) => h.states.at(-1) as { lock: string | null };
+const shown = (h: ReturnType<typeof harness>) =>
+	h.states.at(-1) as { lock: string | null; note?: string | null };
 
 test("a tab with a session waits behind the lock, keeps its drafts and goes on with the same session", async () => {
 	const h = harness();
@@ -587,4 +588,44 @@ test("a page that waits for the answer to a change is kept behind a lock, until 
 	h.resumes.push(h.session("s2"));
 	await h.client.check(true);
 	expect(shown(h)).toMatchObject({ lock: null, codes: { codes: ["a", "b"], notice: null } });
+});
+
+test("a player that gets no bearer brings up the lock, also if another process answers at once", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.refused("bearer-s1");
+	h.resumes.push({ status: 500 }, closed("locked"));
+	expect(await h.client.mediaBearer(null)).toBeNull();
+	while (shown(h).lock === null) await turn();
+	expect(shown(h).lock).toBe("locked");
+	expect(count(h.requests, "/healthz")).toBe(1);
+});
+
+test("a lock says what counts after a change that it interrupted, until the page has shown it", async () => {
+	const h = harness();
+	await bound(h);
+	const release = h.client.keepPage("It may have changed.");
+	// As when the owner leaves the page before the answer.
+	h.client.dropNote();
+	h.client.close("locked");
+	expect(shown(h)).toMatchObject({ lock: "locked", note: "It may have changed." });
+	release("It has changed.");
+	expect(shown(h)).toMatchObject({ keepsPage: false, note: "It has changed." });
+	h.resumes.push(h.session("s1"));
+	await h.client.check(true);
+	// The page has not shown it yet, and another lock can come first.
+	expect(shown(h)).toMatchObject({ lock: null, note: "It has changed." });
+	h.client.close("locked");
+	h.client.dropNote();
+	expect(shown(h)).toMatchObject({ lock: "locked", note: "It has changed." });
+	h.resumes.push(h.session("s1"));
+	await h.client.check(true);
+	h.client.dropNote();
+	expect(shown(h)).toMatchObject({ lock: null, note: null });
+
+	// The answer can come before the tab notices the lock.
+	h.client.keepPage("It may have changed.")("Siluet could not finish.");
+	h.client.keepPage()();
+	h.client.close("locked");
+	expect(shown(h).note).toBe("Siluet could not finish.");
 });

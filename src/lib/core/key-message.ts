@@ -8,6 +8,10 @@ const keyPurposes = [
 	/** Give the password again with the key of a session that goes on. */
 	"reopen",
 	"factor",
+	/** Give the recovery key in place of a forgotten password, then a code, then a new password. */
+	"recover",
+	"recover-code",
+	"recover-password",
 	"resume",
 	"sign-out",
 ] as const;
@@ -21,7 +25,10 @@ export type KeyMessage = {
 	/** The canonical origin, such as `http://127.0.0.1:3000`. */
 	origin: string;
 	installation: string;
-	/** Empty for claim, sign-in and reopen; the pending proof's digest, the SPKI or the login ID otherwise. */
+	/**
+	 * Empty for claim, sign-in, reopen and recover; the pending proof's digest, the SPKI or the login ID
+	 * otherwise.
+	 */
 	binding: string;
 	nonce: string;
 };
@@ -34,6 +41,9 @@ export function keyMessage({ purpose, origin, installation, binding, nonce }: Ke
 
 /** What a sign-in's base key signs, so its signature names only the candidate that replaces it. */
 export const replacesBinding = (candidate: string) => `replaces:${candidate}`;
+
+/** The next step of a recovery. */
+export type RecoveryNext = { proof: string; next: "code" | "password"; username: string };
 
 /** A session as the browser receives it. */
 export type Issued = { bearer: string; sessionId: string; loginId: string; username: string };

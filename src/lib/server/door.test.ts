@@ -1,8 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { TOTP } from "otpauth";
-import { password, profile, type TestDoor, testDoor } from "../../../tests/fixtures/door";
+import {
+	enableFactor,
+	password,
+	profile,
+	type TestDoor,
+	testDoor,
+} from "../../../tests/fixtures/door";
 import { finished, first, image, serve } from "../../../tests/fixtures/jobs";
 import {
 	attachmentId,
@@ -27,16 +32,6 @@ const day = 24 * 60 * minute;
 const commit = "c".repeat(40);
 const newest = "/repos/edbfi/siluet/commits/catalog";
 
-/** Turn on two-step sign-in from this session. */
-async function enableFactor({ door, clock }: TestDoor, session: string) {
-	const security = door.access?.security;
-	const setup = await security?.change("enable", session, password, "");
-	if (!security || setup?.kind !== "candidate") throw new Error("Expected an authenticator.");
-	const code = new TOTP({ secret: setup.manual }).generate({ timestamp: clock.now });
-	const changed = await security.activate(session, setup.digest, code);
-	await door.access?.session(changed.bearer);
-	return changed;
-}
 /** The right password of a studio with two-step sign-in. */
 async function pendingSignIn({ door }: TestDoor, key: string) {
 	const result = await door.signIn("ada", password, key);
@@ -367,7 +362,7 @@ test("once the keyring may have changed, a failure locks, and the next opening e
 	recovery.confirm = confirm;
 
 	using failing = spyOn(access, "followKeyring").mockRejectedValue(new Error("The disk is full."));
-	await expect(test.saveRecoveryKey(digest)).rejects.toThrow("The disk is full.");
+	await expect(test.saveRecoveryKey(digest)).rejects.toThrow("Keep this recovery key");
 	expect(failing).toHaveBeenCalled();
 	expect(test.door.state).toBe("locking");
 	await test.locked;
@@ -380,7 +375,7 @@ test("once the keyring may have changed, a failure locks, and the next opening e
 	await using late = await testDoor();
 	const claimed = await late.claim();
 	if (late.door.recovery) late.door.recovery.confirm = () => Promise.reject(new Error("EIO"));
-	await expect(late.saveRecoveryKey(claimed.digest)).rejects.toThrow("EIO");
+	await expect(late.saveRecoveryKey(claimed.digest)).rejects.toThrow("Keep this recovery key");
 	expect(late.door.state).toBe("locking");
 });
 

@@ -145,6 +145,9 @@ test("each step of a claim or sign-in sends its own fields, signatures and base"
 	const form = { username: "ada", password: "a long passphrase" };
 	const signIn: Credentials = { kind: "sign-in", candidate, base, proof: null, fields: form };
 	const pending: Credentials = { ...signIn, proof: "proof-1", fields: { code: "123456" } };
+	const recover: Credentials = { ...signIn, kind: "recover", base: null, fields: { words: "w" } };
+	const recovering: Credentials = { ...recover, proof: "proof-1", fields: { code: "123456" } };
+	const renewing: Credentials = { ...recovering, fields: { password: "another one" } };
 	const proofDigest = new Bun.CryptoHasher("sha256").update("proof-1").digest("hex");
 	for (const [step, credentials, purpose, binding, fields, replaces] of [
 		["primary", { ...signIn, kind: "claim" }, "claim", "", form, false],
@@ -152,6 +155,24 @@ test("each step of a claim or sign-in sends its own fields, signatures and base"
 		["primary", { ...signIn, base: null }, "sign-in", "", form, false],
 		["factor", pending, "factor", proofDigest, { proof: "proof-1", code: "123456" }, true],
 		["cancel", pending, "factor", proofDigest, { proof: "proof-1", cancel: true }, false],
+		["primary", recover, "recover", "", { words: "w" }, false],
+		[
+			"factor",
+			recovering,
+			"recover-code",
+			proofDigest,
+			{ proof: "proof-1", code: "123456" },
+			false,
+		],
+		[
+			"password",
+			renewing,
+			"recover-password",
+			proofDigest,
+			{ proof: "proof-1", password: "another one" },
+			false,
+		],
+		["cancel", recovering, "factor", proofDigest, { proof: "proof-1", cancel: true }, false],
 	] as const) {
 		const { requests, paths, bodies } = studio([{ status: 200, body: issued }]);
 		expect(await requests.attempt(step, credentials, always)).toEqual(session);

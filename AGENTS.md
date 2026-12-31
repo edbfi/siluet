@@ -31,7 +31,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 | `server/crypto/` | Deriving keys, with every label in `derive.ts`, wrapping the master key with the owner's secrets in `slot.ts`, and sealing small values in `seal.ts` |
 | `server/storage/` | `directory.ts` decides who may use the data directory: its checks, marker and lock. `keyring.ts` keeps the wrapped master key, `claim.ts` gives a directory its owner, and `storage.ts` opens the encrypted database, with the tables of `schema.ts`. |
 | `server/files/` | Writing a file without filling the disk, and telling its type |
-| `server/owner/` | The signed endpoints, sessions, the authenticator, the recovery key's step and recovery in a terminal |
+| `server/owner/` | The signed endpoints, sessions, the authenticator and the recovery key |
 | `server/http/`, `server/net/` | What comes in, and the only ways out to the network: pinned to public addresses, with limits |
 | `server/media/`, `media/` | Private files: serving them, and showing them in a page |
 | `session/` | The browser's half of the session. `owner-requests.ts` signs its requests, and only `session-client.ts` changes the tab's session. |
@@ -50,13 +50,13 @@ Paths are under `src/lib/`, except those of the last two rows.
 - Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
 - Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
 - Request text never enters the database. It lives in `requests.ts`, and in sealed files only if the owner turned on "Save prompts". Lists show the first line of a saved prompt. Activity, Diagnostics, addresses and page titles never do. Provider text about a job passes `quote.ts` before it is stored: the database and Diagnostics get none that may repeat a request, and what was left out is sealed beside the saved prompts, for as long as every prompt it may quote is saved.
-- Only `door.ts`, and `owner/recover.ts` in a terminal, hold the master key. They take it from the keyring with the owner's password or recovery key, and never after a restart by themselves. A successful unwrap is the only check of a password: store nothing else that could test one.
-- Locking ends the process, since JavaScript cannot erase a key for certain. It first finishes the requests that were let in and waits for the answer to a submission. Nothing leads out of `locking`, so whatever `door.ts` awaits, it looks at the state again afterwards.
-- While the studio is not open, requests get 423 with a reason, and nothing is done. The tab waits, and repeats only reads.
-- The keyring changes first, then the database: `adoptKeyring` ends the sessions of an earlier keyring, also when the studio opens after a stop in between.
-- Nothing private is written in plain, also not to `$TMPDIR`: `storage.ts` keeps Turso's temporary data in memory. `leak-scan.test.ts` scans a killed studio. Pictures, videos, previews and attachments are still plain files.
-- Turso calls its encryption experimental. Pin its exact version, and read the storage and leak tests and its release notes before every update, on ARM too.
-- Seal secrets inside the database with `storage.secrets` as well. Pass provider text through `redact` before storing it.
+- Only `door.ts` and, in a terminal, `owner/recover.ts` hold the master key, and only after the owner's password or recovery key. Opening the keyring is the only check of a password: store nothing else that could test one.
+- Locking ends the process, the only sure way to forget the key, but first waits for the answer to a submission. Nothing leads out of `locking`, so `door.ts` looks at its state again after every wait.
+- While the studio is not open, requests get 423 and nothing is done. The tab repeats only reads.
+- Only `changeKeyring` in `door.ts` replaces the keyring: after the answers to submissions, and before the database.
+- Write nothing private in plain, also not to `$TMPDIR`, except pictures, videos, previews and attachments. `leak-scan.test.ts` checks this.
+- Turso's encryption is experimental. Pin its exact version, and before an update read its release notes and run the storage and leak tests, on ARM too.
+- Seal secrets in the database with `storage.secrets`, and pass provider text through `redact` before storing it.
 - Drafts, uploads, prompt reviews and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID, and a prompt review never repeats a request.
 
 ## Working here
@@ -68,4 +68,4 @@ Paths are under `src/lib/`, except those of the last two rows.
 - There is no release yet, and `package.json` says `0.0.0`. The last pull request before a release sets its version there and adds `--branch` with its tag to the README's `git clone` command. The tag is the plain version, such as `1.2.3`, and the GitHub release is titled `v1.2.3`.
 - Take workflow changes from the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/shared_ci/templates).
 - For interface work, use the pinned skills `impeccable` and `frontend-design`, and the Panda tokens and recipes in `panda.config.ts`.
-- Keep plans and notes out of the repository. Leave generated files to their tools, and preserve license notices.
+- Keep plans and notes out of the repository. Leave generated files to their tools, and preserve license notices. Keep the README and this file short: what a reader has to know or do, not how it works.

@@ -104,6 +104,7 @@ export async function openStudio({
 		gallery,
 		/** Do everything that jobs have due at the current time. */
 		settled: worker.settled,
+		pauseSubmissions: worker.pauseSubmissions,
 		/** After `signal`: finish what is running. A submission may wait this long for its reply. */
 		close: worker.close,
 	};

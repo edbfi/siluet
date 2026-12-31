@@ -4,7 +4,7 @@ import { ownerProfile } from "../src/lib/server/crypto/slot";
 import { password as before, type TestDoor, testDoor } from "../tests/fixtures/door";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
 
-const after = "the second long passphrase";
+const other = "the second long passphrase";
 let directory: string;
 beforeEach(async () => {
 	directory = await createOwnerDirectory();
@@ -77,57 +77,33 @@ test("recovery stops with a plain reason while Siluet runs, or without a studio"
 		const running = recover();
 		expect(await running.finish()).toBe(1);
 		expect(running.output()).toContain("already running");
-		expect(running.output()).not.toContain("Type 1");
+		expect(running.output()).not.toContain("Username, or only Enter");
 	});
 });
 
-test("the recovery key sets a new password, and a mistake before that changes nothing", async () => {
+test("two-step sign-in is turned off with the password or the recovery key, and nothing else", async () => {
 	const words = await setUp();
 	const cancelled = recover();
-	await cancelled.type("Type 1 or 2", "1\r");
+	await cancelled.type("Username, or only Enter", "\r");
 	await cancelled.type("all 24 words:", "half\u0003");
 	expect(await cancelled.finish()).toBe(1);
-	const mismatched = recover();
-	await mismatched.type("Type 1 or 2", "1\r");
-	await mismatched.type("all 24 words:", `${words}\r`);
-	await mismatched.type("New password:", `${after}\r`);
-	await mismatched.type("Confirm password:", `${before}\r`);
-	expect(await mismatched.finish()).toBe(1);
-	expect(mismatched.output()).toContain("did not match");
-	await withDoor(async (test) => {
-		await test.signIn();
-	});
-
-	const recovery = recover();
-	await recovery.type("Type 1 or 2", "1\r");
-	// Copied as a numbered list.
-	const list = words.split(" ").map((word, at) => `${at + 1}. ${word}`);
-	await recovery.type("all 24 words:", `${list.join("\r")}\r`);
-	await recovery.type("New password:", `${after}\r`);
-	await recovery.type("Confirm password:", `${after}\r`);
-	expect(await recovery.finish()).toBe(0);
-	expect(recovery.output()).toContain("Your username is ada.");
-	expect(recovery.output()).toContain("Password changed");
-	// Some of the words also stand in what the command itself says, but never with their number.
-	for (const typed of [after, ...list]) expect(recovery.output()).not.toContain(typed);
-	await withDoor(async (test) => {
-		await expect(test.signIn()).rejects.toThrow("password");
-		expect((await test.door.signIn("ada", after, "key")).kind).toBe("session");
-	});
-}, 30_000);
-
-test("turning off two-step sign-in needs the password", async () => {
-	await setUp();
 	const wrong = recover();
-	await wrong.type("Type 1 or 2", "2\r");
 	await wrong.type("Username, or only Enter", "ada\r");
-	await wrong.type("Password:", `${after}\r`);
+	await wrong.type("Password:", `${other}\r`);
 	expect(await wrong.finish()).toBe(1);
 	expect(wrong.output()).toContain("Check your username and password.");
 	const right = recover();
-	await right.type("Type 1 or 2", "2\r");
 	await right.type("Username, or only Enter", "ada\r");
 	await right.type("Password:", `${before}\r`);
 	expect(await right.finish()).toBe(0);
 	expect(right.output()).toContain("Two-step sign-in is off");
+
+	const recovery = recover();
+	await recovery.type("Username, or only Enter", "\r");
+	// Copied as a numbered list.
+	const list = words.split(" ").map((word, at) => `${at + 1}. ${word}`);
+	await recovery.type("all 24 words:", `${list.join("\r")}\r`);
+	expect(await recovery.finish()).toBe(0);
+	expect(recovery.output()).toContain("Two-step sign-in is off");
+	for (const typed of [before, ...list]) expect(recovery.output()).not.toContain(typed);
 }, 30_000);

@@ -3,6 +3,7 @@ import {
 	type Issued,
 	isKeyPurpose,
 	type KeyPurpose,
+	type RecoveryNext,
 	type RefusalReason,
 	replacesBinding,
 } from "../../core/key-message";
@@ -34,6 +35,8 @@ class Refused extends Error {
 export function createBrowserSessions(door: Door, challenges = createChallenges()) {
 	const issued = ({ bearer, sessionId, loginId, username }: Issued) =>
 		reply({ bearer, sessionId, loginId, username } satisfies Issued);
+	const next = ({ proof, username, needsCode }: Awaited<ReturnType<Door["recover"]>>) =>
+		reply({ proof, username, next: needsCode ? "code" : "password" } satisfies RecoveryNext);
 	async function body(request: Request) {
 		if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
 			throw new Refused(new Response(null, { status: 415, headers: noStore }));
@@ -64,8 +67,7 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 		const replaces = fields.replaces;
 		if (replaces === undefined || purpose === "resume" || purpose === "sign-out") return null;
 		if (
-			purpose === "claim" ||
-			purpose === "reopen" ||
+			(purpose !== "sign-in" && purpose !== "factor") ||
 			!replaces ||
 			typeof replaces !== "object" ||
 			Array.isArray(replaces)
@@ -173,7 +175,24 @@ export function createBrowserSessions(door: Door, challenges = createChallenges(
 					door.cancelSignIn(proof, key);
 					return reply({ cancelled: true });
 				}
-				return issued(await door.completeSignIn(proof, key, string(fields.code, 64) ?? "", base));
+				return issued(await door.completeSignIn(proof, key, string(fields.code) ?? "", base));
+			}),
+		recover: (request: Request) =>
+			run(request, async (fields) => {
+				const { key } = await verified("recover", fields, () => "");
+				return next(await door.recover(string(fields.words) ?? "", key));
+			}),
+		recoverCode: (request: Request) =>
+			run(request, async (fields) => {
+				const proof = string(fields.proof, 64) ?? "";
+				const { key } = await verified("recover-code", fields, () => digestOf(proof));
+				return next(await door.giveRecoveryCode(proof, key, string(fields.code) ?? ""));
+			}),
+		recoverPassword: (request: Request) =>
+			run(request, async (fields) => {
+				const proof = string(fields.proof, 64) ?? "";
+				const { key } = await verified("recover-password", fields, () => digestOf(proof));
+				return issued(await door.finishRecovery(proof, key, string(fields.password, 8192) ?? ""));
 			}),
 		resume: (request: Request) =>
 			run(request, async (fields) => {

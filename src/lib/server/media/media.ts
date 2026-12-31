@@ -23,8 +23,8 @@ export function createMedia(
 	async function sessionSignal(session: string) {
 		const expired = new AbortController();
 		const signal = AbortSignal.any([access.ended(session), shutdown, expired.signal]);
-		// Checked after listening, so a sign-out in between is not missed.
-		if (!(await access.isLive(session))) return null;
+		// Checked after listening, so a sign-out in between or meanwhile is not missed.
+		if (!(await access.isLive(session)) || signal.aborted) return null;
 		const timer = setInterval(async () => {
 			if (!(await access.isLive(session).catch(() => false))) expired.abort();
 		}, recheckMs);

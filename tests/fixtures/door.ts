@@ -1,4 +1,5 @@
 import { cp, rm } from "node:fs/promises";
+import { TOTP } from "otpauth";
 import type { ArgonProfile } from "../../src/lib/server/crypto/slot";
 import { type Door, openDoor } from "../../src/lib/server/door";
 import { createDisk } from "../../src/lib/server/files/disk";
@@ -93,3 +94,20 @@ export async function testDoor({
 	};
 }
 export type TestDoor = Awaited<ReturnType<typeof testDoor>>;
+
+/** Set up an authenticator from this session, up to its first code. */
+export async function prepareFactor({ door, clock }: TestDoor, session: string) {
+	const security = door.access?.security;
+	const setup = await security?.change("enable", session, password, "");
+	if (!security || setup?.kind !== "candidate") throw new Error("Expected an authenticator.");
+	const totp = new TOTP({ secret: setup.manual });
+	const code = (at = clock.now) => totp.generate({ timestamp: at });
+	return { code, activate: () => security.activate(session, setup.digest, code()) };
+}
+/** Turn on two-step sign-in from this session. `code` gives one from the authenticator. */
+export async function enableFactor(test: TestDoor, session: string) {
+	const { code, activate } = await prepareFactor(test, session);
+	const changed = await activate();
+	await test.door.access?.session(changed.bearer);
+	return { ...changed, code };
+}
