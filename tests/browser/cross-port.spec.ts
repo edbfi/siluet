@@ -85,7 +85,7 @@ for (const host of ["127.0.0.1", "::1"])
 					challenge: await outcome(
 						fetch(`${studio}/owner/challenge`, { ...post, body: '{"purpose":"resume"}' }),
 					),
-					code: await outcome(fetch(`${studio}/media/tide.webp/code`, post)),
+					code: await outcome(fetch(`${studio}/media/code`, post)),
 					image: await element("img"),
 					video: await element("video"),
 				};
@@ -100,7 +100,7 @@ for (const host of ["127.0.0.1", "::1"])
 
 			// The studio refuses by itself, whatever the browser does.
 			const raw = (path: string, init: RequestInit = {}) => fetch(origin + path, init);
-			for (const path of ["/owner/challenge", "/owner/sign-out", "/download", "/media/a/code"]) {
+			for (const path of ["/owner/challenge", "/owner/sign-out", "/download", "/media/code"]) {
 				const response = await raw(path, {
 					method: "POST",
 					body: "{}",

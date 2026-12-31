@@ -1,4 +1,5 @@
-import { mediaUrl } from "../core/media";
+import type { Refusal } from "#lib/core/contract.ts";
+import { readRefusal } from "#lib/jobs/refusal.ts";
 
 let starting = false;
 /** Whether a download caused this `beforeunload`. It fires once for the form, though the page stays. */
@@ -9,13 +10,17 @@ export function isDownloadUnload() {
 }
 
 /**
- * Save a file through the browser. The one-use code goes in a form's body, so no address, history
- * entry or log ever holds it.
+ * Save a file, or several as one ZIP, through the browser. Gives the refusal if there is one. The
+ * one-use code goes in a form's body, so no address, history entry or log ever holds it.
  */
-export async function downloadFile(id: string) {
-	const response = await fetch(`${mediaUrl(id)}/code`, { method: "POST" });
-	const body = response.ok ? await response.json() : null;
-	if (typeof body?.code !== "string") throw new Error("The download is not available.");
+export async function downloadFiles(ids: string[]): Promise<Refusal | null> {
+	const response = await fetch("/media/code", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ ids }),
+	});
+	if (!response.ok) return readRefusal(response);
+	const body = await response.json();
 	const form = document.createElement("form");
 	form.method = "post";
 	form.action = "/download";
@@ -28,4 +33,8 @@ export async function downloadFile(id: string) {
 	starting = true;
 	form.submit();
 	form.remove();
+	return null;
+}
+export async function downloadFile(id: string) {
+	if (await downloadFiles([id])) throw new Error("The download is not available.");
 }

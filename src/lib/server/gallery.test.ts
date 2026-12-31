@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
-import { readdir, readFile, rename, stat, symlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
@@ -8,7 +8,7 @@ import { finished, gallery, image, serve, task } from "../../../tests/fixtures/j
 import { leaksIn } from "../../../tests/fixtures/leaks";
 import { scriptedProvider, type TestStudio, testStudio } from "../../../tests/fixtures/studio";
 import { imageTurn } from "./media/image-turn";
-import { createMedia } from "./media/media";
+import { codeMs, createMedia, type MediaSource } from "./media/media";
 import { maxRangeBytes } from "./media/reply";
 import { refuse } from "./refused";
 
@@ -36,7 +36,7 @@ beforeAll(async () => {
 		async fetch(request) {
 			const [, id = "", download] = new URL(request.url).pathname.split("/");
 			const reply = download
-				? media.download(request, media.createCode(id, "session"))
+				? media.createCode(id.split(","), "session").then((code) => media.download(request, code))
 				: media.reply(request, id, "session");
 			return (await reply.catch(refuse)) ?? new Response(null, { status: 404 });
 		},
@@ -149,6 +149,146 @@ test("a file that was swapped, cut or changed is refused in words, and Diagnosti
 		message: "A file in Gallery is damaged and does not open.",
 		detail: {},
 	});
+});
+
+/** What an archive holds, by its central directory, and with every checksum compared. */
+function unzip(zip: Buffer) {
+	const end = zip.length - 22;
+	expect(zip.readUInt32LE(end)).toBe(0x06054b50);
+	const files: { name: string; bytes: Buffer; time: number }[] = [];
+	for (let at = zip.readUInt32LE(end + 16); at < end; ) {
+		const [size, nameLength] = [zip.readUInt32LE(at + 24), zip.readUInt16LE(at + 28)];
+		const local = zip.readUInt32LE(at + 42);
+		const start = local + 30 + zip.readUInt16LE(local + 26);
+		const bytes = zip.subarray(start, start + size);
+		expect(zip.readUInt32LE(at + 16)).toBe(Bun.hash.crc32(bytes));
+		const [clock, day] = [zip.readUInt16LE(at + 12), zip.readUInt16LE(at + 14)];
+		files.push({
+			name: zip.toString("utf8", at + 46, at + 46 + nameLength),
+			bytes,
+			time: new Date(
+				1980 + (day >> 9),
+				((day >> 5) & 15) - 1,
+				day & 31,
+				clock >> 11,
+				(clock >> 5) & 63,
+				(clock & 31) * 2,
+			).getTime(),
+		});
+		at += 46 + nameLength;
+	}
+	expect(files).toHaveLength(zip.readUInt16LE(end + 10));
+	return files;
+}
+const setName = (id: string | undefined, name: string) =>
+	studio.storage.use((db) => db.run(sql`UPDATE asset SET name=${name} WHERE id=${id}`));
+
+test("several files come as one archive, with names of their own and the time they were saved", async () => {
+	const small = clipOf(3 * mb);
+	const files = await save(image, clip, small);
+	const ids = files.map(({ id }) => id);
+	await setName(ids[0], "Größe 海.png");
+	await setName(ids[1], "größe 海.png");
+	const reply = await get(`/${[...ids, ids[0]].join()}/download`);
+	expect(reply.headers.get("content-disposition")).toMatch(
+		/^attachment; filename="Siluet \d{4}-\d\d-\d\d\.zip"/,
+	);
+	const zip = Buffer.from(await reply.bytes());
+	const held = unzip(zip);
+	expect(held.map(({ name }) => name)).toEqual([
+		"Größe 海.png",
+		"größe 海 (2).png",
+		files[2]?.name ?? "",
+	]);
+	for (const [n, bytes] of [image, clip, small].entries())
+		expect(held[n]?.bytes.equals(bytes)).toBe(true);
+	const { items } = await studio.studio.gallery.list();
+	const savedAt = items.find(({ id }) => id === ids[0])?.savedAt ?? 0;
+	expect(held[0]?.time).toBe(Math.floor(savedAt / 2000) * 2000);
+});
+
+test("an archive with a file that is damaged or gone is refused by name, or breaks off", async () => {
+	const files = await save(image, image, image, clip);
+	const [good = "", damaged = "", gone = "", late = ""] = files.map(({ id }) => id);
+	await flip(pathOf(damaged), 60);
+	await rm(pathOf(gone));
+	const refused = await get(`/${[good, damaged, gone, "never"].join()}/download`);
+	expect(refused.status).toBe(422);
+	expect(await refused.json()).toEqual({
+		message: `Nothing was downloaded. Damaged or missing: ${files[1]?.name}, ${files[2]?.name}, a removed file.`,
+		unavailable: [damaged, gone, "never"],
+	});
+
+	await studio.studio.diagnostics.clear();
+	await flip(pathOf(late), 8 * mb);
+	await expect(get(`/${good},${late}/download`).then((reply) => reply.bytes())).rejects.toThrow();
+	const { events } = await studio.studio.diagnostics.list({});
+	expect(events).toMatchObject([{ type: "gallery.damaged", level: "warning" }]);
+
+	// Removed after the archive was checked.
+	await studio.studio.diagnostics.clear();
+	const live = { ended: () => new AbortController().signal, isLive: async () => true };
+	const media = createMedia(studio.studio.gallery, live, { shutdown: live.ended() });
+	const [removed = ""] = (await save(image)).map(({ id }) => id);
+	const code = await media.createCode([good, removed], "session");
+	await studio.studio.gallery.remove(removed);
+	await expect(media.download(new Request("http://127.0.0.1/"), code)).rejects.toThrow("gone");
+	const { events: noted } = await studio.studio.diagnostics.list({});
+	expect(noted.filter(({ level }) => level === "warning")).toMatchObject([
+		{ type: "gallery.missing" },
+	]);
+});
+
+test("a code for several files works once and only while its session lives, and a lock ends the archive", async () => {
+	const ids = (await save(clip, clip)).map(({ id }) => id);
+	const shutdown = new AbortController();
+	const over = new Set<string>();
+	let time = 0;
+	let [open, most] = [0, 0];
+	const { find, open: openFile } = studio.studio.gallery;
+	const source: MediaSource = {
+		find,
+		async open(id) {
+			const file = await openFile(id);
+			if (!file) return null;
+			most = Math.max(most, ++open);
+			const { read, close } = file.handle;
+			const count = () => {
+				open--;
+				return close();
+			};
+			return { ...file, handle: { read, close: count } };
+		},
+	};
+	const media = createMedia(
+		source,
+		{ ended: () => new AbortController().signal, isLive: async (session) => !over.has(session) },
+		{ shutdown: shutdown.signal, now: () => time },
+	);
+	const download = (code: string) => media.download(new Request("http://127.0.0.1/"), code);
+
+	const whole = await download(await media.createCode(ids, "one"));
+	expect((await whole?.bytes())?.length).toBeGreaterThan(2 * clip.length);
+	expect({ open, most }).toEqual({ open: 0, most: 1 });
+
+	const code = await media.createCode(ids, "one");
+	const reader = (await download(code))?.body?.getReader();
+	expect((await reader?.read())?.done).toBe(false);
+	expect(await download(code)).toBeNull();
+	const signedOut = await media.createCode(ids, "two");
+	over.add("two");
+	expect(await download(signedOut)).toBeNull();
+	const old = await media.createCode(ids, "one");
+	time += codeMs;
+	expect(await download(old)).toBeNull();
+
+	shutdown.abort();
+	const drain = async () => {
+		while (!(await reader?.read())?.done);
+	};
+	await expect(drain()).rejects.toThrow("closed");
+	await expect(media.createCode(ids, "one")).rejects.toThrow("locking");
+	expect(open).toBe(0);
 });
 
 test("an image that is too large for a preview is saved without one", async () => {

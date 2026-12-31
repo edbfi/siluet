@@ -41,6 +41,7 @@
 	"dependencies": {
 		"@scure/bip39": "2.5.0",
 		"@tursodatabase/database": "0.8.4",
+		"client-zip": "2.6.0",
 		"drizzle-orm": "1.0.0-rc.6",
 		"otpauth": "9.6.0",
 		"qr": "0.7.2",

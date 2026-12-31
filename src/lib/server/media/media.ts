@@ -1,17 +1,26 @@
 import { DamagedFile } from "../crypto/stream";
+import { localDay } from "../local-day";
 import type { OwnerAccess } from "../owner/access";
 import { digestOf, randomToken } from "../owner/credentials";
 import { Refused } from "../refused";
+import { openArchive } from "./archive";
 import { fileReply, type MediaFile } from "./reply";
+
+export type SavedFile = { id: string; name: string; size: number; savedAt: number };
 
 /** Where saved files come from. Opening and reading one throw `DamagedFile` if it is not whole. */
 export type MediaSource = {
-	open(id: string): Promise<MediaFile | null>;
+	/** Those of these files that are on record, in any order. */
+	find(ids: string[]): Promise<SavedFile[]>;
+	/** With `isExpected`, one that is gone by now is noted in Diagnostics. */
+	open(id: string, isExpected?: boolean): Promise<MediaFile | null>;
 };
 
 export const codeMs = 60_000;
 const maxCodes = 100;
 const recheckMs = 60_000;
+/** How many files a refusal names. */
+const maxNames = 5;
 
 /** Serves private files to a live session, and closes them when it ends. */
 export function createMedia(
@@ -19,7 +28,10 @@ export function createMedia(
 	access: Pick<OwnerAccess, "ended" | "isLive">,
 	{ shutdown, now = Date.now }: { shutdown: AbortSignal; now?: () => number },
 ) {
-	const codes = new Map<string, { id: string; session: string; expires: number }>();
+	const codes = new Map<
+		string,
+		{ files: string | SavedFile[]; session: string; expires: number }
+	>();
 
 	/** Aborts when the session is signed out, revoked or runs out. Null if it already has. */
 	async function sessionSignal(session: string) {
@@ -35,17 +47,23 @@ export function createMedia(
 		return { signal, release: () => clearInterval(timer) };
 	}
 
-	const refuseDamaged = (error: unknown): never => {
-		if (error instanceof DamagedFile)
-			throw new Refused(422, "This file is damaged on the disk. Restore it from a backup.");
-		throw error;
-	};
-
-	async function reply(request: Request, id: string, session: string, download = false) {
+	/** Send the file that `open` gives, for as long as the session lives. */
+	async function send(
+		request: Request,
+		session: string,
+		open: () => Promise<MediaFile | null>,
+		{
+			download = false,
+			damaged = "This file is damaged on the disk. Restore it from a backup.",
+		} = {},
+	) {
+		const refuseDamaged = (error: unknown): never => {
+			throw error instanceof DamagedFile ? new Refused(422, damaged) : error;
+		};
 		const live = await sessionSignal(session);
 		if (!live) return null;
 		const { signal, release } = live;
-		const file = await source.open(id).catch((error) => {
+		const file = await open().catch((error) => {
 			if (!(error instanceof DamagedFile)) return null;
 			release();
 			return refuseDamaged(error);
@@ -65,14 +83,45 @@ export function createMedia(
 		return fileReply(request, { ...file, handle }, { signal, download }).catch(refuseDamaged);
 	}
 
+	/** What is on record of these files. Refuses, with their names, if some do not open. */
+	async function check(ids: string[]) {
+		const found = new Map((await source.find(ids)).map((file) => [file.id, file]));
+		const files: SavedFile[] = [];
+		const unavailable: string[] = [];
+		for (const id of ids) {
+			if (shutdown.aborted) throw new Refused(409, "Siluet is locking. Try again after that.");
+			const saved = found.get(id);
+			const file =
+				saved &&
+				(await source.open(id).catch((error) => {
+					if (error instanceof DamagedFile) return null;
+					throw error;
+				}));
+			await file?.handle.close();
+			if (saved && file) files.push(saved);
+			else unavailable.push(id);
+		}
+		if (!unavailable.length) return files;
+		const names = [...new Set(unavailable.map((id) => found.get(id)?.name ?? "a removed file"))];
+		const more = names.splice(maxNames).length;
+		const list = names.join(", ") + (more ? ` and ${more} more` : "");
+		throw new Refused(422, `Nothing was downloaded. Damaged or missing: ${list}.`, { unavailable });
+	}
+
 	return {
-		reply: (request: Request, id: string, session: string) => reply(request, id, session),
-		/** A code that downloads one file once, for this session, within a minute. */
-		createCode(id: string, session: string) {
+		reply: (request: Request, id: string, session: string) =>
+			send(request, session, () => source.open(id)),
+		/**
+		 * A code that downloads one file, or several as a ZIP, once, for this session, within a minute.
+		 * Several are checked first, since an archive that has started can only break off.
+		 */
+		async createCode(ids: string[], session: string) {
+			const [id = "", ...others] = new Set(ids);
+			const files = others.length ? await check([id, ...others]) : id;
 			for (const [digest, { expires }] of codes) if (expires <= now()) codes.delete(digest);
 			while (codes.size >= maxCodes) codes.delete(codes.keys().next().value as string);
 			const code = randomToken();
-			codes.set(digestOf(code), { id, session, expires: now() + codeMs });
+			codes.set(digestOf(code), { files, session, expires: now() + codeMs });
 			return code;
 		},
 		async download(request: Request, code: string) {
@@ -80,7 +129,14 @@ export function createMedia(
 			const entry = codes.get(digest);
 			codes.delete(digest);
 			if (!entry || entry.expires <= now()) return null;
-			return reply(request, entry.id, entry.session, true);
+			const { files, session } = entry;
+			if (typeof files === "string")
+				return send(request, session, () => source.open(files), { download: true });
+			const name = `Siluet ${localDay(now())}.zip`;
+			return send(request, session, async () => openArchive(files, name, source.open), {
+				download: true,
+				damaged: "One of these files is damaged or gone. Go back and start the download again.",
+			});
 		},
 	};
 }

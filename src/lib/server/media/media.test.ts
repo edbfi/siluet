@@ -26,6 +26,7 @@ afterEach(() => rm(directory, { recursive: true, force: true }));
 function create(type = "video/webm", name = "clip.webm", isLive = async () => live) {
 	return createMedia(
 		{
+			find: async () => [],
 			async open(id) {
 				if (id !== "clip") return null;
 				const handle = await open(join(directory, "file"));
@@ -152,18 +153,18 @@ test("an open file closes when its session runs out", async () => {
 test("a download code works once, for a minute, for its own file and live session", async () => {
 	const media = create();
 	const download = (code: string) => media.download(get("bytes=0-9"), code);
-	const code = media.createCode("clip", "session");
+	const code = await media.createCode(["clip"], "session");
 	const response = await download(code);
 	expect(response?.status).toBe(200);
 	expect(response?.headers.get("content-disposition")).toStartWith("attachment");
 	expect(await response?.bytes()).toEqual(bytes);
 	expect(await download(code)).toBeNull();
 	expect(await download("guess")).toBeNull();
-	expect(await download(media.createCode("missing", "session"))).toBeNull();
-	const late = media.createCode("clip", "session");
+	expect(await download(await media.createCode(["missing"], "session"))).toBeNull();
+	const late = await media.createCode(["clip"], "session");
 	time += codeMs;
 	expect(await download(late)).toBeNull();
-	const signedOut = media.createCode("clip", "session");
+	const signedOut = await media.createCode(["clip"], "session");
 	live = false;
 	expect(await download(signedOut)).toBeNull();
 	expect(opened).toBe(1);

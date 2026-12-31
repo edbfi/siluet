@@ -2,17 +2,20 @@
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
 import type { GalleryItem, GalleryPage } from "#lib/core/contract.ts";
+import { maxDownloadFiles } from "#lib/core/media.ts";
 import { byDay, joinPages } from "#lib/jobs/gallery.ts";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
 import { fileLabel } from "#lib/jobs/words.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
+import { toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 import { invalidate, preloadData, pushState, replaceState } from "$app/navigation";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
 import FileDialog from "./FileDialog.svelte";
+import SelectionBar from "./SelectionBar.svelte";
 
 let { data }: PageProps = $props();
 /** Files read before the newest page was read again, and from older pages. */
@@ -84,7 +87,30 @@ function takeOut(item: GalleryItem) {
 	if (beside) show(beside);
 	else history.back();
 }
+
+/** The IDs of the files to download, while they are being chosen. */
+let picked = $state.raw<string[] | null>(null);
+const chosen = $derived(items.filter(({ id }) => picked?.includes(id)));
+let selectButton = $state<HTMLButtonElement>();
+
+function toggle({ id }: GalleryItem) {
+	const ids = chosen.map((item) => item.id);
+	if (ids.includes(id)) picked = ids.filter((other) => other !== id);
+	else if (ids.length < maxDownloadFiles) picked = [...ids, id];
+}
+async function stopSelecting() {
+	picked = null;
+	await tick();
+	selectButton?.focus();
+}
 </script>
+
+<svelte:window
+	onkeydown={(event) => {
+		// The menu closes with the same key.
+		if (picked && event.key === "Escape" && !event.defaultPrevented) void stopSelecting();
+	}}
+/>
 
 <svelte:head><title>Gallery · Siluet</title></svelte:head>
 
@@ -93,18 +119,29 @@ function takeOut(item: GalleryItem) {
 		display: "flex",
 		alignItems: "center",
 		justifyContent: "space-between",
-		gap: "1rem",
+		// On a phone, the heading, Select and the slider share one line.
+		gap: "0.5rem clamp(0.5rem, 2vw, 1rem)",
 		flexWrap: "wrap",
 	})}
 >
 	<h1>Gallery</h1>
 	{#if items.length}
+		{#if !picked}
+			<button
+				bind:this={selectButton}
+				type="button"
+				class={[toolAction, css({ flex: "none", height: "44px", marginInlineStart: "auto" })]}
+				onclick={() => (picked = [])}
+			>
+				Select
+			</button>
+		{/if}
 		<label class={css({ display: "flex", alignItems: "center", gap: "0.5rem", color: "muted" })}>
 			<Icon name="gallery" />
 			<input
 				class={css({
 					padding: 0,
-					width: "clamp(6rem,14vw,11rem)",
+					width: "clamp(5rem,14vw,11rem)",
 					height: "44px",
 					cursor: "pointer",
 				})}
@@ -119,6 +156,9 @@ function takeOut(item: GalleryItem) {
 	{/if}
 </header>
 {#if items.length}
+	{#if picked}
+		<SelectionBar {items} {chosen} onchoose={(ids) => (picked = ids)} onclose={stopSelecting} />
+	{/if}
 	{#each days as day (day.day)}
 		<section class={css({ marginBlockStart: "1.5rem" })} aria-label={day.label}>
 			<h2
@@ -152,6 +192,7 @@ function takeOut(item: GalleryItem) {
 							type="button"
 							id={`file-${item.id}`}
 							class={css({
+								position: "relative",
 								display: "block",
 								width: "100%",
 								aspectRatio: "4 / 3",
@@ -162,12 +203,43 @@ function takeOut(item: GalleryItem) {
 								background: "surface",
 								_focusVisible: { outlineOffset: "2px" },
 								_hover: { borderColor: "accent" },
+								// Focus scrolls a tile out from under the bar.
+								"&[aria-pressed]": { scrollMarginBlock: "9rem 1rem" },
+								"&[aria-pressed=true]": {
+									borderColor: "accent",
+									boxShadow: "0 0 0 2px {colors.accent}",
+									_focusVisible: { outlineOffset: "5px" },
+								},
 							})}
-							aria-label={`Open ${fileLabel(item, item)}`}
+							aria-label={`${picked ? "Select" : "Open"} ${fileLabel(item, item)}`}
+							aria-pressed={picked ? chosen.includes(item) : undefined}
 							title={item.promptLine}
-							onclick={() => pushState("", { file: item.id })}
+							onclick={() => (picked ? toggle(item) : pushState("", { file: item.id }))}
 						>
 							<Thumbnail {item} />
+							{#if picked}
+								<span
+									class={css({
+										position: "absolute",
+										insetBlockStart: "0.4rem",
+										insetInlineEnd: "0.4rem",
+										display: "grid",
+										placeItems: "center",
+										width: "1.5rem",
+										height: "1.5rem",
+										border: "2px solid {colors.overlayInk}",
+										borderRadius: "50%",
+										background: "overlay",
+										color: "transparent",
+										pointerEvents: "none",
+										"& svg": { width: "1rem", height: "1rem", strokeWidth: 2.5 },
+										"&[data-chosen]": { background: "accent", color: "accentInk" },
+									})}
+									data-chosen={chosen.includes(item) || undefined}
+								>
+									<Icon name="check" />
+								</span>
+							{/if}
 						</button>
 					</li>
 				{/each}
