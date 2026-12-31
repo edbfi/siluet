@@ -67,6 +67,7 @@ test("says which kinds of file a model takes, also deep inside its options", () 
 	expect(
 		all([taken("reel-3/text-to-video", shared), taken("reel-3/image-to-video", shared)]),
 	).toEqual([undefined, undefined]);
+	expect(all([taken("reel-3/text-to-video", shared)])).toEqual([undefined]);
 	expect(all([taken("reel-3-t2v", shared), taken("reel-3-i2v", shared)])).toEqual([
 		undefined,
 		undefined,
@@ -84,6 +85,7 @@ test("says which kinds of file a model takes, also deep inside its options", () 
 		undefined,
 		undefined,
 	]);
+	expect(all([taken("reel-3/pro", limited)])).toEqual([undefined]);
 	const extra = { ...limited, clip_url: url };
 	expect(all([taken("reel-3/pro", extra), taken("reel-3/lite", extra)])).toEqual([
 		"Takes images and video",

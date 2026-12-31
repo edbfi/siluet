@@ -47,7 +47,8 @@ export function takenFiles(models: ModelSpec[], providers: Provider[]) {
 	const ids = new Set(models.map(({ id }) => id));
 	const read = models.map((spec) => {
 		const provider = providers.find(({ id }) => id === spec.provider);
-		const fields = mediaIn(readForm(spec.input, reservedFor(spec, provider?.reservedFields)), ids);
+		const form = readForm(spec.input, reservedFor(spec, provider?.reservedFields));
+		const fields = mediaIn(form, (text) => namesModel(text, ids, spec.id));
 		const { line, task } = splitId(spec.id);
 		const described = fields.map(({ name, schema }) => [name, schema]);
 		return { spec, fields, task, shared: JSON.stringify([spec.provider, line, described]) };
@@ -56,8 +57,9 @@ export function takenFiles(models: ModelSpec[], providers: Provider[]) {
 	return new Map(
 		read.flatMap(({ spec, fields, shared, task }) => {
 			// One description for a whole line, such as text to video and image to video, does not say
-			// which of its models takes what.
-			const isVague = alike.get(shared)?.some((other) => other.task !== task);
+			// which of its models takes what. The one that starts from text may be the last of its line.
+			const isVague =
+				/\btext to\b|\bt2/.test(task) || alike.get(shared)?.some((other) => other.task !== task);
 			const kindsOf = (some: typeof fields) => some.flatMap(({ control }) => control.accepts);
 			const found = new Set(kindsOf(fields.filter(({ isLimited }) => !isLimited)));
 			const isPartial = kindsOf(fields).some((kind) => !found.has(kind));
@@ -80,29 +82,42 @@ function splitId(id: string) {
 	return { task: task.join(" "), line: line.join(" ") };
 }
 
-/** Text that names models, such as `Not supported by reel-3-lite`, limits a field to some of them. */
-const namesModel = (text: string, ids: Set<string>) =>
-	(text.match(/[\w./:-]+/g) ?? []).some((word) => ids.has(word.replace(/[.:]+$/, "")));
+/**
+ * Text that names models, such as `Not supported by reel-3-lite`, limits a field to some of them. A
+ * name of the same line counts too when the catalog has no such model any more.
+ */
+function namesModel(text: string, ids: Set<string>, id: string) {
+	const [line] = wordsOf(id);
+	return (text.match(/[\w./:-]+/g) ?? []).some(
+		(word) =>
+			ids.has(word.replace(/[.:]+$/, "")) ||
+			(/\w[-/]\w/.test(word) && /\d/.test(word) && wordsOf(word)[0] === line),
+	);
+}
 
 type MediaField = FieldOf<"media"> & {
 	/** Only some of the models that share its description take it. */
 	isLimited: boolean;
 };
 
-function mediaIn(fields: Field[], ids: Set<string>, isInLimited = false): MediaField[] {
+function mediaIn(
+	fields: Field[],
+	isLimiting: (text: string) => boolean,
+	isInLimited = false,
+): MediaField[] {
 	return fields.flatMap((field) => {
-		const isLimited = isInLimited || namesModel(field.help ?? "", ids);
+		const isLimited = isInLimited || isLimiting(field.help ?? "");
 		const { control } = field;
 		switch (control.kind) {
 			case "media":
 				// A field that takes any file does not say what the model does with it.
 				return control.accepts.length < mediaKinds.length ? [{ ...field, control, isLimited }] : [];
 			case "list":
-				return mediaIn([control.item], ids, isLimited);
+				return mediaIn([control.item], isLimiting, isLimited);
 			case "group":
-				return mediaIn(control.fields, ids, isLimited);
+				return mediaIn(control.fields, isLimiting, isLimited);
 			case "forms":
-				return mediaIn(control.forms, ids, isLimited);
+				return mediaIn(control.forms, isLimiting, isLimited);
 			default:
 				return [];
 		}
