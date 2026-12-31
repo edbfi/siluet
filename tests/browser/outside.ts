@@ -1,6 +1,8 @@
 import type { Submitted, TaskState } from "../../src/lib/core/driver";
 import { type FixtureSubmission, fixtureHost } from "../fixtures/driver";
 
+type FileContent = Uint8Array | string;
+
 /** The outside world as a test sets it: the fixture provider and a host for its files. */
 export function openOutside() {
 	const submissions: FixtureSubmission[] = [];
@@ -11,7 +13,7 @@ export function openOutside() {
 	const answers: (Submitted | "lost")[] = [];
 	/** What the provider says of a task. Until a test says otherwise, it is running. */
 	const tasks = new Map<string, TaskState>();
-	const files = new Map<string, Uint8Array | string>();
+	const files = new Map<string, FileContent | Promise<FileContent>>();
 	const clock = { ahead: 0 };
 	const account = { credits: 1250 as number | null };
 
@@ -44,11 +46,11 @@ export function openOutside() {
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
-		fetch(request) {
+		async fetch(request) {
 			const path = new URL(request.url).pathname;
 			if (request.headers.get("host") === fixtureHost) return provider(request, path);
 			if (path === "/clock") return Response.json(clock.ahead);
-			const file = files.get(path);
+			const file = await files.get(path);
 			return file ? new Response(file as BodyInit) : new Response("Not found", { status: 404 });
 		},
 	});
@@ -64,8 +66,8 @@ export function openOutside() {
 		clock,
 		/** What the owner has left at the provider. With null, it does not say. */
 		account,
-		/** Finish a task with these files, for this charge. */
-		finish(task: string, results: (Uint8Array | string)[], amount = 3.5) {
+		/** Finish a task with these files, for this charge. One that is promised keeps its download waiting. */
+		finish(task: string, results: (FileContent | Promise<FileContent>)[], amount = 3.5) {
 			const urls = results.map((content, at) => {
 				files.set(`/${task}/${at}`, content);
 				return { url: `https://files.example.com/${task}/${at}` };

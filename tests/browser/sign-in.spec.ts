@@ -163,9 +163,12 @@ test("a studio that nobody uses finishes its job, then locks, and keeps the draf
 	const finishing = "Siluet is finishing your jobs";
 	const dialog = page.getByRole("dialog", { name: finishing });
 	await expect(dialog).toContainText("Your draft is still here.");
-	outside.finish("task-1", [await readFile(join(folder, "tide.webm"))]);
+	// Siluet locks as soon as nothing is left, so the file waits for the owner.
+	const file = Promise.withResolvers<Uint8Array>();
+	outside.finish("task-1", [file.promise]);
 	await reopen(page, password, finishing);
 	await expect(prompt).toHaveValue("A draft to keep");
+	file.resolve(await readFile(join(folder, "tide.webm")));
 	await expect(page.getByLabel(/^2.+ 1\.webm$/)).toBeVisible();
 
 	const locked = studio.locked();
