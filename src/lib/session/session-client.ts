@@ -204,16 +204,19 @@ export function createSessionClient(
 		})();
 		return renewal;
 	}
-	const storedKey = async (): Promise<StoredKey> =>
-		installation ? await keys.read(installation) : null;
+	/** An open tab acts on no guess about its key. The next page load or sign-in settles it. */
+	async function storedKey(): Promise<StoredKey> {
+		const key = installation ? await keys.read(installation) : null;
+		const isGuess = key !== "unreadable" && key?.key === null && key.guess;
+		return mode === "bound" && isGuess ? "unreadable" : key;
+	}
 	/**
 	 * One signed `resume` with the stored key. "Session gone" from a key no longer stored (another
 	 * tab rotated it meanwhile) resumes once more with the stored one. An unusable key needs a new sign-in.
 	 */
 	async function resume(): Promise<Renewal> {
 		const key = await storedKey();
-		// An open tab keeps its page on a guess. The next page load or sign-in settles it.
-		if (key === "unreadable" || (mode === "bound" && key?.key === null && key.guess)) {
+		if (key === "unreadable") {
 			// `prepare` may have noted a key that no resume has settled: `/sign-in` still has to ask.
 			if (mode === "cold") lastSpki = undefined;
 			return { kind: "unreadable" };

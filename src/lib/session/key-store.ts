@@ -15,8 +15,9 @@ export type BrowserKey = { key: CryptoKey; spki: string };
  */
 export type UnusableKey = { key: null; spki: string | null; guess?: true };
 /**
- * What a read of the store found. `null` is a browser without a key, and one with an unusable key needs
- * a new one as well. "unreadable" says nothing about the key: the read failed, and a later one may work.
+ * What a read of the store found. `null` is a browser without a key, and one with an unusable key
+ * needs a new one as well. "unreadable" says nothing about the key: the read failed, and a later one
+ * may work.
  */
 export type StoredKey = BrowserKey | UnusableKey | null | "unreadable";
 export const keyUnreadable =

@@ -401,6 +401,7 @@ test("sign-out without the key says so and keeps the tab, since the studio was n
 		["unreadable", "unreadable"],
 		[null, "keyless"],
 		[{ key: null, spki: key.spki }, "keyless"],
+		[{ key: null, spki: key.spki, guess: true }, "unreadable"],
 	] as const) {
 		const h = harness();
 		await bound(h);
