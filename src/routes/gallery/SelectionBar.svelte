@@ -4,6 +4,7 @@ import type { GalleryItem } from "#lib/core/contract.ts";
 import { maxDownloadFiles } from "#lib/core/media.ts";
 import { sizeText } from "#lib/jobs/words.ts";
 import { downloadFiles } from "#lib/media/download.ts";
+import { countUse } from "#lib/session/use.ts";
 import { toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -66,6 +67,7 @@ async function download() {
 /** Keeps what is chosen, and adds the newest of the others. */
 function chooseAll() {
 	if (checking) return;
+	countUse();
 	if (chosen.length >= most) return onchoose([]);
 	const others = items.filter((item) => !chosen.includes(item));
 	onchoose([...chosen, ...others].slice(0, most).map(({ id }) => id));

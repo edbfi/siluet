@@ -4,6 +4,7 @@ import { type TestDoor, testDoor } from "../../../../tests/fixtures/door";
 import { finished, first, hour } from "../../../../tests/fixtures/jobs";
 import { attachmentId, publish, sketchRequest } from "../../../../tests/fixtures/studio";
 import { admit } from "../../../lib/server/http/admission";
+import { POST as DOWNLOAD } from "../../download/+server";
 import { GET } from "../../media/[id]/+server";
 import { POST } from "./+server";
 
@@ -132,4 +133,36 @@ test("a file is use for as long as its bytes flow to someone who asked for it", 
 	await test.door.tick();
 	expect(test.door.state).toBe("locking");
 	await expect(asked.read().then(() => asked.read())).rejects.toThrow("The file was closed");
+});
+
+test("a ZIP is use while its bytes flow, and ends when the owner leaves", async () => {
+	await using test = await testDoor();
+	const { loginId, digest, bearer } = await test.setUp();
+	const studio = test.studio();
+	await studio.providerKeys.connect(test.provider.driver, "key-one");
+	await studio.jobs.send(sketchRequest(studio, { prompt: "Two" }));
+	await studio.settled();
+	const large = () => new Response(new Uint8Array(5 * 1024 * 1024));
+	using _one = publish("/one.bin", large);
+	using _two = publish("/two.bin", large);
+	const results = ["one", "two"].map((name) => `https://files.example.com/${name}.bin`);
+	test.provider.tasks.set("task-1", finished(results));
+	test.clock.now += 5000;
+	await studio.settled();
+	const ids = (await studio.gallery.list()).items.map(({ id }) => id);
+	expect(ids).toHaveLength(2);
+	const code = await studio.media.createCode(ids, digest, new AbortController().signal);
+	const body = new URLSearchParams({ code });
+	const reply = await ask(test, "/download", "", DOWNLOAD, bearer, { method: "POST", body });
+	const reader = reply.body?.getReader();
+	if (!reader) throw new Error("There is no ZIP.");
+	for (let part = 0; part < 3; part++) {
+		await reader.read();
+		await Bun.sleep(5);
+		test.clock.now += long;
+		await test.door.tick();
+		expect(test.door.state).toBe("open");
+	}
+	expect(await test.door.signOut("a", loginId)).toMatchObject({ locking: true });
+	await expect(reader.read().then(() => reader.read())).rejects.toThrow("The file was closed");
 });

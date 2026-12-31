@@ -86,12 +86,15 @@ export function createMedia(
 	}
 
 	/** What is on record of these files. Refuses, with their names, if some do not open. */
-	async function check(ids: string[], request: AbortSignal) {
+	async function check(ids: string[], session: string, request: AbortSignal) {
+		const ended = access.ended(session);
 		const found = new Map((await source.find(ids)).map((file) => [file.id, file]));
 		const files: SavedFile[] = [];
 		const unavailable: string[] = [];
 		const goOn = () => {
 			if (shutdown.aborted) throw new Refused(409, "Siluet is locking. Try again after that.");
+			if (ended.aborted)
+				throw new Refused(409, "Your session ended. Sign in, then start the download again.");
 			if (request.aborted) throw new Refused(409, "This download was cancelled.");
 		};
 		for (const id of ids) {
@@ -119,11 +122,11 @@ export function createMedia(
 			send(request, session, onBytes, () => source.open(id)),
 		/**
 		 * A code that downloads one file, or several as a ZIP, once, for this session, within a minute.
-		 * They are checked first, since a download that has started can only break off. The check ends when
-		 * `request` aborts.
+		 * They are checked first, since a download that has started can only break off. The check ends with
+		 * the session, or when `request` aborts.
 		 */
 		async createCode(ids: string[], session: string, request: AbortSignal) {
-			const files = await check([...new Set(ids)], request);
+			const files = await check([...new Set(ids)], session, request);
 			for (const [digest, { expires }] of codes) if (expires <= now()) codes.delete(digest);
 			while (codes.size >= maxCodes) codes.delete(codes.keys().next().value as string);
 			const code = randomToken();

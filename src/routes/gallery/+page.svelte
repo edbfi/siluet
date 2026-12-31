@@ -100,6 +100,7 @@ let selectButton = $state<HTMLButtonElement>();
 
 function toggle({ id }: GalleryItem) {
 	if (checking) return;
+	countUse();
 	const ids = chosen.map((item) => item.id);
 	if (ids.includes(id)) picked = ids.filter((other) => other !== id);
 	else if (!isFull) picked = [...ids, id];

@@ -195,3 +195,10 @@ test("a download code works once, for a minute, for its own file and live sessio
 	expect(opened).toBe(4);
 	expect(closed).toBe(4);
 });
+
+test("a check of files ends with its session, and gives no code to a browser that has left", async () => {
+	const checking = create().createCode(["clip"], "session", going);
+	ended.abort();
+	await expect(checking).rejects.toThrow("Your session ended");
+	expect(closed).toBe(opened);
+});

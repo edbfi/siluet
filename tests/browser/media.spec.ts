@@ -89,6 +89,15 @@ test("looking through files, playing and saving one count as use, and what the p
 		),
 	);
 	await expect.poll(() => sent).toContain("/media/tide.webm false");
+
+	// Choosing files asks the studio for nothing either.
+	await page.goto(`${studio.origin}/gallery`);
+	await page.getByRole("button", { name: "Select", exact: true }).click();
+	const before = uses();
+	await page.getByRole("button", { name: /^Select .*Tide study\.webp$/ }).press("Space");
+	await expect.poll(uses).toBe(before + 1);
+	await page.getByRole("button", { name: "Select all" }).click();
+	await expect.poll(uses).toBe(before + 2);
 });
 
 test("a forced reload still shows private files", async ({ page, studio, browserName }) => {
