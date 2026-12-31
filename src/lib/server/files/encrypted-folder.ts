@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DamagedFile, openEncrypted } from "../crypto/stream";
 import { syncDirectory } from "../storage/directory-sync";
@@ -99,6 +99,12 @@ export async function openFolder(
 				throw error;
 			}
 		},
+		/** Whether something is there under this ID, also if it cannot be read. */
+		has: (id: string) =>
+			lstat(pathOf(id)).then(
+				() => true,
+				() => false,
+			),
 		remove: (id: string) => rm(pathOf(id), { force: true }),
 	};
 }

@@ -251,6 +251,9 @@ test("a file that could not be read is not lost while its replacement fails, and
 	await last.studio.settled();
 	expect(await last.job(id)).toMatchObject({ state: "done", files: [{ id: old }] });
 	expect((await last.job(id)).message).toBeFalsy();
+	// The replacement that failed left no file to name.
+	const { events } = await last.studio.diagnostics.list({});
+	expect(events.filter(({ type }) => type === "gallery.unreadable")).toEqual([]);
 	await last.close();
 });
 

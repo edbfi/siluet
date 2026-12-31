@@ -105,7 +105,7 @@ export async function createGallery({
 
 	/** The file is in place, so show it, and mark the result it came from as saved. */
 	async function show(id: string) {
-		const unreadable = await storage.transaction(async (tx) => {
+		const others = await storage.transaction(async (tx) => {
 			const asset = await tx.get<{ job: string | null; position: number }>(
 				sql`UPDATE asset SET missing=0, saved_at=${now()} WHERE id=${id} RETURNING job, position`,
 			);
@@ -115,17 +115,18 @@ export async function createGallery({
 			// A job that gave the file up looks again at what is left.
 			if ((await readJob(tx, job))?.paused)
 				await changeJob(tx, job, ["not-saved"], { paused: 0, actAt: now() });
-			// An earlier one that could not be read is not needed any more.
+			// Any other that was not finished is not needed any more.
 			return tx.all<{ id: string; job: string }>(sql`DELETE FROM asset
 				WHERE job=${job} AND position=${position} AND saved_at IS NULL RETURNING id, job`);
 		});
-		for (const { id, job } of unreadable)
-			diagnostics.record({
-				level: "warning",
-				type: "gallery.unreadable",
-				message: `Siluet could not read a file and saved it again. The old one is still in the gallery folder, as ${id}.`,
-				job,
-			});
+		for (const { id, job } of others)
+			if (await files.has(id))
+				diagnostics.record({
+					level: "warning",
+					type: "gallery.unreadable",
+					message: `Siluet could not read a file and saved it again. The old one is still in the gallery folder, as ${id}.`,
+					job,
+				});
 	}
 
 	/** Finish a save that stopped once its file was on record. False if there is no whole file. */

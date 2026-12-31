@@ -124,6 +124,20 @@ test.each(tink)("a file of $size bytes is the one Tink makes, and opens", async 
 	await expect(file.read(Buffer.alloc(1), 0, 1, 0)).rejects.toThrow("The file was closed.");
 });
 
+test("a segment that could not be read once is read again", async () => {
+	const handle = fileOf(await encrypt(plain(first + 10)));
+	const file = await openEncrypted(handle, key, associated, first + 10);
+	const { read } = handle;
+	handle.read = async () => {
+		handle.read = read;
+		throw new Error("EIO");
+	};
+	const last = Buffer.alloc(10);
+	await expect(file.read(last, 0, 10, first)).rejects.toThrow("EIO");
+	await file.read(last, 0, 10, first);
+	expect(last.equals(plain(first + 10).subarray(first))).toBe(true);
+});
+
 test("each file has its own salt, and one chunk may hold many segments", async () => {
 	const bytes = plain(first + 2 * later);
 	const [one, two] = [await encrypt(bytes), await encrypt(bytes)];
