@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
 import type { Connection, Storage, Transaction } from "./storage/storage";
 
-/** The owner's choices, with the value each has until it is changed. */
+/** The owner's choices, with the value each has until the owner makes one. */
 const defaults = {
-	/** Keep each job's prompt and options. */
-	savePrompts: true,
+	/** Keep each job's prompt and options, sealed. */
+	savePrompts: false,
 	/** Remove metadata from images before they are uploaded. */
 	cleanImages: true,
 	/** Offer suggestions when reviewing a formatted prompt. */

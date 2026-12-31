@@ -232,7 +232,7 @@ const media = [
 					{#if filled.continues}
 						This continues your {filled.name} job. Press Send when it is ready.
 					{:else if filled.optionsOnly}
-						Only saved options were restored for {filled.name}. The prompt was not saved.
+						Only saved options were restored for {filled.name}. The job has no saved prompt.
 					{:else}
 						Filled in for {filled.name}. Press Send when it is ready.
 					{/if}

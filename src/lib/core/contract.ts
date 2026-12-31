@@ -107,9 +107,13 @@ export type Activity = {
 	charging: string[];
 	/** The version of the models and prices, as a studio page shows it. */
 	catalog: string;
+	/** Another value once saved prompts were deleted, and after a restart. */
+	deletion: string;
 };
 
 export type JobSummary = ActivityItem & {
+	/** The first line of its prompt, if prompts were saved. */
+	promptLine?: string;
 	model: ModelKey;
 	output: OutputKind;
 	createdAt: number;
@@ -148,9 +152,16 @@ export type Page<Item> = { items: Item[]; next?: string };
 export type GalleryItem = MediaItem & {
 	kind: OutputKind | "other";
 	job?: string;
+	/** The first line of its job's prompt, if prompts were saved. */
+	promptLine?: string;
 	title: string;
 	savedAt: number;
 	size: number;
+};
+
+export type GalleryPage = Page<GalleryItem> & {
+	/** As in `Activity`, from before the items were read. */
+	deletion: string;
 };
 
 /** A request that waits in a studio until the user sends it. */

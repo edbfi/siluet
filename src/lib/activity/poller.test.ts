@@ -3,7 +3,7 @@ import type { Activity } from "../core/contract";
 import { createActivityPoller } from "./poller";
 
 const item = { job: "j", title: "Model", provider: "Provider", details: "1" };
-const rest = { more: 0, charging: [], catalog: "1" };
+const rest = { more: 0, charging: [], catalog: "1", deletion: "1" };
 const idle: Activity = { items: [{ ...item, state: "uncertain" }], ...rest };
 const busy: Activity = { items: [{ ...item, state: "running" }], ...rest };
 

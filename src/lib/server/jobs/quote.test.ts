@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdir, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	databaseBytes,
@@ -13,7 +13,7 @@ import { attachmentId, scriptedProvider, testStudio } from "../../../../tests/fi
 
 test("prompts stay out of the database, whether they are saved or not", async () => {
 	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	const prompts = [
 		"amber lighthouse at dusk",
 		"velvet orchard in the rain",
@@ -64,7 +64,6 @@ test("prompts stay out of the database, whether they are saved or not", async ()
 test("an error code that repeats the prompt is not stored", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
-	await test.studio.preferences.set("savePrompts", false);
 	provider.answers.push(
 		() => ({ outcome: "refused", message: "Not allowed: red fox", code: "red_fox" }),
 		() => ({ outcome: "refused", message: "Not allowed: blue owl", code: "policy" }),
@@ -82,7 +81,7 @@ test("an error code that repeats the prompt is not stored", async () => {
 
 test("a reply is held to the setting that applies when it arrives", async () => {
 	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	const leaving = Promise.withResolvers<void>();
 	const answered = Promise.withResolvers<void>();
 	provider.answers.push(async () => {
@@ -102,7 +101,7 @@ test("a reply is held to the setting that applies when it arrives", async () => 
 test("a reply that arrives while saving prompts is being turned off is held to the new setting", async () => {
 	const provider = scriptedProvider();
 	provider.driver.limits.submit = { count: 1, perMs: 1000 };
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	const leaving = Promise.withResolvers<void>();
 	const answered = Promise.withResolvers<void>();
 	provider.answers.push(async () => {
@@ -114,14 +113,15 @@ test("a reply that arrives while saving prompts is being turned off is held to t
 	await leaving.promise;
 	const waiting = await first(test.send({ prompt: "Next" }));
 	// The setting reads this prompt before it changes, and a pipe makes it wait for that.
-	const path = join(test.directory, "requests", `${waiting}.json`);
+	const path = join(test.directory, "requests", `${waiting}.sealed`);
+	const sealed = await readFile(path);
 	await rm(path);
 	expect(Bun.spawnSync(["mkfifo", path]).success).toBe(true);
 	const changed = test.studio.preferences.set("savePrompts", false);
 	await Bun.sleep(20);
 	answered.resolve();
 	await Bun.sleep(50);
-	await writeFile(path, JSON.stringify({ prompt: "Next" }));
+	await writeFile(path, sealed);
 	await changed;
 	await test.studio.settled();
 	expect((await test.job(id)).message).toContain("may repeat your prompt");
@@ -155,7 +155,7 @@ test("words from the prompt of an earlier job are held back from the jobs that b
 
 test("diagnostics never quote a name from a prompt, and a job may while prompts are saved", async () => {
 	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	provider.answers.push(() => ({ outcome: "refused", message: "Blocked name: Siobhan." }));
 	const id = await first(test.send({ prompt: "Portrait of Siobhan" }));
 	await test.studio.settled();
@@ -166,7 +166,6 @@ test("diagnostics never quote a name from a prompt, and a job may while prompts 
 test("what Siluet says about the files stays when the prompt is gone", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
-	await test.studio.preferences.set("savePrompts", false);
 	const id = await first(test.send({ prompt: "Four images" }));
 	await test.studio.settled();
 	await using restarted = await test.crash();
@@ -190,7 +189,6 @@ test("what Siluet says about the files stays when the prompt is gone", async () 
 test("a message is withheld when the prompt is gone and cannot be compared", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
-	await test.studio.preferences.set("savePrompts", false);
 	const id = await first(test.send({ prompt: "Gone after a restart" }));
 	await test.studio.settled();
 	await using restarted = await test.crash();

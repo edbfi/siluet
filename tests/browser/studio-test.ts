@@ -25,10 +25,13 @@ export async function signIn(page: Page) {
 	await page.getByRole("button", { name: "Sign in" }).click();
 }
 
+/** What Gallery calls the button of a file, which its prompt can precede. */
+export const tileName = (name: string) => new RegExp(`^Open (.+, )?${RegExp.escape(name)}$`);
+
 /** Open one saved file in Gallery. */
 export async function openFile(page: Page, studio: BuiltStudio, name: string) {
 	await page.goto(`${studio.origin}/gallery`);
-	await page.getByRole("button", { name: `Open ${name}` }).click();
+	await page.getByRole("button", { name: tileName(name) }).click();
 	await expect(page.getByRole("dialog")).toBeVisible();
 }
 

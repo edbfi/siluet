@@ -14,9 +14,11 @@ import { downloadFile } from "#lib/media/download.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { iconAction, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { preloadData } from "$app/navigation";
+import { invalidate, preloadData } from "$app/navigation";
+import { counterpart } from "./compare.ts";
+import { jobsKey } from "./keys.ts";
 import ResultView from "./ResultView.svelte";
-import { timeText } from "./words.ts";
+import { fileLabel, nameOf, timeText } from "./words.ts";
 import { getWorkspace } from "./workspace.svelte.ts";
 
 let {
@@ -73,12 +75,7 @@ onDestroy(() => {
 const current = $derived(results.find(({ item }) => item.id === selected) ?? results.at(0));
 const index = $derived(current ? results.indexOf(current) : -1);
 const image = $derived(current && shownAs(current.item.type) === "image");
-const other = $derived(
-	image
-		? results.find(({ item }) => item.id !== current?.item.id && shownAs(item.type) === "image")
-				?.item
-		: undefined,
-);
+const other = $derived(image && current ? counterpart(results, current)?.item : undefined);
 const pinned = $derived(
 	image && reference !== current?.item.id
 		? results.find(({ item }) => item.id === reference)?.item
@@ -116,7 +113,11 @@ async function act(action: "download" | "fill") {
 		if (action === "download") return await downloadFile(item.id);
 		selected = item.id;
 		const draft = workspace.draft(output);
+		// SvelteKit keeps a page it read ahead, and its prompt can be deleted meanwhile. So neither use
+		// an earlier one nor leave this one behind.
+		await invalidate(jobsKey, true);
 		const page = await preloadData(jobPath(job));
+		void invalidate(jobsKey, true);
 		if (closed || current?.item.id !== item.id || workspace.draft(output) !== draft) return;
 		if (page.type !== "loaded" || page.status !== 200) {
 			issue = "The job could not be read.";
@@ -164,7 +165,6 @@ const picture = css({
 	borderRadius: "7px",
 	background: "surface",
 	color: "muted",
-	"& > span:first-child": { borderRadius: "inherit", position: "absolute", inset: 0 },
 	"&[aria-pressed=true]": { outline: "2px solid {colors.accent}", outlineOffset: "3px" },
 	"&[data-pinned=true]": { outline: "2px dashed {colors.muted}", outlineOffset: "3px" },
 	"&:hover, &:focus-visible": { outline: "2px solid {colors.ink}", outlineOffset: "3px" },
@@ -199,9 +199,13 @@ const picture = css({
 				flexWrap: "wrap",
 				columnGap: "0.85rem",
 				minWidth: 0,
+				// The model and the time go below a prompt, which gets the whole line.
+				"&[data-prompt]": { display: "grid", gridTemplateColumns: "minmax(0,1fr)" },
 			})}
+			data-prompt={current?.job.promptLine ? "" : undefined}
 		>
 			<h2
+				title={current?.job.promptLine}
 				class={css({
 					font: "500 clamp(1.6rem,2.25vw,2.15rem)/1.2 {fonts.display}",
 					letterSpacing: "-0.025em",
@@ -210,11 +214,20 @@ const picture = css({
 					textOverflow: "ellipsis",
 				})}
 			>
-				{current?.job.title ??
-					(example ? (output === "image" ? "Temple at dawn" : "After dusk") : "Preview")}
+				{current
+					? nameOf(current.job)
+					: example
+						? output === "image"
+							? "Temple at dawn"
+							: "After dusk"
+						: "Preview"}
 			</h2>
 			{#if current}
-				<span class={muted}>{timeText(current.job.createdAt)}</span>
+				<span class={muted}
+					>{current.job.promptLine ? `${current.job.title}, ` : ""}{timeText(
+						current.job.createdAt,
+					)}</span
+				>
 			{:else if example}
 				<span class={muted}>{output === "image" ? "Example image" : "Example still"}</span>
 			{/if}
@@ -405,10 +418,16 @@ const picture = css({
 							{#if file}
 								<button
 									type="button"
-									class={picture}
+									class={[
+										picture,
+										css({
+											"& > span": { borderRadius: "inherit", position: "absolute", inset: 0 },
+										}),
+									]}
 									aria-pressed={file.id === current?.item.id}
 									data-pinned={file.id === pinned?.id}
-									aria-label={`Show ${file.name}`}
+									aria-label={`Show ${fileLabel(job, file)}`}
+									title={job.promptLine}
 									onclick={() => pick(file)}
 								>
 									<Thumbnail item={file} />
@@ -427,8 +446,8 @@ const picture = css({
 									_hover: { color: "accent", textDecoration: "underline" },
 								})}
 								href={jobPath(job)}
-								title={`Open job, ${job.title}`}
-								aria-label={`${statusText(job)}, open job for ${file?.name ?? job.title}`}
+								title={`Open job, ${nameOf(job)}`}
+								aria-label={`${statusText(job)}, open job for ${file ? fileLabel(job, file) : nameOf(job)}`}
 								data-tone={stateTone(job)}
 							>
 								{#if !file}
@@ -442,15 +461,26 @@ const picture = css({
 											}),
 										]}
 									>
-										<Icon name={job.output} />
+										{#if !job.promptLine}
+											<Icon name={job.output} />
+										{/if}
 										<span
 											class={css({
 												maxWidth: "90%",
 												whiteSpace: "nowrap",
 												overflow: "hidden",
 												textOverflow: "ellipsis",
+												"&[data-prompt]": {
+													color: "ink",
+													font: "450 0.95rem / 1.25 {fonts.display}",
+													textAlign: "center",
+													whiteSpace: "normal",
+													overflowWrap: "anywhere",
+													lineClamp: 3,
+												},
 											})}
-											>{job.title}</span
+											data-prompt={job.promptLine ? "" : undefined}
+											>{nameOf(job)}</span
 										>
 									</span>
 								{/if}

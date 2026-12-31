@@ -3,6 +3,7 @@ import { chmod, mkdtemp, readdir, rm, symlink, unlink, writeFile } from "node:fs
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { asRelease010, marker010 } from "../../../../tests/fixtures/release-010";
 import { schemaId } from "./schema";
 import { createKey, readKey } from "./secrets";
 import { databaseFile, keyFile, lockFile, markerFile, openStorage } from "./storage";
@@ -39,13 +40,10 @@ test("a 0.1.0 studio keeps its owner and keys through conversion, even if interr
 	const sealed = storage.secrets.seal("provider-key", ["one", 1], "the key");
 	await storage.transaction(async (tx) => {
 		await tx.run(sql`INSERT INTO provider_key VALUES ('one', 1, ${sealed}, NULL)`);
-		await tx.run(sql`DROP TABLE enhancement`);
-		await tx.run(sql`DROP TABLE enhancer`);
 	});
 	await storage.close();
+	await asRelease010(directory);
 	const marker = join(directory, markerFile);
-	const previous = `siluet d41cfdef2499ddfd ${id}\n`;
-	await writeFile(marker, previous);
 
 	const upgraded = await openStorage(directory);
 	expect(await Bun.file(marker).text()).toBe(`siluet ${schemaId} ${id}\n`);
@@ -59,7 +57,7 @@ test("a 0.1.0 studio keeps its owner and keys through conversion, even if interr
 	await upgraded.close();
 
 	// The transaction committed but the marker rename never happened.
-	await writeFile(marker, previous);
+	await writeFile(marker, marker010(id));
 	const resumed = await openStorage(directory, "recovery");
 	expect(resumed.id).toBe(id);
 	expect(await Bun.file(marker).text()).toBe(`siluet ${schemaId} ${id}\n`);

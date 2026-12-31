@@ -5,6 +5,7 @@ import type { ModelSpec } from "../../src/lib/core/model";
 import { reel, sketch } from "../../src/lib/core/models.fixture";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
 import { insertJob } from "../../src/lib/server/jobs/table";
+import { openRequestFiles } from "../../src/lib/server/storage/request-files";
 import { openStorage, type Storage } from "../../src/lib/server/storage/storage";
 
 const day = 86_400_000;
@@ -58,7 +59,10 @@ export async function withStorage(directory: string, work: (storage: Storage) =>
 	}
 }
 
-/** A studio without an owner that already has three models, one finished job and three files. */
+/**
+ * A studio without an owner that already has three models, one finished job and three files. The
+ * job's prompt is saved, although saving is off, as in a studio that comes from 0.1.0.
+ */
 export const createFirstStudio = (directory: string, media: string) =>
 	withStorage(directory, async (storage) => {
 		const models = JSON.stringify({
@@ -107,9 +111,8 @@ export const createFirstStudio = (directory: string, media: string) =>
 				chargeAt: null,
 			}),
 		);
-		await writeFiles(join(directory, "requests"), {
-			"tide.json": JSON.stringify({ prompt: "Tide over black sand", n: 2 }),
-		});
+		const requests = await openRequestFiles(directory, storage.secrets);
+		await requests.write("tide", JSON.stringify({ prompt: "Tide over black sand", n: 2 }));
 		await mkdir(join(directory, "gallery"), { mode: 0o700 });
 		for (const file of [
 			{ id: "tide.svg", name: "Tide lines.svg", type: "image/svg+xml" },

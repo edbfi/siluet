@@ -42,7 +42,9 @@ Back up your data, run `git fetch --tags`, check out the newest [release](https:
 
 Everything is in `~/.local/share/siluet`, or `$XDG_DATA_HOME/siluet`. Set `SILUET_DATA_DIR` to change it. Finished files are in `gallery`.
 
-To back up, let unsent jobs finish or cancel them, stop Siluet and copy the whole directory. A restored backup can send, and charge for, a job that was still unsent. Keep backups private: `studio.key` unlocks your API keys.
+Siluet does not save your prompts unless you turn on **Save prompts** in **Settings → Privacy**. It then encrypts them with `studio.key`. That file is in the same directory, so whoever can read all of it can read your prompts. Version 0.1.0 saved prompts as plain text unless you turned that off. An update encrypts and keeps them, and Privacy can delete them. Older backups still hold the plain text.
+
+To back up, let unsent jobs finish or cancel them, stop Siluet and copy the whole directory. A restored backup can send, and charge for, a job that was still unsent. Keep backups private: `studio.key` unlocks your API keys and saved prompts.
 
 ## Development
 

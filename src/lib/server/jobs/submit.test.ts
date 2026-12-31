@@ -119,7 +119,7 @@ test("an uncertain job is found by its reference, where the model has a field fo
 
 test("a crash at any step around a submission never sends it twice", async () => {
 	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	// Accepted by Siluet, and nothing has left yet.
 	test.outside.online = false;
 	provider.answers.push(async ({ fetch }) => {
@@ -170,7 +170,7 @@ test("a crash at any step around a submission never sends it twice", async () =>
 
 test("a restart still counts the requests that were just sent", async () => {
 	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	await test.send({ prompt: "Batch" }, { jobs: 5 });
 	await test.studio.settled();
 	expect(provider.submissions).toHaveLength(3);
@@ -184,7 +184,7 @@ test("a restart still counts the requests that were just sent", async () => {
 
 test("a reply that cannot be recorded yet holds up nothing else, and is recorded later", async () => {
 	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	const failed = Promise.withResolvers<void>();
 	let isBroken = true;
 	const reply = { outcome: "refused" as const, message: "" };

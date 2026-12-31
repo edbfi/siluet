@@ -75,7 +75,7 @@ test("a running job's details follow the provider's words and what the owner can
 
 test("a job's details follow its links and its kept prompt, which only its own page shows", async () => {
 	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
+	await using test = await testStudio(provider, { savePrompts: true });
 	const gone = test.host("gone", () => new Response("", { status: 404 }));
 	const failing = test.host("failing", () => new Response("", { status: 500 }));
 	const files = [{ url: gone }, { url: failing }];

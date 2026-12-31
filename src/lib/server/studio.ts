@@ -82,8 +82,15 @@ export async function openStudio({
 			fetch: createProviderFetch({ network, signal, maxBytes: fileLimit }),
 		});
 
-		const gallery = await createGallery({ storage, disk: space, diagnostics, network, now });
 		const requests = await createRequests(storage);
+		const gallery = await createGallery({
+			storage,
+			disk: space,
+			diagnostics,
+			requests,
+			network,
+			now,
+		});
 		const attachments = await createAttachments({
 			storage,
 			disk: space,
@@ -150,6 +157,8 @@ export async function openStudio({
 				set: (name: PreferenceName, value: boolean) =>
 					name === "savePrompts" ? requests.savePrompts(value) : preferences.set(name, value),
 			},
+			/** How many jobs have a saved prompt. */
+			savedPrompts: requests.count,
 			catalog,
 			media: createMedia(gallery, access, { shutdown: signal }),
 			jobs,

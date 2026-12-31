@@ -98,8 +98,7 @@ export function createAct({
 			});
 			if (!removed) return false;
 			worker.drop(job.id);
-			requests.forget(job.id);
-			await requests.sweep();
+			await requests.remove(job);
 			return true;
 		},
 	};
