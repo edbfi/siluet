@@ -524,6 +524,8 @@ test("the old recovery key works until the new one is confirmed, and not after",
 	expect(await door.confirmRecoveryKey(digest, ["abandon", "abandon"])).toBe(false);
 	clock.now += 15 * minute;
 	await expect(confirm(test, digest)).rejects.toThrow();
+	await test.door.tick();
+	await door.keepRecoveryKey(digest);
 	await renew();
 	await door.keepRecoveryKey(digest);
 	expect(door.recoveryStep(digest)).toBeNull();
@@ -531,7 +533,7 @@ test("the old recovery key works until the new one is confirmed, and not after",
 	const created = door.recoveryStep(digest)?.words.join(" ") ?? "";
 	expect((await door.recover(words, "r")).username).toBe("ada");
 	await confirm(test, digest);
-	await expect(door.keepRecoveryKey(digest)).rejects.toThrow("may be in use already");
+	await expect(door.keepRecoveryKey(digest)).rejects.toThrow("is in use already");
 	await expect(door.recover(words, "r")).rejects.toThrow("a newer recovery key has replaced it");
 	expect((await door.recover(created, "r")).username).toBe("ada");
 	expect(await door.access?.session(other.bearer)).toBeNull();

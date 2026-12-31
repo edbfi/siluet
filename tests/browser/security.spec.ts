@@ -214,8 +214,12 @@ test("a lock between a change and its answer says which password or recovery key
 	const confirming = await holdAnswer(page, "/settings/security/recovery-key");
 	const words = await copyRecoveryKey(page, "Use this recovery key");
 	await confirming.made;
-	await third.stop();
 	confirming.end("loss");
+	await expect(page.getByText("Your recovery key may have changed just now.")).toBeVisible();
+	await page.unrouteAll();
+	await page.getByRole("button", { name: "Keep the earlier key" }).click();
+	await expect(page.getByText("Your new recovery key is in use already")).toBeVisible();
+	await third.stop();
 	await start({ port: new URL(origin).port });
 	await notice();
 	await expect(lock).toContainText("Keep the new one and the earlier one");

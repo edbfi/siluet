@@ -78,6 +78,8 @@ type Opened = {
 	recovery: RecoveryStep | null;
 	/** A recovery key that may replace the one in use, shown only to the session that asked for it. */
 	replacement: { step: RecoveryStep; session: string } | null;
+	/** The session that replaced the recovery key last. */
+	replacedBy: string | null;
 };
 
 const passwordUnsure =
@@ -258,7 +260,7 @@ export async function openDoor({
 				requireSame(seen);
 			},
 		});
-		opened = { storage, access, master, recovery: null, replacement: null };
+		opened = { storage, access, master, recovery: null, replacement: null, replacedBy: null };
 		watch = setInterval(tick, 1000).unref();
 		return opened;
 	}
@@ -677,18 +679,19 @@ export async function openDoor({
 				const step = createRecoveryStep();
 				step.expires = now() + recoveryMs;
 				opened.replacement = { step, session };
+				opened.replacedBy = null;
 			});
 		},
 		recoveryStep,
 		keepRecoveryKey: (session: string) =>
 			inStep(async () => {
-				// The answer to a confirmation can have been lost on the way.
-				if (opened?.replacement?.session !== session)
+				// The answer to its confirmation can have been lost on the way.
+				if (opened?.replacedBy === session)
 					throw new AccessError(
-						"The new recovery key may be in use already. Keep it and the earlier one until you have made another.",
+						"Your new recovery key is in use already, and the earlier one no longer works.",
 						403,
 					);
-				opened.replacement = null;
+				if (opened?.replacement?.session === session) opened.replacement = null;
 			}),
 		/** Finish the recovery step with words from the copy that the owner made. */
 		async confirmRecoveryKey(session: string, words: string[]) {
@@ -709,6 +712,7 @@ export async function openDoor({
 					unsure: recoveryKeyUnsure,
 				},
 			);
+			if (opened) opened.replacedBy = session;
 			return true;
 		},
 

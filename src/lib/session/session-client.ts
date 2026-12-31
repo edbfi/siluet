@@ -645,9 +645,9 @@ export function createSessionClient(
 				settle(note);
 			};
 		},
-		/** The page shows what counts, so a later lock need not. */
+		/** The page shows what counts, so a later lock need not, unless an answer is still to come. */
 		dropNote() {
-			if (state.lock || !state.note) return;
+			if (state.lock || keepers || !state.note) return;
 			state.note = null;
 			changed();
 		},

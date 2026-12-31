@@ -9,6 +9,8 @@ import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
 const message = $derived(form && "message" in form ? form.message : undefined);
+/** Why the earlier key cannot be kept. */
+let tooLate = $state("");
 </script>
 
 <svelte:head><title>New recovery key · Settings · Siluet</title></svelte:head>
@@ -34,9 +36,17 @@ const message = $derived(form && "message" in form ? form.message : undefined);
 				Keep them away from this computer.
 			{/snippet}
 			{#snippet cancel(isBusy: boolean)}
-				<form method="POST" action="?/cancel" {@attach enhance()}>
+				<form
+					method="POST"
+					action="?/cancel"
+					{@attach enhance(() => async ({ result, update }) => {
+						if (result.type === "failure") tooLate = String(result.data?.message);
+						else await update();
+					})}
+				>
 					<button class={textAction} type="submit" disabled={isBusy}>Keep the earlier key</button>
 				</form>
+				<p class={css({ color: "danger" })} role="alert">{tooLate}</p>
 			{/snippet}
 		</RecoveryKey>
 	</div>
