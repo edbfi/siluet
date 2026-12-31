@@ -976,6 +976,173 @@ test("the studio compares saved images and reuses a result without sending", asy
 	expect(outside.submissions).toHaveLength(1);
 });
 
+test("a result goes into the other studio, waits there for a model and is sent with it", async ({
+	page,
+	studio,
+	outside,
+}) => {
+	const seen = await watch(page);
+	await connect(page, studio);
+	await visit(page, "Video Studio");
+	await choose(page, "reel", "Reel 2 (Extend)");
+	await prompt(page).fill("Slow waves");
+	await visit(page, "Image Studio");
+	const preview = page.getByRole("region", { name: "Preview", exact: true });
+	const waiting = page.getByRole("region", { name: "Files without a place" });
+	const tide = page.getByRole("region", { name: "Request" }).getByRole("group", {
+		name: "Tide study.webp",
+	});
+	const useAs = async (name: RegExp) => {
+		await preview.getByRole("button", { name: "Use as input" }).click();
+		await page.getByRole("menuitem", { name }).click();
+	};
+
+	// Without a model it waits in view.
+	await useAs(/^Use in an image/);
+	await expect(waiting.getByText("Choose a model that takes this image.")).toBeVisible();
+	await expect(tide).toBeFocused();
+	await useAs(/^Use in an image/);
+	await expect(tide).toHaveCount(1);
+	await choose(page, "sketch", "Sketch 1");
+	await expect(waiting).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Preview Images 1" })).toBeVisible();
+
+	// The other studio keeps its model and prompt.
+	await useAs(/^Make into a video/);
+	await expect(page).toHaveURL(`${studio.origin}/video`);
+	await expect(prompt(page)).toHaveValue("Slow waves");
+	await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue("Reel 2 (Extend)");
+	await expect(page.getByRole("button", { name: "Preview Start image" })).toBeVisible();
+	await expect(tide).toBeInViewport({ ratio: 1 });
+	expect(seen.sends).toEqual([]);
+	await send(page).click();
+	await expect.poll(() => outside.submissions.length).toBe(1);
+	expect(outside.submissions[0]).toMatchObject({
+		operation: "extend",
+		input: { prompt: "Slow waves", start_image_url: "https://files.example.com/upload-1" },
+	});
+	expect(outside.uploads).toHaveLength(1);
+});
+
+test("on a phone a clip from Gallery loads in view of the draft, and a missing file says so", async ({
+	page,
+	studio,
+	folder,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await openFile(page, studio, "Tide loop.webm");
+	const use = page.getByRole("button", { name: "Use in a video" });
+	await expect(page.getByRole("button", { name: "Use in an image" })).toHaveCount(0);
+	await use.click();
+	await expect(page).toHaveURL(`${studio.origin}/video`);
+	const clip = page.getByRole("group", { name: "Tide loop.webm" });
+	await expect(clip).toBeInViewport({ ratio: 1 });
+	await expect(clip.getByRole("button", { name: "Preview Tide loop.webm" })).toContainText("0:04");
+	await choose(page, "reel", "Reel 2 (Extend)");
+	await expect(page.getByRole("button", { name: "Preview Video" })).toBeVisible();
+	// The only place in this model is under More options, which starts folded.
+	await choose(page, "reel", "Reel 2 (Generate)");
+	await expect(clip).toBeVisible();
+	await page.getByText("More options").click();
+	await prompt(page).fill("Waves");
+	await expect(clip).toBeHidden();
+	await expect.poll(() => readdir(join(folder, "data", "attachments"))).toHaveLength(1);
+
+	await page.goBack();
+	await rename(join(folder, "data", "gallery"), join(folder, "data", "away"));
+	await use.click();
+	await expect(page.getByText("This file is no longer in Gallery.")).toBeVisible();
+	await expect(page).toHaveURL(`${studio.origin}/gallery`);
+});
+
+test("while the studio is slow to answer for a result, typing, a download and another choice go on", async ({
+	page,
+	studio,
+}) => {
+	await page.goto(`${studio.origin}/image`);
+	await choose(page, "sketch", "Sketch 1");
+	const preview = page.getByRole("region", { name: "Preview", exact: true });
+	const button = (name: string) => preview.getByRole("button", { name, exact: true });
+	const tile = page.getByRole("group", { name: "Tide study.webp" });
+	/** Choose an action. The studio answers once the returned function is called. */
+	async function useSlowly(name: RegExp) {
+		const answer = Promise.withResolvers<void>();
+		await page.route(
+			"**/media/tide.webp",
+			async (route) => {
+				await answer.promise;
+				await route.continue().catch(() => {});
+			},
+			{ times: 1 },
+		);
+		await button("Use as input").click();
+		const asked = page.waitForRequest((request) => request.method() === "HEAD");
+		await page.getByRole("menuitem", { name }).click();
+		await asked;
+		return answer.resolve;
+	}
+
+	await button("Show Tide over black sand, Tide study.webp").click();
+	const answerTyping = await useSlowly(/^Use in an image/);
+	await prompt(page).fill("Black");
+	answerTyping();
+	await expect(tile).toBeVisible();
+	await expect(prompt(page)).toBeFocused();
+
+	const answerLeft = await useSlowly(/^Make into a video/);
+	await button("Show Tide over black sand, Tide loop.webm").click();
+	answerLeft();
+	await expect(button("Use in a video")).toHaveAttribute("aria-disabled", "false");
+	await expect(page).toHaveURL(`${studio.origin}/image`);
+
+	await button("Show Tide over black sand, Tide study.webp").click();
+	const answerDownload = await useSlowly(/^Make into a video/);
+	await Promise.all([page.waitForEvent("download"), button("Download").click()]);
+	answerDownload();
+	await expect(page).toHaveURL(`${studio.origin}/video`);
+	await expect(tile).toHaveCount(1);
+});
+
+test("the job page takes a file into a studio", async ({ page, studio }) => {
+	await page.goto(`${studio.origin}/jobs/tide`);
+	await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+	const use = page.getByRole("button", { name: "Make into a video" });
+
+	// Someone who leaves before the studio answers is not called back.
+	const answer = Promise.withResolvers<void>();
+	const load = Promise.withResolvers<void>();
+	await page.route("**/media/tide.webp", async (route) => {
+		if (route.request().method() !== "HEAD") return route.fallback();
+		await answer.promise;
+		await route.continue().catch(() => {});
+	});
+	await page.route("**/jobs/__data.json*", async (route) => {
+		await load.promise;
+		await route.continue();
+	});
+	const asked = page.waitForRequest((request) => request.method() === "HEAD");
+	await use.click();
+	await asked;
+	const leaving = page.waitForRequest("**/jobs/__data.json*");
+	await page.getByRole("link", { name: "All jobs" }).click();
+	await leaving;
+	answer.resolve();
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	load.resolve();
+	await expect(page).toHaveURL(`${studio.origin}/jobs`);
+	await visit(page, "Video Studio");
+	await expect(page.getByRole("group", { name: "Tide study.webp" })).toHaveCount(0);
+
+	await page.goto(`${studio.origin}/jobs/tide`);
+	await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+	await use.click();
+	await expect(page).toHaveURL(`${studio.origin}/video`);
+	await expect(page.getByRole("button", { name: "Preview Tide study.webp" })).toBeVisible();
+	await expect(page.getByRole("progressbar")).toHaveCount(0);
+	await page.getByRole("button", { name: "Remove Tide study.webp" }).click();
+	await expect(page.getByRole("region", { name: "Files without a place" })).toHaveCount(0);
+});
+
 test("a key the browser cannot read for a while costs no draft, and Sign out says that it failed", async ({
 	page,
 	start,

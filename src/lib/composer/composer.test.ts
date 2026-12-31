@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { newAttachmentId } from "#lib/core/attachment.ts";
 import { estimate } from "#lib/core/estimate.ts";
 import type { ModelSpec } from "#lib/core/model.ts";
 import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
@@ -181,13 +182,14 @@ test("what a model does not take is named, and returns also after another page",
 	const [a, b] = attached.map(({ id }) => id);
 	composer.chooseModel(short);
 	expect(composer.request).toEqual({ prompt: "p", image_urls: [a] });
-	expect(composer.leftOut).toEqual(["Count", "Quality", "b.png"]);
+	expect(composer.leftOut).toEqual(["Count", "Quality"]);
+	expect(composer.waiting.map(({ name }) => name)).toEqual(["b.png"]);
 	composer.chooseModel(reel);
 
 	const later = setUp({ models: [sketch, short, reel], bound: first.bound });
 	later.composer.chooseModel(sketch);
 	expect(later.composer.request).toEqual({ prompt: "p", n: 3, quality: "2", image_urls: [a, b] });
-	expect(later.composer.leftOut).toEqual([]);
+	expect([...later.composer.leftOut, ...later.composer.waiting]).toEqual([]);
 	expect([...detached, ...later.detached]).toEqual([]);
 });
 
@@ -201,7 +203,7 @@ test("an edit replaces what was left out, but no file the user still has", () =>
 	const id = composer.attach(picture("c.png"), "image");
 	composer.change({ prompt: "p", n: 1, image_urls: [id] });
 	expect(detached).toEqual([a as string]);
-	expect(composer.leftOut).toEqual(["b.png"]);
+	expect(composer.waiting.map(({ name }) => name)).toEqual(["b.png"]);
 	composer.chooseModel(sketch);
 	expect(composer.request).toEqual({ prompt: "p", n: 1, image_urls: [id, b] });
 });
@@ -326,4 +328,128 @@ test("a file without a free slot is not uploaded", () => {
 	composer.addFiles([new File(["x"], "song.mp3", { type: "audio/mpeg" }), picture("a.png")]);
 	expect(attached.map(({ name }) => name)).toEqual(["a.png"]);
 	expect(composer.fileNotice).toContain("song.mp3");
+});
+
+/** A file as it is added outside the form. */
+const arrive = (bound: ReturnType<typeof boundDraft>, name: string, kind: "image" | "video") => {
+	const id = newAttachmentId();
+	const { draft } = bound;
+	bound.draft = {
+		...draft,
+		attachments: [...draft.attachments, { id, name, kind }],
+		arrived: [...(draft.arrived ?? []), id],
+	};
+	return id;
+};
+
+test("the price line also waits for a clip from Gallery", () => {
+	const input = {
+		type: "object",
+		properties: { video_url: { type: "string", format: "uri" } },
+	} as const;
+	const rule = { kind: "quantity", name: "seconds", paths: [["video_url"]] } as const;
+	const price = { currency: "credits", rule, basis: "exact", text: "", readAt: "" } as const;
+	const model = { ...sketch, id: "clip-1", input, price } as unknown as ModelSpec;
+	const { composer, bound } = setUp({ models: [model], estimate });
+	composer.chooseModel(model);
+	arrive(bound, "a.webm", "video");
+	composer.settle();
+	const measured = (seconds?: number) => {
+		const saved = { id: "a", type: "video/webm", size: 1 };
+		const attachments = bound.draft.attachments.map((held) => ({ ...held, saved, seconds }));
+		bound.draft = { ...bound.draft, attachments };
+	};
+	measured();
+	expect(composer.priceLine.text).toBe("Reading the clip’s length…");
+	measured(0);
+	expect(composer.priceLine.waits).toBeUndefined();
+	measured(4);
+	expect(composer.estimate).toMatchObject({ known: true, amount: 4 });
+});
+
+test("a file added outside the form takes a free place and nothing else changes", () => {
+	const { composer, bound, sent } = setUp();
+	composer.chooseModel(sketch);
+	composer.change({ prompt: "p" });
+	composer.addFiles([picture("a.png")]);
+	const own = composer.draft.attachments[0]?.id;
+	const id = arrive(bound, "b.png", "image");
+	expect(composer.settle()).toBe(id);
+	expect(composer.request).toEqual({ prompt: "p", image_urls: [own, id] });
+	expect([composer.waiting, composer.draft.arrived]).toEqual([[], undefined]);
+	// Asked for once more, it is there already.
+	bound.draft = { ...bound.draft, arrived: [id] };
+	expect(composer.settle()).toBe(id);
+	expect(composer.request).toEqual({ prompt: "p", image_urls: [own, id] });
+	expect(composer.waiting).toEqual([]);
+	expect(sent).toEqual([]);
+});
+
+test("a file added outside the form waits for a model, or for a place, and replaces nothing", () => {
+	const { composer, bound, detached } = setUp({ models: [sketch, short] });
+	const a = arrive(bound, "a.png", "image");
+	composer.settle();
+	expect(composer.waiting).toMatchObject([{ id: a }]);
+	composer.chooseModel(short);
+	expect(composer.request).toEqual({ image_urls: [a] });
+
+	const b = arrive(bound, "b.png", "image");
+	const c = arrive(bound, "c.mp4", "video");
+	composer.settle();
+	expect(composer.request).toEqual({ image_urls: [a] });
+	expect(composer.waiting.map(({ id }) => [id, composer.fits(id)])).toEqual([
+		[b, false],
+		[c, false],
+	]);
+	composer.removeWaiting(c);
+	expect(detached).toEqual([c]);
+	composer.change({});
+	expect(composer.request).toEqual({});
+	expect(composer.fits(b)).toBe(true);
+	composer.useWaiting(b);
+	expect(composer.request).toEqual({ image_urls: [b] });
+	expect(composer.waiting).toEqual([]);
+	composer.change({});
+	expect(detached).toEqual([c, a, b]);
+	expect(composer.draft.attachments).toEqual([]);
+});
+
+test("edited JSON never costs a file that was added meanwhile", () => {
+	const { composer, bound, detached } = setUp();
+	composer.chooseModel(sketch);
+	composer.editJson('{"prompt": "p"');
+	const a = arrive(bound, "a.png", "image");
+	composer.settle();
+	expect(composer.request).not.toHaveProperty("image_urls");
+	composer.editJson('{"prompt": "p"}');
+	expect(composer.waiting).toMatchObject([{ id: a }]);
+	composer.useWaiting(a);
+	expect(composer.request).toEqual({ prompt: "p", image_urls: [a] });
+
+	// Not a list, as the form would write it.
+	composer.editJson(`{"image_urls": "${a}"}`);
+	const b = arrive(bound, "b.png", "image");
+	composer.settle();
+	expect(composer.request).toEqual({ image_urls: a });
+	expect(composer.waiting).toMatchObject([{ id: b }]);
+	expect(detached).toEqual([]);
+});
+
+test("a file that waits does not count as what the request still needs", () => {
+	const input = {
+		type: "object",
+		required: ["image_url"],
+		properties: { image_url: { type: "string", format: "uri" } },
+	} as const;
+	const model = { ...sketch, id: "one-1", input } as unknown as ModelSpec;
+	const { composer, bound } = setUp({ models: [model] });
+	const lacking = () => composer.needed.flat().map(({ label }) => label);
+	composer.chooseModel(model);
+	arrive(bound, "a.webm", "video");
+	composer.settle();
+	expect(composer.waiting).toHaveLength(1);
+	expect(lacking()).toEqual(["Image"]);
+	arrive(bound, "b.png", "image");
+	composer.settle();
+	expect(lacking()).toEqual([]);
 });

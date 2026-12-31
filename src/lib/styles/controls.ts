@@ -82,6 +82,33 @@ export const iconAction = css({
 	_focusVisible: { outlineOffset: "-3px" },
 });
 
+/** An action with its name, beside icon actions in a toolbar. */
+export const toolAction = css({
+	display: "flex",
+	alignItems: "center",
+	justifyContent: "center",
+	gap: "0.45rem",
+	height: "2.5rem",
+	paddingInline: "0.75rem",
+	border: "1px solid {colors.border}",
+	borderRadius: "7px",
+	fontSize: "0.85rem",
+	fontWeight: 600,
+	whiteSpace: "nowrap",
+	background: "transparent",
+	color: "ink",
+	_hover: { background: "surface" },
+	_disabled: { color: "muted", cursor: "default", _hover: { background: "transparent" } },
+	"&[aria-pressed=true]": { color: "accent", background: "accentSurface" },
+	// The names stay where the icons before them do not fit.
+	"@media (max-width: 600px)": {
+		flex: "1 0 auto",
+		paddingInline: "0.5rem",
+		fontSize: "0.8rem",
+		"& > svg:first-child": { display: "none" },
+	},
+});
+
 export const addAction = css({
 	position: "relative",
 	display: "inline-flex",

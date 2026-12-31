@@ -11,6 +11,7 @@ let {
 	accepts,
 	position,
 	label,
+	waiting,
 	onback,
 	onforward,
 	onremove,
@@ -20,6 +21,8 @@ let {
 	/** Its place in a list, which prompts often refer to. */
 	position?: number;
 	label: string;
+	/** ID of the text that says why the file has no place yet. */
+	waiting?: string;
 	onback?: () => void;
 	onforward?: () => void;
 	onremove: () => void;
@@ -79,8 +82,15 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 	{/if}
 {/snippet}
 
+<!-- biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls. -->
 <div
+	role="group"
+	aria-label={name}
+	aria-describedby={waiting}
+	data-file={address}
+	tabindex="-1"
 	class={css({
+		borderRadius: "8px",
 		display: "grid",
 		gridTemplateColumns: "4.5rem minmax(0, 1fr) auto",
 		gap: "0.65rem",
@@ -164,7 +174,9 @@ const large = css({ display: "block", maxWidth: "100%", maxHeight: "75vh", margi
 		>
 			{share === undefined ? name : `${share}% · ${name}`}
 		</p>
-		{#if upload?.state !== "failed" && kind !== "image" && attachment}
+		{#if waiting}
+			<!-- Nothing sends it from here. -->
+		{:else if upload?.state !== "failed" && kind !== "image" && attachment}
 			<p class={note}>Sent as it is</p>
 		{:else if upload?.state === "done" && upload.treatment === "as-is"}
 			<p class={note}>Sent unchanged</p>

@@ -7,6 +7,7 @@ import JobActions from "#lib/jobs/JobActions.svelte";
 import JobState from "#lib/jobs/JobState.svelte";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
+import UseFile from "#lib/jobs/UseFile.svelte";
 import { costText, nameOf, timeText } from "#lib/jobs/words.ts";
 import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
 import FileActions from "#lib/media/FileActions.svelte";
@@ -178,6 +179,7 @@ const shown = (value: unknown) =>
 				<p class={note}>{file.name}</p>
 				{#key file.id}
 					<FileActions item={file} />
+					<UseFile item={file} />
 				{/key}
 			</section>
 		{/if}

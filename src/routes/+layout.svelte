@@ -5,6 +5,7 @@ import { activityPoller } from "#lib/activity/poller.ts";
 import icon from "#lib/assets/siluet-icon.svg";
 import RecoveryCodes from "#lib/components/owner/RecoveryCodes.svelte";
 import StudioShell from "#lib/components/shell/StudioShell.svelte";
+import { readSeconds } from "#lib/composer/attachments.ts";
 import { setWorkspace, Workspace } from "#lib/jobs/workspace.svelte.ts";
 import { isDownloadUnload } from "#lib/media/download.ts";
 import { type CodesView, sessionClient } from "#lib/session/session-client.ts";
@@ -26,6 +27,7 @@ const workspace = setWorkspace(
 		fetch: (url, init) => fetch(url, init),
 		upload: (url, init) => authenticatedUpload(sessionClient())(url, init),
 		wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+		measure: readSeconds,
 		onaccepted: () => activityPoller().nudge(),
 	}),
 );
