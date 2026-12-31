@@ -44,9 +44,10 @@ export function groupModels(models: ModelSpec[], providers: Provider[], query = 
  * key of the model.
  */
 export function takenFiles(models: ModelSpec[], providers: Provider[]) {
+	const ids = new Set(models.map(({ id }) => id));
 	const read = models.map((spec) => {
 		const provider = providers.find(({ id }) => id === spec.provider);
-		const fields = mediaIn(readForm(spec.input, reservedFor(spec, provider?.reservedFields)));
+		const fields = mediaIn(readForm(spec.input, reservedFor(spec, provider?.reservedFields)), ids);
 		const { line, task } = splitId(spec.id);
 		const described = fields.map(({ name, schema }) => [name, schema]);
 		return { spec, fields, task, shared: JSON.stringify([spec.provider, line, described]) };
@@ -57,9 +58,11 @@ export function takenFiles(models: ModelSpec[], providers: Provider[]) {
 			// One description for a whole line, such as text to video and image to video, does not say
 			// which of its models takes what.
 			const isVague = alike.get(shared)?.some((other) => other.task !== task);
-			const found = new Set(fields.flatMap(({ control }) => control.accepts));
+			const kindsOf = (some: typeof fields) => some.flatMap(({ control }) => control.accepts);
+			const found = new Set(kindsOf(fields.filter(({ isLimited }) => !isLimited)));
+			const isPartial = kindsOf(fields).some((kind) => !found.has(kind));
 			const words = mediaKinds.filter((kind) => found.has(kind)).map((kind) => plural[kind]);
-			return words.length && !isVague
+			return words.length && !isVague && !isPartial
 				? [[modelKey(spec), `Takes ${new Intl.ListFormat("en-GB").format(words)}`]]
 				: [];
 		}),
@@ -67,7 +70,8 @@ export function takenFiles(models: ModelSpec[], providers: Provider[]) {
 }
 const plural: Record<MediaKind, string> = { image: "images", video: "video", audio: "audio" };
 
-const taskWord = /^(?:text|image|video|reference|keyframes?|first|last|frames?|edit|extend|to)$/;
+const taskWord =
+	/^(?:text|image|video|reference|keyframes?|first|last|frames?|edit|extend|to|(?:t|i|v|se|ref)2[iv])$/;
 /** `reel-3/text-to-video` is the task `text to video` of the line `reel 3`. */
 function splitId(id: string) {
 	const { task = [], line = [] } = Object.groupBy(wordsOf(id), (word) =>
@@ -76,19 +80,29 @@ function splitId(id: string) {
 	return { task: task.join(" "), line: line.join(" ") };
 }
 
-function mediaIn(fields: Field[]): FieldOf<"media">[] {
+/** Text that names models, such as `Not supported by reel-3-lite`, limits a field to some of them. */
+const namesModel = (text: string, ids: Set<string>) =>
+	(text.match(/[\w./:-]+/g) ?? []).some((word) => ids.has(word.replace(/[.:]+$/, "")));
+
+type MediaField = FieldOf<"media"> & {
+	/** Only some of the models that share its description take it. */
+	isLimited: boolean;
+};
+
+function mediaIn(fields: Field[], ids: Set<string>, isInLimited = false): MediaField[] {
 	return fields.flatMap((field) => {
+		const isLimited = isInLimited || namesModel(field.help ?? "", ids);
 		const { control } = field;
 		switch (control.kind) {
 			case "media":
 				// A field that takes any file does not say what the model does with it.
-				return control.accepts.length < mediaKinds.length ? [{ ...field, control }] : [];
+				return control.accepts.length < mediaKinds.length ? [{ ...field, control, isLimited }] : [];
 			case "list":
-				return mediaIn([control.item]);
+				return mediaIn([control.item], ids, isLimited);
 			case "group":
-				return mediaIn(control.fields);
+				return mediaIn(control.fields, ids, isLimited);
 			case "forms":
-				return mediaIn(control.forms);
+				return mediaIn(control.forms, ids, isLimited);
 			default:
 				return [];
 		}

@@ -72,8 +72,14 @@ export function nameModels(
 	corrections: Corrections,
 ): { models: ModelSpec[]; notes: Note[] } {
 	const notes: Note[] = [];
-	const present = new Set(models.map(modelKey));
-	const titles = evidence.filter(({ path, model }) => !path.length && present.has(modelKey(model)));
+	// After a repair, the evidence can be older than its model and then says nothing about it.
+	const sources = new Map(models.map((spec) => [modelKey(spec), spec.source.hash]));
+	const read = new Set(
+		evidence
+			.filter(({ model, hash }) => sources.get(modelKey(model)) === hash)
+			.map(({ model }) => modelKey(model)),
+	);
+	const titles = evidence.filter(({ path, model }) => !path.length && read.has(modelKey(model)));
 	const ownTitles = Map.groupBy(titles, ({ model }) => model.id);
 	const users = new Map(
 		[...Map.groupBy(titles, ({ quote }) => quote)].map(([title, group]) => [
@@ -177,9 +183,11 @@ function joinVersions(words: string[], titles: string[]) {
 function disagrees(title: string, words: string[], operation: string, maker?: string) {
 	const known = new Set([
 		...general,
-		...[...words, ...wordsOf(operation.replaceAll(".", " "))].map(plain),
+		...[...words, ...wordsOf(operation.replaceAll(".", " ")), ...wordsOf(maker ?? "")].map(plain),
 		...prefixes.flatMap((prefix) => (prefix.maker === maker ? prefix.words : [])),
 	]);
+	// Words in another script, or a plus sign, can name another model too.
+	if (/(?![A-Za-z])\p{L}|\+/u.test(title)) return true;
 	return wordsOf(title).some((word) => !known.has(plain(word)));
 }
 

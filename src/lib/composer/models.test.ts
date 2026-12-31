@@ -67,6 +67,28 @@ test("says which kinds of file a model takes, also deep inside its options", () 
 	expect(
 		all([taken("reel-3/text-to-video", shared), taken("reel-3/image-to-video", shared)]),
 	).toEqual([undefined, undefined]);
+	expect(all([taken("reel-3-t2v", shared), taken("reel-3-i2v", shared)])).toEqual([
+		undefined,
+		undefined,
+	]);
+	const limited = {
+		image_url: url,
+		clips: {
+			type: "array",
+			description: "Clips to follow. Not supported by `reel-3/lite`.",
+			items: { type: "object", properties: { video_url: url } },
+		},
+	} as const;
+	// Half an answer would read as the whole one.
+	expect(all([taken("reel-3/pro", limited), taken("reel-3/lite", limited)])).toEqual([
+		undefined,
+		undefined,
+	]);
+	const extra = { ...limited, clip_url: url };
+	expect(all([taken("reel-3/pro", extra), taken("reel-3/lite", extra)])).toEqual([
+		"Takes images and video",
+		"Takes images and video",
+	]);
 	expect(
 		all([taken("acme/reel-3-image-to-video", shared), taken("acme/sketch-3-edit", shared)]),
 	).toEqual(["Takes images", "Takes images"]);

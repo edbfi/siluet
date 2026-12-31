@@ -46,7 +46,9 @@ const used = $derived.by(() => {
 
 /** A recently used model is in the list twice, so each of its places needs a value of its own. */
 type Item = { spec: ModelSpec; isRecent?: true };
-const itemKey = ({ spec, isRecent }: Item) => `${isRecent ? "recent:" : ""}${modelKey(spec)}`;
+/** It becomes part of an element's ID, which cannot hold a space. */
+const itemKey = ({ spec, isRecent }: Item) =>
+	`${isRecent ? "recent:" : ""}${encodeURIComponent(modelKey(spec))}`;
 const shownRecent = $derived<Item[]>(
 	query.trim() ? [] : used.map((spec) => ({ spec, isRecent: true })),
 );

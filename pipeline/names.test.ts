@@ -56,11 +56,19 @@ test("shows the ID of a model whose own title names another one, until its name 
 		urgent: true,
 	});
 	expect(titles([model("sketch-2", "Sketch 2 Turbo")])).toEqual(["sketch-2"]);
+	expect(titles([model("sketch-2", "Sketch 2+")])).toEqual(["sketch-2"]);
 	// The name of a maker excuses no title of another one.
 	expect(titles([model("sketch-2", "Vidu 2")])).toEqual(["sketch-2"]);
 	expect(titles([spicy], { names: { "sketch-2-hot": "Sketch 2 Mild" } })).toEqual([
 		"Sketch 2 Mild",
 	]);
+});
+
+test("a model keeps its name without evidence, or with evidence that is older than itself", () => {
+	const last = model("sketch-2", "Sketch 2 Turbo");
+	expect(nameModels([last], [], {}).models).toEqual([last]);
+	const older = evidenceOf([{ ...last, title: "Sketch 2", source: { ...last.source, hash: "9" } }]);
+	expect(nameModels([last], older, {}).models).toEqual([last]);
 });
 
 test("models that would look the same show their IDs", () => {
