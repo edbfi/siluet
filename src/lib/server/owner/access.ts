@@ -1,12 +1,21 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Issued } from "../../core/key-message";
 import type { Connection, Storage, Transaction } from "../storage/storage";
+import type { Attempts } from "./attempts";
 import { type Bearers, createBearers } from "./bearers";
-import { digestOf, hashPassword, randomToken } from "./credentials";
-import { AccessError, invalidCode, recoverMessage, sessionLive, staleProof } from "./errors";
-import { checkStep, createRecoveryCodes, recoveryDigest, setupMaterial } from "./factors";
+import { digestOf, randomToken } from "./credentials";
 import {
+	AccessError,
+	closed,
+	invalidCode,
+	recoverMessage,
+	sessionLive,
+	staleProof,
+} from "./errors";
+import { backupDigest, checkStep, createBackupCodes, setupMaterial } from "./factors";
+import {
+	adoptKeyring,
 	deleteExpired,
 	deleteSessions,
 	insertSession,
@@ -15,12 +24,14 @@ import {
 	touchSession,
 } from "./sessions";
 
-export const claimMs = 15 * 60_000;
+/** How long a right password waits for its code, and an authenticator for its first one. */
 export const proofMs = 5 * 60_000;
-const windowMs = 5 * 60_000;
-const attempts = { claim: 5, "sign-in": 10, factor: 5 };
 /** Requests closer together than this count as one activity. */
 const activityMs = 60_000;
+/** How long a browser may take to use its first bearer. Its answer can get lost on the way. */
+export const arrivalMs = 2 * 60_000;
+/** How often the door's tick looks for sessions that ran out. */
+const sweepMs = 60_000;
 /** Wrong codes in a row before only recovery on this computer helps. */
 const codeLimit = 100;
 
@@ -29,7 +40,6 @@ export type SecurityChange = "enable" | "replace" | "disable" | "regenerate";
 type NewSession = SessionIds & Issued;
 type Owner = {
 	username: string;
-	password_hash: string;
 	revision: number;
 	factor: string | null;
 	factor_step: number;
@@ -44,20 +54,45 @@ type Candidate = {
 };
 
 const readOwner = (db: Pick<Connection, "get">) =>
-	db.get<Owner>(sql`SELECT username, password_hash, revision, factor, factor_step FROM owner`);
+	db.get<Owner>(sql`SELECT username, revision, factor, factor_step FROM owner`);
 /** The owner, only if nothing about signing in changed since `seen` was read. */
 async function sameOwner(tx: Transaction, seen: { revision: number }) {
 	const owner = await readOwner(tx);
 	if (!owner || owner.revision !== seen.revision) throw staleProof();
 	return owner;
 }
-const normalName = (name: string) => name.trim().normalize("NFC");
 
+/**
+ * The browsers of an open studio: their sessions, and the authenticator. The door has checked the
+ * password before it asks for a sign-in here.
+ */
 export function createOwnerAccess(
 	storage: Storage,
-	{ bearers = createBearers(), now = Date.now }: { bearers?: Bearers; now?: () => number } = {},
+	{
+		attempts,
+		checkPassword,
+		onChange,
+		present: earlier = [],
+		bearers = createBearers(),
+		now = Date.now,
+	}: {
+		attempts: Attempts;
+		/** Rejects if this is not the owner's password. */
+		checkPassword: (username: string, password: string) => Promise<void>;
+		/** A browser came, went or gave up. */
+		onChange: () => void;
+		/** Sessions that gave the password before `vite dev` loaded the server again. */
+		present?: Iterable<string>;
+		bearers?: Bearers;
+		now?: () => number;
+	},
 ) {
-	let claimToken: { digest: string; expires: number } | null = null;
+	/**
+	 * Sessions whose browser gave the password since the studio was opened. Only these get a bearer.
+	 * Until a browser has used one, it counts only up to this time.
+	 */
+	const present = new Map<string, number | null>([...earlier].map((digest) => [digest, null]));
+	let sweptAt = now();
 	/** Password accepted, code outstanding. Held in memory, by the digest of the proof. */
 	const pending = new Map<string, Pending>();
 	/** An authenticator being set up, by session. */
@@ -75,69 +110,55 @@ export function createOwnerAccess(
 			const { session, ...result } = await db.transaction((tx) => work(tx, ended), {
 				behavior: "immediate",
 			});
-			bearers.endSessions(ended);
-			for (const digest of ended) candidates.delete(digest);
-			return {
-				...(result as unknown as T),
-				...(session && { issued: { ...session, bearer: bearers.issue(session.digest) } }),
-			};
+			leave(ended);
+			const issued = session && (await issue(db, session));
+			if (issued || ended.length) onChange();
+			return { ...(result as unknown as T), ...(issued && { issued }) };
 		});
 	}
-
-	async function reserve(kind: keyof typeof attempts) {
-		const id = crypto.randomUUID();
-		await storage.transaction(async (tx) => {
-			await tx.run(sql`DELETE FROM auth_attempt WHERE started<=${now() - windowMs}`);
-			const row = await tx.get<{ n: number; first: number }>(
-				sql`SELECT count(*) AS n, min(started) AS first FROM auth_attempt WHERE kind=${kind}`,
-			);
-			if (row && row.n >= attempts[kind]) {
-				const seconds = Math.max(1, Math.ceil((row.first + windowMs - now()) / 1000));
-				throw new AccessError(`Too many attempts. Try again in ${seconds} seconds.`, 429);
-			}
-			if (kind === "factor") {
-				// Counted before the code is checked, so a crash cannot hide a wrong one.
-				const counted = await tx.get(
-					sql`UPDATE owner SET factor_failures=factor_failures+1 WHERE factor_failures<${codeLimit} RETURNING 1`,
-				);
-				if (!counted) throw new AccessError(recoverMessage, 429);
-			}
-			await tx.run(sql`INSERT INTO auth_attempt VALUES (${id}, ${kind}, ${now()})`);
-		});
-		return id;
+	function leave(digests: string[]) {
+		bearers.endSessions(digests);
+		for (const digest of digests) {
+			candidates.delete(digest);
+			present.delete(digest);
+		}
 	}
-	const release = (tx: Pick<Transaction, "run">, id: string) =>
-		tx.run(sql`DELETE FROM auth_attempt WHERE id=${id}`);
-
-	async function verifyPassword(name: string | null, password: string) {
-		const attempt = await reserve("sign-in");
-		const owner = await storage.use(readOwner);
-		if (
-			!owner ||
-			Buffer.byteLength(password) > 1024 ||
-			!(await Bun.password.verify(password, owner.password_hash)) ||
-			(name !== null && owner.username !== normalName(name))
-		)
-			throw new AccessError("Check your username and password.", 403, "invalid-login");
-		await storage.use((db) => release(db, attempt));
-		return owner;
+	/** Let in the browser of this login. Using its first bearer shows that it got the answer. */
+	async function issue(
+		db: Pick<Connection, "get">,
+		{ digest, sessionId, loginId }: SessionIds,
+	): Promise<NewSession> {
+		const username = (await readOwner(db))?.username ?? "";
+		if (present.get(digest) !== null) present.set(digest, now() + arrivalMs);
+		return { digest, sessionId, loginId, username, bearer: bearers.issue(digest) };
 	}
 
-	/** Use up one authenticator step or recovery code. */
-	async function consumeCode(tx: Transaction, owner: Owner, code: string, attempt: string) {
+	/** Counted before the code is checked, so a crash cannot hide a wrong one. */
+	async function startCode() {
+		const release = attempts.start("factor");
+		const counted = await storage.use((db) =>
+			db.get(
+				sql`UPDATE owner SET factor_failures=factor_failures+1 WHERE factor_failures<${codeLimit} RETURNING 1`,
+			),
+		);
+		if (!counted) throw new AccessError(recoverMessage, 429);
+		return release;
+	}
+
+	/** Use up one authenticator step or backup code. */
+	async function consumeCode(tx: Transaction, owner: Owner, code: string) {
 		const seed = owner.factor && storage.secrets.open("authenticator", [], owner.factor);
 		if (!seed) throw new AccessError(recoverMessage, 503);
 		const step = checkStep(Buffer.from(seed, "base64"), code, now(), owner.factor_step);
 		if (step !== null) await tx.run(sql`UPDATE owner SET factor_step=${step}`);
 		else {
-			const digest = recoveryDigest(storage.id, code);
+			const digest = backupDigest(storage.id, code);
 			const used =
 				digest &&
-				(await tx.get(sql`DELETE FROM recovery_code WHERE digest=${digest} RETURNING digest`));
+				(await tx.get(sql`DELETE FROM backup_code WHERE digest=${digest} RETURNING digest`));
 			if (!used) throw invalidCode();
 		}
 		await tx.run(sql`UPDATE owner SET factor_failures=0`);
-		await release(tx, attempt);
 	}
 
 	/** Give `key` a new login. It ends whatever `base`, the key it replaces, still had. */
@@ -166,13 +187,13 @@ export function createOwnerAccess(
 		ended: string[],
 	) {
 		const initiator = await liveSession(tx, { digest: session }, now());
-		if (!initiator) throw staleProof();
+		if (!initiator || !present.has(session)) throw staleProof();
 		await tx.run(sql`UPDATE owner SET revision=revision+1, factor_failures=0,
 			factor=${factor?.sealed ?? null}, factor_step=${factor?.step ?? -1}`);
-		await tx.run(sql`DELETE FROM recovery_code`);
-		const codes = factor ? createRecoveryCodes() : [];
+		await tx.run(sql`DELETE FROM backup_code`);
+		const codes = factor ? createBackupCodes() : [];
 		for (const code of codes)
-			await tx.run(sql`INSERT INTO recovery_code VALUES (${recoveryDigest(storage.id, code)})`);
+			await tx.run(sql`INSERT INTO backup_code VALUES (${backupDigest(storage.id, code)})`);
 		ended.push(...(await deleteSessions(tx, sql`1`)));
 		return {
 			kind: "changed" as const,
@@ -200,73 +221,81 @@ export function createOwnerAccess(
 		...setupMaterial(seed, storage.id),
 	});
 
-	const isClaimToken = (value: string) =>
-		claimToken !== null &&
-		now() < claimToken.expires &&
-		timingSafeEqual(Buffer.from(digestOf(value)), Buffer.from(claimToken.digest));
-	const invalidClaim = () =>
-		new AccessError("Check the claim token in your terminal.", 403, "invalid-claim");
-
 	return {
-		hasOwner: () => storage.use(async (db) => !!(await db.get(sql`SELECT 1 FROM owner`))),
-		username: () => storage.use(async (db) => (await readOwner(db))?.username ?? null),
-		/** A new claim token, which replaces the last one. */
-		createClaimToken() {
-			const token = randomToken();
-			claimToken = { digest: digestOf(token), expires: now() + claimMs };
-			return token;
-		},
-		async claim(token: string, name: string, password: string, key: string): Promise<NewSession> {
-			const attempt = await reserve("claim");
-			if (!isClaimToken(token)) throw invalidClaim();
-			await storage.use((db) => release(db, attempt));
-			const username = normalName(name);
-			if (!username || Array.from(username).length > 64 || /\p{Cc}/u.test(username))
-				throw new AccessError("Use a username of 1–64 characters without control characters.", 400);
-			const hash = await hashPassword(password);
-			const { issued } = await commit(async (tx) => {
-				if (!isClaimToken(token) || (await readOwner(tx))) throw invalidClaim();
-				await tx.run(sql`INSERT INTO owner (singleton, username, password_hash, created_at)
-					VALUES (1, ${username}, ${hash}, ${now()})`);
-				return { session: await insertSession(tx, key, now()) };
-			});
-			claimToken = null;
-			return issued as NewSession;
-		},
-		/** Sign in one browser key. With an authenticator, this gives a proof to finish with a code. */
-		async signIn(name: string, password: string, key: string, base: string | null = null) {
-			const verified = await verifyPassword(name, password);
-			const { issued } = await commit(async (tx, ended) => {
-				const owner = await sameOwner(tx, verified);
+		username: () => storage.use(async (db) => (await readOwner(db))?.username ?? ""),
+		/** Let in the browser that claimed the studio. */
+		admit: (session: SessionIds) => storage.use((db) => issue(db, session)),
+		/** Which sessions gave the password since the studio was opened. */
+		present: () => [...present.keys()],
+		/** Let go of browsers that never came, and of those whose session ran out. */
+		async sweep() {
+			leave([...present].flatMap(([id, until]) => (until !== null && until <= now() ? id : [])));
+			if (now() >= sweptAt && now() - sweptAt < sweepMs) return;
+			sweptAt = now();
+			await commit(async (tx, ended) => {
 				ended.push(...(await deleteExpired(tx, now())));
-				if (await liveSession(tx, { key }, now())) throw sessionLive();
-				return owner.factor ? {} : { session: await signInKey(tx, key, base, ended) };
+				return {};
+			});
+		},
+		/**
+		 * After a new password or recovery key, only the session that asked goes on. The others are shut
+		 * out at once, and their rows go with the transaction.
+		 */
+		async followKeyring(revision: number, kept: string) {
+			leave([...present.keys()].filter((digest) => digest !== kept));
+			pending.clear();
+			await commit(async (tx, ended) => {
+				ended.push(...(await adoptKeyring(tx, revision, kept)));
+				return {};
+			});
+		},
+		/** How many browsers have given the password and still owe a code. */
+		waiting() {
+			for (const [digest, { expires }] of pending) if (expires <= now()) pending.delete(digest);
+			return pending.size;
+		},
+		/**
+		 * Sign in one browser key, after the password. With an authenticator, this gives a proof to finish
+		 * with a code. A session that goes on needs no code, since its key is the second proof.
+		 */
+		async signIn(key: string, base: string | null = null, { reopen = false } = {}) {
+			const { issued, revision } = await commit<{ revision: number }>(async (tx, ended) => {
+				const owner = (await readOwner(tx)) as Owner;
+				const { revision } = owner;
+				ended.push(...(await deleteExpired(tx, now())));
+				const live = await liveSession(tx, { key }, now());
+				if (live && !reopen && present.has(live.digest)) throw sessionLive();
+				if (live) {
+					ended.push(...(await deleteSessions(tx, sql`public_key=${base}`)));
+					await touchSession(tx, live.digest, now());
+					return { revision, session: live };
+				}
+				if (owner.factor) return { revision };
+				return { revision, session: await signInKey(tx, key, base, ended) };
 			});
 			dropPending(key, issued ? base : null);
 			if (issued) return { kind: "session" as const, ...issued };
 			const proof = randomToken();
-			pending.set(digestOf(proof), {
-				key,
-				revision: verified.revision,
-				expires: now() + proofMs,
-			});
+			pending.set(digestOf(proof), { key, revision, expires: now() + proofMs });
 			return { kind: "pending" as const, proof };
 		},
 		async completeSignIn(proof: string, key: string, code: string, base: string | null = null) {
 			// A proof that does not fit is refused before it can use up an attempt.
 			const entry = readPending(proof, key);
-			const attempt = await reserve("factor");
+			const release = await startCode();
 			const { issued } = await commit(async (tx, ended) => {
 				readPending(proof, key);
-				await consumeCode(tx, await sameOwner(tx, entry), code, attempt);
+				await consumeCode(tx, await sameOwner(tx, entry), code);
 				return { session: await signInKey(tx, key, base, ended) };
 			});
+			release();
 			dropPending(key, base);
 			return issued as NewSession;
 		},
 		cancelSignIn(proof: string, key: string) {
 			const digest = digestOf(proof);
 			if (pending.get(digest)?.key === key) pending.delete(digest);
+			onChange();
 		},
 
 		/** The session of a bearer. Unless it only peeks, the request counts as activity. */
@@ -284,19 +313,27 @@ export function createOwnerAccess(
 			}
 			if (!peek && now() - found.lastActivity > activityMs)
 				await storage.use((db) => touchSession(db, digest, now()));
+			// It can have ended while the database was asked.
+			if (!present.has(digest)) return null;
+			present.set(digest, null);
 			return found;
 		},
 		isLive: (digest: string) =>
 			storage.use(async (db) => !!(await liveSession(db, { digest }, now()))),
 		ended: bearers.ended,
-		/** A new bearer for this key's live session, replacing `previous`. */
+		/**
+		 * A new bearer for this key's live session, replacing `previous`. Null when the session is over,
+		 * and refused until its browser has given the password since the studio was opened.
+		 */
 		resume(key: string, previous: unknown): Promise<NewSession | null> {
 			return storage.use(async (db) => {
 				const found = await liveSession(db, { key }, now());
 				if (!found) return null;
-				bearers.retire(previous, found.digest);
 				const { digest, sessionId, loginId } = found;
-				return { digest, sessionId, loginId, bearer: bearers.issue(digest) };
+				const username = (await readOwner(db))?.username ?? "";
+				if (!present.has(digest)) throw closed("locked");
+				bearers.retire(previous, digest);
+				return { digest, sessionId, loginId, username, bearer: bearers.issue(digest) };
 			});
 		},
 		/**
@@ -323,7 +360,7 @@ export function createOwnerAccess(
 			async status(session: string, resume?: string) {
 				const { owner, codes } = await storage.use(async (db) => ({
 					owner: await readOwner(db),
-					codes: await db.get<{ n: number }>(sql`SELECT count(*) AS n FROM recovery_code`),
+					codes: await db.get<{ n: number }>(sql`SELECT count(*) AS n FROM backup_code`),
 				}));
 				if (!owner) throw staleProof();
 				const candidate = resume ? readCandidate(session, resume, owner) : null;
@@ -335,20 +372,24 @@ export function createOwnerAccess(
 			},
 			/** Make a change, or start setting up an authenticator, after the password and a code. */
 			async change(action: SecurityChange, session: string, password: string, code: string) {
-				const verified = await verifyPassword(null, password);
+				const verified = await storage.use(readOwner);
+				if (!verified) throw staleProof();
+				await checkPassword(verified.username, password);
 				if ((action === "enable") === !!verified.factor) throw staleProof();
-				const attempt = verified.factor ? await reserve("factor") : null;
+				const release = verified.factor ? await startCode() : null;
 				const setup = action === "enable" || action === "replace";
 				const result = await commit(async (tx, ended) => {
 					const owner = await sameOwner(tx, verified);
-					if (!(await liveSession(tx, { digest: session }, now()))) throw staleProof();
-					if (attempt) await consumeCode(tx, owner, code, attempt);
+					if (!(await liveSession(tx, { digest: session }, now())) || !present.has(session))
+						throw staleProof();
+					if (release) await consumeCode(tx, owner, code);
 					if (setup) return { kind: "candidate" as const };
 					const used = (await readOwner(tx))?.factor_step ?? -1;
 					const kept =
 						action === "regenerate" && owner.factor ? { sealed: owner.factor, step: used } : null;
 					return changeSecurity(tx, session, kept, ended);
 				});
+				release?.();
 				if (result.kind === "changed")
 					return { kind: result.kind, codes: result.codes, ...(result.issued as NewSession) };
 				const candidate: Candidate = {

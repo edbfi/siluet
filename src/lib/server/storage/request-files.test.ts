@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { openTestStorage } from "../../../../tests/fixtures/storage";
 import { openRequestFiles } from "./request-files";
-import { openStorage } from "./storage";
 
 const text = '{"prompt":"amber lighthouse"}';
 let directory: string;
@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 test("a request opens only for its own job, and never when it was changed", async () => {
-	const storage = await openStorage(directory);
+	const storage = await openTestStorage(directory);
 	const files = await openRequestFiles(directory, storage.secrets);
 	await files.write("request", "one", text);
 	expect(await files.read("request", "one")).toBe(text);

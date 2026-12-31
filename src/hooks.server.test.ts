@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { RequestEvent } from "@sveltejs/kit";
+import { password } from "../tests/fixtures/door";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
+import type { Door } from "./lib/server/door";
 import { network } from "./lib/server/net/network";
-import type { Studio } from "./lib/server/studio";
 
 // Under Bun the hooks run as they do in `vite dev`.
 mock.module("$app/env", () => ({ building: false, dev: true }));
@@ -12,7 +13,7 @@ Object.assign(network, { resolve: () => Promise.reject(new Error("Offline")) });
 const hooks = await import("./hooks.server");
 const origin = "http://127.0.0.1:5173";
 let directory: string;
-let studio: Studio;
+let door: Door;
 
 function request(path: string, method = "GET", headers: Record<string, string> = {}) {
 	const url = new URL(path, origin);
@@ -23,6 +24,12 @@ function request(path: string, method = "GET", headers: Record<string, string> =
 		locals: {},
 		isDataRequest: false,
 	} as unknown as RequestEvent;
+}
+/** The door that answers now. */
+async function current() {
+	const probe = request("/healthz");
+	await hooks.handle({ event: probe, resolve: async () => new Response("ok") });
+	return probe.locals.door;
 }
 beforeAll(async () => {
 	directory = await createOwnerDirectory();
@@ -40,12 +47,16 @@ beforeAll(async () => {
 		"Claim token:",
 	]);
 	info.mockRestore();
-	const probe = request("/healthz");
-	await hooks.handle({ event: probe, resolve: async () => new Response("ok") });
-	studio = probe.locals.studio;
+	door = await current();
+	const { digest } = await door.claim(door.createClaimToken(), "ada", password, "key");
+	const { words = [], asked = [] } = door.recovery ?? {};
+	await door.confirmRecoveryKey(
+		digest,
+		asked.map((at) => words[at] ?? ""),
+	);
 });
 afterAll(async () => {
-	await studio.close();
+	await door.close();
 	delete process.env.SILUET_DATA_DIR;
 	mock.restore();
 	await rm(directory, { recursive: true, force: true });
@@ -93,10 +104,28 @@ test("a failure is recorded by route and kind, without the error's own text", as
 	expect(hooks.handleError({ event, kind: "unknown", error: new RangeError("private") })).toEqual({
 		message: "The studio could not complete the request.",
 	});
-	const { events } = await studio.diagnostics.list({ level: "error" });
-	expect(events.map(({ message }) => message)).toEqual([
+	const events = (await door.studio?.diagnostics.list({ level: "error" }))?.events;
+	expect(events?.map(({ message }) => message)).toEqual([
 		"GET /activity failed with RangeError.",
 		"GET /healthz failed with TypeError.",
 	]);
 	expect(JSON.stringify([events, error.mock.calls])).not.toContain("private");
+});
+
+test("a source change keeps the studio open in `vite dev`, and signing out locks it", async () => {
+	await hooks.init?.();
+	const next = await current();
+	expect(next).not.toBe(door);
+	door = next;
+	expect(door.state).toBe("open");
+	const session = await door.resume("key", undefined);
+	expect(session?.username).toBe("ada");
+	expect((await door.signOut("key", session?.loginId ?? "")).locking).toBe(true);
+	while ((await current()) === door) await Bun.sleep(5);
+	door = await current();
+	expect(door.state).toBe("locked");
+	// Nothing was kept, so another change does not open it either.
+	await hooks.init?.();
+	door = await current();
+	expect(door.state).toBe("locked");
 });

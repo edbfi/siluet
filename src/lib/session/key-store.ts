@@ -165,3 +165,23 @@ export async function commitKey(
 	if (committed) void navigator.storage?.persist?.().catch(() => {});
 	return committed;
 }
+
+/** Delete the key of a login that has ended, unless another tab has stored one since. */
+export async function forgetKey(installation: string, spki: string) {
+	const db = await open();
+	try {
+		await new Promise<void>((resolve, reject) => {
+			const transaction = db.transaction(store, "readwrite");
+			const keys = transaction.objectStore(store);
+			const read = keys.get(installation);
+			read.onsuccess = () => {
+				if (valid(read.result) && read.result.spki === spki) keys.delete(installation);
+			};
+			transaction.oncomplete = () => resolve();
+			transaction.onerror = () => reject(transaction.error);
+			transaction.onabort = () => reject(transaction.error);
+		});
+	} finally {
+		db.close();
+	}
+}

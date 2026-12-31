@@ -53,7 +53,7 @@ export function createPreparation({
 			job,
 			job.requestKept
 				? "This was not sent, because its saved prompt cannot be read."
-				: "Siluet restarted before this was sent, and its prompt is no longer here.",
+				: "Siluet closed before this was sent, and its prompt is no longer here.",
 		);
 	const pause = (job: Job, message: string) => change(job, { paused: 1, actAt: null, message });
 

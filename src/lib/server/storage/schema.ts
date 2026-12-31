@@ -2,16 +2,13 @@ import { createHash } from "node:crypto";
 
 /** Every table, created together in one transaction. */
 export const schema = [
-	`CREATE TABLE installation (
-	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	id TEXT NOT NULL
-)`,
 	`CREATE TABLE owner (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
 	username TEXT NOT NULL,
-	password_hash TEXT NOT NULL,
 	created_at INTEGER NOT NULL,
-	-- Rises with every change to the password or authenticator.
+	-- The revision of the keyring that the sessions belong to. Under another one they all end.
+	keyring_revision INTEGER NOT NULL,
+	-- Rises with every change to the password, recovery key or authenticator.
 	revision INTEGER NOT NULL DEFAULT 0,
 	-- The sealed authenticator secret, while two-step sign-in is on.
 	factor TEXT,
@@ -20,14 +17,11 @@ export const schema = [
 	-- Codes tried since the last correct one.
 	factor_failures INTEGER NOT NULL DEFAULT 0
 )`,
-	`CREATE TABLE recovery_code (digest TEXT PRIMARY KEY)`,
-	`CREATE TABLE auth_attempt (
-	id TEXT PRIMARY KEY,
-	kind TEXT NOT NULL CHECK (kind IN ('claim','sign-in','factor')),
-	started INTEGER NOT NULL
-)`,
+	`CREATE TABLE backup_code (digest TEXT PRIMARY KEY)`,
 	`CREATE TABLE session (
 	digest TEXT PRIMARY KEY,
+	-- How the browser's key signs.
+	algorithm TEXT NOT NULL,
 	public_key TEXT NOT NULL UNIQUE,
 	session_id TEXT NOT NULL UNIQUE,
 	login_id TEXT NOT NULL UNIQUE,

@@ -61,14 +61,6 @@ test("a key that is refused or cannot be checked is not saved, and the owner can
 	]);
 });
 
-test("a stored key that does not open is reported, not used", async () => {
-	const { keys } = create();
-	await keys.connect(fixtureDriver, fixtureKeys.valid);
-	await opened.storage.use((db) => db.run(sql`UPDATE provider_key SET revision=9`));
-	expect(await keys.credential("fixture")).toBeNull();
-	expect(await keys.statuses()).toMatchObject([{ state: "unreadable" }]);
-});
-
 test("the balance needs a key, and a provider that does not answer only leaves it out", async () => {
 	const { keys } = create();
 	const balance = { amount: 12.5, currency: "credits" } as const;

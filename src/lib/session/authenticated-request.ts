@@ -1,5 +1,6 @@
 import type { Refusal } from "../core/contract";
 import { keyUnreadable } from "./key-store";
+import { closedReason } from "./owner-requests";
 import type { Row, SessionClient } from "./session-client";
 
 const dataSuffix = "/__data.json";
@@ -54,6 +55,8 @@ export async function authenticatedRequest(
 	const page = data ? url.pathname.slice(0, -dataSuffix.length) || "/" : url.pathname;
 	const action = method === "POST" && headers.get("x-sveltekit-action") === "true";
 	const publicData = data && (page === "/sign-in" || page === "/setup");
+	/** Only reads wait for the studio to open again. Anything else is asked again by its owner. */
+	const reads = method === "GET" || method === "HEAD";
 	const securityPost = action && page === "/settings/security";
 	// The document a data request is loading, for a full load in its place.
 	const target = () => {
@@ -79,9 +82,14 @@ export async function authenticatedRequest(
 		const outgoing = new Headers(headers);
 		if (bearer) outgoing.set("authorization", `Bearer ${bearer}`);
 		else outgoing.delete("authorization");
-		const response = await transport(outgoing).catch((error: unknown) => {
+		const response = await transport(outgoing).catch(async (error: unknown) => {
 			checkAbort(signal);
-			throw error;
+			// Between two processes nothing listens. A read can be asked again, and nothing else is.
+			if (!reads || client.mode !== "bound" || !(error instanceof TypeError)) throw error;
+			const isThere = await client.reaches();
+			checkAbort(signal);
+			if (isThere) return transport(outgoing);
+			return wait();
 		});
 		// A response from before a remount applies nothing. A Security response reaches its own
 		// settlement.
@@ -96,6 +104,21 @@ export async function authenticatedRequest(
 			statusText: response.statusText,
 			headers: kept,
 		});
+	}
+
+	/** Nothing was done with this request. A read waits until the studio opens and is sent then. */
+	async function wait(): Promise<Response> {
+		if (client.leaving) return pending();
+		if (!reads)
+			return jsonResponse(
+				{ message: "Siluet is locked. Sign in, then try again.", unsent: true } satisfies Refusal,
+				503,
+			);
+		if (!client.closed) return fail("The studio is not open.");
+		await Promise.race([client.closed, pending()]);
+		checkAbort(signal);
+		if (client.leaving || client.mode === "held") return pending();
+		return keyed(client.liveBearer());
 	}
 
 	/** What a pinned request does for a row other than its own session. */
@@ -121,6 +144,8 @@ export async function authenticatedRequest(
 				}
 				client.leave(row, null);
 				return pending();
+			case "closed":
+				return publicData && !client.closed ? send(null) : wait();
 			case "unreadable":
 				// An answer, unlike a rejection, brings its message to the page.
 				if (publicData) return send(null);
@@ -150,17 +175,32 @@ export async function authenticatedRequest(
 		return { bearer };
 	}
 
+	/** As `renewed`. For a read, a renewal that got no answer is one more sign that nothing listens. */
+	async function renewedOrHeld() {
+		const next = await renewed();
+		if (!("row" in next) || next.row.kind !== "failure") return next;
+		if (!reads || client.leaving || client.mode !== "bound") return next;
+		const isThere = await client.reaches();
+		checkAbort(signal);
+		return isThere ? renewed() : { row: { kind: "closed" } satisfies Row };
+	}
+
 	async function keyed(first: string | null): Promise<Response> {
 		let bearer = first;
 		for (let attempt = 0; ; attempt++) {
 			if (!bearer) {
-				const next = await renewed();
+				const next = await renewedOrHeld();
 				if (client.leaving) return pending();
 				if ("row" in next) return settle(next.row);
 				bearer = next.bearer;
 			}
 			const response = await send(bearer);
 			checkAbort(signal);
+			const reason = await closedReason(response);
+			if (reason) {
+				client.close(reason);
+				return wait();
+			}
 			if (!hookRefusal(response) || publicData) return response;
 			// A route's own 401 is final; only the hook's invalid_token is resent, once.
 			if (!(response.headers.get("www-authenticate") ?? "").includes("invalid_token"))
@@ -176,6 +216,11 @@ export async function authenticatedRequest(
 
 	/** The hook's refusal of a request without a key sends the tab to sign in. */
 	async function follow(response: Response): Promise<Response> {
+		const reason = await closedReason(response);
+		if (reason) {
+			client.close(reason);
+			return wait();
+		}
 		if (!hookRefusal(response) || action || publicData) return response;
 		const body = await response
 			.clone()
@@ -191,6 +236,7 @@ export async function authenticatedRequest(
 	}
 
 	// A live bearer sends synchronously, so a `pagehide` keepalive request still leaves.
+	if (client.closed && !publicData && (reads || client.hidden)) return wait();
 	const live = client.liveBearer();
 	if (client.mode === "bound" && live && (pinned === null || pinned === client.bound()?.sessionId))
 		return keyed(live);

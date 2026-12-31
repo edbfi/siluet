@@ -12,14 +12,11 @@ async function main() {
 		output = process.stderr;
 	if (!input.isTTY || !output.isTTY)
 		throw new RecoveryError("Run recovery from an interactive terminal.");
-	const [{ recoverOwner }, { openStorage }, { hashPassword }, { dataDirectory }] =
-		await Promise.all([
-			import("../src/lib/server/owner/recover"),
-			import("../src/lib/server/storage/storage"),
-			import("../src/lib/server/owner/credentials"),
-			import("../src/lib/server/storage/data-directory"),
-		]);
-	const storage = await openStorage(dataDirectory(), "recovery");
+	const [{ openRecovery }, { dataDirectory }] = await Promise.all([
+		import("../src/lib/server/owner/recover"),
+		import("../src/lib/server/storage/data-directory"),
+	]);
+	const recovery = await openRecovery(dataDirectory());
 	const raw = !!input.isRaw;
 	const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 	let cancelled = false;
@@ -31,6 +28,10 @@ async function main() {
 		if (cancelled) throw new RecoveryError("Recovery cancelled.");
 	};
 	const pending: string[] = [];
+	// A recovery key can be pasted with each word on a line of its own.
+	const maxLines = 30;
+	// A password of 1024 bytes can take three times as many before it is normalized.
+	const maxLineBytes = 3 * 1024;
 	let line = "",
 		skipLf = false,
 		listener: (() => void) | undefined;
@@ -51,7 +52,7 @@ async function main() {
 			} else if (char === "\b" || char === "\u007f") {
 				line = Array.from(line).slice(0, -1).join("");
 			} else line += char;
-			if (Buffer.byteLength(line) > 1024 || pending.length > 2) {
+			if (Buffer.byteLength(line) > maxLineBytes || pending.length > maxLines) {
 				abort();
 				return;
 			}
@@ -85,6 +86,24 @@ async function main() {
 		if (value === undefined) throw new RecoveryError("Recovery cancelled.");
 		return value;
 	}
+	/** Ask until there are 24 words, however they are split into lines. */
+	async function promptWords() {
+		recovery.requireRecoveryKey();
+		let words = await prompt("Recovery key, all 24 words: ");
+		for (;;) {
+			const count = words.match(/[a-z]+/gi)?.length ?? 0;
+			if (count >= 24) return words;
+			words += ` ${await prompt(`${count} of 24 words. Go on: `)}`;
+		}
+	}
+	async function newPassword(check: (password: string) => void) {
+		const password = await prompt("New password: ");
+		check(password);
+		if (password !== (await prompt("Confirm password: ")))
+			throw new RecoveryError("Passwords did not match.");
+		return password;
+	}
+	let studio: Awaited<ReturnType<typeof recovery.open>> | undefined;
 	try {
 		for (const signal of signals) process.on(signal, abort);
 		output.write("If forcibly terminated, type stty sane and press Enter to restore input echo.\n");
@@ -92,17 +111,30 @@ async function main() {
 		input.setEncoding("utf8");
 		input.on("data", receive);
 		input.once("end", abort);
-		const password = await prompt("New password: ");
-		if (password !== (await prompt("Confirm password: ")))
-			throw new RecoveryError("Passwords did not match.");
-		const hash = await hashPassword(password);
-		ensureActive();
-		const lost = await recoverOwner(storage, hash);
-		output.write("Access restored. Start Siluet and sign in with your new password.\n");
-		if (lost)
-			output.write(
-				"The key file was missing, so connect your providers and the prompt enhancer again in Settings. Prompts that were encrypted with the old key are gone, and jobs that still needed one end as Not sent. Then choose Resume for any jobs marked Paused, and Save now for jobs marked Not saved.\n",
+		output.write("1  Set a new password with your recovery key\n2  Turn off two-step sign-in\n");
+		const choice = (await prompt("Type 1 or 2, then press Enter: ")).trim();
+		if (choice !== "1" && choice !== "2") throw new RecoveryError("Type 1 or 2.");
+		if (choice === "1") {
+			studio = await recovery.open({ words: await promptWords() });
+			ensureActive();
+			output.write(`Your username is ${studio.username}.\n`);
+			const password = await newPassword(studio.check);
+			ensureActive();
+			await studio.setPassword(password);
+			output.write("Password changed. Start Siluet and sign in with it.\n");
+			if (studio.hasFactor)
+				output.write("Two-step sign-in is still on. Run this again to turn it off.\n");
+		} else {
+			const username = (await prompt("Username, or only Enter to use your recovery key: ")).trim();
+			studio = await recovery.open(
+				username
+					? { username, password: await prompt("Password: ") }
+					: { words: await promptWords() },
 			);
+			ensureActive();
+			await studio.turnOffFactor();
+			output.write("Two-step sign-in is off. Start Siluet and sign in with your password.\n");
+		}
 	} finally {
 		input.off("end", abort);
 		input.off("data", receive);
@@ -111,7 +143,8 @@ async function main() {
 			input.setRawMode(raw);
 		} finally {
 			for (const signal of signals) process.off(signal, abort);
-			await storage.close();
+			await studio?.close();
+			recovery.release();
 		}
 	}
 }

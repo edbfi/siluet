@@ -38,7 +38,8 @@ async function load(request: Request, clientId: string) {
 	const bearer = await askFor(client, null);
 	if (!bearer) return Response.error();
 	const response = await send(bearer);
-	if (response.status !== 401) return response;
+	// 423: the studio is locked, which the page learns by asking for another bearer.
+	if (response.status !== 401 && response.status !== 423) return response;
 	const renewed = await askFor(client, bearer);
 	return renewed ? send(renewed) : response;
 }

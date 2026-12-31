@@ -1,8 +1,9 @@
-import type { Issued } from "../core/key-message";
+import type { ClosedReason, Issued } from "../core/key-message";
 import {
 	type BrowserKey,
 	commitKey,
 	createCandidate,
+	forgetKey,
 	readBase,
 	readKey,
 	type StoredKey,
@@ -24,6 +25,8 @@ export type Row =
 	| { kind: "failure" }
 	/** The browser could not read its key, so nothing was asked and nothing is known. */
 	| { kind: "unreadable" }
+	/** The studio is not open for this browser now. The tab shows why, and waits. */
+	| { kind: "closed" }
 	/** Answered for a session the tab has since left; nothing applies. */
 	| { kind: "stale" };
 /** The bound session and remount generation when a check or renewal started. */
@@ -43,10 +46,25 @@ type ClientState = {
 	/** Rises when the login ended or another took its place, which drops the tab's drafts too. */
 	loginKey: number;
 	codes: CodesView | null;
+	/** Shown in place of the page. */
+	lock: Lock | null;
+	/** The page is only hidden behind the lock, since it waits for an answer that comes once. */
+	keepsPage: boolean;
 };
+/**
+ * - `locking`: Siluet locks, and a locked one takes its place in a moment.
+ * - `silent`: it has not answered for a while, as when it was stopped.
+ * - `locked`: it waits for the password of this browser's session.
+ */
+export type Lock = "locking" | "silent" | "locked";
 
 /** A bearer lives ten minutes on the server; renew a little earlier. */
 const bearerMs = 9 * 60000;
+/** How often a tab asks whether Siluet answers again, and when it says that this takes long. */
+const askMs = 250;
+/** Longer than Siluet takes to say that it is there. */
+const answerMs = 5000;
+const silentAfter = { locking: 40, unreachable: 8 };
 const isPublicPath = (path: string) => path === "/sign-in" || path === "/setup";
 /** Set before a document load that should offer to sign out the session it joins. */
 const signOutOfferKey = "siluet-sign-out-offer";
@@ -69,7 +87,14 @@ export function createSessionClient(
 		base: typeof readBase;
 		candidate: typeof createCandidate;
 		commit: typeof commitKey;
-	} = { read: readKey, base: readBase, candidate: createCandidate, commit: commitKey },
+		forget: typeof forgetKey;
+	} = {
+		read: readKey,
+		base: readBase,
+		candidate: createCandidate,
+		commit: commitKey,
+		forget: forgetKey,
+	},
 ) {
 	/** Set once this client starts a document load; requests then wait for the unload. */
 	let leaving = false;
@@ -102,6 +127,11 @@ export function createSessionClient(
 	/** `held` keeps codes on screen until Done; a document load is `leaving` instead. */
 	let mode: "cold" | "bound" | "keyless" | "signed-out" | "held" = "cold";
 	let bound: Ids | null = null;
+	let username = "";
+	/** What waits until the studio answers this tab again. */
+	let shut: { opened: Promise<void>; open: () => void } | null = null;
+	/** The stored key was refused only because the studio waits for its password. */
+	let keyLocked = false;
 	let bearer: { value: string; sessionId: string; expires: number } | null = null;
 	let previous: string | null = null;
 	let renewal: Promise<Renewal> | null = null;
@@ -117,14 +147,21 @@ export function createSessionClient(
 	/** A document load waiting for Done or a back/forward-cache return. Higher priority wins. */
 	let destination: { url: string; priority: number } | null = null;
 	let codesFrom: { url: string; offer: boolean } | null = null;
-	const state: ClientState = { remountKey: 0, loginKey: 0, codes: null };
+	const state: ClientState = {
+		remountKey: 0,
+		loginKey: 0,
+		codes: null,
+		lock: null,
+		keepsPage: false,
+	};
 	const listeners = new Set<(state: ClientState) => void>();
 	const changed = () => {
 		for (const listener of listeners) listener({ ...state });
 	};
 	const notices = installation
 		? createNotices(installation, (notice) => {
-				if (notice.sessionId !== null && notice.sessionId === bound?.sessionId) return;
+				// The same session again matters to a locked tab: another one has given the password.
+				if (notice.sessionId !== null && notice.sessionId === bound?.sessionId && !shut) return;
 				// `/sign-in`, `/setup` and the codes hold never reload: they look for a new stored key.
 				if (isPublicPath(location.pathname) || mode === "held") {
 					if (document.visibilityState !== "hidden") void reconcile();
@@ -187,7 +224,106 @@ export function createSessionClient(
 		const retired = previous;
 		const result = await requests.resume(key, retired);
 		if (result.kind === "session" && previous === retired) previous = null;
+		if (result.kind !== "failure")
+			keyLocked = result.kind === "closed" && result.reason === "locked";
 		return result;
+	}
+
+	/** Hold requests back until the studio answers this tab again. */
+	function hold() {
+		if (shut) return;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		shut = { opened: promise, open: resolve };
+	}
+	/** Hide the page meanwhile, too. */
+	function show(lock: Lock) {
+		hold();
+		if (state.lock === lock) return;
+		state.lock = lock;
+		changed();
+	}
+	function reopened() {
+		const waiting = shut;
+		shut = null;
+		if (state.lock) {
+			state.lock = null;
+			changed();
+		}
+		// What the lock dialog held was meant for this lock only.
+		if (waiting) attempts.reset();
+		waiting?.open();
+	}
+	/** What Siluet says of itself. `locking` can take minutes, since it waits for a paid answer. */
+	async function presence(): Promise<"there" | "locking" | "silent"> {
+		const response = await nativeFetch("/healthz", {
+			cache: "no-store",
+			signal: AbortSignal.timeout(answerMs),
+		}).catch(() => null);
+		if (response?.ok) return "there";
+		const body = await response?.json().catch(() => null);
+		return body?.status === "locking" ? "locking" : "silent";
+	}
+	const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	/**
+	 * Ask until Siluet answers again. A locked one has taken the place of the one that locks. Only
+	 * silence can mean that it was stopped, so nothing else runs out of patience.
+	 */
+	async function served(why: keyof typeof silentAfter) {
+		let patience = silentAfter[why];
+		for (let silences = 0; ; ) {
+			const found = await presence();
+			if (found === "there") return;
+			if (found === "locking") {
+				silences = 0;
+				patience = silentAfter.locking;
+				if (state.lock !== "locked") show("locking");
+			} else if (++silences === patience && state.lock !== "locked") show("silent");
+			await pause(silences < patience ? askMs : 8 * askMs);
+		}
+	}
+	let keepers = 0;
+	let isWaiting = false;
+	/** The studio did nothing for this tab, and said why. */
+	function close(reason: ClosedReason) {
+		if (leaving || mode === "held") return;
+		if (reason === "recovery-key") {
+			if (location.pathname !== "/recovery-key") navigate.assign("/recovery-key");
+			return;
+		}
+		if (reason === "locked") {
+			if (mode === "bound") show("locked");
+			// A tab that never had a session has nothing to keep, so it signs in on the page for that.
+			else if (!isPublicPath(location.pathname)) navigate.assign("/sign-in");
+			return;
+		}
+		show("locking");
+		wait("locking");
+	}
+	/** Go on once Siluet answers again: with this session, or with the password for it. */
+	function wait(why: keyof typeof silentAfter) {
+		hold();
+		if (isWaiting) return;
+		isWaiting = true;
+		void goOn(why).finally(() => {
+			isWaiting = false;
+		});
+	}
+	/** The page stays away until the session is there again, so a renewal that fails is tried again. */
+	async function goOn(why: keyof typeof silentAfter) {
+		for (let failures = 0; ; ) {
+			await served(why);
+			// A tab without a session asks for one with its next request.
+			if (mode !== "bound") return reopened();
+			if (!shut || leaving) return;
+			const row = await classify(await renew());
+			if (row.kind === "bound" || state.lock === "locked" || leaving) return;
+			if (row.kind === "other" || row.kind === "gone") return leave(row, null);
+			// The dialog says so when the password cannot be signed either.
+			if (row.kind === "unreadable") return show("locked");
+			// Another process may lock already, or nothing useful came back.
+			if (row.kind === "failure" && ++failures === silentAfter.unreachable) show("silent");
+			await pause(askMs);
+		}
 	}
 	const started = (): Start => ({ sessionId: bound?.sessionId, generation: state.remountKey });
 	/**
@@ -219,6 +355,8 @@ export function createSessionClient(
 							? "replaced"
 							: "changed",
 			};
+		// The codes are shown only once, and nothing is left to give the password for.
+		reopened();
 		changed();
 	}
 
@@ -229,6 +367,10 @@ export function createSessionClient(
 	async function classify(result: Renewal, wait = true): Promise<Row> {
 		if (isStale(result)) return { kind: "stale" };
 		if (result.kind === "failure" || result.kind === "unreadable") return result;
+		if (result.kind === "closed") {
+			close(result.reason);
+			return { kind: "closed" };
+		}
 		let row: Row =
 			result.kind === "gone"
 				? result
@@ -245,6 +387,8 @@ export function createSessionClient(
 				sessionId: result.sessionId,
 				expires: performance.now() + bearerMs,
 			};
+			username = result.username || username;
+			reopened();
 			return row;
 		}
 		if (row.kind === "bound") return { kind: "failure" };
@@ -290,6 +434,7 @@ export function createSessionClient(
 			changed();
 		}
 		if (navigateSelf && !isPublicPath(location.pathname)) navigate.assign(row.location);
+		else if (navigateSelf) reopened();
 	}
 
 	/** No check runs while the tab loads or awaits another document, or has no session to check. */
@@ -387,6 +532,7 @@ export function createSessionClient(
 				const result = await requests.resume(stored, null);
 				// Only a conclusive answer settles the key; a failed check stays pending.
 				if (result.kind === "session" || result.kind === "gone") noteKey(stored);
+				keyLocked = result.kind === "closed" && result.reason === "locked";
 				if (result.kind !== "session" || leaving) continue;
 				if (mode === "held") joinedInHold();
 				else if (isPublicPath(location.pathname)) {
@@ -418,7 +564,10 @@ export function createSessionClient(
 			bindLogin(issued, kind);
 		},
 		open: (url) => navigate.assign(url),
-		reconcile: () => void reconcile(),
+		reconcile: () => void (shut ? check() : reconcile()),
+		get locked() {
+			return keyLocked;
+		},
 		get leaving() {
 			return leaving;
 		},
@@ -436,7 +585,10 @@ export function createSessionClient(
 			expires: performance.now() + bearerMs,
 		};
 		previous = null;
+		username = issued.username;
+		keyLocked = false;
 		notices?.post(kind, issued.sessionId);
+		reopened();
 	}
 
 	return {
@@ -456,6 +608,44 @@ export function createSessionClient(
 			return state.remountKey;
 		},
 		bound: () => bound,
+		/** Whose studio it is, for the lock dialog. */
+		get username() {
+			return username;
+		},
+		/** Resolves once the studio answers this tab again. Null while it does. */
+		get closed() {
+			return shut?.opened ?? null;
+		},
+		close,
+		/** The page is hidden, so nothing can be changed now. */
+		get hidden() {
+			return state.lock !== null;
+		},
+		/**
+		 * Keep the page while it waits for the answer to a change, also behind a lock: the server can
+		 * have made the change, and may show its result only once. Call what this returns with the answer.
+		 */
+		keepPage() {
+			keepers++;
+			let isKept = true;
+			const settle = () => {
+				if (state.keepsPage === keepers > 0) return;
+				state.keepsPage = keepers > 0;
+				changed();
+			};
+			settle();
+			return () => {
+				if (isKept) keepers--;
+				isKept = false;
+				settle();
+			};
+		},
+		/** A read got no answer. True if Siluet is there after all, and otherwise requests wait for it. */
+		async reaches() {
+			if ((await presence()) === "there") return true;
+			if (!leaving && mode === "bound") wait("unreachable");
+			return false;
+		},
 		/** A document load of `url`, as the wrapper follows a hook's `location`. */
 		open(url: string) {
 			navigate.assign(url);
@@ -498,6 +688,12 @@ export function createSessionClient(
 			if (live) return live;
 			const row = await classify(await renew());
 			if (row.kind === "other" || row.kind === "gone") leave(row, null);
+			// A player can be the first to meet a studio that locks or stops.
+			if (row.kind === "failure")
+				void this.reaches().then((isThere) => {
+					// Another process can have taken its place already.
+					if (isThere) void check(true);
+				});
 			return row.kind === "bound" ? liveBearer() : null;
 		},
 
@@ -526,7 +722,17 @@ export function createSessionClient(
 			if (!key) return "keyless";
 			const outcome = await requests.signOut(key, login, { retry: true });
 			if (bound?.loginId !== login) return "retry";
-			if (outcome === "signed-out") {
+			if (outcome === "signed-out" || outcome === "locking") {
+				// It opens nothing any more, and the other tabs would wait for its password.
+				if (installation) await keys.forget(installation, key.spki).catch(() => {});
+				if (outcome === "locking") {
+					show("locking");
+					leave({ kind: "gone", location: "/sign-in" }, null, false);
+					await served("locking");
+					notices?.post("sign-out", null);
+					navigate.assign("/sign-in");
+					return "signed-out";
+				}
 				const stored = await storedKey();
 				// The login has ended either way. `/sign-in` joins a new key that is unreadable now.
 				if (stored && stored !== "unreadable" && stored.spki !== key.spki) {
@@ -551,6 +757,8 @@ export function createSessionClient(
 				});
 				return "other";
 			}
+			// It may have locked meanwhile, which the tab then shows.
+			void check();
 			return "retry";
 		},
 

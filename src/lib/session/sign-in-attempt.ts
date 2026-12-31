@@ -65,6 +65,8 @@ export function createSignInAttempts(owner: {
 	bind(issued: Issued, kind: NoticeKind, key: BrowserKey): void;
 	/** A document load of `url`. */
 	open(url: string): void;
+	/** The studio waits for the password of the stored key, whose session may go on. */
+	readonly locked: boolean;
 	/** Look for a stored-key change that waited for this tab's own request. */
 	reconcile(): void;
 	readonly leaving: boolean;
@@ -103,7 +105,7 @@ export function createSignInAttempts(owner: {
 	/** Another tab stored a key: drop both and load `/`, which joins a live session if any. */
 	async function joinStored(current: Attempt, alive: () => boolean) {
 		// The attempt stays held through the awaits, so a `pagehide` there still records its proof.
-		if (current.lost) {
+		if (current.lost && current.kind !== "reopen") {
 			const resumed = await requests.resume(current.candidate, null);
 			if (!alive()) return null;
 			if (resumed.kind === "session") await abandon(current.candidate, resumed.loginId);
@@ -117,6 +119,13 @@ export function createSignInAttempts(owner: {
 
 	async function commit(current: Attempt, issued: Issued, alive: () => boolean) {
 		if (!alive()) return null;
+		if (current.kind === "reopen") {
+			// The key is stored already, and the tab keeps what it holds.
+			drop();
+			owner.bind(issued, "sign-in", current.candidate);
+			changed({ factor: false, retry: false, message: null });
+			return "/";
+		}
 		let stored: boolean | null;
 		try {
 			stored = await owner.keys.commit(installation(), current.candidate, current.expected);
@@ -146,7 +155,7 @@ export function createSignInAttempts(owner: {
 			current.candidate,
 		);
 		changed({ factor: false, retry: false, message: null });
-		return current.kind === "claim" ? "/settings/security?offer" : "/";
+		return current.kind === "claim" ? "/recovery-key" : "/";
 	}
 
 	/** A refusal, mapped the same for a first answer and a resend. */
@@ -188,7 +197,13 @@ export function createSignInAttempts(owner: {
 				const resumed = await requests.resume(current.candidate, null);
 				if (!alive()) return null;
 				if (resumed.kind === "session") return commit(current, resumed, alive);
-				return resumed.kind === "gone" ? refuse(current, answer) : offerRetry();
+				if (resumed.kind === "closed" && current.kind === "claim") {
+					// The claim was made after all, and Siluet has locked since.
+					drop();
+					owner.open("/sign-in");
+					return null;
+				}
+				return resumed.kind === "failure" ? offerRetry() : refuse(current, answer);
 			}
 			case "retry":
 				return offerRetry(answer.message);
@@ -215,7 +230,7 @@ export function createSignInAttempts(owner: {
 		const resumed = await requests.resume(current.candidate, null);
 		if (!alive()) return null;
 		if (resumed.kind === "session") return commit(current, resumed, alive);
-		if (resumed.kind !== "gone") return offerRetry();
+		if (resumed.kind === "failure") return offerRetry();
 		const step = current.proof ? "factor" : "primary";
 		return settle(current, await requests.attempt(step, current, alive), true, alive);
 	}
@@ -288,10 +303,27 @@ export function createSignInAttempts(owner: {
 		mount(claim: boolean) {
 			if (!claim && takePendingSignIn()) changed({ message: restarted });
 		},
-		/** Claim or the primary sign-in, with a new candidate. Resolves to the destination on commit. */
-		submit(kind: "claim" | "sign-in", fields: Record<string, string>) {
+		/**
+		 * Claim or the primary sign-in, with a new candidate, or the password for the stored key.
+		 * Resolves to the destination on commit.
+		 */
+		submit(kind: "claim" | "sign-in" | "reopen", fields: Record<string, string>) {
 			return run(async (alive) => {
 				drop();
+				if (kind !== "claim" && (kind === "reopen" || owner.locked)) {
+					const stored = await owner.keys.read(installation());
+					if (!alive()) return null;
+					if (stored === "unreadable") {
+						changed({ message: keyUnreadable });
+						return null;
+					}
+					if (stored) return start({ kind: "reopen", candidate: stored, base: null }, stored.spki);
+					// Another tab has signed out.
+					if (kind === "reopen") {
+						owner.reconcile();
+						return null;
+					}
+				}
 				const { expected, base } = await owner.keys
 					.base(installation())
 					.catch(() => Promise.reject(new KeyUnavailable()));
@@ -303,18 +335,17 @@ export function createSignInAttempts(owner: {
 				}
 				const candidate = await owner.keys.candidate(installation());
 				if (!alive()) return null;
-				const current: Attempt = {
-					kind,
-					candidate,
-					base: kind === "sign-in" ? base : null,
-					expected,
-					fields,
-					proof: null,
-					lost: false,
-				};
-				attempt = current;
-				changed({ retry: false });
-				return settle(current, await requests.attempt("primary", current, alive), false, alive);
+				return start({ kind, candidate, base: kind === "sign-in" ? base : null }, expected);
+
+				async function start(
+					who: Pick<Attempt, "kind" | "candidate" | "base">,
+					expected: string | null,
+				) {
+					const current: Attempt = { ...who, expected, fields, proof: null, lost: false };
+					attempt = current;
+					changed({ retry: false });
+					return settle(current, await requests.attempt("primary", current, alive), false, alive);
+				}
 			});
 		},
 		/** The factor step for the pending proof, on the sign-in's candidate and base. */
@@ -362,6 +393,13 @@ export function createSignInAttempts(owner: {
 			});
 		},
 		storedKeyChanged,
+		/** The lock is over, whoever ended it. Nothing of this tab's own attempt is left. */
+		reset() {
+			generation++;
+			deferred = false;
+			drop();
+			changed({ factor: false, busy: false, retry: false, message: null });
+		},
 		/** `pagehide`: later steps of the attempt do nothing; its candidate and fields go. */
 		pagehide() {
 			if (!attempt && !view.busy) return;

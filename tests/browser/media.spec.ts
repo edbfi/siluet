@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import { claimStudio, openFile, test, tileName } from "./studio-test";
+import { enterStudio, openFile, reopen, test, tileName } from "./studio-test";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const image = (page: Page) => page.getByRole("dialog").getByAltText("Tide study.webp");
@@ -25,7 +25,7 @@ const loaded = (page: Page) =>
 		.poll(() => video(page).evaluate((player: HTMLVideoElement) => player.readyState))
 		.toBeGreaterThanOrEqual(1);
 
-test("private images and video load, and play on after the bearer is lost", async ({
+test("private images and video load, and again after a restart", async ({
 	page,
 	start,
 	studio,
@@ -39,11 +39,11 @@ test("private images and video load, and play on after the bearer is lost", asyn
 	await loaded(page);
 	expect(await seek(page, 2)).toBeCloseTo(2, 1);
 
-	// A restart forgets every bearer. The open player renews its own by itself.
+	// A restart forgets every bearer. The player is there again once the owner gives the password.
 	await studio.stop();
 	const again = await start({ port: new URL(studio.origin).port });
 	expect(again.origin).toBe(studio.origin);
-	await video(page).evaluate((player: HTMLVideoElement) => player.load());
+	await reopen(page);
 	await loaded(page);
 	expect(await seek(page, 3)).toBeCloseTo(3, 1);
 	expect(
@@ -156,7 +156,7 @@ test("a poster frame is taken from a private video", async ({ page, studio }) =>
 });
 
 test("a poster made in the browser becomes the video's preview", async ({ page, studio: _ }) => {
-	// Gallery would make the poster by itself, so this runs on another page.
+	// Home and Gallery would make the poster by themselves, so this runs on another page.
 	await expect(page.getByLabel("Current password")).toBeVisible();
 	const image = [...(await readFile("tests/fixtures/tide-study.webp"))];
 	// The page's own requests carry the tab's session.
@@ -184,10 +184,8 @@ test("the worker starts with the first file shown, and not on a first visit", as
 		page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
 	const studio = await start();
 	await page.goto(studio.origin);
-	await expect(page.getByLabel("Claim token")).toBeVisible();
+	await expect(page.getByLabel("Password")).toBeVisible();
 	expect(await workers()).toBe(0);
-	await claimStudio(page, studio);
-	expect(await workers()).toBe(0);
-	await openFile(page, studio, "Tide study.webp");
+	await enterStudio(page, studio);
 	await expect.poll(workers).toBe(1);
 });

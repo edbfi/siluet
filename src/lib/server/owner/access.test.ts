@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { rm, writeFile } from "node:fs/promises";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { openStorage, type Storage } from "../storage/storage";
-import { createOwnerAccess, type OwnerAccess, proofMs } from "./access";
-import { recoverMessage } from "./errors";
-import { recoverOwner } from "./recover";
-import { idleMs, lifetimeMs } from "./sessions";
+import { openTestStorage } from "../../../../tests/fixtures/storage";
+import type { Storage } from "../storage/storage";
+import { arrivalMs, createOwnerAccess, type OwnerAccess, proofMs } from "./access";
+import { type Attempts, createAttempts } from "./attempts";
+import { AccessError, recoverMessage } from "./errors";
+import { adoptKeyring, idleMs, lifetimeMs } from "./sessions";
 
 const password = "a sensible local passphrase";
 const day = 86_400_000;
@@ -15,10 +16,19 @@ let directory: string;
 let storage: Storage;
 let time: number;
 let access: OwnerAccess;
+let attempts: Attempts;
 
 async function open() {
-	storage = await openStorage(directory);
-	access = createOwnerAccess(storage, { now: () => time });
+	storage = await openTestStorage(directory);
+	attempts = createAttempts(() => time);
+	access = createOwnerAccess(storage, {
+		attempts,
+		async checkPassword(_username, given) {
+			if (given !== password) throw new AccessError("Check your password.", 403, "invalid-login");
+		},
+		onChange: () => {},
+		now: () => time,
+	});
 }
 beforeEach(async () => {
 	directory = await createOwnerDirectory();
@@ -30,14 +40,14 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-const claim = (key = "a") => access.claim(access.createClaimToken(), "ada", password, key);
 async function signIn(key: string, base: string | null = null) {
-	const result = await access.signIn("ada", password, key, base);
+	const result = await access.signIn(key, base);
 	if (result.kind !== "session") throw new Error("Expected a session.");
 	return result;
 }
+const claim = () => signIn("a");
 async function pendingSignIn(key: string, base: string | null = null) {
-	const result = await access.signIn("ada", password, key, base);
+	const result = await access.signIn(key, base);
 	if (result.kind !== "pending") throw new Error("Expected a pending sign-in.");
 	return result.proof;
 }
@@ -63,49 +73,6 @@ const breakSessions = () =>
 		),
 	);
 const mendSessions = () => storage.use((db) => db.run(sql`DROP TRIGGER broken`));
-
-test("a claim token works once, for 15 minutes, and only for the first owner", async () => {
-	const expired = access.createClaimToken();
-	time += 15 * 60_000;
-	await expect(access.claim(expired, "ada", password, "a")).rejects.toMatchObject({
-		reason: "invalid-claim",
-	});
-	const token = access.createClaimToken();
-	await expect(access.claim(token, "ada", "short", "a")).rejects.toMatchObject({ status: 400 });
-	await expect(access.claim(token, "\u0007", password, "a")).rejects.toMatchObject({ status: 400 });
-	const results = await Promise.allSettled(
-		["a", "b"].map((key) => access.claim(token, key, password, key)),
-	);
-	expect(results.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
-	await expect(claim("c")).rejects.toMatchObject({ reason: "invalid-claim" });
-});
-
-test("a claim that fails to store its session leaves no owner, and the token still works", async () => {
-	const token = access.createClaimToken();
-	await breakSessions();
-	await expect(access.claim(token, "ada", password, "a")).rejects.toThrow();
-	expect(await access.hasOwner()).toBe(false);
-	await mendSessions();
-	expect((await access.claim(token, "ada", password, "a")).bearer).toBeString();
-});
-
-test("wrong tokens and passwords are throttled for a while", async () => {
-	const token = access.createClaimToken();
-	for (let i = 0; i < 5; i++)
-		await expect(access.claim("wrong", "ada", password, "a")).rejects.toThrow("claim token");
-	await expect(access.claim(token, "ada", password, "a")).rejects.toMatchObject({ status: 429 });
-	time += 5 * 60_000;
-	await access.claim(token, "ada", password, "a");
-	await expect(access.signIn("other", password, "b")).rejects.toMatchObject({
-		reason: "invalid-login",
-	});
-	// Too long to be a password, so it is refused before the slow hash.
-	for (let i = 0; i < 9; i++)
-		await expect(access.signIn("ada", "x".repeat(1025), "b")).rejects.toThrow("password");
-	await expect(access.signIn("ada", password, "b")).rejects.toThrow("Try again in 300 seconds");
-	time += 5 * 60_000;
-	await signIn("b");
-});
 
 test("a session ends after 7 idle days or 30 days in all", async () => {
 	const { bearer, digest } = await claim();
@@ -142,14 +109,47 @@ test("a clock set back does not sign anyone out", async () => {
 	expect(await access.session(bearer)).not.toBeNull();
 });
 
-test("a session survives a restart, but bearers do not", async () => {
+test("a session survives a restart, but its browser gives the password again before it gets anything", async () => {
 	const { bearer, sessionId } = await claim();
 	await storage.close();
 	await open();
 	expect(await access.session(bearer)).toBeNull();
-	const resumed = await access.resume("a", undefined);
-	expect(resumed?.sessionId).toBe(sessionId);
-	expect(await access.session(resumed?.bearer ?? null)).not.toBeNull();
+	await expect(access.resume("a", undefined)).rejects.toMatchObject({ reason: "locked" });
+	const other = await signIn("b");
+	await expect(access.resume("a", undefined)).rejects.toMatchObject({ reason: "locked" });
+	const again = await access.signIn("a", null, { reopen: true });
+	expect(again).toMatchObject({ kind: "session", sessionId, username: "ada" });
+	expect(await access.resume("a", undefined)).toMatchObject({ sessionId });
+	expect(access.present()).toHaveLength(2);
+	expect(await access.session(other.bearer)).not.toBeNull();
+});
+
+test("a session that goes on needs no code after a restart, and one that ran out does", async () => {
+	const { digest, sessionId, loginId } = await enable((await claim()).digest);
+	await storage.close();
+	await open();
+	expect(await access.signIn("a", null, { reopen: true })).toMatchObject({ sessionId, loginId });
+	expect(await access.isLive(digest)).toBe(true);
+	time += idleMs;
+	expect(await access.signIn("a", null, { reopen: true })).toMatchObject({ kind: "pending" });
+});
+
+test("a sign-in whose answer was lost can be repeated after a restart", async () => {
+	const { sessionId } = await signIn("b", "a");
+	await storage.close();
+	await open();
+	expect(await signIn("b", "a")).toMatchObject({ sessionId });
+});
+
+test("another keyring ends the sessions from before it, once", async () => {
+	const first = await claim();
+	const kept = await signIn("b");
+	const adopt = (revision: number, session?: string) =>
+		storage.transaction((tx) => adoptKeyring(tx, revision, session));
+	expect(await adopt(1)).toEqual([]);
+	expect(await adopt(2, kept.digest)).toEqual([first.digest]);
+	expect(await adopt(2)).toEqual([]);
+	expect(await adopt(3)).toEqual([kept.digest]);
 });
 
 test("signing out ends that login only, and closes what it has open", async () => {
@@ -170,9 +170,7 @@ test("signing out ends that login only, and closes what it has open", async () =
 
 test("signing in with a new key ends the session of the key it replaces", async () => {
 	const first = await claim();
-	await expect(access.signIn("ada", password, "a")).rejects.toMatchObject({
-		reason: "session-live",
-	});
+	await expect(signIn("a")).rejects.toMatchObject({ reason: "session-live" });
 	const next = await signIn("b", "a");
 	expect(await access.session(first.bearer)).toBeNull();
 	expect(await access.session(next.bearer)).not.toBeNull();
@@ -229,7 +227,7 @@ test("each code works once, also after a restart or a clock set back", async () 
 	await expect(access.completeSignIn(proof, "d", codes[0])).rejects.toThrow("unused code");
 });
 
-test("a failed sign-in or change does not use up its recovery code", async () => {
+test("a failed sign-in or change does not use up its backup code", async () => {
 	const enabled = await enable((await claim()).digest);
 	const [code] = enabled.codes;
 	const proof = await pendingSignIn("b");
@@ -264,9 +262,9 @@ test("a pending sign-in belongs to its key, lasts five minutes and is replaced b
 	access.cancelSignIn(last, "b");
 	await expect(access.completeSignIn(last, "b", codes[0])).rejects.toThrow("expired");
 	// None of those reached the code check, so none used up an attempt.
-	expect(
-		await storage.use((db) => db.all(sql`SELECT id FROM auth_attempt WHERE kind='factor'`)),
-	).toEqual([]);
+	expect(await storage.use((db) => db.get(sql`SELECT factor_failures AS n FROM owner`))).toEqual({
+		n: 0,
+	});
 });
 
 test("setting up an authenticator belongs to one live session and lasts five minutes", async () => {
@@ -313,24 +311,6 @@ test("a failed replacement keeps the earlier authenticator", async () => {
 	await access.completeSignIn(proof, "b", enabled.totp.generate({ timestamp: time }));
 });
 
-test("a password sign-in that overlaps turning on the authenticator is refused", async () => {
-	const first = await claim();
-	const { totp, digest } = await candidate("enable", first.digest);
-	const verifying = Promise.withResolvers<void>();
-	const enabled = Promise.withResolvers<void>();
-	using verify = spyOn(Bun.password, "verify");
-	verify.mockImplementation(async () => {
-		verifying.resolve();
-		await enabled.promise;
-		return true;
-	});
-	const late = access.signIn("ada", password, "b").catch((error: unknown) => error);
-	await verifying.promise;
-	await access.security.activate(first.digest, digest, totp.generate({ timestamp: time }));
-	enabled.resolve();
-	expect(await late).toMatchObject({ reason: "stale-proof" });
-});
-
 test("a hundred wrong codes in a row leave only recovery on this computer", async () => {
 	const { codes } = await enable((await claim()).digest);
 	let proof = "";
@@ -346,49 +326,36 @@ test("a hundred wrong codes in a row leave only recovery on this computer", asyn
 	await expect(access.completeSignIn(proof, "b", codes[0])).rejects.toThrow(recoverMessage);
 }, 60_000);
 
-test("recovery sets the password, turns off the authenticator and ends every session", async () => {
-	const enabled = await enable((await claim()).digest);
-	await storage.use((db) => db.run(sql`INSERT INTO provider_key VALUES ('one', 3, 'sealed', 5)`));
-	await storage.use((db) => db.run(sql`INSERT INTO enhancer VALUES (1, 7, 'sealed')`));
-	await storage.close();
-	const next = "another sensible passphrase";
-	const recovering = await openStorage(directory, "recovery");
-	await recoverOwner(recovering, await Bun.password.hash(next));
-	await recovering.close();
-	await open();
-	expect(await access.session(enabled.bearer)).toBeNull();
-	expect(await access.resume("a", undefined)).toBeNull();
-	await expect(access.signIn("ada", password, "a")).rejects.toThrow("password");
-	expect((await access.signIn("ada", next, "a")).kind).toBe("session");
-	const keys = () => storage.use((db) => db.all(sql`SELECT revision, sealed FROM provider_key`));
-	const enhancer = () => storage.use((db) => db.get(sql`SELECT revision, sealed FROM enhancer`));
-	expect(await keys()).toEqual([{ revision: 3, sealed: "sealed" }]);
-	expect(await enhancer()).toEqual({ revision: 7, sealed: "sealed" });
+test("a change needs the password, and wrong codes are throttled for a while", async () => {
+	const { digest, codes } = await enable((await claim()).digest);
+	await expect(access.security.change("disable", digest, "wrong", codes[0])).rejects.toMatchObject({
+		reason: "invalid-login",
+	});
+	const proof = await pendingSignIn("b");
+	for (let i = 0; i < 5; i++)
+		await expect(access.completeSignIn(proof, "b", "wrong")).rejects.toThrow("unused code");
+	await expect(access.completeSignIn(proof, "b", codes[0])).rejects.toThrow("Try again in 300");
+});
 
-	// A key file put back while recovery asked for the password is used, unless it is damaged.
-	const file = `${directory}/studio.key`;
-	const key = await Bun.file(file).bytes();
-	await storage.close();
-	await rm(file);
-	const waiting = await openStorage(directory, "recovery");
-	await writeFile(file, key.slice(1), { mode: 0o600 });
-	await expect(recoverOwner(waiting, "unused")).rejects.toThrow("damaged");
-	await writeFile(file, key);
-	expect(await recoverOwner(waiting, await Bun.password.hash(next))).toBe(false);
-	await waiting.close();
-	expect(await Bun.file(file).bytes()).toEqual(key);
-	await open();
-	expect(await keys()).toEqual([{ revision: 3, sealed: "sealed" }]);
-	expect(await enhancer()).toEqual({ revision: 7, sealed: "sealed" });
+test("a session that ends while its bearer is looked up is refused, and does not come back", async () => {
+	const kept = await claim();
+	const other = await signIn("b");
+	const asked = access.session(other.bearer);
+	const renewed = access.resume("b", undefined).catch((error: unknown) => error);
+	const changed = access.followKeyring(2, kept.digest);
+	expect(await asked).toBeNull();
+	expect(await renewed).toMatchObject({ reason: "locked" });
+	await changed;
+	expect(access.present()).toEqual([kept.digest]);
+});
 
-	// Without its key file, the studio also forgets what that key protected.
-	await storage.close();
-	await rm(file);
-	const keyless = await openStorage(directory, "recovery");
-	expect(await recoverOwner(keyless, await Bun.password.hash(next))).toBe(true);
-	await keyless.close();
-	await open();
-	expect(await keys()).toEqual([{ revision: 4, sealed: null }]);
-	expect(await enhancer()).toEqual({ revision: 8, sealed: null });
-	expect((await access.signIn("ada", next, "a")).kind).toBe("session");
+test("a browser has two minutes to come, however often its bearer is renewed", async () => {
+	await claim();
+	time += arrivalMs - 1;
+	await access.resume("a", undefined);
+	await access.sweep();
+	expect(access.present()).toHaveLength(1);
+	time += 1;
+	await access.sweep();
+	expect(access.present()).toEqual([]);
 });

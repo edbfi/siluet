@@ -139,6 +139,9 @@ async function harness({
 				store.record = candidate;
 				return true;
 			},
+			async forget(_installation, spki) {
+				if (store.record?.spki === spki) store.record = null;
+			},
 		},
 	);
 	const views: unknown[] = [];
@@ -176,7 +179,7 @@ test("sign-in signs with a new candidate, names the signing base, and binds afte
 test("claim and a sign-in without a signing base send no replaces", async () => {
 	const h = await harness({ path: "/setup" });
 	h.queue("/owner/claim", session("s1"));
-	expect(await h.client.attempts.submit("claim", claimFields)).toBe("/settings/security?offer");
+	expect(await h.client.attempts.submit("claim", claimFields)).toBe("/recovery-key");
 	expect("replaces" in h.to("/owner/claim")[0].body).toBe(false);
 	// No stored record, or one that cannot sign: no base. The commit still expects its SPKI.
 	for (const stored of [null, await newKey()]) {
@@ -226,7 +229,7 @@ test("a lost claim, sign-in or factor answer commits through the candidate's res
 			step === "factor"
 				? await h.client.attempts.factor("123456")
 				: await h.client.attempts.submit(step, step === "claim" ? claimFields : signIn);
-		expect(destination).toBe(step === "claim" ? "/settings/security?offer" : "/");
+		expect(destination).toBe(step === "claim" ? "/recovery-key" : "/");
 		expect(h.store.record).toBe(h.candidates[0]);
 		expect(h.to(`/owner/${step}`)).toHaveLength(1);
 	}
@@ -899,4 +902,87 @@ test("/sign-in joins a session once its key can be read again", async () => {
 		await h.client.check(true);
 		expect(h.navigations).toEqual(["assign /"]);
 	}
+});
+
+const locked = refused("locked", 423);
+
+test("a locked tab gives the password with its own key, and goes on where it was", async () => {
+	const stored = await newKey();
+	const h = await harness({ stored, path: "/image" });
+	h.queue("/owner/resume", session("s1"), locked);
+	await h.client.classify(await h.client.renew());
+	await h.client.classify(await h.client.renew());
+	h.queue("/owner/reopen", refused("invalid-login"), session("s1"));
+	expect(await h.client.attempts.submit("reopen", signIn)).toBeNull();
+	expect(h.view().message).toBe("Refused: invalid-login");
+	expect(h.client.closed).not.toBeNull();
+	await h.client.attempts.submit("reopen", signIn);
+	expect(h.to("/owner/reopen").map(({ body }) => [body.key, body.replaces])).toEqual([
+		[stored.spki, undefined],
+		[stored.spki, undefined],
+	]);
+	expect(h.client.closed).toBeNull();
+	expect(h.store.record).toBe(stored);
+	expect(h.candidates).toEqual([]);
+	expect(h.events).toEqual([]);
+	expect(h.navigations).toEqual([]);
+});
+
+test("a session that ran out while locked asks for a code in the same place", async () => {
+	const h = await harness({ stored: await newKey(), path: "/image" });
+	h.queue("/owner/resume", session("s1"), locked);
+	await h.client.classify(await h.client.renew());
+	await h.client.classify(await h.client.renew());
+	h.queue("/owner/reopen", proof());
+	await h.client.attempts.submit("reopen", signIn);
+	expect(h.view()).toMatchObject({ factor: true });
+	h.queue("/owner/factor", session("s2"));
+	await h.client.attempts.factor("123456");
+	expect(h.client.closed).toBeNull();
+	expect(h.client.bound()).toMatchObject({ sessionId: "s2" });
+	expect(h.navigations).toEqual([]);
+});
+
+test("the sign-in page keeps a session that still goes on, so its other tabs keep their drafts", async () => {
+	const stored = await newKey();
+	const h = await harness({ stored });
+	h.queue("/owner/resume", locked);
+	await h.client.classify(await h.client.renew());
+	expect(h.navigations).toEqual([]);
+	h.queue("/owner/reopen", session("s1"));
+	expect(await h.client.attempts.submit("sign-in", signIn)).toBe("/");
+	expect(h.to("/owner/sign-in")).toEqual([]);
+	expect(h.store.record).toBe(stored);
+});
+
+test("a claim whose answer was lost leads to the sign-in page once Siluet has locked", async () => {
+	const h = await harness({ path: "/setup" });
+	h.queue("/owner/claim", "network", refused("invalid-claim"));
+	h.queue("/owner/resume", locked, locked);
+	expect(await h.client.attempts.submit("claim", claimFields)).toBeNull();
+	expect(h.navigations).toEqual(["assign /sign-in"]);
+});
+
+test("what the lock dialog held is gone once another tab has opened the studio", async () => {
+	const h = await harness({ stored: await newKey(), path: "/image" });
+	h.queue("/owner/resume", session("s1"), locked);
+	await h.client.classify(await h.client.renew());
+	await h.client.classify(await h.client.renew());
+	h.queue("/owner/reopen", refused("invalid-login"));
+	await h.client.attempts.submit("reopen", signIn);
+	expect(h.view().message).not.toBeNull();
+	// One more answer is still on its way when the other tab is done.
+	const answer = Promise.withResolvers<Answer>();
+	h.queue("/owner/reopen", answer.promise);
+	const late = h.client.attempts.submit("reopen", signIn);
+	await until(() => h.to("/owner/reopen").length === 2);
+	h.queue("/owner/resume", session("s1"));
+	await h.client.check();
+	expect(h.client.closed).toBeNull();
+	const clean = { factor: false, busy: false, retry: false, message: null };
+	expect(h.view()).toMatchObject(clean);
+	answer.resolve(refused("invalid-login"));
+	await late;
+	expect(h.view()).toMatchObject(clean);
+	expect(h.client.attempts.held).toBeNull();
 });

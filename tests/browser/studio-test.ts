@@ -1,14 +1,14 @@
-import { appendFile, copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { type BuiltStudio, startStudio } from "./built-studio";
-import { createFirstStudio } from "./first-studio";
+import { createFirstStudio, createUnclaimedStudio, login } from "./first-studio";
 import { type Outside, openOutside } from "./outside";
 
-export const password = "a sensible local passphrase";
+export const { password } = login;
 
-/** Set up a fresh studio through its own page. */
+/** Set up a fresh studio through its own pages, and answer its recovery key. */
 export async function claimStudio(page: Page, studio: BuiltStudio) {
 	await page.goto(studio.origin);
 	await expect(page).toHaveURL(`${studio.origin}/setup`);
@@ -16,13 +16,42 @@ export async function claimStudio(page: Page, studio: BuiltStudio) {
 	await page.getByLabel("Username", { exact: true }).fill("ada");
 	await page.getByLabel("Password", { exact: true }).fill(password);
 	await page.getByRole("button", { name: "Claim studio" }).click();
+	await expect(page.getByRole("listitem")).toHaveCount(24);
+	const items = await page.getByRole("listitem").allInnerTexts();
+	const words = items.map((item) => item.replace(/[^a-z]/g, ""));
+	await page.getByRole("button", { name: "I have saved them" }).click();
+	await expect(page.getByLabel(/^Word /)).toHaveCount(2);
+	for (const field of await page.getByLabel(/^Word /).all()) {
+		const position = Number(/\d+/.exec((await field.locator("..").innerText()) ?? "")?.[0]);
+		await field.fill(words[position - 1]);
+	}
+	await page.getByRole("button", { name: "Open my studio" }).click();
 	await expect(page).toHaveURL(`${studio.origin}/settings/security?offer`);
+	return words;
 }
 
+/** Fill in the sign-in form that the page shows. */
 export async function signIn(page: Page) {
-	await page.getByLabel("Username", { exact: true }).fill("ada");
+	await page.getByLabel("Username", { exact: true }).fill(login.username);
 	await page.getByLabel("Password", { exact: true }).fill(password);
 	await page.getByRole("button", { name: "Sign in" }).click();
+}
+/** Open a studio that has an owner. */
+export async function enterStudio(page: Page, studio: BuiltStudio) {
+	await page.goto(studio.origin);
+	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
+	await signIn(page);
+	await expect(page).toHaveURL(`${studio.origin}/`);
+}
+/** Give the password in the dialog of a tab that stayed open. */
+export async function reopen(page: Page) {
+	const dialog = page.getByRole("dialog", { name: "Siluet is locked" });
+	// An idle tab asks every 15 seconds, and at once when its owner comes back to it.
+	await page.evaluate(() => dispatchEvent(new Event("focus")));
+	await expect(dialog.getByLabel("Username")).toHaveValue(login.username);
+	await dialog.getByLabel("Password").fill(password);
+	await dialog.getByRole("button", { name: "Sign in" }).click();
+	await expect(dialog).toHaveCount(0);
 }
 
 /** What Gallery calls the button of a file, which its prompt can precede. */
@@ -44,30 +73,49 @@ async function createClip(path: string) {
 	await appendFile(path, padding);
 }
 
-type Start = (options?: { port?: string; host?: string }) => Promise<BuiltStudio>;
+type Start = (options?: {
+	port?: string;
+	host?: string;
+	/** The data directory in the test's folder. */
+	data?: "data" | "unclaimed";
+}) => Promise<BuiltStudio>;
 
 /**
  * Every browser test fails on a Content Security Policy violation in any page it opens, so the
  * journeys prove that the built pages work under the studio's policy.
  */
-export const test = base.extend<{
-	cspViolations: string[];
-	/** Files to attach, beside the studio's `data`. */
-	folder: string;
-	/** The provider and its files, which the test answers for. */
-	outside: Outside;
-	/** Start, or start again, the test build on one data directory. */
-	start: Start;
-	/** A running studio whose owner is signed in on `page`. */
-	studio: BuiltStudio;
-}>({
-	// biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures from this pattern.
-	folder: async ({}, use) => {
+export const test = base.extend<
+	{
+		cspViolations: string[];
+		/** Files to attach, beside the studio's `data` and one that is `unclaimed`. */
+		folder: string;
+		/** The provider and its files, which the test answers for. */
+		outside: Outside;
+		/** Start, or start again, the test build on one data directory. */
+		start: Start;
+		/** A running studio whose owner is signed in on `page`. */
+		studio: BuiltStudio;
+	},
+	{ firstStudio: string }
+>({
+	/** Made once, since a claim takes as long as a password should. Every test gets a copy. */
+	firstStudio: [
+		// biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures from this pattern.
+		async ({}, use) => {
+			const folder = await mkdtemp(join(tmpdir(), "siluet-first-"));
+			await copyFile("tests/fixtures/tide-study.webp", join(folder, "tide.webp"));
+			await createClip(join(folder, "tide.webm"));
+			await writeFile(join(folder, "tide.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+			await createFirstStudio(join(folder, "data"), folder);
+			await createUnclaimedStudio(join(folder, "unclaimed"));
+			await use(folder);
+			await rm(folder, { recursive: true, force: true });
+		},
+		{ scope: "worker" },
+	],
+	folder: async ({ firstStudio }, use) => {
 		const folder = await mkdtemp(join(tmpdir(), "siluet-journey-"));
-		await copyFile("tests/fixtures/tide-study.webp", join(folder, "tide.webp"));
-		await createClip(join(folder, "tide.webm"));
-		await writeFile(join(folder, "tide.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
-		await createFirstStudio(join(folder, "data"), folder);
+		await cp(firstStudio, folder, { recursive: true });
 		await use(folder);
 		await rm(folder, { recursive: true, force: true });
 	},
@@ -80,8 +128,8 @@ export const test = base.extend<{
 	start: async ({ folder, outside }, use) => {
 		const running = new Set<BuiltStudio>();
 		try {
-			await use(async ({ port, host = "127.0.0.1" } = {}) => {
-				const studio = await startStudio(join(folder, "data"), {
+			await use(async ({ port, host = "127.0.0.1", data = "data" } = {}) => {
+				const studio = await startStudio(join(folder, data), {
 					build: resolve("tests/browser/build"),
 					port,
 					env: { SILUET_TEST_OUTSIDE: String(outside.port), SILUET_SERVER_HOST: host },
@@ -101,7 +149,12 @@ export const test = base.extend<{
 	},
 	studio: async ({ page, start }, use) => {
 		const studio = await start();
-		await claimStudio(page, studio);
+		// Home makes the previews of videos, which the journeys expect to be missing at first.
+		const posters = "**/media/*/poster";
+		await page.route(posters, (route) => route.abort());
+		await enterStudio(page, studio);
+		await page.goto(`${studio.origin}/settings/security?offer`);
+		await page.unroute(posters);
 		await use(studio);
 	},
 	cspViolations: [

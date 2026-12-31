@@ -2,7 +2,15 @@
  * The message a browser key signs for one owner request. Browser and server build it the same way, so
  * a signature only proves the request it was made for.
  */
-const keyPurposes = ["claim", "sign-in", "factor", "resume", "sign-out"] as const;
+const keyPurposes = [
+	"claim",
+	"sign-in",
+	/** Give the password again with the key of a session that goes on. */
+	"reopen",
+	"factor",
+	"resume",
+	"sign-out",
+] as const;
 export type KeyPurpose = (typeof keyPurposes)[number];
 
 export const isKeyPurpose = (value: unknown): value is KeyPurpose =>
@@ -13,7 +21,7 @@ export type KeyMessage = {
 	/** The canonical origin, such as `http://127.0.0.1:3000`. */
 	origin: string;
 	installation: string;
-	/** Empty for claim and sign-in; the pending proof's digest, the SPKI or the login ID otherwise. */
+	/** Empty for claim, sign-in and reopen; the pending proof's digest, the SPKI or the login ID otherwise. */
 	binding: string;
 	nonce: string;
 };
@@ -28,7 +36,16 @@ export function keyMessage({ purpose, origin, installation, binding, nonce }: Ke
 export const replacesBinding = (candidate: string) => `replaces:${candidate}`;
 
 /** A session as the browser receives it. */
-export type Issued = { bearer: string; sessionId: string; loginId: string };
+export type Issued = { bearer: string; sessionId: string; loginId: string; username: string };
+
+/**
+ * Why the studio does not answer a session now, with status 423. Nothing was done.
+ *
+ * - `locked`: this browser has to give the password first.
+ * - `locking`: Siluet is about to lock, and answers again after that.
+ * - `recovery-key`: the owner has to save the recovery key first.
+ */
+export type ClosedReason = "locked" | "locking" | "recovery-key";
 
 /** Why a claim, sign-in, code or sign-out was refused. The browser branches on it, never on the message. */
 export type RefusalReason =
@@ -38,7 +55,8 @@ export type RefusalReason =
 	| "stale-proof"
 	| "invalid-code"
 	| "session-live"
-	| "other-key";
+	| "other-key"
+	| ClosedReason;
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 

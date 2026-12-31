@@ -15,8 +15,7 @@ type Row = { revision: number; sealed: string | null; checkedAt: number | null }
 type ProviderStatus = {
 	id: string;
 	name: string;
-	/** `unreadable`: a key is stored but does not open, so it must be entered again. */
-	state: "disconnected" | "connected" | "unreadable";
+	state: "disconnected" | "connected";
 	/** When the provider last accepted the key. */
 	checkedAt: number | null;
 };
@@ -94,11 +93,7 @@ export function createProviderKeys(
 			Promise.all(
 				drivers.map(async ({ id, name }) => {
 					const row = await read(id);
-					const state = !row.sealed
-						? "disconnected"
-						: unseal(id, row) === null
-							? "unreadable"
-							: "connected";
+					const state = row.sealed ? "connected" : "disconnected";
 					return { id, name, state, checkedAt: row.checkedAt } as const;
 				}),
 			),

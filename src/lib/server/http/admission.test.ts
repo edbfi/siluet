@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { dirname } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import { Glob } from "bun";
+import type { DoorState } from "../door";
 import {
 	admit,
 	classify,
@@ -118,17 +119,22 @@ test("only a file's own route takes a large body, or one that does not state its
 
 describe("admission", () => {
 	const id = "7d4f3f0e-2a1b-4c5d-8e9f-0a1b2c3d4e5f";
-	function harness(owned = true) {
+	/** A door in one state. Its one live bearer is `live`. */
+	function harness(state: DoorState = "open", { recovery = false } = {}) {
 		const peeks: boolean[] = [];
-		const studio = {
-			id,
-			access: {
-				hasOwner: async () => owned,
-				async session(bearer: string | null, { peek = false } = {}) {
-					peeks.push(peek);
-					return bearer === "live" ? { digest: "session" } : null;
-				},
+		const access = {
+			async session(bearer: string | null, { peek = false } = {}) {
+				peeks.push(peek);
+				return bearer === "live" ? { digest: "session" } : null;
 			},
+		};
+		const door = {
+			id,
+			state,
+			hasOwner: state !== "unclaimed",
+			access: state === "opening" || state === "open" ? access : null,
+			recovery: recovery ? {} : null,
+			studio: state === "open" ? {} : null,
 		} as unknown as Parameters<typeof admit>[2];
 		const send = async (...args: Parameters<typeof request>) => {
 			const event = request(...args);
@@ -138,7 +144,7 @@ describe("admission", () => {
 					const html = options?.transformPageChunk?.({ html: "%siluet.installation%", done: true });
 					return new Response((html as string | undefined) ?? "resolved");
 				},
-				studio,
+				door,
 			);
 			return { response, session: event.locals.session };
 		};
@@ -171,10 +177,63 @@ describe("admission", () => {
 	test("Setup exists only until there is an owner", async () => {
 		expect((await harness().send("GET", "/setup")).response.status).toBe(404);
 		expect((await harness().send("GET", "/setup", { data: true })).response.status).toBe(404);
-		const { send } = harness(false);
+		const { send } = harness("unclaimed");
 		expect((await send("GET", "/setup")).response.status).toBe(200);
 		expect(await (await send("GET", "/", { data: true })).response.json()).toMatchObject({
 			location: "/setup",
 		});
+	});
+	const closedReason = async (response: Response) => [
+		response.status,
+		(await response.json()).reason,
+		response.headers.get("www-authenticate"),
+	];
+	test("a locked studio asks a tab with a session for the password, and answers nothing else", async () => {
+		const { send } = harness("locked");
+		for (const [method, route] of [
+			["GET", "/activity"],
+			["POST", "/send"],
+			["GET", "/media/[id]"],
+			["POST", "/settings/security"],
+		] as const)
+			expect(await closedReason((await send(method, route, bearer("old"))).response)).toEqual([
+				423,
+				"locked",
+				null,
+			]);
+		expect(await closedReason((await send("POST", "/download")).response)).toEqual([
+			423,
+			"locked",
+			null,
+		]);
+		// A tab without a session goes to the sign-in page, which is there.
+		expect(await (await send("GET", "/activity")).response.json()).toMatchObject({
+			location: "/sign-in",
+		});
+		expect((await send("GET", "/sign-in", { data: true })).response.status).toBe(200);
+		expect((await send("POST", "/owner/sign-in")).response.status).toBe(200);
+		expect((await send("GET", "/healthz")).response.status).toBe(200);
+	});
+	test("until the recovery key is saved, a session reaches only that step", async () => {
+		const { send } = harness("opening", { recovery: true });
+		for (const route of ["/recovery-key", "/owner/session"])
+			expect((await send("GET", route, { data: true, ...bearer("live") })).response.status).toBe(
+				200,
+			);
+		expect((await send("GET", "/recovery-key", { data: true })).response.status).toBe(401);
+		expect(await closedReason((await send("GET", "/activity", bearer("live"))).response)).toEqual([
+			423,
+			"recovery-key",
+			null,
+		]);
+	});
+	test("while Siluet locks, every request is told so", async () => {
+		const { send } = harness("locking");
+		expect((await send("GET", "/healthz")).response.status).toBe(503);
+		expect((await send("GET", "/gallery")).response.status).toBe(503);
+		for (const route of ["/activity", "/owner/resume", "/owner/sign-in", "/download"])
+			expect(
+				(await closedReason((await send("POST", route, bearer("live"))).response)).slice(0, 2),
+			).toEqual([423, "locking"]);
 	});
 });

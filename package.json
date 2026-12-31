@@ -39,6 +39,7 @@
 		"vite": "8.4.6"
 	},
 	"dependencies": {
+		"@scure/bip39": "2.5.0",
 		"@tursodatabase/database": "0.8.4",
 		"drizzle-orm": "1.0.0-rc.6",
 		"otpauth": "9.6.0",

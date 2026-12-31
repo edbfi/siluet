@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { toBase64Url } from "../core/key-message";
 import type { BrowserKey, StoredKey } from "./key-store";
 import { createSessionClient } from "./session-client";
@@ -29,6 +29,8 @@ const key: BrowserKey = {
 };
 
 type Answer = { status: number; body?: unknown };
+const asAnswer = (answer: number | Answer) =>
+	typeof answer === "number" ? { status: answer } : answer;
 function harness() {
 	const resumes: (Answer | Promise<Answer>)[] = [];
 	/** Answers to `GET /owner/session`; without one it finds no session ID. */
@@ -37,6 +39,10 @@ function harness() {
 	/** What the next reads of the store find; without one they find `key`. */
 	const reads: (StoredKey | Promise<StoredKey>)[] = [];
 	const requests: string[] = [];
+	/** Answers to `/healthz`; without one the studio is there. */
+	const health: (number | Answer)[] = [];
+	const outs: Answer[] = [];
+	const forgotten: string[] = [];
 	/** Paths whose answer the client has read. What follows the read runs without a timer. */
 	const answered: string[] = [];
 	const native = (async (input: RequestInfo | URL) => {
@@ -48,7 +54,9 @@ function harness() {
 				? (resumes.shift() ?? { status: 500 })
 				: path === "/owner/session"
 					? (checks.shift() ?? { status: 200, body: {} })
-					: { status: 200, body: {} });
+					: path === "/healthz"
+						? asAnswer(health.shift() ?? 200)
+						: ((path === "/owner/sign-out" ? outs.shift() : null) ?? { status: 200, body: {} }));
 		const response = new Response(JSON.stringify(answer.body ?? null), { status: answer.status });
 		const json = response.json.bind(response);
 		response.json = async () => {
@@ -71,6 +79,7 @@ function harness() {
 			base: async () => ({ expected: key.spki, base: key }),
 			candidate: async () => key,
 			commit: async () => true,
+			forget: async (_installation, spki) => void forgotten.push(spki),
 		},
 	);
 	const states: unknown[] = [];
@@ -79,7 +88,20 @@ function harness() {
 		status: 200,
 		body: { bearer: `bearer-${sessionId}`, sessionId, loginId },
 	});
-	return { client, resumes, checks, navigations, reads, requests, answered, states, session };
+	return {
+		client,
+		resumes,
+		checks,
+		navigations,
+		reads,
+		requests,
+		answered,
+		states,
+		session,
+		health,
+		outs,
+		forgotten,
+	};
 }
 const count = (paths: string[], path: string) => paths.filter((p) => p === path).length;
 /** Wait for observable state; a timer drains every promise step the client queued first. */
@@ -403,4 +425,166 @@ test("sign-out without the key says so and keeps the tab, since the studio was n
 		expect(await h.client.signOut()).toBe("signed-out");
 		expect(h.navigations).toEqual(["assign /sign-in"]);
 	}
+});
+
+const closed = (reason: string): Answer => ({ status: 423, body: { reason } });
+const shown = (h: ReturnType<typeof harness>) => h.states.at(-1) as { lock: string | null };
+
+test("a tab with a session waits behind the lock, keeps its drafts and goes on with the same session", async () => {
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("locked"));
+	await h.client.classify(await h.client.renew());
+	expect(shown(h)).toMatchObject({ lock: "locked", loginKey: 0, remountKey: 0 });
+	expect(h.client.closed).not.toBeNull();
+	// Coming back to the tab asks again, and another tab has given the password since.
+	h.resumes.push(h.session("s1"));
+	const waiting = h.client.closed;
+	await h.client.check(true);
+	await waiting;
+	expect(shown(h)).toMatchObject({ lock: null, loginKey: 0 });
+	expect(h.navigations).toEqual([]);
+});
+
+test("a tab without a session goes to the sign-in page, or to the recovery key that is still missing", async () => {
+	const h = harness();
+	h.resumes.push(closed("locked"));
+	await h.client.classify(await h.client.renew());
+	expect(h.navigations).toEqual(["assign /sign-in"]);
+	const claimed = harness();
+	await bound(claimed);
+	claimed.client.close("recovery-key");
+	expect(claimed.navigations).toEqual(["assign /recovery-key"]);
+});
+
+test("while Siluet locks, a tab asks until it answers again, and says when that takes long", async () => {
+	using timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+		queueMicrotask(run);
+		return 0;
+	}) as unknown as typeof setTimeout);
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("locking"), closed("locked"));
+	h.health.push(...Array(45).fill(503));
+	await h.client.classify(await h.client.renew());
+	expect(shown(h).lock).toBe("locking");
+	while (shown(h).lock !== "locked") await new Promise((resolve) => setImmediate(resolve));
+	expect(h.states.map((state) => (state as { lock: string | null }).lock)).toContain("silent");
+	expect(count(h.requests, "/healthz")).toBe(46);
+	expect(timers).toHaveBeenCalled();
+	expect(h.navigations).toEqual([]);
+});
+
+test("the sign-out that locks forgets the key, drops the drafts and leaves once Siluet answers", async () => {
+	const h = harness();
+	await bound(h);
+	h.outs.push({ status: 200, body: { signedOut: true, locking: true } });
+	h.health.push(503);
+	const out = h.client.signOut();
+	await until(() => shown(h).lock === "locking" && count(h.requests, "/healthz") > 0);
+	expect(shown(h)).toMatchObject({ loginKey: 1 });
+	expect(h.navigations).toEqual([]);
+	expect(await out).toBe("signed-out");
+	expect(h.forgotten).toEqual([key.spki]);
+	expect(h.navigations).toEqual(["assign /sign-in"]);
+});
+
+/** Timers that end at once, so a tab that asks again and again does so without waiting. */
+const instantly = () =>
+	spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+		setImmediate(run);
+		return 0;
+	}) as unknown as typeof setTimeout);
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test("the page stays hidden while a renewal after the lock fails, until one works", async () => {
+	using _timers = instantly();
+	const h = harness();
+	await bound(h);
+	// The next answers fail, and a second process locks too before the last one answers.
+	h.resumes.push(
+		closed("locking"),
+		{ status: 500 },
+		{ status: 500 },
+		closed("locking"),
+		h.session("s1"),
+	);
+	await h.client.classify(await h.client.renew());
+	const reopened = h.client.closed;
+	expect(reopened).not.toBeNull();
+	const from = h.states.length - 1;
+	while (h.resumes.length) await turn();
+	await reopened;
+	const locks = h.states.slice(from).map((state) => (state as { lock: string | null }).lock);
+	expect(locks.indexOf(null)).toBe(locks.length - 1);
+	expect(shown(h)).toMatchObject({ lock: null, loginKey: 0 });
+	expect(count(h.requests, "/healthz")).toBe(4);
+});
+
+test("a key that cannot be read after the lock leaves the dialog, not the page", async () => {
+	using _timers = instantly();
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("locking"));
+	h.reads.push(key, "unreadable");
+	await h.client.classify(await h.client.renew());
+	while (shown(h).lock !== "locked") await turn();
+	expect(h.client.closed).not.toBeNull();
+	h.resumes.push(h.session("s1"));
+	await h.client.check(true);
+	expect(shown(h).lock).toBeNull();
+});
+
+test("a lock that takes minutes is never called silent, since it waits for a paid answer", async () => {
+	using _timers = instantly();
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("locking"), closed("locked"));
+	h.health.push(...Array(600).fill({ status: 503, body: { status: "locking" } }));
+	await h.client.classify(await h.client.renew());
+	while (shown(h).lock !== "locked") await turn();
+	expect(count(h.requests, "/healthz")).toBe(601);
+	const locks = new Set(h.states.map((state) => (state as { lock: string | null }).lock));
+	expect(locks).toEqual(new Set([null, "locking", "locked"]));
+});
+
+test("backup codes that came before a lock are shown after it, even if the session is over", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.beginSecurity();
+	h.client.stashSecurityBearer("successor");
+	h.client.settleSecurity({ sessionId: "s2", codes: ["a", "b"] }, true, page.href);
+	h.client.close("locked");
+	expect(shown(h)).toMatchObject({ lock: "locked", codes: { codes: ["a", "b"] } });
+	// Another tab has signed out, so there is no password left to give here.
+	h.resumes.push({ status: 401, body: { location: "/sign-in" } });
+	await h.client.check(true);
+	expect(shown(h)).toMatchObject({
+		lock: null,
+		codes: { codes: ["a", "b"], notice: "signed-out" },
+	});
+	expect(h.client.closed).toBeNull();
+	h.client.done();
+	expect(h.navigations).toEqual([`replace ${origin}/sign-in`]);
+});
+
+test("a page that waits for the answer to a change is kept behind a lock, until it has it", async () => {
+	const h = harness();
+	await bound(h);
+	const release = h.client.keepPage();
+	h.client.beginSecurity();
+	h.client.close("locked");
+	expect(shown(h)).toMatchObject({ lock: "locked", keepsPage: true });
+	h.client.stashSecurityBearer("successor");
+	h.client.settleSecurity({ sessionId: "s2", codes: ["a", "b"] }, true, page.href);
+	release();
+	release();
+	expect(shown(h)).toMatchObject({
+		lock: "locked",
+		keepsPage: false,
+		codes: { codes: ["a", "b"] },
+	});
+	h.resumes.push(h.session("s2"));
+	await h.client.check(true);
+	expect(shown(h)).toMatchObject({ lock: null, codes: { codes: ["a", "b"], notice: null } });
 });

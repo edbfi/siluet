@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { claimStudio, openFile, test } from "./studio-test";
+import { enterStudio, openFile, test } from "./studio-test";
 
 /** Another web app on the same computer, which the owner might visit in the same browser. */
 function otherApp(hostname: string) {
@@ -39,7 +39,7 @@ for (const host of ["127.0.0.1", "::1"])
 				const request = response.request();
 				if (request.url().endsWith("/owner/resume")) resumes.push(request.postData() ?? "");
 			});
-			await claimStudio(page, studio);
+			await enterStudio(page, studio);
 			await openFile(page, studio, "Tide study.webp");
 			const image = page.getByRole("dialog").getByAltText("Tide study.webp");
 			await expect
@@ -125,7 +125,7 @@ for (const host of ["127.0.0.1", "::1"])
 			await expect(page).toHaveURL(`${origin}/sign-in`);
 			// Everything seen on the way is worthless afterwards.
 			for (const authorization of bearers)
-				expect((await raw("/media/tide.webp", { headers: { authorization } })).status).toBe(401);
+				expect((await raw("/media/tide.webp", { headers: { authorization } })).status).toBe(423);
 			expect(resumes.length).toBeGreaterThan(0);
 			for (const body of resumes) {
 				const headers = { origin, "content-type": "application/json" };

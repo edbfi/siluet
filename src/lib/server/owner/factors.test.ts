@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkStep, createRecoveryCodes, recoveryDigest } from "./factors";
+import { backupDigest, checkStep, createBackupCodes } from "./factors";
 
 const seed = Buffer.from("12345678901234567890");
 test.each([
@@ -17,11 +17,11 @@ test.each([
 	expect(checkStep(seed, `${code} `, time * 1000, -1)).toBeNull();
 });
 
-test("a recovery code is read with or without dashes, for its own studio only", () => {
-	const codes = createRecoveryCodes();
+test("a backup code is read with or without dashes, for its own studio only", () => {
+	const codes = createBackupCodes();
 	expect(new Set(codes).size).toBe(10);
-	const digest = recoveryDigest("studio", codes[0]);
-	expect(recoveryDigest("studio", codes[0].toLowerCase().replaceAll("-", ""))).toBe(digest);
-	expect(recoveryDigest("other", codes[0])).not.toBe(digest);
-	expect(recoveryDigest("studio", codes[0].slice(1))).toBeNull();
+	const digest = backupDigest("studio", codes[0]);
+	expect(backupDigest("studio", codes[0].toLowerCase().replaceAll("-", ""))).toBe(digest);
+	expect(backupDigest("other", codes[0])).not.toBe(digest);
+	expect(backupDigest("studio", codes[0].slice(1))).toBeNull();
 });

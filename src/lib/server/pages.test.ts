@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { finished, first, image, needsMask, serve, task } from "../../../tests/fixtures/jobs";
-import { scriptedProvider, testStudio } from "../../../tests/fixtures/studio";
+import { attachmentId, scriptedProvider, testStudio } from "../../../tests/fixtures/studio";
 import { loadHomePage } from "./pages";
 
 const minute = 60_000;
@@ -82,4 +82,21 @@ test("a job whose saving stopped comes before those that Siluet tries again", as
 		[stopped, true],
 		[retried, undefined],
 	]);
+});
+
+test("Home counts every job that a lock would lose, also those it does not show", async () => {
+	for (const [savePrompts, lost] of [
+		[false, 4],
+		[true, 0],
+	] as const) {
+		const provider = scriptedProvider();
+		provider.driver.limits.submit = { count: 1, perMs: 60_000 };
+		await using test = await testStudio(provider, { savePrompts });
+		await test.send({ prompt: "Waiting" }, { jobs: 5 });
+		await test.studio.settled();
+		expect((await loadHomePage(test.studio)).lostByLocking).toBe(lost);
+		// Its file is still in the tab.
+		await test.send({ prompt: "Uploading", image_urls: [attachmentId()] });
+		expect((await loadHomePage(test.studio)).lostByLocking).toBe(lost + 1);
+	}
 });

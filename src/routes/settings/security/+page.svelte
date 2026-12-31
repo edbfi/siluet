@@ -81,6 +81,7 @@ const submit: SubmitFunction = ({ cancel }) => {
 	const client = sessionClient();
 	const from = location.href;
 	client.beginSecurity();
+	const release = client.keepPage();
 	return async ({ result: outcome, update }) => {
 		try {
 			if (outcome.type === "success" && outcome.data?.kind === "changed") {
@@ -88,12 +89,19 @@ const submit: SubmitFunction = ({ cancel }) => {
 				const changed = outcome.data as { sessionId: string; codes?: string[] };
 				const codes = changed.codes ?? [];
 				Reflect.deleteProperty(changed, "codes");
-				if (client.settleSecurity({ sessionId: changed.sessionId, codes }, mounted, from))
-					await update({ reset: true });
+				const isAdopted = client.settleSecurity(
+					{ sessionId: changed.sessionId, codes },
+					mounted,
+					from,
+				);
+				release();
+				if (isAdopted) await update({ reset: true });
 				return;
 			}
 			client.settleSecurity(null, mounted, from);
-			if (mounted) await update({ reset: false });
+			const isHere = mounted;
+			release();
+			if (isHere) await update({ reset: false });
 		} finally {
 			submitting = false;
 		}
@@ -101,7 +109,7 @@ const submit: SubmitFunction = ({ cancel }) => {
 };
 const choices = [
 	["replace", "Replace authenticator"],
-	["regenerate", "Regenerate recovery codes"],
+	["regenerate", "Get new backup codes"],
 	["disable", "Turn off authenticator"],
 ] as const;
 </script>
@@ -120,8 +128,7 @@ const choices = [
 				Security
 			</h2>
 			<Hint label="two-step sign-in"
-				>Keep your recovery codes somewhere safe. Each works once if you lose access to your
-				authenticator.</Hint
+				>A backup code replaces your authenticator once. It does not replace your password.</Hint
 			>
 		</div>
 		{#if result?.kind === "error"}
@@ -180,11 +187,11 @@ const choices = [
 			{/if}
 			{#if data.enabled}
 				<p>
-					Authenticator on · {data.remaining} recovery
+					Authenticator on · {data.remaining} backup
 					{data.remaining === 1 ? "code" : "codes"} remaining.
 				</p>
 				{#if data.remaining === 1}
-					<p>This is your last recovery code. Generate a new set after you use it.</p>
+					<p>This is your last backup code. Get new ones after you use it.</p>
 				{/if}
 			{:else}
 				<p>Add an authenticator to require a one-time code when you sign in.</p>
@@ -200,7 +207,7 @@ const choices = [
 				>
 				{#if data.enabled}
 					<label
-						>Authenticator or recovery code<input
+						>Authenticator or backup code<input
 							name="code"
 							required
 							autocomplete="one-time-code"

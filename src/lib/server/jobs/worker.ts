@@ -22,8 +22,6 @@ import type { Uploads } from "./uploads";
 /** Files saved at the same time. */
 const maxSaving = 3;
 const housekeepingMs = 5 * minute;
-/** Longest wait for a reply to a submission when Siluet stops. */
-const closeMs = 20 * second;
 
 type Dependencies = {
 	storage: Storage;
@@ -67,8 +65,8 @@ export function createWorker(dependencies: Dependencies) {
 		closed: closed.signal,
 	});
 	const followCharge = createFollowCharge(shared);
-	const { check, lookUp, renewLinks } = createFollowing(shared);
-	const { save } = createSaving({ ...shared, renewLinks });
+	const { check, lookUp } = createFollowing(shared);
+	const { save } = createSaving(shared);
 
 	type Work = { stop: AbortController; saving: boolean; done: Promise<void> };
 	const busy = new Map<string, Work>();
@@ -77,7 +75,8 @@ export function createWorker(dependencies: Dependencies) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let turning: Promise<void> | undefined;
 	let again = false;
-	let stopping = false;
+	let closing = false;
+	const isStopping = () => closing || signal.aborted;
 	let housekeepingAt = 0;
 
 	async function step(job: Job, forCharge: boolean, stop: AbortSignal) {
@@ -96,7 +95,7 @@ export function createWorker(dependencies: Dependencies) {
 				return lookUp(job, driver);
 			case "saving":
 			case "not-saved":
-				return save(job, driver, stop);
+				return save(job, stop);
 		}
 	}
 
@@ -104,7 +103,7 @@ export function createWorker(dependencies: Dependencies) {
 		const stop = new AbortController();
 		const done = step(job, forCharge, AbortSignal.any([signal, stop.signal]))
 			.catch(() => {
-				if (stopping) return;
+				if (isStopping()) return;
 				held.set(key, now() + 30 * second);
 				diagnostics.record({
 					level: "error",
@@ -141,7 +140,7 @@ export function createWorker(dependencies: Dependencies) {
 			})),
 		]);
 		for (const { key, job, forCharge } of due) {
-			if (stopping) return;
+			if (isStopping()) return;
 			if (busy.has(key) || held.has(key)) continue;
 			const saving = [...busy.values()].filter((work) => work.saving).length;
 			if (!forCharge && isSaving(job) && saving >= maxSaving) continue;
@@ -163,12 +162,12 @@ export function createWorker(dependencies: Dependencies) {
 		);
 		const soonest = Math.min(next?.at ?? housekeepingAt, housekeepingAt, ...held.values());
 		clearTimeout(timer);
-		if (!stopping) timer = setTimeout(wake, clamp(soonest - now(), 50, housekeepingMs)).unref();
+		if (!isStopping()) timer = setTimeout(wake, clamp(soonest - now(), 50, housekeepingMs)).unref();
 	}
 
 	/** Look for work now. Turns never overlap. */
 	function wake() {
-		if (stopping) return;
+		if (isStopping()) return;
 		if (turning) {
 			again = true;
 			return;
@@ -176,7 +175,7 @@ export function createWorker(dependencies: Dependencies) {
 		turning = turn()
 			.catch(() => {
 				clearTimeout(timer);
-				if (!stopping) timer = setTimeout(wake, 5 * second).unref();
+				if (!isStopping()) timer = setTimeout(wake, 5 * second).unref();
 			})
 			.finally(() => {
 				turning = undefined;
@@ -203,6 +202,7 @@ export function createWorker(dependencies: Dependencies) {
 				);
 				if (lost) await preparation.giveUpForgotten(job);
 			}
+			if (isStopping()) return;
 			void gallery.completePreviews().catch(() => {});
 			wake();
 		},
@@ -222,16 +222,16 @@ export function createWorker(dependencies: Dependencies) {
 				else return;
 			}
 		},
-		/** Finish what is running. A submission may still wait a while for its reply. */
-		async close() {
-			stopping = true;
+		/** Finish what is running. A submission may wait this long for its reply. */
+		async close(replyMs: number) {
+			closing = true;
 			clearTimeout(timer);
 			await turning;
 			const running = Promise.all([...busy.values()].map(({ done }) => done));
 			const { promise: tooLate, resolve } = Promise.withResolvers<void>();
 			const timers = [
-				setTimeout(() => replies.abort(), closeMs),
-				setTimeout(resolve, closeMs + second),
+				setTimeout(() => replies.abort(), replyMs),
+				setTimeout(resolve, replyMs + second),
 			];
 			await Promise.race([running, tooLate]);
 			for (const late of timers) clearTimeout(late);

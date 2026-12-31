@@ -6,32 +6,73 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchStudio } from "./start";
 
-test("retries a dynamic port collision with a new matching origin", async () => {
-	const origins: string[] = [];
-	const code = await launchStudio(
-		{ SILUET_SERVER_PORT: "0" },
-		async (env) => {
-			origins.push(env.SILUET_SERVER_ORIGIN);
-			expect(env.SILUET_SERVER_PORT).toBe(new URL(env.SILUET_SERVER_ORIGIN).port);
-			return origins.length === 1 ? 75 : 0;
+type Env = Parameters<NonNullable<Parameters<typeof launchStudio>[1]>["start"]>[0];
+/** A launcher whose processes end with these codes. */
+function scripted(
+	codes: number[],
+	{ stopsAfter = Number.POSITIVE_INFINITY, catalogCheckedAt = 0 } = {},
+) {
+	const envs: Env[] = [];
+	return {
+		envs,
+		origins: () => envs.map((env) => env.SILUET_SERVER_ORIGIN),
+		launcher: {
+			start: async (env: Env) => {
+				envs.push(env);
+				expect(env.SILUET_SERVER_PORT).toBe(new URL(env.SILUET_SERVER_ORIGIN).port || "80");
+				return codes.shift() ?? 0;
+			},
+			get stopped() {
+				return envs.length >= stopsAfter;
+			},
+			catalogCheckedAt,
 		},
-		() => (origins.length === 0 ? 41234 : 42020),
+	};
+}
+
+test("retries a dynamic port collision with a new matching origin", async () => {
+	const { launcher, origins } = scripted([75, 0]);
+	const ports = [41234, 42020];
+	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, launcher, () => ports.shift() ?? 0)).toBe(
+		0,
 	);
-	expect(code).toBe(0);
-	expect(origins).toEqual(["http://127.0.0.1:41234", "http://127.0.0.1:42020"]);
+	expect(origins()).toEqual(["http://127.0.0.1:41234", "http://127.0.0.1:42020"]);
+});
+
+test("after a lock the next process gets the same address, however often it locks", async () => {
+	const { launcher, origins, envs } = scripted([76, 76, 76, 76, 76, 76, 0], {
+		catalogCheckedAt: 5,
+	});
+	let picked = 41234;
+	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, launcher, () => picked++)).toBe(0);
+	expect(new Set(origins())).toEqual(new Set(["http://127.0.0.1:41234"]));
+	expect(envs).toHaveLength(7);
+	expect(envs[1]?.SILUET_CATALOG_CHECKED_AT).toBe("5");
+	// Another program took the port meanwhile. Pages at this address must not move to another one.
+	const taken = scripted([76, 75]);
+	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, taken.launcher, () => 41234)).toBe(75);
+});
+
+test("a stop during a lock, a collision or the choice of a port starts nothing more", async () => {
+	const locked = scripted([76, 0], { stopsAfter: 1 });
+	expect(await launchStudio({}, locked.launcher)).toBe(0);
+	expect(locked.envs).toHaveLength(1);
+	const collided = scripted([75, 0], { stopsAfter: 1 });
+	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, collided.launcher, () => 41234)).toBe(0);
+	expect(collided.envs).toHaveLength(1);
+	// While the first port is chosen.
+	const early = scripted([0], { stopsAfter: 0 });
+	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, early.launcher, () => 41234)).toBe(0);
+	expect(early.envs).toHaveLength(0);
 });
 
 test("fixed listeners keep their port and reject a mismatched origin before launch", async () => {
-	const origins: string[] = [];
-	const start = async (env: { SILUET_SERVER_ORIGIN: string }) => {
-		origins.push(env.SILUET_SERVER_ORIGIN);
-		return 75;
-	};
-	expect(await launchStudio({ SILUET_SERVER_HOST: "::1" }, start)).toBe(75);
+	const { launcher, origins } = scripted([75]);
+	expect(await launchStudio({ SILUET_SERVER_HOST: "::1" }, launcher)).toBe(75);
 	await expect(
-		launchStudio({ SILUET_SERVER_ORIGIN: "http://127.0.0.1:3100" }, start),
+		launchStudio({ SILUET_SERVER_ORIGIN: "http://127.0.0.1:3100" }, launcher),
 	).rejects.toThrow("origin");
-	expect(origins).toEqual(["http://[::1]:3000"]);
+	expect(origins()).toEqual(["http://[::1]:3000"]);
 });
 
 const terminalSignals = [
@@ -139,6 +180,45 @@ test("a stop reaches the studio before the adapter waits for open requests", asy
 			server.kill();
 			await server.exited;
 		}
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("a lock ends the server and starts another one, and a stop during it does not", async () => {
+	const root = await mkdtemp(join(tmpdir(), "siluet-lock-"));
+	try {
+		await mkdir(join(root, "build"));
+		await mkdir(join(root, "scripts"));
+		await copyFile(`${import.meta.dir}/start.ts`, join(root, "scripts/start.ts"));
+		// The first server locks at once. The second does so too, and is stopped while it closes.
+		await writeFile(
+			join(root, "build/index.js"),
+			`
+			const again = await Bun.file("started").exists();
+			await Bun.write("started", "yes");
+			const closing = Bun.sleep(again ? 300 : 0);
+			process.emit("siluet:ready", () => {}, () => closing);
+			process.on("SIGTERM", () => process.emit("sveltekit:shutdown"));
+			process.emit("siluet:catalog-checked", 5);
+			setTimeout(async () => {
+				console.log("locking " + process.env.SILUET_CATALOG_CHECKED_AT);
+				await closing;
+				console.log("locked");
+				process.emit("siluet:locked");
+			}, 50);`,
+		);
+		const child = Bun.spawn([process.execPath, join(root, "scripts/start.ts")], {
+			detached: true,
+			stdout: "pipe",
+		});
+		let output = "";
+		for await (const part of child.stdout) {
+			output += Buffer.from(part).toString();
+			if (output.endsWith("locking 5\n")) process.kill(-child.pid, "SIGINT");
+		}
+		expect(output).toBe("locking 0\nlocked\nlocking 5\nlocked\n");
+		expect(await child.exited).toBe(0);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

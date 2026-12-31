@@ -1,14 +1,8 @@
 import { expect, test } from "bun:test";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import {
-	databaseBytes,
-	finished,
-	first,
-	hour,
-	image,
-	needsMask,
-} from "../../../../tests/fixtures/jobs";
+import { finished, first, hour, image, needsMask } from "../../../../tests/fixtures/jobs";
+import { databaseText } from "../../../../tests/fixtures/storage";
 import { attachmentId, scriptedProvider, testStudio } from "../../../../tests/fixtures/studio";
 import { ProviderError } from "../../core/driver";
 import type { JsonObject } from "../../core/json";
@@ -58,7 +52,7 @@ test("prompts stay out of the database, whether they are saved or not", async ()
 	}
 	await test.after(1000);
 	expect(await requests()).toEqual([]);
-	const stored = await databaseBytes(test);
+	const stored = await databaseText(test.storage);
 	expect(stored.includes("16:9")).toBe(true);
 	for (const word of prompts.flatMap((prompt) => prompt.split(" ")).filter((w) => w.length > 5))
 		expect([word, stored.includes(word)]).toEqual([word, false]);
@@ -99,7 +93,7 @@ test("a reply is held to the setting that applies when it arrives", async () => 
 	await test.studio.settled();
 	expect((await test.job(id)).message).toContain("may repeat your prompt");
 	expect(await readdir(join(test.directory, "requests"))).toEqual([]);
-	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+	expect((await databaseText(test.storage)).includes("Siobhan")).toBe(false);
 });
 
 test("a reply that arrives while saving prompts is being turned off is held to the new setting", async () => {
@@ -130,7 +124,7 @@ test("a reply that arrives while saving prompts is being turned off is held to t
 	await test.studio.settled();
 	expect((await test.job(id)).message).toContain("may repeat your prompt");
 	expect(await readdir(join(test.directory, "requests"))).toEqual([]);
-	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+	expect((await databaseText(test.storage)).includes("Siobhan")).toBe(false);
 });
 
 test("words from the prompt of an earlier job are held back from the jobs that build on it", async () => {
@@ -155,7 +149,7 @@ test("words from the prompt of an earlier job are held back from the jobs that b
 	];
 	await test.studio.settled();
 	for (const id of jobs) expect((await test.job(id)).message).toContain("may repeat your prompt");
-	expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+	expect((await databaseText(test.storage)).includes("Siobhan")).toBe(false);
 });
 
 /** Each place where a provider's words about a job are stored, for a prompt that names Siobhan. */
@@ -236,7 +230,7 @@ test.each(told)(
 		await test.studio.preferences.set("savePrompts", false);
 		expect((await test.job(id)).message).toBe(stored);
 		expect(await readdir(join(test.directory, "requests"))).toEqual([]);
-		expect((await databaseBytes(test)).includes("Siobhan")).toBe(false);
+		expect((await databaseText(test.storage)).includes("Siobhan")).toBe(false);
 	},
 );
 
@@ -280,7 +274,7 @@ test("a message goes with the first prompt it may quote, also that of an earlier
 	expect(left.filter((name) => name.endsWith(".message"))).toEqual([`${other}.message`]);
 	// Their own prompts stay.
 	expect((await test.job(byHand)).input).toEqual({ task_id: "task-1" });
-	expect((await databaseBytes(test)).toString("latin1")).not.toMatch(/Siobhan|Aoife/);
+	expect(await databaseText(test.storage)).not.toMatch(/Siobhan|Aoife/);
 });
 
 test("what Siluet says about the files stays when the prompt is gone", async () => {

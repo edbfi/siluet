@@ -15,12 +15,18 @@ const withoutRule = ({ rule: _, ...price }: Price): Price => ({
 const homeJobs = 3;
 const homeFiles = 5;
 
-export async function loadHomePage({ access, providerKeys, jobs, gallery }: Studio) {
+export async function loadHomePage(
+	{ access, providerKeys, jobs, gallery }: Studio,
+	session?: string,
+) {
 	const statuses = await providerKeys.statuses();
 	return {
 		username: await access.username(),
+		/** Signing out here does not lock the studio. */
+		openElsewhere: access.present().some((digest) => digest !== session),
 		connected: statuses.some(({ state }) => state === "connected"),
 		unfinished: await jobs.unfinished(homeJobs),
+		lostByLocking: await jobs.lostByLocking(),
 		recent: await gallery.recent(homeFiles),
 	};
 }

@@ -4,5 +4,5 @@ import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = ({ locals, depends }) => {
 	depends(jobsKey);
-	return loadHomePage(locals.studio);
+	return loadHomePage(locals.studio, locals.session?.digest);
 };

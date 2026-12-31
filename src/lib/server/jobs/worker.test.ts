@@ -62,8 +62,8 @@ test("stopping waits for the answer to a request that is on its way", async () =
 	});
 	const id = await first(test.send({ prompt: "Closing" }));
 	await leaving.promise;
-	test.studio.stop();
-	const closed = test.studio.close();
+	test.stop();
+	const closed = test.close();
 	answered.resolve();
 	await closed;
 	await using restarted = await testStudio(provider, { directory: test.directory });
