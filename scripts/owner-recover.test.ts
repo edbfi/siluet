@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
-import { createOwnerAccess } from "../src/lib/server/owner/access";
-import { openStorage } from "../src/lib/server/storage/storage";
+import { ownerProfile } from "../src/lib/server/crypto/slot";
+import { password as before, type TestDoor, testDoor } from "../tests/fixtures/door";
 import { createOwnerDirectory } from "../tests/fixtures/owner-directory";
 
-const before = "the first long passphrase";
 const after = "the second long passphrase";
 let directory: string;
 beforeEach(async () => {
@@ -12,16 +11,17 @@ beforeEach(async () => {
 });
 afterEach(() => rm(directory, { recursive: true, force: true }));
 
-async function withAccess<T>(work: (access: ReturnType<typeof createOwnerAccess>) => Promise<T>) {
-	const storage = await openStorage(directory);
+/** The studio in the directory, as Siluet itself opens it. */
+async function withDoor<T>(work: (test: TestDoor) => Promise<T>) {
+	const test = await testDoor({ directory, profile: ownerProfile });
 	try {
-		return await work(createOwnerAccess(storage));
+		return await work(test);
 	} finally {
-		await storage.close();
+		await test.door.close();
 	}
 }
-const setUp = () =>
-	withAccess((access) => access.claim(access.createClaimToken(), "ada", before, "key"));
+/** Claim the studio, and answer its recovery key. */
+const setUp = () => withDoor(async (test) => (await test.setUp()).words);
 
 /** Recovery in a terminal of its own. */
 function recover() {
@@ -42,7 +42,8 @@ function recover() {
 		output: () => output,
 		async type(prompt: string, text: string) {
 			const deadline = Date.now() + 10_000;
-			while (!output.includes(prompt) && Date.now() < deadline) await Bun.sleep(10);
+			while (!output.includes(prompt) && child.exitCode === null && Date.now() < deadline)
+				await Bun.sleep(10);
 			expect(output).toContain(prompt);
 			terminal.write(text);
 		},
@@ -72,45 +73,61 @@ test("recovery stops with a plain reason while Siluet runs, or without a studio"
 	expect(await empty.finish()).toBe(1);
 	expect(empty.output()).toContain("There is no Siluet studio in");
 	await setUp();
-	await withAccess(async () => {
+	await withDoor(async () => {
 		const running = recover();
 		expect(await running.finish()).toBe(1);
 		expect(running.output()).toContain("already running");
-		expect(running.output()).not.toContain("New password");
+		expect(running.output()).not.toContain("Type 1");
 	});
 });
 
-test("a cancelled, mismatched or short password changes nothing", async () => {
-	await setUp();
+test("the recovery key sets a new password, and a mistake before that changes nothing", async () => {
+	const words = await setUp();
 	const cancelled = recover();
-	await cancelled.type("New password:", "half\u0003");
+	await cancelled.type("Type 1 or 2", "1\r");
+	await cancelled.type("all 24 words:", "half\u0003");
 	expect(await cancelled.finish()).toBe(1);
 	const mismatched = recover();
+	await mismatched.type("Type 1 or 2", "1\r");
+	await mismatched.type("all 24 words:", `${words}\r`);
 	await mismatched.type("New password:", `${after}\r`);
 	await mismatched.type("Confirm password:", `${before}\r`);
 	expect(await mismatched.finish()).toBe(1);
 	expect(mismatched.output()).toContain("did not match");
-	const short = recover();
-	await short.type("New password:", "short\r");
-	await short.type("Confirm password:", "short\r");
-	expect(await short.finish()).toBe(1);
-	expect(short.output()).toContain("at least 15 characters");
-	await withAccess(async (access) => {
-		expect((await access.signIn("ada", before, "other")).kind).toBe("session");
+	await withDoor(async (test) => {
+		await test.signIn();
 	});
-}, 30_000);
 
-test("recovery restores access", async () => {
-	await setUp();
 	const recovery = recover();
+	await recovery.type("Type 1 or 2", "1\r");
+	// Copied as a numbered list.
+	const list = words.split(" ").map((word, at) => `${at + 1}. ${word}`);
+	await recovery.type("all 24 words:", `${list.join("\r")}\r`);
 	await recovery.type("New password:", `${after}\r`);
 	await recovery.type("Confirm password:", `${after}\r`);
 	expect(await recovery.finish()).toBe(0);
-	expect(recovery.output()).toContain("Access restored");
-	expect(recovery.output()).not.toContain(after);
-	await withAccess(async (access) => {
-		expect(await access.resume("key", undefined)).toBeNull();
-		await expect(access.signIn("ada", before, "key")).rejects.toThrow("password");
-		expect((await access.signIn("ada", after, "key")).kind).toBe("session");
+	expect(recovery.output()).toContain("Your username is ada.");
+	expect(recovery.output()).toContain("Password changed");
+	for (const secret of [after, words.split(" ")[3]])
+		expect(recovery.output()).not.toContain(` ${secret}`);
+	await withDoor(async (test) => {
+		await expect(test.signIn()).rejects.toThrow("password");
+		expect((await test.door.signIn("ada", after, "key")).kind).toBe("session");
 	});
+}, 30_000);
+
+test("turning off two-step sign-in needs the password", async () => {
+	await setUp();
+	const wrong = recover();
+	await wrong.type("Type 1 or 2", "2\r");
+	await wrong.type("Username, or only Enter", "ada\r");
+	await wrong.type("Password:", `${after}\r`);
+	expect(await wrong.finish()).toBe(1);
+	expect(wrong.output()).toContain("Check your username and password.");
+	const right = recover();
+	await right.type("Type 1 or 2", "2\r");
+	await right.type("Username, or only Enter", "ada\r");
+	await right.type("Password:", `${before}\r`);
+	expect(await right.finish()).toBe(0);
+	expect(right.output()).toContain("Two-step sign-in is off");
 }, 30_000);

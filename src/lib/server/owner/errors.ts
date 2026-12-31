@@ -1,17 +1,25 @@
-import type { RefusalReason } from "../../core/key-message";
+import type { ClosedReason, RefusalReason } from "../../core/key-message";
 
 export class AccessError extends Error {
 	override name = "AccessError";
 	constructor(
 		message: string,
-		readonly status: 400 | 403 | 409 | 429 | 503,
+		readonly status: 400 | 403 | 409 | 423 | 429 | 503,
 		readonly reason?: RefusalReason,
 	) {
 		super(message);
 	}
 }
 
-export const recoverMessage = "Stop Siluet and run bun run owner:recover to restore access.";
+const closedMessages = {
+	locked: "Siluet is locked. Sign in to go on.",
+	locking: "Siluet is locking. Try again in a moment.",
+	"recovery-key": "Save your recovery key first.",
+} satisfies Record<ClosedReason, string>;
+export const closed = (reason: ClosedReason) =>
+	new AccessError(closedMessages[reason], 423, reason);
+export const recoverMessage =
+	"Too many wrong codes. Stop Siluet and run bun run owner:recover to turn off two-step sign-in.";
 export const staleProof = () =>
 	new AccessError("Authorization expired. Start again.", 403, "stale-proof");
 export const invalidCode = () =>

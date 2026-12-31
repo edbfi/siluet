@@ -1,27 +1,19 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { deriveKey, type KeyUse } from "./derive";
 
 const algorithm = "aes-256-gcm";
-const keyBytes = 32;
 const nonceBytes = 12;
 const tagBytes = 16;
 
 /** What a sealed value is for. Each purpose has its own derived key. */
-type Purpose =
-	| "authenticator"
-	| "provider-key"
-	| "result-link"
-	| "upload-link"
-	| "enhancer"
-	| "request"
-	| "message";
+type Purpose = Exclude<KeyUse, "database" | "files">;
 
 /**
  * Encrypts small values for storage. `context` names what a value belongs to, and a value moved
  * elsewhere does not open.
  */
-export function createSecrets(key: Buffer, installation: string) {
-	const keyFor = (purpose: Purpose) =>
-		Buffer.from(hkdfSync("sha256", key, installation, purpose, keyBytes));
+export function createSecrets(master: Buffer, installation: string) {
+	const keyFor = (purpose: Purpose) => deriveKey(master, installation, purpose);
 	const bind = (context: readonly unknown[]) => Buffer.from(JSON.stringify(context));
 	return {
 		seal(purpose: Purpose, context: readonly unknown[], value: string) {

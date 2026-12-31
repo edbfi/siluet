@@ -7,7 +7,7 @@ import type { StatusRequests } from "./status-requests";
 import type { Job } from "./table";
 import { clamp, hour, minute, second } from "./timing";
 
-/** How long a charge may take to appear. */
+/** How long a charge may take to appear. After that it is asked for once more. */
 const chargeMs = 24 * hour;
 const chargeGap = (age: number) => clamp(age / 5, 30 * second, 30 * minute);
 
@@ -49,11 +49,6 @@ export function createFollowCharge({
 }) {
 	return async function followCharge(job: Job, driver: Driver) {
 		const age = now() - (job.endedAt ?? 0);
-		const again = () =>
-			storage.use((db) =>
-				db.run(sql`UPDATE job SET charge_at=${now() + chargeGap(age)}
-					WHERE id=${job.id} AND charge_at IS NOT NULL`),
-			);
 		const end = (last: Charge) =>
 			storage.transaction(async (tx) => {
 				const charge = latestCharge(job, last);
@@ -61,7 +56,14 @@ export function createFollowCharge({
 					WHERE id=${job.id} AND charge_at IS NOT NULL RETURNING id`);
 				if (row) await checkPrice(tx, job, charge);
 			});
-		if (age >= chargeMs || !job.task) return end({ state: "unavailable" });
+		const again = () =>
+			age >= chargeMs
+				? end({ state: "unavailable" })
+				: storage.use((db) =>
+						db.run(sql`UPDATE job SET charge_at=${now() + chargeGap(age)}
+							WHERE id=${job.id} AND charge_at IS NOT NULL`),
+					);
+		if (!job.task) return end({ state: "unavailable" });
 		const credential = await keys.credential(driver.id);
 		if (!credential) return void (await again());
 		if (!(await status.mayCheck(driver, job, "chargeAt"))) return;

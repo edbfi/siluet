@@ -36,13 +36,13 @@ export function checkStep(seed: Buffer, code: string, now: number, used: number)
 	return matches.length === 1 && matches[0] > used ? matches[0] : null;
 }
 
-/** What is stored for a recovery code, or null when the text cannot be one. */
-export function recoveryDigest(installation: string, code: string) {
+/** What is stored for a backup code, or null when the text cannot be one. */
+export function backupDigest(installation: string, code: string) {
 	const digits = code.replaceAll("-", "").toUpperCase();
-	return /^[0-9A-F]{32}$/.test(digits) ? digestOf(`recovery\0${installation}\0${digits}`) : null;
+	return /^[0-9A-F]{32}$/.test(digits) ? digestOf(`backup\0${installation}\0${digits}`) : null;
 }
 
-export const createRecoveryCodes = () =>
+export const createBackupCodes = () =>
 	Array.from({ length: 10 }, () =>
 		randomBytes(16)
 			.toString("hex")

@@ -1,103 +1,111 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmod, readdir, rm, unlink, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { cp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { lockFile, markerFile } from "./directory";
-import { keyFile, readKey } from "./key-file";
-import { databaseFile, openStorage } from "./storage";
+import { openTestStorage, testKey } from "../../../../tests/fixtures/storage";
+import { databaseFolder, openStorage } from "./storage";
 
 let directory: string;
+let file: string;
 beforeEach(async () => {
 	directory = await createOwnerDirectory();
+	file = join(directory, databaseFolder, "studio.db");
 });
 afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
-async function setUp(owner = true) {
-	const storage = await openStorage(directory);
-	if (owner)
-		await storage.use((db) =>
-			db.run(sql`INSERT INTO owner (singleton, username, password_hash, created_at)
-				VALUES (1, 'ada', 'hash', 0)`),
-		);
+const marker = "a harbour that nobody may read";
+/** A studio with a setting to look for, and its ID. */
+async function setUp() {
+	const storage = await openTestStorage(directory);
+	await storage.use((db) => db.run(sql`INSERT INTO setting VALUES ('note', ${marker})`));
 	await storage.close();
 	return storage.id;
 }
 
-test("an empty directory becomes a studio and opens again with the same ID", async () => {
-	const id = await setUp(false);
-	const again = await openStorage(directory);
-	expect(again.id).toBe(id);
-	expect(await again.use((db) => db.all(sql`SELECT id FROM installation`))).toEqual([{ id }]);
+test("the database opens with its own studio's key only, and never without one", async () => {
+	const id = await setUp();
+	await expect(
+		connect(file).then((client) => client.prepare("SELECT 1 FROM owner")),
+	).rejects.toThrow();
+	expect((await readFile(file)).includes(marker)).toBe(false);
+	for (const [other, key] of [
+		[id, randomBytes(32)],
+		[crypto.randomUUID(), testKey],
+	] as const)
+		await expect(openStorage({ id: other, path: directory }, Buffer.from(key))).rejects.toThrow(
+			"may be damaged",
+		);
+	const again = await openTestStorage(directory);
+	expect(await again.use((db) => db.all(sql`SELECT value FROM setting`))).toEqual([
+		{ value: marker },
+	]);
 	await again.close();
 });
 
-test("a first start that was interrupted finishes on the next one", async () => {
-	const id = await setUp(false);
-	for (const file of await readdir(directory))
-		if (file !== markerFile) await unlink(join(directory, file));
-	const again = await openStorage(directory);
-	expect(again.id).toBe(id);
-	await again.close();
+test("closing leaves an empty log and overwrites the key", async () => {
+	const id = await setUp();
+	expect((await stat(`${file}-wal`)).size).toBe(0);
+	const key = Buffer.from(testKey);
+	await (await openStorage({ id, path: directory }, key)).close();
+	expect(key.equals(Buffer.alloc(32))).toBe(true);
 });
 
-test("an unfinished key file counts as no key, and an empty one as damaged", async () => {
-	const path = join(directory, keyFile);
-	const id = await setUp(false);
-	await unlink(path);
-	// Left by a stop between writing a key and moving it into place.
-	await writeFile(`${path}.${crypto.randomUUID()}`, "part");
-	expect(await setUp()).toBe(id);
-	expect(await readKey(path)).toHaveLength(32);
-
-	await writeFile(path, "");
-	for (const mode of ["studio", "recovery"] as const)
-		await expect(openStorage(directory, mode)).rejects.toThrow("damaged");
+test("what is sorted stays out of the temporary folder", async () => {
+	const storage = await openTestStorage(directory);
+	expect(await storage.use((db) => db.get(sql`PRAGMA temp_store`))).toEqual({ temp_store: 2 });
+	await storage.close();
 });
 
-test("a lost database or key is reported instead of replaced", async () => {
-	await setUp();
-	const key = await Bun.file(join(directory, keyFile)).bytes();
-	await unlink(join(directory, keyFile));
-	await expect(openStorage(directory)).rejects.toThrow("studio.key is missing");
-	await writeFile(join(directory, keyFile), key.slice(1), { mode: 0o600 });
-	await expect(openStorage(directory)).rejects.toThrow("damaged");
-	await writeFile(join(directory, keyFile), key);
-	await chmod(join(directory, keyFile), 0o644);
-	await expect(openStorage(directory)).rejects.toThrow("must be private");
-	await chmod(join(directory, keyFile), 0o600);
-	for (const file of await readdir(directory))
-		if (file.startsWith(databaseFile)) await unlink(join(directory, file));
-	await expect(openStorage(directory)).rejects.toThrow("studio.db is missing");
-	expect(await Bun.file(join(directory, databaseFile)).exists()).toBe(false);
-});
-
-test("a database from another studio is refused", async () => {
-	await setUp();
-	const other = await createOwnerDirectory();
+test("pages that changed places are noticed after an unclean stop", async () => {
+	const storage = await openTestStorage(directory);
+	for (let i = 0; i < 300; i++)
+		await storage.use((db) => db.run(sql`INSERT INTO setting VALUES (${`name-${i}`}, ${marker})`));
+	await storage.use((db) => db.run(sql`PRAGMA wal_checkpoint(TRUNCATE)`));
+	await storage.use((db) => db.run(sql`INSERT INTO enhancement VALUES ('last')`));
+	// The log of a process that was killed is not empty.
+	const copy = await createOwnerDirectory();
+	await cp(directory, copy, { recursive: true });
+	await storage.close();
 	try {
-		await (await openStorage(other)).close();
-		await writeFile(join(directory, markerFile), await Bun.file(join(other, markerFile)).text());
-		await expect(openStorage(directory)).rejects.toThrow("does not recognize");
+		const open = () => openStorage({ id: storage.id, path: copy }, Buffer.from(testKey));
+		await (await open()).close();
+		await cp(directory, copy, { recursive: true });
+		await writeFile(join(copy, databaseFolder, "studio.db-wal"), "not empty");
+		const path = join(copy, databaseFolder, "studio.db");
+		const bytes = await readFile(path);
+		const size = 4096;
+		const page = (at: number) => bytes.subarray((at - 1) * size, at * size);
+		const count = bytes.length / size;
+		const held = Buffer.from(page(count));
+		page(count - 1).copy(page(count));
+		held.copy(page(count - 1));
+		await writeFile(path, bytes);
+		await expect(open()).rejects.toThrow("may be damaged");
 	} finally {
-		await rm(other, { recursive: true, force: true });
+		await rm(copy, { recursive: true, force: true });
 	}
 });
 
-test("recovery needs an owner", async () => {
-	await setUp(false);
-	await expect(openStorage(directory, "recovery")).rejects.toThrow("no owner yet");
-	await setUp();
-	await (await openStorage(directory, "recovery")).close();
+test("a missing database is reported instead of made anew", async () => {
+	const id = await setUp();
+	for (const name of await readdir(join(directory, databaseFolder)))
+		await rm(join(directory, databaseFolder, name));
+	await expect(openStorage({ id, path: directory }, Buffer.from(testKey))).rejects.toThrow(
+		"Restore the whole directory",
+	);
+	expect(await readdir(join(directory, databaseFolder))).toEqual([]);
 });
 
 test("work waits for an open transaction, and a failed one leaves nothing behind", async () => {
-	const storage = await openStorage(directory);
+	const storage = await openTestStorage(directory);
 	const count = () =>
-		storage.use((db) => db.get<{ n: number }>(sql`SELECT count(*) AS n FROM recovery_code`));
+		storage.use((db) => db.get<{ n: number }>(sql`SELECT count(*) AS n FROM backup_code`));
 	const failed = storage.transaction(async (tx) => {
-		await tx.run(sql`INSERT INTO recovery_code VALUES ('a')`);
+		await tx.run(sql`INSERT INTO backup_code VALUES ('a')`);
 		await Bun.sleep(5);
 		throw new Error("undo");
 	});
@@ -105,7 +113,4 @@ test("work waits for an open transaction, and a failed one leaves nothing behind
 	await expect(failed).rejects.toThrow("undo");
 	expect(await seen).toEqual({ n: 0 });
 	await storage.close();
-	expect((await readdir(directory)).filter((name) => name.startsWith(lockFile))).toEqual([
-		lockFile,
-	]);
 });

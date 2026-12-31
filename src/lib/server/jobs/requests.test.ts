@@ -12,7 +12,6 @@ import {
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import {
-	databaseBytes,
 	finished,
 	first,
 	hour,
@@ -21,7 +20,7 @@ import {
 	serve,
 	task,
 } from "../../../../tests/fixtures/jobs";
-import { temporaryStorage } from "../../../../tests/fixtures/storage";
+import { databaseText, temporaryStorage } from "../../../../tests/fixtures/storage";
 import {
 	attachmentId,
 	scriptedProvider,
@@ -123,7 +122,7 @@ test("lists name a job by its saved prompt, and nothing else tells it", async ()
 		[unsaved, undefined],
 	]);
 	expect(JSON.stringify(await test.studio.diagnostics.list({}))).not.toMatch(/lighthouse/i);
-	expect((await databaseBytes(test)).toString("latin1")).not.toMatch(/lighthouse/i);
+	expect(await databaseText(test.storage)).not.toMatch(/lighthouse/i);
 
 	// Open pages learn that they show something that is gone, although no job is under way.
 	const before = (await test.studio.jobs.activity()).deletion;

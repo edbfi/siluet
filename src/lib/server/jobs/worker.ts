@@ -22,8 +22,6 @@ import type { Uploads } from "./uploads";
 /** Files saved at the same time. */
 const maxSaving = 3;
 const housekeepingMs = 5 * minute;
-/** Longest wait for a reply to a submission when Siluet stops. */
-const closeMs = 20 * second;
 
 type Dependencies = {
 	storage: Storage;
@@ -222,16 +220,16 @@ export function createWorker(dependencies: Dependencies) {
 				else return;
 			}
 		},
-		/** Finish what is running. A submission may still wait a while for its reply. */
-		async close() {
+		/** Finish what is running. A submission may wait this long for its reply. */
+		async close(replyMs: number) {
 			stopping = true;
 			clearTimeout(timer);
 			await turning;
 			const running = Promise.all([...busy.values()].map(({ done }) => done));
 			const { promise: tooLate, resolve } = Promise.withResolvers<void>();
 			const timers = [
-				setTimeout(() => replies.abort(), closeMs),
-				setTimeout(resolve, closeMs + second),
+				setTimeout(() => replies.abort(), replyMs),
+				setTimeout(resolve, replyMs + second),
 			];
 			await Promise.race([running, tooLate]);
 			for (const late of timers) clearTimeout(late);

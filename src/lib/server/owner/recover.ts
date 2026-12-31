@@ -1,11 +1,78 @@
 import { sql } from "drizzle-orm";
-import type { Storage } from "../storage/storage";
+import { type ArgonProfile, type Login, SlotError } from "../crypto/slot";
+import { findKeyring } from "../storage/claim";
+import { holdDirectory } from "../storage/directory";
+import { changePassword, type OwnerSecret, openKeyring } from "../storage/keyring";
+import { DirectoryError } from "../storage/private-directory";
+import { openStorage } from "../storage/storage";
+import { normalUsername, requireGoodPassword } from "./credentials";
+import { AccessError } from "./errors";
+import { adoptKeyring } from "./sessions";
 
-/** Set a new password, turn off the authenticator and end every session. */
-export const recoverOwner = (storage: Storage, passwordHash: string) =>
-	storage.transaction(async (tx) => {
-		await tx.run(sql`UPDATE owner SET password_hash=${passwordHash}, revision=revision+1,
-			factor=NULL, factor_step=-1, factor_failures=0`);
-		for (const table of ["recovery_code", "session", "auth_attempt"])
-			await tx.run(sql`DELETE FROM ${sql.identifier(table)}`);
-	});
+const refusals = {
+	mistyped: "These are not the 24 words of a recovery key. Check each word.",
+	damaged: "The keyring is damaged. Restore the whole directory from your backup.",
+};
+
+/**
+ * What the owner can do in a terminal while Siluet is stopped. Everything needs the password or the
+ * recovery key, since nothing opens without one of them.
+ */
+export async function openRecovery(directory: string, profile?: ArgonProfile) {
+	const held = await holdDirectory(directory, { create: false });
+	try {
+		const keyring = await findKeyring(held);
+		if (!keyring)
+			throw new DirectoryError(
+				"This studio has no owner yet. Start Siluet and open its setup URL.",
+			);
+		return {
+			/** Open the studio with the owner's password or recovery key. */
+			async open(secret: OwnerSecret) {
+				const master = await openKeyring(keyring, secret, profile).catch((error: unknown) => {
+					if (!(error instanceof SlotError)) throw error;
+					const wrong =
+						"words" in secret
+							? "This recovery key does not open this studio. Check each word."
+							: "Check your username and password.";
+					throw new AccessError(error.reason === "wrong" ? wrong : refusals[error.reason], 403);
+				});
+				const storage = await openStorage(held, Buffer.from(master));
+				const { username, hasFactor } = (await storage.use((db) =>
+					db.get<{ username: string; hasFactor: number }>(
+						sql`SELECT username, factor IS NOT NULL AS hasFactor FROM owner`,
+					),
+				)) ?? { username: "", hasFactor: 0 };
+				return {
+					username,
+					hasFactor: !!hasFactor,
+					/** Refuse a password that would not be accepted, before it is typed again. */
+					check: (password: string) => requireGoodPassword(password, username),
+					/** Set a new password and end every session. The recovery key stays as it is. */
+					async setPassword(password: string) {
+						requireGoodPassword(password, username);
+						const login: Login = { username: normalUsername(username), password };
+						const changed = await changePassword(held.path, keyring, master, login, profile);
+						await storage.transaction((tx) => adoptKeyring(tx, changed.revision));
+					},
+					/** Turn off two-step sign-in and end every session. */
+					turnOffFactor: () =>
+						storage.transaction(async (tx) => {
+							await tx.run(sql`UPDATE owner SET revision=revision+1, factor=NULL, factor_step=-1,
+								factor_failures=0`);
+							for (const table of ["backup_code", "session"])
+								await tx.run(sql`DELETE FROM ${sql.identifier(table)}`);
+						}),
+					async close() {
+						master.fill(0);
+						await storage.close();
+					},
+				};
+			},
+			release: held.release,
+		};
+	} catch (error) {
+		held.release();
+		throw error;
+	}
+}

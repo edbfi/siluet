@@ -1,6 +1,8 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
-import type { OwnerAccess } from "../owner/access";
+import type { ClosedReason } from "../../core/key-message";
+import type { Door } from "../door";
+import { closed } from "../owner/errors";
 
 /** Every route with a `+page.svelte`. Anything not listed needs a bearer. */
 export const pageRoutes: ReadonlySet<string> = new Set([
@@ -9,6 +11,7 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/image",
 	"/jobs",
 	"/jobs/[id]",
+	"/recovery-key",
 	"/settings/appearance",
 	"/settings/diagnostics",
 	"/settings/enhancer",
@@ -25,6 +28,7 @@ export const selfCheckedRoutes: ReadonlySet<string> = new Set([
 	"/owner/challenge",
 	"/owner/claim",
 	"/owner/factor",
+	"/owner/reopen",
 	"/owner/resume",
 	"/owner/sign-in",
 	"/owner/sign-out",
@@ -74,36 +78,56 @@ export function isTooLarge({ request, route }: RequestEvent) {
 }
 
 type Resolve = (event: RequestEvent, options?: ResolveOptions) => Response | Promise<Response>;
-type Gate = { id: string; access: Pick<OwnerAccess, "hasOwner" | "session"> };
+type Gate = Pick<Door, "id" | "hasOwner" | "state" | "studio"> & {
+	access: Pick<NonNullable<Door["access"]>, "session"> | null;
+	recovery: object | null;
+};
+/** All that a session can reach until its owner has saved the recovery key. */
+const recoveryRoutes: ReadonlySet<string> = new Set(["/owner/session", "/recovery-key"]);
 
 /** Let a request through to its route, with its session, or answer it here. */
-export async function admit(event: RequestEvent, resolve: Resolve, studio: Gate) {
+export async function admit(event: RequestEvent, resolve: Resolve, door: Gate) {
 	const { request, route, locals } = event;
-	const { access } = studio;
 	const json = (body: unknown, status: number, headers: Record<string, string> = {}) =>
 		Response.json(body, { status, headers });
+	/** Nothing was done. The tab waits, asks for the password or opens the recovery step. */
+	const refuse = (reason: ClosedReason) => json({ message: closed(reason).message, reason }, 423);
 	locals.session = null;
 
 	const kind = classify(request.method, route.id, event.isDataRequest);
+	if (door.state === "locking") {
+		if (kind === "health") return json({ status: "locking" }, 503);
+		return kind === "document"
+			? new Response("Siluet is locking. Reload this page in a moment.", { status: 503 })
+			: refuse("locking");
+	}
+	if (kind === "self-checked" && route.id === "/download" && !door.studio) return refuse("locked");
 	if (kind === "health" || kind === "self-checked") return resolve(event);
-	if (route.id === "/setup" && kind !== "private" && (await access.hasOwner()))
+	if (route.id === "/setup" && kind !== "private" && door.hasOwner)
 		return new Response("Not Found", { status: 404 });
 	if (kind === "document") {
 		// The browser looks up its key by the installation's ID.
 		const response = await resolve(event, {
-			transformPageChunk: ({ html }) => html.replace("%siluet.installation%", studio.id),
+			transformPageChunk: ({ html }) => html.replace("%siluet.installation%", door.id),
 		});
 		response.headers.set("cross-origin-opener-policy", "same-origin");
 		return response;
 	}
 	const header = request.headers.get("authorization");
 	const bearer = header?.startsWith("Bearer ") ? header.slice(7) : null;
-	locals.session = await access.session(bearer, {
-		peek: route.id !== null && idleRoutes.has(route.id),
-	});
-	if (locals.session || kind === "public-data") return resolve(event);
+	if (bearer && door.state === "locked" && kind === "private") return refuse("locked");
+	locals.session =
+		(await door.access?.session(bearer, {
+			peek: route.id !== null && idleRoutes.has(route.id),
+		})) ?? null;
+	if (kind === "public-data") return resolve(event);
+	if (locals.session) {
+		if (door.studio || (door.recovery && route.id && recoveryRoutes.has(route.id)))
+			return resolve(event);
+		return refuse(door.recovery ? "recovery-key" : "locked");
+	}
 
-	const location = (await access.hasOwner()) ? "/sign-in" : "/setup";
+	const location = door.hasOwner ? "/sign-in" : "/setup";
 	const challenge = { "www-authenticate": `Bearer${bearer ? ' error="invalid_token"' : ""}` };
 	const isAction = request.method === "POST" && route.id !== null && pageRoutes.has(route.id);
 	return isAction

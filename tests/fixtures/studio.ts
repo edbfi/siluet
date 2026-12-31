@@ -1,4 +1,5 @@
 import { cp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { AttachmentReply, SendRequest } from "../../src/lib/core/contract";
 import type {
 	Driver,
@@ -9,11 +10,15 @@ import type {
 } from "../../src/lib/core/driver";
 import type { JsonObject } from "../../src/lib/core/json";
 import type { ModelSpec } from "../../src/lib/core/model";
+import { openCatalog } from "../../src/lib/server/catalog/catalog";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
 import { createDisk } from "../../src/lib/server/files/disk";
 import type { Network } from "../../src/lib/server/net/network";
-import { openStudio } from "../../src/lib/server/studio";
+import { createOwnerAccess } from "../../src/lib/server/owner/access";
+import { createAttempts } from "../../src/lib/server/owner/attempts";
+import { openStudio, type Studio } from "../../src/lib/server/studio";
 import { createOwnerDirectory } from "./owner-directory";
+import { openTestStorage } from "./storage";
 
 /** One loopback server stands in for every provider and file host. */
 const pages = new Map<string, (request: Request) => Response | Promise<Response>>();
@@ -133,17 +138,24 @@ const specs = [sketchModel, spec("referenced", { referenceField: "client_id" }),
 export const testStart = Date.UTC(2026, 0, 2, 12);
 export const attachmentId = () => `attachment:${crypto.randomUUID()}`;
 
-/** A studio on its own directory, with a clock that only moves when it is told to. */
-export async function testStudio(
-	provider: ScriptedProvider,
-	{
-		directory,
-		at = testStart,
-		connect = true,
-		savePrompts = false,
-	}: { directory?: string; at?: number; connect?: boolean; savePrompts?: boolean } = {},
-) {
-	const folder = directory ?? (await createOwnerDirectory("siluet-jobs-"));
+/** One press of Send. Attached files are found in the input. */
+export const sketchRequest = (
+	{ catalog }: Pick<Studio, "catalog">,
+	input: JsonObject,
+	{ operation = "generate", ...more }: Partial<SendRequest> & { operation?: string } = {},
+): SendRequest => ({
+	sendId: crypto.randomUUID(),
+	model: { provider: "acme", operation, id: "studio/sketch:1" },
+	input,
+	attachments: JSON.stringify(input).match(/attachment:[0-9a-f-]{36}/g) ?? [],
+	jobs: 1,
+	estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+	catalogBuiltAt: catalog.builtAt,
+	...more,
+});
+
+/** The world around a studio: its clock, the network and the models that came with it. */
+export async function testOutside(at: number) {
 	const bundled = await createOwnerDirectory("siluet-catalog-");
 	const models = JSON.stringify({ provider: "acme", models: specs });
 	await writeFiles(bundled, withIndex({ "acme/models.json": models }, "2026-01-01T00:00:00.000Z"));
@@ -160,21 +172,56 @@ export async function testStudio(
 			return fetch(new URL(url.pathname, base), { ...init, tls: undefined });
 		},
 	};
+	return { bundled, clock, outside, network };
+}
+
+/** A studio on its own directory, with a clock that only moves when it is told to. */
+export async function testStudio(
+	provider: ScriptedProvider,
+	{
+		directory,
+		at = testStart,
+		connect = true,
+		savePrompts = false,
+	}: { directory?: string; at?: number; connect?: boolean; savePrompts?: boolean } = {},
+) {
+	const folder = directory ?? (await createOwnerDirectory("siluet-jobs-"));
+	const { bundled, clock, outside, network } = await testOutside(at);
+	const now = () => clock.now;
+	const drivers = [provider.driver];
+	const storage = await openTestStorage(folder);
 	const studio = await openStudio({
-		directory: folder,
-		origin: new URL("http://127.0.0.1:3000"),
-		drivers: [provider.driver],
-		bundled,
+		storage,
+		access: createOwnerAccess(storage, {
+			attempts: createAttempts(now),
+			checkPassword: async () => {},
+			onChange: () => {},
+			now,
+		}),
+		catalog: await openCatalog({
+			drivers,
+			folder: join(folder, "catalog"),
+			bundled,
+			fetch: () => Promise.reject(new Error("Offline.")),
+		}),
+		drivers,
 		network,
-		now: () => clock.now,
+		now,
 		disk: createDisk(folder, () => outside.freeBytes),
 	});
+	/** Close as a normal stop does. */
+	const close = async () => {
+		await studio.close(20_000);
+		await storage.close();
+	};
 	if (connect && !directory) await studio.providerKeys.connect(provider.driver, "key-one");
 	if (savePrompts) await studio.preferences.set("savePrompts", true);
 	const jobs = studio.jobs;
 
 	return {
 		studio,
+		storage,
+		close,
 		directory: folder,
 		clock,
 		outside,
@@ -184,19 +231,9 @@ export async function testStudio(
 			publish(name, answer);
 			return `https://files.example.com${name}`;
 		},
-		/** Press Send. Attached files are found in the input. */
+		/** Press Send. */
 		send(input: JsonObject, more: Partial<SendRequest> & { operation?: string } = {}) {
-			const { operation = "generate", ...rest } = more;
-			return jobs.send({
-				sendId: crypto.randomUUID(),
-				model: { provider: "acme", operation, id: "studio/sketch:1" },
-				input,
-				attachments: JSON.stringify(input).match(/attachment:[0-9a-f-]{36}/g) ?? [],
-				jobs: 1,
-				estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
-				catalogBuiltAt: studio.catalog.builtAt,
-				...rest,
-			});
+			return jobs.send(sketchRequest(studio, input, more));
 		},
 		attach(
 			id: string,
@@ -227,7 +264,7 @@ export async function testStudio(
 			return testStudio(next, { directory: copy, at: clock.now });
 		},
 		async [Symbol.asyncDispose]() {
-			await studio.close();
+			await close();
 			for (const path of [folder, bundled]) await rm(path, { recursive: true, force: true });
 		},
 	};

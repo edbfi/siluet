@@ -34,8 +34,3 @@ export function requireGoodPassword(password: string, username: string | null) {
 	if (name && !plain.replaceAll(name, "").trim())
 		throw new AccessError("Your password must not be your username.", 400);
 }
-
-export async function hashPassword(password: string) {
-	requireGoodPassword(password, null);
-	return Bun.password.hash(password, { algorithm: "argon2id" });
-}

@@ -6,9 +6,10 @@ import {
 	type RefusalReason,
 	replacesBinding,
 } from "../../core/key-message";
-import type { OwnerAccess } from "./access";
+import type { Door } from "../door";
+import { DirectoryError } from "../storage/private-directory";
 import { verifyKeySignature } from "./browser-key";
-import type { Challenges } from "./challenges";
+import { createChallenges } from "./challenges";
 import { digestOf } from "./credentials";
 import { AccessError, staleProof } from "./errors";
 
@@ -30,15 +31,9 @@ class Refused extends Error {
  * The endpoints a browser key signs. Each spends its nonce and verifies the signature before any
  * storage or password work.
  */
-export function createBrowserSessions(studio: {
-	access: OwnerAccess;
-	challenges: Challenges;
-	origin: URL;
-	installation: string;
-}) {
-	const { access, challenges } = studio;
-	const issued = ({ bearer, sessionId, loginId }: Issued) =>
-		reply({ bearer, sessionId, loginId } satisfies Issued);
+export function createBrowserSessions(door: Door, challenges = createChallenges()) {
+	const issued = ({ bearer, sessionId, loginId, username }: Issued) =>
+		reply({ bearer, sessionId, loginId, username } satisfies Issued);
 	async function body(request: Request) {
 		if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
 			throw new Refused(new Response(null, { status: 415, headers: noStore }));
@@ -56,8 +51,8 @@ export function createBrowserSessions(studio: {
 	) =>
 		verifyKeySignature(key, signature, {
 			purpose,
-			origin: studio.origin.origin,
-			installation: studio.installation,
+			origin: door.origin.origin,
+			installation: door.id,
 			binding,
 			nonce,
 		});
@@ -68,7 +63,13 @@ export function createBrowserSessions(studio: {
 	async function base(purpose: KeyPurpose, fields: Record<string, unknown>, key: string) {
 		const replaces = fields.replaces;
 		if (replaces === undefined || purpose === "resume" || purpose === "sign-out") return null;
-		if (purpose === "claim" || !replaces || typeof replaces !== "object" || Array.isArray(replaces))
+		if (
+			purpose === "claim" ||
+			purpose === "reopen" ||
+			!replaces ||
+			typeof replaces !== "object" ||
+			Array.isArray(replaces)
+		)
 			return false;
 		const { key: old, signature } = replaces as Record<string, unknown>;
 		const spki = string(old, 256);
@@ -108,10 +109,26 @@ export function createBrowserSessions(studio: {
 				return message(
 					error.message,
 					error.status,
-					error.status === 403 || error.status === 409 ? error.reason : undefined,
+					error.status === 429 ? undefined : error.reason,
 				);
+			// The password was right, so its owner may know what is wrong with the directory.
+			if (error instanceof DirectoryError) return message(error.message, 503);
 			throw error;
 		}
+	}
+	async function signedIn(
+		fields: Record<string, unknown>,
+		key: string,
+		how: { base?: string | null; reopen?: boolean },
+	) {
+		const { username, password } = fields;
+		const result = await door.signIn(
+			string(username) ?? "",
+			string(password, 8192) ?? "",
+			key,
+			how,
+		);
+		return result.kind === "pending" ? reply({ proof: result.proof }) : issued(result);
 	}
 	return {
 		challenge: (request: Request) =>
@@ -124,7 +141,7 @@ export function createBrowserSessions(studio: {
 			run(request, async (fields) => {
 				const { key } = await verified("claim", fields, () => "");
 				return issued(
-					await access.claim(
+					await door.claim(
 						string(fields.token, 256) ?? "",
 						string(fields.username) ?? "",
 						string(fields.password, 8192) ?? "",
@@ -135,13 +152,12 @@ export function createBrowserSessions(studio: {
 		signIn: (request: Request) =>
 			run(request, async (fields) => {
 				const { key, base } = await verified("sign-in", fields, () => "");
-				const result = await access.signIn(
-					string(fields.username) ?? "",
-					string(fields.password, 8192) ?? "",
-					key,
-					base,
-				);
-				return result.kind === "pending" ? reply({ proof: result.proof }) : issued(result);
+				return signedIn(fields, key, { base });
+			}),
+		reopen: (request: Request) =>
+			run(request, async (fields) => {
+				const { key } = await verified("reopen", fields, () => "");
+				return signedIn(fields, key, { reopen: true });
 			}),
 		factor: (request: Request) =>
 			run(request, async (fields) => {
@@ -154,20 +170,20 @@ export function createBrowserSessions(studio: {
 				const { key, base } = await verified("factor", fields, () => digestOf(proof));
 				// Cancel sends no `replaces` and retires nothing.
 				if (fields.cancel === true) {
-					await access.cancelSignIn(proof, key);
+					door.cancelSignIn(proof, key);
 					return reply({ cancelled: true });
 				}
-				return issued(await access.completeSignIn(proof, key, string(fields.code, 64) ?? "", base));
+				return issued(await door.completeSignIn(proof, key, string(fields.code, 64) ?? "", base));
 			}),
 		resume: (request: Request) =>
 			run(request, async (fields) => {
 				const { key } = await verified("resume", fields, (spki) => spki);
-				const result = await access.resume(key, fields.previous);
+				const result = await door.resume(key, fields.previous);
 				if (result) return issued(result);
 				return reply(
 					{
 						message: "Your session ended. Sign in again.",
-						location: (await access.hasOwner()) ? "/sign-in" : "/setup",
+						location: door.hasOwner ? "/sign-in" : "/setup",
 					},
 					401,
 				);
@@ -176,12 +192,13 @@ export function createBrowserSessions(studio: {
 			run(request, async (fields) => {
 				const loginId = string(fields.loginId, 64);
 				const { key } = await verified("sign-out", fields, () => loginId);
-				const outcome = await access.signOut(key, loginId ?? "");
+				const { outcome, locking } = await door.signOut(key, loginId ?? "");
 				if (outcome === "other-key")
 					return message("Another browser key holds this session.", 409, outcome);
 				return outcome === "other"
 					? message("This browser signed in again since.", 409)
-					: reply({ signedOut: true });
+					: reply({ signedOut: true, locking });
 			}),
 	};
 }
+export type BrowserSessions = ReturnType<typeof createBrowserSessions>;

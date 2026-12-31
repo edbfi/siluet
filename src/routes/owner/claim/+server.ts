@@ -1,4 +1,3 @@
 import type { RequestHandler } from "./$types";
 
-export const POST: RequestHandler = ({ locals, request }) =>
-	locals.studio.browserSessions.claim(request);
+export const POST: RequestHandler = ({ locals, request }) => locals.browserSessions.claim(request);

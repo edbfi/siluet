@@ -12,6 +12,9 @@ const randomId = () => randomBytes(16).toString("base64url");
 
 const live = (now: number) => sql`last_activity>${now - idleMs} AND created_at>${now - lifetimeMs}`;
 
+/** The one way that browser keys sign now. */
+const keyAlgorithm = "P-256";
+
 /** A session for this browser key. A security change passes the login it continues. */
 export async function insertSession(
 	tx: Transaction,
@@ -20,8 +23,8 @@ export async function insertSession(
 	loginId = randomId(),
 ): Promise<SessionIds> {
 	const ids = { digest: randomBytes(32).toString("hex"), sessionId: randomId(), loginId };
-	await tx.run(sql`INSERT INTO session (digest, public_key, session_id, login_id, created_at, last_activity)
-		VALUES (${ids.digest}, ${key}, ${ids.sessionId}, ${ids.loginId}, ${now}, ${now})`);
+	await tx.run(sql`INSERT INTO session (digest, algorithm, public_key, session_id, login_id, created_at, last_activity)
+		VALUES (${ids.digest}, ${keyAlgorithm}, ${key}, ${ids.sessionId}, ${ids.loginId}, ${now}, ${now})`);
 	return ids;
 }
 
@@ -33,6 +36,17 @@ export async function deleteSessions(tx: Transaction, where: SQL) {
 }
 export const deleteExpired = (tx: Transaction, now: number) =>
 	deleteSessions(tx, sql`NOT (${live(now)})`);
+
+/**
+ * Store the keyring's revision and end the sessions from before it, except `kept`. The keyring changes
+ * first, so opening the studio also does this, for a change that was stopped in between.
+ */
+export async function adoptKeyring(tx: Transaction, revision: number, kept: string | null = null) {
+	const changed =
+		await tx.get(sql`UPDATE owner SET keyring_revision=${revision}, revision=revision+1
+		WHERE keyring_revision<>${revision} RETURNING 1`);
+	return changed ? deleteSessions(tx, sql`digest IS NOT ${kept}`) : [];
+}
 
 export async function liveSession(
 	db: Pick<Connection, "get">,
