@@ -155,14 +155,9 @@ test("a poster frame is taken from a private video", async ({ page, studio }) =>
 	expect(poster?.type).toMatch(/^image\/(webp|jpeg)$/);
 });
 
-test("a poster made in the browser becomes the video's preview", async ({ page, start }) => {
+test("a poster made in the browser becomes the video's preview", async ({ page, studio: _ }) => {
 	// Home and Gallery would make the poster by themselves, so this runs on another page.
-	await page.route("**/poster", (route) => route.abort());
-	const studio = await start();
-	await enterStudio(page, studio);
-	await page.goto(`${studio.origin}/settings/security`);
 	await expect(page.getByLabel("Current password")).toBeVisible();
-	await page.unroute("**/poster");
 	const image = [...(await readFile("tests/fixtures/tide-study.webp"))];
 	// The page's own requests carry the tab's session.
 	const put = (id: string, bytes: number[]) =>

@@ -16,10 +16,11 @@ export async function claimStudio(page: Page, studio: BuiltStudio) {
 	await page.getByLabel("Username", { exact: true }).fill("ada");
 	await page.getByLabel("Password", { exact: true }).fill(password);
 	await page.getByRole("button", { name: "Claim studio" }).click();
-	await expect(page.getByRole("heading", { name: "Save your recovery key" })).toBeVisible();
+	await expect(page.getByRole("listitem")).toHaveCount(24);
 	const items = await page.getByRole("listitem").allInnerTexts();
 	const words = items.map((item) => item.replace(/[^a-z]/g, ""));
 	await page.getByRole("button", { name: "I have saved them" }).click();
+	await expect(page.getByLabel(/^Word /)).toHaveCount(2);
 	for (const field of await page.getByLabel(/^Word /).all()) {
 		const position = Number(/\d+/.exec((await field.locator("..").innerText()) ?? "")?.[0]);
 		await field.fill(words[position - 1]);
@@ -147,8 +148,12 @@ export const test = base.extend<
 	},
 	studio: async ({ page, start }, use) => {
 		const studio = await start();
+		// Home makes the previews of videos, which the journeys expect to be missing at first.
+		const posters = "**/media/*/poster";
+		await page.route(posters, (route) => route.abort());
 		await enterStudio(page, studio);
 		await page.goto(`${studio.origin}/settings/security?offer`);
+		await page.unroute(posters);
 		await use(studio);
 	},
 	cspViolations: [

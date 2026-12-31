@@ -30,11 +30,13 @@ test("nothing but the recovery key is there until it was saved", async ({ page, 
 	const shown = await words.allInnerTexts();
 	await page.getByRole("button", { name: "I have saved them" }).click();
 	await expect(words).toHaveCount(0);
+	await expect(page.getByLabel(/^Word /)).toHaveCount(2);
 	for (const field of await page.getByLabel(/^Word /).all()) await field.fill("wrong");
 	await page.getByRole("button", { name: "Open my studio" }).click();
 	await expect(page.getByRole("alert")).toHaveText("That does not match. Check your copy.");
 	await page.goto(`${origin}/gallery`);
 	await expect(page).toHaveURL(`${origin}/recovery-key`);
+	await expect(words).toHaveCount(24);
 	expect(await words.allInnerTexts()).toEqual(shown);
 
 	// A step that was left open has other words next time.
