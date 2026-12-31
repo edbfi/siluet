@@ -81,7 +81,8 @@ export function createFollowing({
 		key: string,
 	) {
 		const gap = checkGap(now() - (job.sentAt ?? job.createdAt));
-		const answeredAt = now();
+		// Never the time of an earlier answer, since a sealed message is told apart by it.
+		const answeredAt = Math.max(now(), (job.answeredAt ?? 0) + 1);
 		const words = await quote(job, task.message, key, answeredAt);
 		const seen = {
 			answeredAt,
@@ -135,9 +136,10 @@ export function createFollowing({
 		driver: Driver,
 		{ files, notice, charge }: Extract<TaskState, { state: "finished" }>,
 		words: Awaited<ReturnType<Quote>>,
-		at: number,
+		answeredAt: number,
 	) {
 		const empty = files.length ? null : `${driver.name} returned no file.`;
+		const at = now();
 		const cost = chargeChanges(job, charge, at);
 		const said = await words.store(
 			"notice",
@@ -152,8 +154,9 @@ export function createFollowing({
 				progress: null,
 				next: null,
 				attempts: 0,
-				answeredAt: at,
-				endedAt: at,
+				answeredAt,
+				// Only an answer after the end tells `save.ts` that links were renewed.
+				endedAt: Math.max(at, answeredAt),
 				actAt: files.length ? at : null,
 			});
 			if (!moved) return;

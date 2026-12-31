@@ -246,7 +246,6 @@ test("an answer that comes too late for its job shows nothing", async () => {
 	await test.attach(mask, image);
 	await test.send({ task_id: "task-1", mask_url: mask }, { operation: "mask", continues: parent });
 	while ((await test.job(parent)).state !== "continued") await Bun.sleep(5);
-	test.clock.now += 1000;
 	late.resolve({ ...finished([test.host("a", serve(image))]), message: "Ready Siobhan" });
 	await test.studio.settled();
 	const { state, message } = await test.job(parent);

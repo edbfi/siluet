@@ -159,7 +159,7 @@ export async function openStudio({
 				set: (name: PreferenceName, value: boolean) =>
 					name === "savePrompts" ? requests.savePrompts(value) : preferences.set(name, value),
 			},
-			/** How many jobs have a saved prompt. */
+			/** How many jobs have a saved prompt, or a message left that may quote one. */
 			savedPrompts: requests.count,
 			catalog,
 			media: createMedia(gallery, access, { shutdown: signal }),
