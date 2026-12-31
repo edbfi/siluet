@@ -111,17 +111,9 @@ async function signOut(event: SubmitEvent) {
 	signOutProblem = null;
 	if (!asksFirst) {
 		// Other browsers come and go, and jobs go on, without this page.
-		const isCurrent = await invalidate(jobsKey, true).then(
-			() => true,
-			() => false,
-		);
+		await invalidate(jobsKey, true);
 		// Siluet can have locked meanwhile, and then the owner who comes back did not ask to leave.
 		if (hasLeft) return;
-		if (!isCurrent) {
-			signOutProblem = "retry";
-			signingOut = false;
-			return;
-		}
 		asksFirst =
 			moving.length > 0 || data.unfinished.more > 0 || data.lostByLocking > 0 || data.openElsewhere;
 		if (asksFirst) {
