@@ -10,7 +10,8 @@ import {
 } from "#lib/components/settings/settings-styles.ts";
 
 /**
- * A button that asks before one destructive action. Render it inside the action's form: confirming
+ * Asks before one destructive action, and has the button that leads to it unless something else does.
+ * Render it inside the action's form: confirming
  * submits that form. Cancel takes focus first, and the dialog stays open while the action runs.
  */
 let {

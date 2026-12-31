@@ -59,7 +59,7 @@ export function createPreparation({
 
 	/** What an unsent job needs to go on, or null after noting why it cannot. */
 	async function ready(job: Job, driver: Driver) {
-		const input = await requests.read(job);
+		const input = await requests.readToSend(job);
 		if (!input) {
 			await giveUpForgotten(job);
 			return null;

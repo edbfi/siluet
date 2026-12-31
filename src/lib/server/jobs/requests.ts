@@ -23,15 +23,18 @@ export async function createRequests(storage: Storage) {
 		return result;
 	}
 
-	/** Null for a file that cannot be read, so its job is treated as one that was not saved. */
-	async function readRequest(job: string) {
+	/** Null when it is lost for good. Fails when it may be readable later. */
+	async function openRequest(job: string) {
+		const text = await files.read(job);
 		try {
-			const input: unknown = JSON.parse((await files.read(job)) ?? "null");
+			const input: unknown = JSON.parse(text ?? "null");
 			return isObject(input) ? input : null;
 		} catch {
 			return null;
 		}
 	}
+	/** Null also when it cannot be read now, so pages treat its job as one that was not saved. */
+	const readRequest = (job: string) => openRequest(job).catch(() => null);
 
 	/** Delete every file that no job wants. The database says which, so a failure is tried again. */
 	const sweep = () =>
@@ -73,6 +76,9 @@ export async function createRequests(storage: Storage) {
 				memory.get(id) ?? (requestKept ? await readRequest(id) : null) ?? memory.get(id) ?? null
 			);
 		},
+		/** The request of a job that is still to be sent. Null only when the job has to be given up. */
+		readToSend: async ({ id, requestKept }: Pick<Job, "id" | "requestKept">) =>
+			memory.get(id) ?? (requestKept ? await openRequest(id) : null) ?? memory.get(id) ?? null,
 		/** The request the owner chose to keep. */
 		readKept: async ({ id, requestKept }: Pick<Job, "id" | "requestKept">) =>
 			requestKept ? readRequest(id) : null,

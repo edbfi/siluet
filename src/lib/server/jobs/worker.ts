@@ -195,8 +195,14 @@ export function createWorker(dependencies: Dependencies) {
 					await loseReply(tx, job, driverOf(job));
 			});
 			const unsent = await storage.use((db) => readJobs(db, sql`state IN ('uploading','waiting')`));
-			for (const job of unsent)
-				if (!(await requests.read(job))) await preparation.giveUpForgotten(job);
+			for (const job of unsent) {
+				// One that cannot be read now is tried again when the job is due.
+				const lost = await requests.readToSend(job).then(
+					(input) => !input,
+					() => false,
+				);
+				if (lost) await preparation.giveUpForgotten(job);
+			}
 			void gallery.completePreviews().catch(() => {});
 			wake();
 		},

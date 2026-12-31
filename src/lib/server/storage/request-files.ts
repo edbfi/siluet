@@ -34,11 +34,17 @@ export async function openRequestFiles(directory: string, secrets: Secrets) {
 	const pathOf = (job: string) => join(folder, job + sealedEnd);
 	return {
 		write: (job: string, text: string) => writeSealed(folder, secrets, job, text),
-		/** Null when the file is gone, damaged, another job's, or sealed with a key that was lost. */
+		/**
+		 * Null when the file is gone, damaged, another job's, or sealed with a key that was lost. Fails
+		 * when it is there and may be readable later.
+		 */
 		read: (job: string) =>
 			readFile(pathOf(job), "utf8").then(
 				(sealed) => secrets.open("request", [job], sealed),
-				() => null,
+				(error: NodeJS.ErrnoException) => {
+					if (error.code === "ENOENT") return null;
+					throw error;
+				},
 			),
 		flush: () => syncDirectory(folder),
 		count: async () => (await readdir(folder)).filter((name) => name.endsWith(sealedEnd)).length,

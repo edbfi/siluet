@@ -529,7 +529,7 @@ test("options come back without a saved prompt", async ({ page, studio, outside 
 	await page.getByRole("button", { name: "Run again" }).click();
 	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("3");
 	await expect(prompt(page)).toHaveValue("");
-	await expect(page.getByText(/The prompt was not saved/)).toBeVisible();
+	await expect(page.getByText(/The job has no saved prompt/)).toBeVisible();
 });
 
 test("saved prompts name jobs and files everywhere, until they are deleted in another tab", async ({
@@ -584,7 +584,7 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	await expect(saving).not.toBeChecked();
 	expect(await readdir(join(folder, "data", "requests"))).toEqual([]);
 	await again.getByRole("button", { name: "Run again" }).click();
-	await expect(again.getByText(/The prompt was not saved/)).toBeVisible();
+	await expect(again.getByText(/The job has no saved prompt/)).toBeVisible();
 	await expect(prompt(again)).toHaveValue("");
 	await again
 		.getByRole("link", { name: /open job for/ })

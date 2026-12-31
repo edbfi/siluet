@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { copyFile, cp, mkdir, readdir, readFile, rmdir, writeFile } from "node:fs/promises";
+import {
+	copyFile,
+	cp,
+	mkdir,
+	readdir,
+	readFile,
+	rm,
+	rmdir,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import {
@@ -169,6 +179,31 @@ test("a paused job whose prompt file is damaged is given up at the next start", 
 	await writeFile(pathOf(test, id), "damaged");
 	await using restarted = await test.crash();
 	expect(await restarted.job(id)).toMatchObject({ state: "not-sent", actions: ["remove"] });
+});
+
+test("a job whose prompt cannot be read for a while waits, and is sent once it can be", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: 1000 };
+	await using test = await testStudio(provider, saving);
+	await test.send({ prompt: "First" });
+	await test.studio.settled();
+	const id = await first(test.send({ prompt: "Velvet orchard" }));
+	// A link to itself is there and cannot be opened, whoever asks.
+	const path = pathOf(test, id);
+	const sealed = await readFile(path);
+	await rm(path);
+	await symlink(path, path);
+	const next = scriptedProvider();
+	await using restarted = await test.crash(next);
+	await restarted.after(5000);
+	expect(await restarted.job(id)).toMatchObject({ state: "waiting" });
+	expect(await linesOf(restarted)).toEqual([undefined, "First"]);
+	expect(next.submissions).toEqual([]);
+
+	await rm(pathOf(restarted, id));
+	await writeFile(pathOf(restarted, id), sealed);
+	await restarted.after(60_000);
+	expect(next.submissions.map(({ input }) => input.prompt)).toEqual(["Velvet orchard"]);
 });
 
 /** The studio as 0.1.0 would have left it, opened by this version. */

@@ -5,7 +5,8 @@ type Result = { job: Pick<JobSummary, "job" | "batch" | "promptLine">; item: Med
 
 /**
  * The image to compare one with: from the same job, or else from the same press of Send, or else made
- * with the same saved prompt, or else any. Among equals it is the nearest, and the older of two.
+ * with a saved prompt that has the same first line as shown, or else any. Among equals it is the
+ * nearest, and the older of two.
  */
 export function counterpart<R extends Result>(results: R[], current: R): R | undefined {
 	const at = results.indexOf(current);
