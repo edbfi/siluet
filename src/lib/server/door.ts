@@ -74,8 +74,13 @@ const catalogEvents: Record<Refreshed["result"], { level: "info" | "warning"; me
  */
 export type DoorState = "unclaimed" | "locked" | "opening" | "open" | "finishing" | "locking";
 
-/** An open studio as `vite dev` keeps it while it loads the server again. */
-export type Kept = { master: Buffer; present: string[] };
+/** An open studio as `vite dev` keeps it while it loads the server again, with its limits in time. */
+export type Kept = {
+	master: Buffer;
+	present: [session: string, until: number][];
+	clock: () => number;
+	lastUse: number;
+};
 
 type Opened = {
 	storage: Storage;
@@ -137,7 +142,7 @@ export async function openDoor({
 }) {
 	const held = await holdDirectory(directory, { create: true });
 	const shutdown = new AbortController();
-	const clock = createClock(now);
+	const clock = kept?.clock ?? createClock(now);
 	const attempts = createAttempts(clock);
 	const inOrder = oneAtATime();
 	let state: DoorState;
@@ -147,7 +152,7 @@ export async function openDoor({
 	let claimToken: { digest: string; expires: number } | null = null;
 	/** An opening that is under way. Who is there is looked at once it has ended. */
 	let entering = 0;
-	let lastUse = clock();
+	let lastUse = kept?.lastUse ?? clock();
 	let ending: Promise<void> | undefined;
 	let claimTimer: ReturnType<typeof setTimeout> | undefined;
 	let catalogTimer: ReturnType<typeof setTimeout> | undefined;
@@ -259,7 +264,7 @@ export async function openDoor({
 	 * Open the database with a master key that belongs to the keyring, before anybody is let in. This
 	 * takes the key over. If it fails, the key was in memory for nothing, and the process ends.
 	 */
-	async function unlock(master: Buffer, revision: number, present?: string[]) {
+	async function unlock(master: Buffer, revision: number, present?: Kept["present"]) {
 		let storage: Storage | undefined;
 		try {
 			storage = await openStorage(held, Buffer.from(master));
@@ -325,7 +330,7 @@ export async function openDoor({
 			throw error;
 		});
 		become("open");
-		keep?.(() => ({ master: Buffer.from(master), present: access.present() }));
+		keep?.(() => ({ master: Buffer.from(master), present: access.kept(), clock, lastUse }));
 		if (unrecorded) studio.diagnostics.record(unrecorded);
 		unrecorded = null;
 	}

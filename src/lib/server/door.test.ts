@@ -20,7 +20,7 @@ import {
 } from "../../../tests/fixtures/studio";
 import { withIndex } from "./catalog/catalog.fixture";
 import * as slot from "./crypto/slot";
-import { claimMs, finishMs, lastSubmitMs } from "./door";
+import { claimMs, finishMs, type Kept, lastSubmitMs } from "./door";
 import * as galleries from "./gallery";
 import { arrivalMs, proofMs } from "./owner/access";
 import { lifetimeMs } from "./owner/sessions";
@@ -806,6 +806,49 @@ test("a browser that never got its answer, or whose session ran out, does not ke
 	used.clock.now = end;
 	await used.door.tick();
 	expect(used.door.state).toBe("locking");
+});
+
+/** An open studio, and what follows it when `vite dev` loads the server again. */
+async function reloadable() {
+	let kept = (): Kept | null => null;
+	const test = await testDoor({
+		keep(next) {
+			if (next) kept = next;
+		},
+	});
+	const session = await test.setUp();
+	return {
+		test,
+		session,
+		reload: () => test.restart({ now: () => test.clock.now, kept: kept() }),
+	};
+}
+
+test("a session still ends in time after a reload in development", async () => {
+	const { test, session, reload } = await reloadable();
+	await using _test = test;
+	const end = test.clock.now + lifetimeMs;
+	await test.studio().lockAfter.set(480);
+	while (test.clock.now + 6 * hour < end) {
+		test.clock.now += 6 * hour;
+		await test.door.access?.session(session.bearer);
+		test.door.use();
+	}
+	test.clock.now = end - 1;
+	await using next = await reload();
+	expect(await arrives(next)).toBe("open");
+	test.clock.now = end;
+	expect(await arrives(next)).toBe("locking");
+});
+
+test("an unused studio still locks in time after a reload in development", async () => {
+	const { test, reload } = await reloadable();
+	await using _test = test;
+	test.clock.now += hour - 1;
+	await using next = await reload();
+	expect(await arrives(next)).toBe("open");
+	test.clock.now += 1;
+	expect(await arrives(next)).toBe("locking");
 });
 
 test("a part of closing that fails keeps nothing else from ending", async () => {

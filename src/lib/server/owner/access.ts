@@ -90,7 +90,7 @@ export function createOwnerAccess(
 		checkPassword,
 		inTurn,
 		onChange,
-		present: earlier = [],
+		present: earlier,
 		bearers = createBearers(),
 		now,
 		clock,
@@ -102,8 +102,8 @@ export function createOwnerAccess(
 		inTurn: <T>(work: () => Promise<T>) => Promise<T>;
 		/** A browser came, went or gave up. */
 		onChange: () => void;
-		/** Sessions that gave the password before `vite dev` loaded the server again. */
-		present?: Iterable<string>;
+		/** What `kept` gave before `vite dev` loaded the server again. */
+		present?: Iterable<[session: string, until: number]>;
 		bearers?: Bearers;
 		/** The wall clock, for what the database keeps and for codes. */
 		now: () => number;
@@ -116,7 +116,7 @@ export function createOwnerAccess(
 	 * Each has the time until which it is there at most: the end of its session, or sooner while its
 	 * browser has not used a bearer.
 	 */
-	const present = new Map([...earlier].map((digest) => [digest, Number.POSITIVE_INFINITY]));
+	const present = new Map(earlier);
 	/** When the last of those that are gone left. */
 	let leftAt = 0;
 	/** Password or recovery key accepted, and more to come. In memory, by the digest of the proof. */
@@ -298,6 +298,8 @@ export function createOwnerAccess(
 		admit: (session: SessionIds) => storage.use((db) => issue(db, session)),
 		/** Which sessions gave the password since the studio was opened. */
 		present: () => [...present.keys()],
+		/** The same, each with the time until which it is there at most. */
+		kept: () => [...present],
 		/** Until when somebody is there at most, or when the last one left. */
 		lastThere: () => Math.max(leftAt, ...present.values()),
 		/** Every browser has to give the password again. Its session goes on, so it needs no code. */
