@@ -263,7 +263,7 @@ export async function createGallery({
 				if (!(error instanceof DamagedFile)) {
 					// Only the system gives its errors a code. A lock closes files too, which is no fault.
 					if (!stopping.aborted && typeof (error as NodeJS.ErrnoException)?.code === "string")
-						warn("gallery.unreadable", `The system could not read a ${kind} in Gallery.`);
+						warn("gallery.unreadable", `Siluet could not read a ${kind} in Gallery.`);
 					throw error;
 				}
 				warn("gallery.damaged", `A ${kind} in Gallery is damaged and does not open.`);
