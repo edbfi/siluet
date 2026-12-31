@@ -20,6 +20,8 @@ test("every page opens under the studio's own policy, and none can be framed", a
 		["/settings/enhancer", "Settings"],
 		["/settings/privacy", "Settings"],
 		["/settings/security", "Settings"],
+		["/settings/security/password", "Settings"],
+		["/settings/security/recovery-key", "Settings"],
 		["/settings/appearance", "Settings"],
 		["/settings/diagnostics", "Settings"],
 	];

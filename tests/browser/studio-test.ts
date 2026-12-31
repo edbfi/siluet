@@ -16,24 +16,30 @@ export async function claimStudio(page: Page, studio: BuiltStudio) {
 	await page.getByLabel("Username", { exact: true }).fill("ada");
 	await page.getByLabel("Password", { exact: true }).fill(password);
 	await page.getByRole("button", { name: "Claim studio" }).click();
-	await expect(page.getByRole("listitem")).toHaveCount(24);
-	const items = await page.getByRole("listitem").allInnerTexts();
-	const words = items.map((item) => item.replace(/[^a-z]/g, ""));
+	const words = await copyRecoveryKey(page, "Open my studio");
+	await expect(page).toHaveURL(`${studio.origin}/settings/security?offer`);
+	return words;
+}
+
+/** Take down the recovery key that the page shows, and give the two words that it asks for. */
+export async function copyRecoveryKey(page: Page, submit: string) {
+	const items = page.getByRole("list", { name: "Recovery key" }).getByRole("listitem");
+	await expect(items).toHaveCount(24);
+	const words = (await items.allInnerTexts()).map((item) => item.replace(/[^a-z]/g, ""));
 	await page.getByRole("button", { name: "I have saved them" }).click();
 	await expect(page.getByLabel(/^Word /)).toHaveCount(2);
 	for (const field of await page.getByLabel(/^Word /).all()) {
 		const position = Number(/\d+/.exec((await field.locator("..").innerText()) ?? "")?.[0]);
 		await field.fill(words[position - 1]);
 	}
-	await page.getByRole("button", { name: "Open my studio" }).click();
-	await expect(page).toHaveURL(`${studio.origin}/settings/security?offer`);
+	await page.getByRole("button", { name: submit }).click();
 	return words;
 }
 
 /** Fill in the sign-in form that the page shows. */
-export async function signIn(page: Page) {
+export async function signIn(page: Page, secret = password) {
 	await page.getByLabel("Username", { exact: true }).fill(login.username);
-	await page.getByLabel("Password", { exact: true }).fill(password);
+	await page.getByLabel("Password", { exact: true }).fill(secret);
 	await page.getByRole("button", { name: "Sign in" }).click();
 }
 /** Open a studio that has an owner. */
@@ -44,12 +50,12 @@ export async function enterStudio(page: Page, studio: BuiltStudio) {
 	await expect(page).toHaveURL(`${studio.origin}/`);
 }
 /** Give the password in the dialog of a tab that stayed open. */
-export async function reopen(page: Page) {
+export async function reopen(page: Page, secret = password) {
 	const dialog = page.getByRole("dialog", { name: "Siluet is locked" });
 	// An idle tab asks every 15 seconds, and at once when its owner comes back to it.
 	await page.evaluate(() => dispatchEvent(new Event("focus")));
 	await expect(dialog.getByLabel("Username")).toHaveValue(login.username);
-	await dialog.getByLabel("Password").fill(password);
+	await dialog.getByLabel("Password").fill(secret);
 	await dialog.getByRole("button", { name: "Sign in" }).click();
 	await expect(dialog).toHaveCount(0);
 }
