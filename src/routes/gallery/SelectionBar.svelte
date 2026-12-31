@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy } from "svelte";
+import { onDestroy, tick } from "svelte";
 import type { GalleryItem } from "#lib/core/contract.ts";
 import { maxDownloadFiles } from "#lib/core/media.ts";
 import { sizeText } from "#lib/jobs/words.ts";
@@ -27,8 +27,6 @@ let {
 	onchoose: (ids: string[]) => void;
 	onclose: () => void;
 } = $props();
-/** Why the last download did not start. It goes away once the selection changes. */
-let problem = $state.raw({ text: "", ids: "" });
 
 const cancelled = new AbortController();
 // Cancel, Escape and leaving the page all take the bar away.
@@ -37,13 +35,16 @@ onDestroy(() => cancelled.abort());
 const most = $derived(Math.min(items.length, maxDownloadFiles));
 const isFull = $derived(chosen.length >= maxDownloadFiles);
 const ids = $derived(chosen.map(({ id }) => id));
+const selection = $derived(ids.join());
+/** Why the last download did not start. It goes away once the selection changes. */
+let problem = $derived<string>(selection && "");
 const total = $derived(sizeText(chosen.reduce((sum, { size }) => sum + size, 0)));
 
 async function download() {
 	if (checking || !chosen.length) return;
 	const { signal } = cancelled;
 	checking = true;
-	problem = { text: "", ids: "" };
+	problem = "";
 	try {
 		const refusal = await downloadFiles(ids, signal);
 		if (signal.aborted) return;
@@ -51,12 +52,12 @@ async function download() {
 		const { message, unavailable = [] } = refusal;
 		const others = ids.filter((id) => !unavailable.includes(id));
 		const isLess = !!others.length && others.length < ids.length;
-		const text = isLess ? `${message} The other files are still selected.` : message;
-		problem = { text, ids: others.join() };
 		onchoose(others);
+		// The change of the selection clears it first.
+		await tick();
+		problem = isLess ? `${message} The other files are still selected.` : message;
 	} catch {
-		if (!signal.aborted)
-			problem = { text: "The download did not start. Try again.", ids: ids.join() };
+		if (!signal.aborted) problem = "The download did not start. Try again.";
 	} finally {
 		if (!signal.aborted) checking = false;
 	}
@@ -135,7 +136,7 @@ function chooseAll() {
 			Cancel
 		</button>
 	</div>
-	{#if problem.text && problem.ids === ids.join()}
+	{#if problem}
 		<p
 			class={css({
 				width: "100%",
@@ -145,7 +146,7 @@ function chooseAll() {
 			})}
 			role="alert"
 		>
-			{problem.text}
+			{problem}
 		</p>
 	{/if}
 </section>

@@ -109,12 +109,26 @@ test("a file that cannot be read is named and left out of the selection", async 
 	await bar.getByRole("button", { name: "Select all" }).click();
 	await bar.getByRole("button", { name: "Download" }).click();
 	await expect(bar.getByRole("alert")).toHaveText(
-		"Nothing was downloaded. These files cannot be read: Tide study.webp. The other files are still selected.",
+		"Nothing was downloaded. This file cannot be read: Tide study.webp. The other files are still selected.",
 	);
 	await expect(bar.getByText(/^2 files, /)).toBeVisible();
 	await page.getByRole("button", { name: /^Select .*Tide loop/ }).click();
 	await expect(bar.getByText(/^1 file, /)).toBeVisible();
 	await expect(bar.getByRole("alert")).toHaveCount(0);
+	await page.getByRole("button", { name: /^Select .*Tide loop/ }).click();
+	await expect(bar.getByText(/^2 files, /)).toBeVisible();
+	await expect(bar.getByRole("alert")).toHaveCount(0);
+
+	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: tileName("Tide study.webp") }).click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("button", { name: "Download Tide study.webp" }).click();
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"Nothing was downloaded. This file cannot be read: Tide study.webp.",
+	);
+	await page.keyboard.press("ArrowRight");
+	await expect(dialog.getByRole("button", { name: "Download Tide loop.webm" })).toBeFocused();
+	await expect(dialog.getByRole("alert")).toHaveCount(0);
 
 	const statuses = await page.evaluate(() =>
 		Promise.all(

@@ -104,10 +104,9 @@ export function createMedia(
 		const more = names.splice(maxNames).length;
 		if (more) names.push(`${more} more`);
 		if (removed) names.push(removed === 1 ? "a removed file" : `${removed} removed files`);
-		const list = names.join(", ");
-		throw new Refused(422, `Nothing was downloaded. These files cannot be read: ${list}.`, {
-			unavailable,
-		});
+		const which = unavailable.length === 1 ? "This file" : "These files";
+		const message = `Nothing was downloaded. ${which} cannot be read: ${names.join(", ")}.`;
+		throw new Refused(422, message, { unavailable });
 	}
 
 	return {

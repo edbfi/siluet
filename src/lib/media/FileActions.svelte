@@ -7,25 +7,29 @@ import { canSaveTo, saveTo } from "./save-to.ts";
 
 let { item }: { item: MediaItem } = $props();
 let pending = $state<"download" | "save">();
-let message = $state("");
-let problem = $state("");
+// Both are about one file, and go away when another is shown.
+let message = $derived<string>(item.id && "");
+let problem = $derived<string>(item.id && "");
 const button = [studioButton({ appearance: "secondary" }), css({ minHeight: "44px" })];
 
 async function run(kind: "download" | "save") {
 	if (pending) return;
 	pending = kind;
 	message = problem = "";
+	const { id } = item;
+	let done = "";
+	let failed = "";
 	try {
-		if (kind === "download") problem = (await downloadFiles([item.id]))?.message ?? "";
-		else if (await saveTo(item)) message = "Saved.";
+		if (kind === "download") failed = (await downloadFiles([id]))?.message ?? "";
+		else if (await saveTo(item)) done = "Saved.";
 	} catch {
-		problem =
+		failed =
 			kind === "download"
 				? "The download did not start. Try again."
 				: "The file was not saved there. Try again or use Download.";
-	} finally {
-		pending = undefined;
 	}
+	pending = undefined;
+	if (item.id === id) [message, problem] = [done, failed];
 }
 </script>
 
