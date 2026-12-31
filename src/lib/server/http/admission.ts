@@ -18,6 +18,8 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/settings/privacy",
 	"/settings/providers",
 	"/settings/security",
+	"/settings/security/password",
+	"/settings/security/recovery-key",
 	"/setup",
 	"/sign-in",
 	"/video",

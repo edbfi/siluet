@@ -3,6 +3,7 @@ import { onDestroy, onMount } from "svelte";
 import Hint from "#lib/components/settings/Hint.svelte";
 import { setting, settingsPanel } from "#lib/components/settings/settings-styles.ts";
 import { sessionClient } from "#lib/session/session-client.ts";
+import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { page } from "$app/state";
@@ -114,7 +115,28 @@ const choices = [
 ] as const;
 </script>
 <svelte:head><title>Security · Settings · Siluet</title></svelte:head>
-<div class={settingsPanel}>
+<div class={[settingsPanel, setting.rows]}>
+	{#if !data.offer}
+		<section class={setting.row} aria-labelledby="password-title">
+			<div class={setting.text}>
+				<div class={setting.title}><h2 id="password-title">Password</h2></div>
+				<p class={setting.para}>
+					Opens your studio. An old copy of your data still opens with the password it had then.
+				</p>
+			</div>
+			<a class={textAction} href="/settings/security/password">Change password</a>
+		</section>
+		<section class={setting.row} aria-labelledby="recovery-key-title">
+			<div class={setting.text}>
+				<div class={setting.title}><h2 id="recovery-key-title">Recovery key</h2></div>
+				<p class={setting.para}>
+					24 words that replace a forgotten password. Without your password and your recovery key,
+					nobody can open your studio.
+				</p>
+			</div>
+			<a class={textAction} href="/settings/security/recovery-key">New recovery key</a>
+		</section>
+	{/if}
 	<section class={panel} aria-labelledby="security-title">
 		<div class={setting.title}>
 			<h2
@@ -125,7 +147,7 @@ const choices = [
 					if (result?.kind === "changed") node.focus();
 				}}
 			>
-				Security
+				Two-step sign-in
 			</h2>
 			<Hint label="two-step sign-in"
 				>A backup code replaces your authenticator once. It does not replace your password.</Hint
