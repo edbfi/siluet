@@ -16,29 +16,42 @@ type ModelGroup = {
 const plain = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, " ")} `;
 
 /**
- * Whether a text holds a searched word. A number has to begin there, since `sketch 5` must not find
- * version 4.5, which the list would even put first.
+ * Where a searched number may stand, strictest first. `sketch 5` means version 5 and not 4.5, which
+ * the list would even put first. A looser place counts only while no model fits a stricter one, and
+ * the 2 of `i2v` never does.
  */
-const finds = (word: string) => {
-	const inside = new RegExp(
-		`${/^\d/.test(word) ? "(?<![\\d.])" : ""}${word.replaceAll(".", "\\.")}`,
-	);
-	return (text: string) => inside.test(text);
-};
+const inTask = "\\p{L}(?=\\d\\p{L})";
+const numberPlaces = ["(?<= )0*", `(?<![\\d.]|${inTask})0*`, `(?<!${inTask})`];
+function searches(query: string) {
+	const words = plain(query).split(" ").filter(Boolean);
+	return numberPlaces.map((place) => {
+		const inside = words.map(
+			(word) => new RegExp((/^\d/.test(word) ? place : "") + word.replaceAll(".", "\\."), "u"),
+		);
+		return (text: string) => inside.every((word) => word.test(text));
+	});
+}
 
 /** The models of each provider by title, with their operations, that contain every searched word. */
 export function groupModels(models: ModelSpec[], providers: Provider[], query = "") {
-	const words = plain(query).split(" ").filter(Boolean).map(finds);
 	const names = namesOf(models);
+	const texts = models.map((spec) => {
+		const { title, id, maker = "", operation } = spec;
+		const provider = providers.find(({ id }) => id === spec.provider)?.name ?? "";
+		const text = plain(`${title} ${id} ${maker} ${operationName(operation)} ${provider}`);
+		return { spec, text };
+	});
+	let found: ModelSpec[] = [];
+	for (const fits of searches(query)) {
+		found = texts.flatMap(({ spec, text }) => (fits(text) ? spec : []));
+		if (found.length) break;
+	}
 	return providers.flatMap((provider) => {
 		const groups = new Map<string, ModelGroup>();
-		for (const spec of models) {
+		for (const spec of found) {
 			if (spec.provider !== provider.id) continue;
-			const { title, id, maker = "", operation } = spec;
-			const text = plain(`${title} ${id} ${maker} ${operationName(operation)} ${provider.name}`);
-			if (!words.every((isIn) => isIn(text))) continue;
 			const key = familyKey(spec);
-			const family = names.get(modelKey(spec))?.family ?? title;
+			const family = names.get(modelKey(spec))?.family ?? spec.title;
 			const group = groups.get(key) ?? { key, title: family, specs: [] };
 			group.specs.push(spec);
 			groups.set(key, group);

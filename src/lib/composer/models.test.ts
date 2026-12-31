@@ -103,16 +103,20 @@ test("says which kinds of file a model takes, also deep inside its options", () 
 	).toEqual(["Takes images", "Takes images"]);
 });
 
-test("a searched number begins a version, so another one is not offered first", () => {
-	const versions = ["4.5", "5", "5.5"].map((version) => ({
-		...sketch,
-		id: `sketch-${version}`,
-		title: `Sketch ${version}`,
-	}));
-	const titles = (query: string) =>
-		groupModels(versions, providers, query).flatMap(({ groups }) =>
-			groups.map(({ title }) => title),
-		);
-	expect(titles("sketch 5")).toEqual(["Sketch 5", "Sketch 5.5"]);
-	expect(titles("4.5")).toEqual(["Sketch 4.5"]);
+test("a searched number means a version, and finds more only when no version fits", () => {
+	const titles = (query: string, ...versions: string[]) =>
+		groupModels(
+			versions.map((version) => ({
+				...sketch,
+				id: `sketch-${version}`,
+				title: `Sketch ${version}`,
+			})),
+			providers,
+			query,
+		).flatMap(({ groups }) => groups.map(({ title }) => title));
+	expect(titles("sketch 5", "4.5", "5", "5.5")).toEqual(["Sketch 5", "Sketch 5.5"]);
+	expect(titles("sketch 2", "02", "1 i2v", "2.3")).toEqual(["Sketch 02", "Sketch 2.3"]);
+	expect(titles("sketch 3", "2", "q3")).toEqual(["Sketch q3"]);
+	expect(titles("sketch 2", "1 i2v")).toEqual([]);
+	expect(titles("sketch 4 5", "4.5", "5")).toEqual(["Sketch 4.5"]);
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { useTooltip } from "@ark-ui/svelte/tooltip";
+import { untrack } from "svelte";
 import type { HTMLAnchorAttributes } from "svelte/elements";
 import { isMoving, stateText, stateTone, statusText } from "#lib/activity/activity.ts";
 import ProgressRing from "#lib/activity/ProgressRing.svelte";
@@ -33,11 +34,16 @@ const id = $props.id();
 const caption = useTooltip(() => ({
 	id,
 	openDelay: 200,
-	closeDelay: 80,
+	closeDelay: 150,
+	// The pointer can go on to the caption, and a tile that the keyboard scrolls into view keeps it.
+	interactive: true,
+	closeOnScroll: false,
 	// The strip scrolls, and would cut off what leaves it.
 	positioning: { strategy: "fixed" as const, placement: "top", gutter: 10, overflowPadding: 12 },
 }));
 const tone = $derived(stateTone(job));
+/** Once, as the tile appears. */
+const develops = untrack(() => isNew);
 
 const box = css({
 	position: "relative",
@@ -69,7 +75,7 @@ const box = css({
 			css({
 				"& > span": { borderRadius: "inherit", position: "absolute", inset: 0 },
 				// The picture comes up where its progress was.
-				"&[data-new] > span": {
+				"&[data-new] img": {
 					animation: "develop 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards",
 					"@media (prefers-reduced-motion: reduce)": { animation: "none" },
 				},
@@ -77,9 +83,12 @@ const box = css({
 		]}
 		aria-pressed={selected}
 		data-pinned={pinned}
-		data-new={isNew || undefined}
+		data-new={develops || undefined}
 		aria-label={`Show ${fileLabel(job, file)}`}
-		onclick={() => onpick(file)}
+		onclick={() => {
+			caption().setOpen(false);
+			onpick(file);
+		}}
 	>
 		<Thumbnail item={file} />
 	</button>
@@ -93,7 +102,7 @@ const box = css({
 		textDecoration: "none",
 		"&[data-tone=danger]": { color: "danger" },
 		"&[data-tone=warning]": { color: "warning" },
-		_hover: { color: "accent", textDecoration: "underline" },
+		_hover: { color: "accent", "& > span:last-child": { textDecoration: "underline" } },
 	})}
 	href={`/jobs/${encodeURIComponent(job.job)}`}
 	aria-label={`${statusText(job)}, open job for ${file ? fileLabel(job, file) : nameOf(job)}`}
@@ -122,15 +131,17 @@ const box = css({
 	</span>
 </a>
 {#if caption().open}
-	<div {...caption().getPositionerProps()}>
+	<div {...caption().getPositionerProps()} class={css({ zIndex: 10 })}>
 		<div
 			{...caption().getContentProps()}
 			class={css({
 				display: "grid",
 				gap: "0.35rem",
+				zIndex: 10,
 				width: "max-content",
 				maxWidth: "min(19rem, 100vw - 1.5rem)",
 				padding: "0.8rem 1rem",
+				border: "1px solid {colors.line}",
 				borderRadius: "10px",
 				background: "field",
 				color: "ink",

@@ -38,7 +38,10 @@ const done = $derived(percent(item));
 			strokeWidth: 2.5,
 			"&[data-turning]": {
 				animation: "turn 1.1s linear infinite",
-				"@media (prefers-reduced-motion: reduce)": { animation: "none" },
+				// Without turning, it would look like a share of the way.
+				"@media (prefers-reduced-motion: reduce)": {
+					animation: "dim 1.2s ease-in-out infinite alternate",
+				},
 			},
 		})}
 		data-turning={done === null || undefined}

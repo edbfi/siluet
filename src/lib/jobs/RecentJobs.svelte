@@ -52,10 +52,12 @@ const ordered = $derived(
 const results = $derived(
 	(ordered ?? []).flatMap((job) => job.files.map((item) => ({ job, item }))),
 );
-/** Jobs that this page has shown without a file. */
+/** Jobs that this page shows without a file. The picture of one is new when it comes. */
 const worked = new Set<string>();
 $effect(() => {
-	for (const { job, files } of ordered ?? []) if (!files.length) worked.add(job);
+	for (const { job, files } of ordered ?? [])
+		if (files.length) worked.delete(job);
+		else worked.add(job);
 });
 const moving = $derived(ordered?.find(isMoving));
 let selected = $state<string>();
