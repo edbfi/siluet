@@ -2,7 +2,7 @@
 import { onMount, type Snippet } from "svelte";
 import { sessionClient } from "#lib/session/session-client.ts";
 import type { AttemptView } from "#lib/session/sign-in-attempt.ts";
-import { control, label } from "#lib/styles/controls.ts";
+import { control, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 import { credentials, field, fields, leadText, primary } from "./owner-styles.ts";
@@ -150,7 +150,7 @@ async function open(destination: string | null) {
 			>
 			{#if claim}
 				<small id="password-hint" class={css({ color: "muted", marginTop: "-0.7rem" })}>
-					Use at least 15 characters. Your password encrypts what Siluet stores.
+					Use at least 15 characters. Your password encrypts your jobs, API keys and saved prompts.
 				</small>
 			{/if}
 		{/if}
@@ -189,5 +189,10 @@ async function open(destination: string | null) {
 		>
 			Cancel
 		</button>
+	{:else if !claim}
+		<p class={note}>
+			Forgot your password? Stop Siluet and run <code>bun run owner:recover</code>. You need your
+			recovery key.
+		</p>
 	{/if}
 </form>

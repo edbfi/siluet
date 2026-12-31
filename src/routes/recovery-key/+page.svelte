@@ -106,8 +106,8 @@ async function copy() {
 			</button>
 		{:else}
 			<p class={leadText}>
-				These 24 words open your studio if you forget your password. Without both, nobody can open
-				what is encrypted. Keep them away from this computer.
+				These 24 words open your studio if you forget your password. If you lose both, nobody can
+				open it. Keep them away from this computer.
 			</p>
 			<ol class={list}>
 				{#each data.words as word, at (at)}

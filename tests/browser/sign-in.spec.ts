@@ -1,5 +1,8 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { TOTP } from "otpauth";
+import { fixtureKeys } from "../fixtures/driver";
 import { claimStudio, enterStudio, password, reopen, signIn, test } from "./studio-test";
 
 test("a new studio is claimed, shows its recovery key until it was copied, and opens", async ({
@@ -104,6 +107,41 @@ test("a second browser keeps the studio open, and the last one to sign out locks
 	await expect(second).toHaveURL(`${origin}/sign-in`);
 	await enterStudio(second, studio);
 	await elsewhere.close();
+});
+
+test("signing out with a running job says what happens to it, and its file is there after the next sign-in", async ({
+	page,
+	studio,
+	folder,
+	outside,
+}) => {
+	const { origin } = studio;
+	await page.goto(`${origin}/settings/providers`);
+	await page.getByLabel("API key").fill(fixtureKeys.valid);
+	await page.getByRole("button", { name: "Connect" }).click();
+	await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+	await page.goto(`${origin}/video`);
+	await page.getByRole("combobox", { name: "Model" }).fill("reel");
+	await page.getByRole("option", { name: "Reel 2 (Generate)" }).click();
+	await page.getByLabel("Prompt", { exact: true }).fill("A harbor at dawn");
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect.poll(() => outside.submissions.length).toBe(1);
+
+	await page.getByRole("link", { name: "Studio home" }).click();
+	const unfinished = page.getByRole("region", { name: "Unfinished jobs" });
+	await expect(unfinished.getByText("Running")).toBeVisible();
+	await page.getByRole("button", { name: "Sign out" }).click();
+	const dialog = page.getByRole("alertdialog", { name: "Sign out?" });
+	await expect(dialog).toContainText("Siluet saves their files after your next sign-in");
+	await dialog.getByRole("button", { name: "Sign out" }).click();
+	await expect(page).toHaveURL(`${origin}/sign-in`);
+	outside.finish("task-1", [await readFile(join(folder, "tide.webm"))]);
+
+	await signIn(page);
+	const recent = page.getByRole("region", { name: "Recent work" });
+	await expect(recent.getByRole("link", { name: /^Open A harbor at dawn, / })).toBeVisible();
+	await expect(unfinished).toHaveCount(0);
+	expect(outside.submissions).toHaveLength(1);
 });
 
 test("an authenticator is added, asked for at sign-in, and recovered with a code", async ({

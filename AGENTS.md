@@ -25,13 +25,13 @@ Paths are under `src/lib/`, except those of the last two rows.
 | --- | --- |
 | `core/` | Shared types and pure rules, without input or output. `contract.ts` is what pages and server tell each other, and `form/` reads a model's schema as a form. |
 | `providers/` | One folder for each provider: its driver, and the `source.ts` and corrections that the pipeline reads. A new one is added to `index.ts`. |
-| `server/` | `studio.ts` opens everything from one data directory. `sources.ts` names the providers it uses. |
+| `server/` | `door.ts` decides when the studio is open, and works while it is locked. `studio.ts` is everything that works only while it is open. `sources.ts` names the providers it uses. |
 | `server/jobs/` | From Send to a saved file. `worker.ts` decides which job is due and hands it to one step: `prepare.ts`, `submit.ts`, `follow.ts`, `charges.ts` or `save.ts`. `send.ts`, `actions.ts` and `views.ts` answer pages. |
 | `server/catalog/` | Checking a catalog and keeping it up to date. The pipeline checks its output with the same code. |
 | `server/crypto/` | Deriving keys, with every label in `derive.ts`, wrapping the master key with the owner's secrets in `slot.ts`, and sealing small values in `seal.ts` |
-| `server/storage/` | `directory.ts` decides who may use the data directory: its checks, marker and lock. `storage.ts` opens the database in it, with the tables of `schema.ts`. |
+| `server/storage/` | `directory.ts` decides who may use the data directory: its checks, marker and lock. `keyring.ts` keeps the wrapped master key, `claim.ts` gives a directory its owner, and `storage.ts` opens the encrypted database, with the tables of `schema.ts`. |
 | `server/files/` | Writing a file without filling the disk, and telling its type |
-| `server/owner/` | Claiming, sign-in, the authenticator, sessions and recovery |
+| `server/owner/` | The signed endpoints, sessions, the authenticator, the recovery key's step and recovery in a terminal |
 | `server/http/`, `server/net/` | What comes in, and the only ways out to the network: pinned to public addresses, with limits |
 | `server/media/`, `media/` | Private files: serving them, and showing them in a page |
 | `session/` | The browser's half of the session. `owner-requests.ts` signs its requests, and only `session-client.ts` changes the tab's session. |
@@ -50,13 +50,19 @@ Paths are under `src/lib/`, except those of the last two rows.
 - Only `submit.ts` submits a job, after recording it as `submitting`. A submission whose outcome is unknown is never repeated: the job follows its known task if it continues one, and is `uncertain` otherwise.
 - Only `changeJob` in `table.ts` changes a job's state. `claims.ts` decides which job follows a task that needs input.
 - Request text never enters the database. It lives in `requests.ts`, and in sealed files only if the owner turned on "Save prompts". Lists show the first line of a saved prompt. Activity, Diagnostics, addresses and page titles never do. Provider text about a job passes `quote.ts` before it is stored: the database and Diagnostics get none that may repeat a request, and what was left out is sealed beside the saved prompts, for as long as every prompt it may quote is saved.
-- Seal secrets with `storage.secrets`, and decide in `owner/recover.ts` what happens to them when the key is lost. Pass provider text through `redact` before storing it.
+- Only `door.ts` holds the master key. It takes it from the keyring with the owner's password, and never after a restart by itself. A successful unwrap is the only check of a password: store nothing else that could test one.
+- Locking ends the process, since JavaScript cannot erase a key for certain. It first finishes the requests that were let in and waits for the answer to a submission. Nothing leads back from `locking` to `open`.
+- While the studio is not open, requests get 423 with a reason, and nothing is done. The tab waits, and repeats only reads.
+- The keyring changes first, then the database: `adoptKeyring` ends the sessions of an earlier keyring, also when the studio opens after a stop in between.
+- Nothing private is written in plain, also not to `$TMPDIR`: `storage.ts` keeps Turso's temporary data in memory. `leak-scan.test.ts` scans a killed studio. Pictures, videos, previews and attachments are still plain files.
+- Turso calls its encryption experimental. Pin its exact version, and read the storage and leak tests and its release notes before every update, on ARM too.
+- Seal secrets inside the database with `storage.secrets` as well. Pass provider text through `redact` before storing it.
 - Drafts, uploads, prompt reviews and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID, and a prompt review never repeats a request.
 
 ## Working here
 
 - Use Bun and Bunx, never the Node runtime, npm or npx, and no native helper programs. `node:` modules are fine.
-- Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs a whole studio with a scripted provider and clock.
+- Keep tests beside the code and browser journeys in `tests/browser/`. Prefer a few strong tests of behavior. `tests/fixtures/studio.ts` runs an open studio with a scripted provider and clock, and `tests/fixtures/door.ts` the way into it.
 - While working, run focused tests. Run the manual prek hooks, the build, the smoke test and the journeys once before you push.
 - Use signed-off Conventional Commits (`git commit -s`) and Conventional PR titles. Changes reach `main` through pull requests.
 - There is no release yet, and `package.json` says `0.0.0`. The last pull request before a release sets its version there and adds `--branch` with its tag to the README's `git clone` command. The tag is the plain version, such as `1.2.3`, and the GitHub release is titled `v1.2.3`.

@@ -38,6 +38,10 @@ let { data }: PageProps = $props();
 		</PreferenceSwitch>
 	</div>
 	<p class={[setting.band, setting.para]}>
+		Your jobs, history, API keys and saved prompts are encrypted on this computer, and open only
+		when you sign in. Pictures, videos and attached files are not encrypted.
+	</p>
+	<p class={[setting.band, setting.para]}>
 		When it starts, and once a day while it runs, Siluet asks GitHub for the newest model list.
 		GitHub sees your network address, as with any website, and nothing about you or your work.
 	</p>
