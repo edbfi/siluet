@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { priceText } from "./price-text";
+import { priceNeeds, priceText } from "./price-text";
 
 test("words a price for one and for several jobs", () => {
 	const credits = { known: true, amount: 0.1, currency: "credits", basis: "maximum" } as const;
@@ -14,4 +14,7 @@ test("words a price for one and for several jobs", () => {
 	expect(priceText({ ...credits, amount: 0 }, 1)).toBe("No extra charge");
 	expect(priceText({ known: false, text: "2 per second" }, 1)).toBe("Price unknown");
 	expect(priceText(undefined, 1)).toBe("Price unknown");
+	expect(priceNeeds(["Size", "Duration", "Sound"])).toBe(
+		"Set Size, Duration and Sound to see the price",
+	);
 });

@@ -95,9 +95,8 @@ export class Workspace {
 			Object.values(this.#filled).some((filled) => filled?.previousReview.holdsWork) ||
 			this.#transfers.size > 0 ||
 			this.#sends.length > 0 ||
-			drafts.some(
-				({ written, json, attachments }) => written || json?.error || attachments.length > 0,
-			)
+			// Everything in a draft follows from the user's choice of a model.
+			drafts.some(({ model }) => model)
 		);
 	}
 
@@ -158,7 +157,6 @@ export class Workspace {
 			model,
 			values,
 			attachments: [...attachments.values()],
-			written: true,
 			continues,
 		});
 		this.#filled = {

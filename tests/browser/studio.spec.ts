@@ -715,6 +715,61 @@ test("the mobile enhancer reviews video text and only uses selected suggestions"
 	expect(outside.submissions).toHaveLength(0);
 });
 
+test("a phone shows what is needed, leads to it, and leads back to the job after a send", async ({
+	page,
+	studio,
+}) => {
+	await connect(page, studio);
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`${studio.origin}/image`);
+	await choose(page, "sketch", "Sketch 1");
+	const progress = page.getByRole("button", { name: "View progress" });
+	await expect(page.getByText("Still needed: Prompt")).toBeVisible();
+	await expect(page.getByText("May be refused")).toHaveCount(0);
+	await send(page).click();
+	await expect(page.getByText("May be refused without Prompt")).toBeVisible();
+	await page.getByRole("button", { name: "Go to Prompt" }).click();
+	await expect(prompt(page)).toBeFocused();
+	await expect(prompt(page)).toBeInViewport({ ratio: 1 });
+	await page.keyboard.type("Waves");
+	await expect(page.getByText("May be refused")).toHaveCount(0);
+
+	await page
+		.getByText("More options")
+		.or(page.getByText("Model list from"))
+		.first()
+		.scrollIntoViewIfNeeded();
+	await progress.click();
+	const jobs = page.getByRole("region", { name: "Recent jobs" });
+	await expect(jobs).toBeFocused();
+	await expect(jobs).toBeInViewport({ ratio: 1 });
+	await expect(recent(page).filter({ hasText: "Running" })).toBeInViewport();
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect(page.getByText("1 job requested from this page")).toBeVisible();
+	await expect(progress).toBeHidden();
+});
+
+test("a reload asks first once a model is chosen, and not in a fresh studio", async ({
+	page,
+	studio,
+}) => {
+	const dialogs: string[] = [];
+	page.on("dialog", (dialog) => {
+		dialogs.push(dialog.type());
+		return dialog.accept();
+	});
+	await page.goto(`${studio.origin}/image`);
+	// Browsers ask only after a real click or key press on the page.
+	await page.getByRole("combobox", { name: "Model" }).click();
+	await page.keyboard.press("Escape");
+	await page.reload();
+	expect(dialogs).toEqual([]);
+	await choose(page, "sketch", "Sketch 1");
+	await page.reload();
+	expect(dialogs).toEqual(["beforeunload"]);
+});
+
 test("a reply arriving on Jobs stays with the draft during a job follow-up", async ({
 	page,
 	studio,

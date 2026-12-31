@@ -1,27 +1,23 @@
 import { expect, test } from "bun:test";
+import { estimate } from "#lib/core/estimate.ts";
 import type { ModelSpec } from "#lib/core/model.ts";
 import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
 import { validate } from "#lib/core/validate.ts";
 import type { Attachment } from "./attachments.ts";
-import type { Sending, Validator } from "./composer.svelte.ts";
+import type { ComposerProps, Sending } from "./composer.svelte.ts";
 import "./runes.fixture.ts";
 
 const { Composer } = await import("./composer.svelte.ts");
 const { PromptReview } = await import("./prompt-review.svelte.ts");
 const { boundDraft } = await import("./props.fixture.svelte.ts");
 
-const requires: Validator = (schema, value) =>
-	(schema.required ?? [])
-		.filter((name) => !Object.hasOwn(value as object, name))
-		.map((name) => ({ path: [name], message: "is required" }));
-
 function setUp({
 	models = [sketch, reel],
-	validate = requires,
 	bound = boundDraft(),
+	estimate = () => ({ known: false, text: "" }),
 }: {
 	models?: ModelSpec[];
-	validate?: Validator;
+	estimate?: ComposerProps["estimate"];
 	/** Of an earlier page, whose draft goes on here. */
 	bound?: ReturnType<typeof boundDraft>;
 } = {}) {
@@ -34,7 +30,8 @@ function setUp({
 			models,
 			providers: [{ id: "north", name: "North", reservedFields: reserved, connected: true }],
 			validate,
-			estimate: () => ({ known: false, text: "" }),
+			estimate,
+			onprogress: () => {},
 			onsend: (sending) => sent.push(sending),
 			onattach: (attachment) => attached.push(attachment),
 			ondetach: (id) => detached.push(id),
@@ -87,7 +84,8 @@ test("a wrong number of jobs sends one", () => {
 test("a request with problems warns and is still sent", () => {
 	const { composer, sent } = setUp();
 	composer.chooseModel(sketch);
-	expect(composer.warnings).toEqual(["Prompt is required."]);
+	composer.change({ prompt: "p", n: 9 });
+	expect(composer.warnings).toEqual(["Count must be at most 4."]);
 	composer.send();
 	expect(sent).toHaveLength(1);
 });
@@ -164,7 +162,7 @@ const short: ModelSpec = {
 };
 
 test("a prompt over the next model's limit goes along, with the warning, and is sent", () => {
-	const { composer, sent } = setUp({ models: [sketch, short], validate });
+	const { composer, sent } = setUp({ models: [sketch, short] });
 	composer.chooseModel(sketch);
 	composer.change({ prompt: "A harbor at dawn" });
 	composer.chooseModel(short);
@@ -175,7 +173,7 @@ test("a prompt over the next model's limit goes along, with the warning, and is 
 });
 
 test("what a model does not take is named, and returns also after another page", () => {
-	const first = setUp({ models: [sketch, short, reel], validate });
+	const first = setUp({ models: [sketch, short, reel] });
 	const { composer, attached, detached } = first;
 	composer.chooseModel(sketch);
 	composer.change({ prompt: "p", n: 3, quality: "2" });
@@ -186,7 +184,7 @@ test("what a model does not take is named, and returns also after another page",
 	expect(composer.leftOut).toEqual(["Count", "Quality", "b.png"]);
 	composer.chooseModel(reel);
 
-	const later = setUp({ models: [sketch, short, reel], validate, bound: first.bound });
+	const later = setUp({ models: [sketch, short, reel], bound: first.bound });
 	later.composer.chooseModel(sketch);
 	expect(later.composer.request).toEqual({ prompt: "p", n: 3, quality: "2", image_urls: [a, b] });
 	expect(later.composer.leftOut).toEqual([]);
@@ -194,7 +192,7 @@ test("what a model does not take is named, and returns also after another page",
 });
 
 test("an edit replaces what was left out, but no file the user still has", () => {
-	const { composer, attached, detached } = setUp({ models: [sketch, short], validate });
+	const { composer, attached, detached } = setUp({ models: [sketch, short] });
 	composer.chooseModel(sketch);
 	composer.change({ prompt: "p", n: 3 });
 	composer.addFiles([picture("a.png"), picture("b.png")]);
@@ -208,20 +206,118 @@ test("an edit replaces what was left out, but no file the user still has", () =>
 	expect(composer.request).toEqual({ prompt: "p", n: 1, image_urls: [id, b] });
 });
 
-test("only text that the user wrote marks a draft as written", () => {
-	const { composer } = setUp({ models: [sketch, reel] });
+test("what is missing is asked for, and only a send without it makes that a warning", () => {
+	const { composer, sent } = setUp();
+	const needed = () => composer.needed.map((places) => places.map(({ label }) => label).join("/"));
 	composer.chooseModel(reel);
-	composer.change({ ...composer.draft.values, sound: true, canvas: "wide" });
-	expect(composer.draft.written).toBe(false);
+	expect([needed(), composer.warnings]).toEqual([["Prompt/Shots"], []]);
+	composer.change({ ...composer.draft.values, duration: 11, shots: [{}] });
+	expect(needed()).toEqual(["Shots 1 › Prompt"]);
+	expect(composer.warnings).toEqual(["Duration must be at most 10."]);
+	expect(composer.sentLacking).toBe(false);
+	composer.send();
+	expect([sent.length, composer.sentLacking]).toEqual([1, true]);
 	composer.change({ ...composer.draft.values, shots: [{ prompt: "Waves" }] });
-	expect(composer.draft.written).toBe(true);
-	composer.chooseModel(sketch);
-	expect(composer.leftOut).toContain("Shots");
-	expect(composer.draft.written).toBe(true);
-	composer.change({ size: "16:9" });
+	composer.change({ ...composer.draft.values, shots: undefined });
+	expect([needed(), composer.sentLacking]).toEqual([["Prompt/Shots"], false]);
+});
+
+test("a rule between options uses their labels", () => {
+	const { composer } = setUp();
 	composer.chooseModel(reel);
-	composer.change({});
-	expect(composer.draft.written).toBe(false);
+	composer.change({ ...composer.draft.values, prompt: "p", shots: [{ prompt: "Waves" }] });
+	expect(composer.warnings).toContain("This request must not include Shots and Prompt together.");
+});
+
+test("help does not open by repeating its label", () => {
+	const { composer } = setUp();
+	const help = (text: string) => composer.helpText(text, "Size");
+	expect(["Size", "size.", "Size:\n- 1K", "Size. In pixels.", "Size of it"].map(help)).toEqual([
+		undefined,
+		undefined,
+		"- 1K",
+		"In pixels.",
+		"Size of it",
+	]);
+});
+
+test("a rule inside an entry names the other option once", () => {
+	const input = {
+		type: "object",
+		properties: {
+			shots: {
+				type: "array",
+				items: {
+					type: "object",
+					properties: { start_time: { type: "string" }, end_time: { type: "string" } },
+					not: { required: ["start_time", "end_time"] },
+				},
+			},
+		},
+	} as const;
+	const cut = { ...sketch, id: "cut-1", input } as unknown as ModelSpec;
+	const { composer } = setUp({ models: [cut] });
+	composer.chooseModel(cut);
+	composer.change({ shots: [{ start_time: "0", end_time: "1" }] });
+	expect(composer.warnings).toEqual(["Shots 1 must not include Start time and End time together."]);
+});
+
+test("the price line says when it only waits for a clip to be read", async () => {
+	const player = { duration: Number.NaN, removeAttribute() {}, load() {} } as {
+		duration: number;
+		onloadedmetadata?: () => void;
+	};
+	const { document } = globalThis;
+	Object.assign(globalThis, { document: { createElement: () => player } });
+	try {
+		const input = {
+			type: "object",
+			properties: { video_url: { type: "string", format: "uri" } },
+		} as const;
+		const rule = { kind: "quantity", name: "seconds", paths: [["video_url"]] } as const;
+		const price = { currency: "credits", rule, basis: "exact", text: "", readAt: "" } as const;
+		const clip = { ...sketch, id: "clip-1", input, price } as unknown as ModelSpec;
+		const { composer } = setUp({ models: [clip], estimate });
+		composer.chooseModel(clip);
+		composer.addFiles([new File(["x"], "a.mp4", { type: "video/mp4" })]);
+		expect(composer.priceLine.text).toBe("Reading the clip’s length…");
+		player.duration = 4;
+		player.onloadedmetadata?.();
+		await Bun.sleep(0);
+		expect(composer.priceLine.text).toBe("4 credits");
+	} finally {
+		Object.assign(globalThis, { document });
+	}
+});
+
+test("the price line names what the price waits for", () => {
+	const field = (name: string) => ({ kind: "field", path: [name] }) as const;
+	const price = {
+		currency: "credits",
+		rule: { kind: "product", of: [field("duration"), field("speed")] },
+		basis: "exact",
+		text: "",
+		readAt: "",
+	} as const;
+	const input = {
+		type: "object",
+		properties: {
+			duration: { type: "integer", minimum: 1, maximum: 5 },
+			speed: { type: "integer", title: "Tempo", enum: [1, 2] },
+		},
+	} as const;
+	const timed = { ...sketch, id: "timed-1", input, price } as unknown as ModelSpec;
+	const { composer } = setUp({ models: [timed, sketch], estimate });
+	composer.chooseModel(timed);
+	expect(composer.priceLine.text).toBe("Set Duration and Tempo to see the price");
+	composer.change({ duration: 3 });
+	expect(composer.priceLine.text).toBe("Set Tempo to see the price");
+	composer.change({ duration: 9 });
+	expect(composer.priceLine.text).toBe("Price unknown");
+	composer.change({ duration: 3, speed: 2 });
+	expect(composer.priceLine.text).toBe("6 credits");
+	composer.chooseModel(sketch);
+	expect(composer.priceLine.text).toBe("Price unknown");
 });
 
 test("a file without a free slot is not uploaded", () => {

@@ -1,8 +1,8 @@
 <script lang="ts">
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
-import { priceText } from "#lib/core/price-text.ts";
-import { caution, note, textAction } from "#lib/styles/controls.ts";
+import type { Path } from "#lib/core/form/request.ts";
+import { caution, headingAction, lineAction, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
 
@@ -39,6 +39,26 @@ async function toggleDetails() {
 		details?.scrollIntoView({ block: "start" });
 	}
 }
+
+/** Opens what folds the field away and focuses its control, or that of the field around it. */
+function goTo(path: Path) {
+	for (let depth = path.length; depth > 0; depth--) {
+		const place = CSS.escape(JSON.stringify(path.slice(0, depth)));
+		const row = document.querySelector<HTMLElement>(`[data-field="${place}"]`);
+		if (!row) continue;
+		const folded = row.closest("details");
+		if (folded) folded.open = true;
+		const control =
+			row.querySelector<HTMLElement>("input, select, textarea") ??
+			// Not the one that unfolds the help.
+			row.querySelector<HTMLElement>("button:not([aria-expanded])");
+		row.scrollIntoView({ block: "nearest" });
+		return control?.focus({ preventScroll: true });
+	}
+}
+
+/** Goes between the entries of a list in a sentence. */
+const between = (at: number, count: number) => (at === 0 ? "" : at === count - 1 ? " and " : ", ");
 
 const sendShape = css({
 	display: "inline-flex",
@@ -87,6 +107,29 @@ const sendShape = css({
 		background: "surface",
 	})}
 >
+	<p
+		class={[
+			composer.sentLacking ? caution : note,
+			css({ lineHeight: "1.75rem", _empty: { display: "none" } }),
+		]}
+		aria-live="polite"
+	>
+		{#if composer.needed.length}
+			{composer.sentLacking ? "May be refused without" : "Still needed:"}
+			{#each composer.needed as places, at (at)}
+				{between(at, composer.needed.length)}{#each places as { label, path }, option (option)}
+					{["", " (or "][option] ?? " or "}<button
+						type="button"
+						class={lineAction}
+						aria-label={`Go to ${label}`}
+						onclick={() => goTo(path)}
+					>
+						{label}
+					</button>
+				{/each}{places.length > 1 ? ")" : ""}
+			{/each}
+		{/if}
+	</p>
 	{#if warning}
 		<p class={caution}>
 			May be refused: {warning}{others.length ? ` And ${others.length} more.` : ""}
@@ -151,8 +194,11 @@ const sendShape = css({
 				]}
 				>Estimate <Icon name={detailsOpen ? "open" : "forward"} /></span
 			>
-			<span id={`${detailsId}-price`} aria-live="polite"
-				>{priceText(composer.estimate, composer.jobs)}</span
+			<span
+				id={`${detailsId}-price`}
+				class={composer.priceLine.waits ? css({ fontSize: "0.85rem", fontWeight: 500 }) : undefined}
+				aria-live="polite"
+				>{composer.priceLine.text}</span
 			>
 		</button>
 		{#if composer.provider?.connected}
@@ -197,11 +243,35 @@ const sendShape = css({
 			</span>
 		</div>
 	{/if}
-	<p class={[note, css({ textAlign: "end", _empty: { display: "none" } })]} role="status">
-		{#if composer.reconnecting}
-			Siluet does not answer. Trying again…
-		{:else if composer.requested}
-			{composer.requested} {composer.requested === 1 ? "job" : "jobs"} requested from this page
+	<div
+		class={composer.reconnecting || composer.requested
+			? css({
+					display: "flex",
+					flexWrap: "wrap",
+					justifyContent: "end",
+					gap: "0 0.85rem",
+					fontSize: "0.8rem",
+				})
+			: css({ display: "none" })}
+	>
+		<p class={note} role="status">
+			{#if composer.reconnecting}
+				Siluet does not answer. Trying again…
+			{:else if composer.requested}
+				{composer.requested} {composer.requested === 1 ? "job" : "jobs"} requested from this page
+			{/if}
+		</p>
+		{#if composer.requested && !composer.reconnecting && !failed}
+			<button
+				type="button"
+				class={[
+					headingAction,
+					css({ display: "none", "@media (max-width: 900px)": { display: "inline" } }),
+				]}
+				onclick={() => composer.showProgress()}
+			>
+				View progress
+			</button>
 		{/if}
-	</p>
+	</div>
 </div>

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { estimate, type Request } from "./estimate";
+import { estimate, type Request, unsetForPrice } from "./estimate";
 import type { JsonObject } from "./json";
 import type { Price, PriceRule } from "./price";
 import type { JsonSchema } from "./schema";
@@ -51,6 +51,53 @@ test("gives the provider's words when anything is unknown", () => {
 	expect(
 		estimate({ currency: "USD", basis: "list", text: "Ask", readAt: "" }, { input: {}, schema }),
 	).toEqual({ known: false, text: "Ask" });
+});
+
+test("names the unset fields only when any accepted value for them gives a total", () => {
+	const properties: JsonSchema["properties"] = {
+		duration: { type: "integer", minimum: 3, maximum: 10 },
+		resolution: { type: "string", enum: ["720p", "1080p"] },
+		style: { type: "string", "x-suggestions": ["ink"] },
+		automatic: { type: "integer", minimum: -1, maximum: 10 },
+		open: { type: "integer" },
+	};
+	const unset = (rule: PriceRule, input: JsonObject, more: Partial<Request> = {}) =>
+		unsetForPrice(
+			{ currency: "credits", rule, basis: "exact", text: "", readAt: "" },
+			{ input, schema: { type: "object", properties }, ...more },
+		);
+	const row = (resolution: string) => ({
+		when: [{ on: field("resolution"), equals: resolution }],
+		price: number(1),
+	});
+	expect(unset(perSecond, {})).toEqual([["duration"], ["resolution"]]);
+	expect(unset(perSecond, { duration: 3 })).toEqual([["resolution"]]);
+	expect(unset(perSecond, { duration: 3, resolution: "720p" })).toEqual([]);
+	// The length that the user set has no price, and neither has one resolution.
+	expect(unset(perSecond, { duration: 11 })).toEqual([]);
+	expect(unset({ kind: "table", rows: [row("720p")] }, {})).toEqual([]);
+	expect(unset({ kind: "table", rows: [row("720p"), row("1080p")] }, {})).toEqual([["resolution"]]);
+	// A row that does not apply asks for nothing.
+	const rows = [
+		{
+			when: [
+				{ on: field("resolution"), equals: "720p" },
+				{ on: field("style"), equals: "ink" },
+			],
+			price: number(1),
+		},
+		{ when: [{ on: field("resolution"), equals: "1080p" }], price: field("duration") },
+	];
+	expect(unset({ kind: "table", rows }, { resolution: "1080p" })).toEqual([["duration"]]);
+	// These take values that nobody can list, or that leave the choice to the provider.
+	for (const name of ["style", "automatic", "open"])
+		expect(unset({ kind: "product", of: [number(2), field(name)] }, {})).toEqual([]);
+	const clip: PriceRule = {
+		kind: "product",
+		of: [field("duration"), { kind: "quantity", name: "seconds", paths }],
+	};
+	expect(unset(clip, { clips: ["a"] })).toEqual([]);
+	expect(unset(clip, { clips: ["a"] }, { clipSeconds: { a: 2 } })).toEqual([["duration"]]);
 });
 
 test("needs exactly one matching row", () => {

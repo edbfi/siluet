@@ -9,6 +9,8 @@ export type Request = {
 	schema: JsonSchema;
 	/** Length in seconds of each attached clip, by the text that stands for it in the input. */
 	clipSeconds?: Record<string, number>;
+	/** Collects the paths of the fields whose missing value makes a part unknown. */
+	unset?: string[][];
 };
 
 /** What a request costs, or the provider's own words when anything it depends on is not known. */
@@ -22,6 +24,28 @@ export function estimate(price: Price, request: Request): Estimate {
 				basis: price.basis,
 			}
 		: { known: false, text: price.text };
+}
+
+/** More combinations of values are not tried. */
+const trialLimit = 2_000;
+
+/**
+ * The unset fields that keep a request from having a total, by path. They are named only when every
+ * value that the model accepts for them gives one. Otherwise there is nothing sure to say.
+ */
+export function unsetForPrice(price: Price, request: Request): string[][] {
+	const fields = new Map<string, string[]>();
+	let trials = [request.input];
+	for (;;) {
+		const unset: string[][] = [];
+		if (trials.every((input) => estimate(price, { ...request, input, unset }).known))
+			return [...fields.values()];
+		const next = unset.find((path) => !fields.has(path.join(".")));
+		const values = next ? acceptable(propertyAt(request.schema, next)) : [];
+		if (!next || !values.length || trials.length * values.length > trialLimit) return [];
+		fields.set(next.join("."), next);
+		trials = trials.flatMap((input) => values.map((value) => withValue(input, next, value)));
+	}
 }
 
 /** `undefined` means unknown, which makes everything that depends on it unknown too. */
@@ -44,13 +68,17 @@ function calculate(rule: PriceRule, request: Request): Json | undefined {
 		case "table": {
 			const matches = [];
 			for (const row of rule.rows) {
+				const unset: string[][] = [];
 				const parts = row.when.map(({ on, equals }) => {
-					const value = calculate(on, request);
+					const value = calculate(on, { ...request, unset });
 					return value === undefined ? undefined : value === equals;
 				});
 				if (parts.includes(false)) continue;
 				// A row that might apply could be the right one, so no other row is certain either.
-				if (parts.includes(undefined)) return;
+				if (parts.includes(undefined)) {
+					request.unset?.push(...unset);
+					return;
+				}
 				matches.push(row.price);
 			}
 			return matches.length === 1 && matches[0] ? number(matches[0]) : undefined;
@@ -88,22 +116,63 @@ function calculate(rule: PriceRule, request: Request): Json | undefined {
 
 function readField(
 	{ path, others = [], fallback }: Extract<PriceRule, { kind: "field" }>,
-	{ input, schema }: Request,
+	{ input, schema, unset }: Request,
 ) {
 	const stated = [path, ...others].map((names) => valueAt(input, names)).filter((it) => it != null);
 	// The same length may be written as 5 and "5".
 	if (new Set(stated.map(String)).size > 1) return;
-	let property: JsonSchema | undefined = schema;
-	for (const name of path)
-		property =
+	const property = propertyAt(schema, path);
+	const value = stated[0] ?? fallback ?? property?.default;
+	if (value !== undefined && isPriced(property, value)) return value;
+	if (!stated.length) unset?.push(path);
+}
+
+/** Providers use zero and negative numbers for "automatic", and refuse a value outside the limits. */
+const isPriced = (property: JsonSchema | undefined, value: Json) =>
+	!(typeof value === "number" && value <= 0) && !(property && validate(property, value).length);
+
+const propertyAt = (schema: JsonSchema, path: string[]) =>
+	path.reduce<JsonSchema | undefined>(
+		(property, name) =>
 			property?.properties && Object.hasOwn(property.properties, name)
 				? property.properties[name]
-				: undefined;
-	const value = stated[0] ?? fallback ?? property?.default;
-	// Providers use zero and negative numbers for "automatic", and refuse a value outside the limits.
-	if (value === undefined || (typeof value === "number" && value <= 0)) return;
-	return property && validate(property, value).length ? undefined : value;
+				: undefined,
+		schema,
+	);
+
+/** Every value that a field accepts, or none when they are too many to try or cannot be listed. */
+function acceptable(property: JsonSchema | undefined): Json[] {
+	if (!property) return [];
+	const { type, minimum, maximum, multipleOf: step = 1 } = property;
+	const forms = (property.oneOf ?? property.anyOf)?.filter((form) => form.type !== "null");
+	let values: Json[] = [];
+	if (property.enum) values = property.enum;
+	else if (property.const !== undefined) values = [property.const];
+	else if (type === "boolean") values = [true, false];
+	else if (forms) {
+		const lists = forms.map(acceptable);
+		if (lists.every((list) => list.length)) values = lists.flat();
+	} else if (
+		type === "integer" &&
+		Number.isInteger(step) &&
+		minimum !== undefined &&
+		maximum !== undefined
+	) {
+		const first = Math.ceil(minimum / step);
+		const count = Math.floor(maximum / step) - first + 1;
+		if (count > 0 && count <= trialLimit)
+			values = Array.from({ length: count }, (_, at) => (first + at) * step);
+	}
+	return values.filter((value) => value !== null && !validate(property, value).length);
 }
+
+const withValue = (input: JsonObject, [name = "", ...rest]: string[], value: Json): JsonObject => {
+	const inside = Object.hasOwn(input, name) ? input[name] : undefined;
+	return {
+		...input,
+		[name]: rest.length ? withValue(isObject(inside) ? inside : {}, rest, value) : value,
+	};
+};
 
 const valueAt = (input: JsonObject, path: string[]) =>
 	path.reduce<Json | undefined>(
