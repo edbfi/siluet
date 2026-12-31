@@ -25,6 +25,7 @@ import {
 	adoptKeyring,
 	deleteExpired,
 	deleteSessions,
+	endsAt,
 	insertSession,
 	liveSession,
 	type SessionIds,
@@ -37,8 +38,6 @@ export const proofMs = 5 * 60_000;
 const activityMs = 60_000;
 /** How long a browser may take to use its first bearer. Its answer can get lost on the way. */
 export const arrivalMs = 2 * 60_000;
-/** How often the door's tick looks for sessions that ran out. */
-const sweepMs = 60_000;
 /** Wrong codes in a row before only recovery on this computer helps. */
 const codeLimit = 100;
 
@@ -93,7 +92,8 @@ export function createOwnerAccess(
 		onChange,
 		present: earlier = [],
 		bearers = createBearers(),
-		now = Date.now,
+		now,
+		clock,
 	}: {
 		attempts: Attempts;
 		/** Rejects if this is not the owner's password. */
@@ -105,18 +105,20 @@ export function createOwnerAccess(
 		/** Sessions that gave the password before `vite dev` loaded the server again. */
 		present?: Iterable<string>;
 		bearers?: Bearers;
-		now?: () => number;
+		/** The wall clock, for what the database keeps and for codes. */
+		now: () => number;
+		/** The door's clock, for what is only in memory. */
+		clock: () => number;
 	},
 ) {
 	/**
 	 * Sessions whose browser gave the password since the studio was opened. Only these get a bearer.
-	 * Until a browser has used one, it counts only up to this time.
+	 * Each has the time until which it is there at most: the end of its session, or sooner while its
+	 * browser has not used a bearer.
 	 */
-	const present = new Map<string, number | null>([...earlier].map((digest) => [digest, null]));
-	let sweptAt = now();
-	/** When a browser last left, and when those did that are about to be let go of. */
+	const present = new Map([...earlier].map((digest) => [digest, Number.POSITIVE_INFINITY]));
+	/** When the last of those that are gone left. */
 	let leftAt = 0;
-	const ranOut = new Map<string, number>();
 	/** Password or recovery key accepted, and more to come. In memory, by the digest of the proof. */
 	const pending = new Map<string, Pending>();
 	/** An authenticator being set up, by session. */
@@ -150,24 +152,22 @@ export function createOwnerAccess(
 		bearers.endSessions(digests);
 		for (const digest of digests) {
 			candidates.delete(digest);
-			if (present.delete(digest)) leftAt = Math.max(leftAt, ranOut.get(digest) ?? now());
-		}
-		ranOut.clear();
-	}
-	/** End the sessions that ran out, which can be long ago if the computer slept. */
-	async function expire(tx: Transaction, ended: string[]) {
-		for (const { digest, at } of await deleteExpired(tx, now())) {
-			ended.push(digest);
-			ranOut.set(digest, at);
+			// Its time can have been over for long, if the computer slept.
+			leftAt = Math.max(leftAt, Math.min(clock(), present.get(digest) ?? 0));
+			present.delete(digest);
 		}
 	}
+	/** When this session ends, by the door's clock. */
+	const endOf = (session: { createdAt: number; lastActivity: number }) =>
+		clock() + endsAt(session) - now();
 	/** Let in the browser of this login. Using its first bearer shows that it got the answer. */
 	async function issue(
 		db: Pick<Connection, "get">,
 		{ digest, sessionId, loginId }: SessionIds,
 	): Promise<NewSession> {
 		const username = (await readOwner(db))?.username ?? "";
-		if (present.get(digest) !== null) present.set(digest, now() + arrivalMs);
+		const row = await liveSession(db, { digest }, now());
+		present.set(digest, Math.min(row ? endOf(row) : 0, clock() + arrivalMs));
 		return { digest, sessionId, loginId, username, bearer: bearers.issue(digest) };
 	}
 
@@ -212,7 +212,7 @@ export function createOwnerAccess(
 	}
 	function dropPending(...keys: (string | null)[]) {
 		for (const [digest, entry] of pending)
-			if (keys.includes(entry.key) || entry.expires <= now()) pending.delete(digest);
+			if (keys.includes(entry.key) || entry.expires <= clock()) pending.delete(digest);
 	}
 
 	/**
@@ -244,12 +244,12 @@ export function createOwnerAccess(
 	function addPending(key: string, revision: number, allows: Allowed) {
 		dropPending(key);
 		const proof = randomToken();
-		pending.set(digestOf(proof), { key, revision, allows, expires: now() + proofMs });
+		pending.set(digestOf(proof), { key, revision, allows, expires: clock() + proofMs });
 		return proof;
 	}
 	function readPending(proof: string, key: string, allows: Allowed) {
 		const entry = pending.get(digestOf(proof));
-		if (!entry || entry.key !== key || entry.allows !== allows || entry.expires <= now())
+		if (!entry || entry.key !== key || entry.allows !== allows || entry.expires <= clock())
 			throw staleProof();
 		return entry;
 	}
@@ -281,7 +281,7 @@ export function createOwnerAccess(
 	/** The authenticator setup named by `digest`, while it is live for this session. */
 	function readCandidate(session: string, digest: string, owner: Owner) {
 		const entry = candidates.get(session);
-		return entry?.digest === digest && entry.expires > now() && entry.revision === owner.revision
+		return entry?.digest === digest && entry.expires > clock() && entry.revision === owner.revision
 			? entry
 			: null;
 	}
@@ -298,24 +298,12 @@ export function createOwnerAccess(
 		admit: (session: SessionIds) => storage.use((db) => issue(db, session)),
 		/** Which sessions gave the password since the studio was opened. */
 		present: () => [...present.keys()],
-		leftAt: () => leftAt,
+		/** Until when somebody is there at most, or when the last one left. */
+		lastThere: () => Math.max(leftAt, ...present.values()),
 		/** Every browser has to give the password again. Its session goes on, so it needs no code. */
-		dismiss() {
-			leave([...present.keys()]);
-			onChange();
-		},
+		dismiss: () => leave([...present.keys()]),
 		/** Let go of browsers that never came, and of those whose session ran out. */
-		async sweep() {
-			const lost = [...present].filter(([, until]) => until !== null && until <= now());
-			for (const [digest, until] of lost) ranOut.set(digest, until ?? 0);
-			leave(lost.map(([digest]) => digest));
-			if (now() >= sweptAt && now() - sweptAt < sweepMs) return;
-			sweptAt = now();
-			await commit(async (tx, ended) => {
-				await expire(tx, ended);
-				return {};
-			});
-		},
+		sweep: () => leave([...present].flatMap(([id, until]) => (until <= clock() ? id : []))),
 		/**
 		 * Let every session but the heir's wait while a new keyring is written. Call what this returns once
 		 * it is known whether they go on, or are shut out.
@@ -352,7 +340,7 @@ export function createOwnerAccess(
 		},
 		/** How many browsers have given the password or recovery key, and still owe the next step. */
 		waiting() {
-			for (const [digest, { expires }] of pending) if (expires <= now()) pending.delete(digest);
+			for (const [digest, { expires }] of pending) if (expires <= clock()) pending.delete(digest);
 			return pending.size;
 		},
 		/**
@@ -363,7 +351,7 @@ export function createOwnerAccess(
 			const { issued, revision } = await commit<{ revision: number }>(async (tx, ended) => {
 				const owner = (await readOwner(tx)) as Owner;
 				const { revision } = owner;
-				await expire(tx, ended);
+				ended.push(...(await deleteExpired(tx, now())));
 				const live = await liveSession(tx, { key }, now());
 				if (live && !reopen && present.has(live.digest)) throw sessionLive();
 				if (live) {
@@ -428,7 +416,7 @@ export function createOwnerAccess(
 				release();
 				entry.allows = "new-password";
 				entry.code = given;
-				entry.expires = now() + proofMs;
+				entry.expires = clock() + proofMs;
 				return { username, needsCode: false, proof };
 			},
 			/** The owner whose password this proof may replace now. */
@@ -445,18 +433,20 @@ export function createOwnerAccess(
 			if (!found) {
 				// It ran out. Close whatever it still has open.
 				await commit(async (tx, ended) => {
-					await expire(tx, ended);
+					ended.push(...(await deleteExpired(tx, now())));
 					ended.push(digest);
 					return {};
 				});
 				return null;
 			}
-			if (!peek && now() - found.lastActivity > activityMs)
-				await storage.use((db) => touchSession(db, digest, now()));
+			if (!peek && now() - found.lastActivity > activityMs) {
+				found.lastActivity = now();
+				await storage.use((db) => touchSession(db, digest, found.lastActivity));
+			}
 			// It can have ended while the database was asked, or end with the password.
 			await settled(digest);
 			if (!present.has(digest)) return null;
-			present.set(digest, null);
+			present.set(digest, endOf(found));
 			return found;
 		},
 		async isLive(digest: string) {
@@ -491,7 +481,7 @@ export function createOwnerAccess(
 		 */
 		async signOut(key: string, loginId: string) {
 			const { outcome } = await commit(async (tx, ended) => {
-				await expire(tx, ended);
+				ended.push(...(await deleteExpired(tx, now())));
 				const removed = await deleteSessions(tx, sql`public_key=${key} AND login_id=${loginId}`);
 				ended.push(...removed);
 				if (removed.length) return { outcome: "ended" as const };
@@ -553,7 +543,7 @@ export function createOwnerAccess(
 						action: action === "enable" ? "enable" : "replace",
 						seed: randomBytes(20),
 						revision: verified.revision,
-						expires: now() + proofMs,
+						expires: clock() + proofMs,
 					};
 					candidates.set(session, candidate);
 					return describe(candidate);

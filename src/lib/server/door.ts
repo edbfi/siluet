@@ -4,13 +4,14 @@ import { sql } from "drizzle-orm";
 import type { Driver } from "../core/driver";
 import { openCatalog, type Refreshed } from "./catalog/catalog";
 import { fileLimit } from "./catalog/check";
+import { createClock } from "./clock";
 import { type ArgonProfile, type Login, SlotError } from "./crypto/slot";
 import type { NewEvent } from "./diagnostics";
 import type { Disk } from "./files/disk";
 import type { Network } from "./net/network";
 import { createProviderFetch } from "./net/provider-fetch";
 import { oneAtATime } from "./one-at-a-time";
-import { createOwnerAccess, type Heir, type OwnerAccess, proofMs } from "./owner/access";
+import { createOwnerAccess, type Heir, type OwnerAccess } from "./owner/access";
 import { createAttempts } from "./owner/attempts";
 import {
 	digestOf,
@@ -31,7 +32,6 @@ import {
 import { isBackupCode } from "./owner/factors";
 import { createRecoveryStep, type RecoveryStep } from "./owner/recovery-step";
 import { adoptKeyring, insertSession } from "./owner/sessions";
-import { createStopwatch } from "./stopwatch";
 import { claimDirectory, findKeyring } from "./storage/claim";
 import { holdDirectory } from "./storage/directory";
 import { changePassword, type Keyring, openKeyring } from "./storage/keyring";
@@ -137,7 +137,8 @@ export async function openDoor({
 }) {
 	const held = await holdDirectory(directory, { create: true });
 	const shutdown = new AbortController();
-	const attempts = createAttempts(now);
+	const clock = createClock(now);
+	const attempts = createAttempts(clock);
 	const inOrder = oneAtATime();
 	let state: DoorState;
 	let keyring: Keyring | null;
@@ -146,8 +147,7 @@ export async function openDoor({
 	let claimToken: { digest: string; expires: number } | null = null;
 	/** An opening that is under way. Who is there is looked at once it has ended. */
 	let entering = 0;
-	/** Since the last right password or code while opening, the last use while open, or the owner left. */
-	const elapsed = createStopwatch(now);
+	let lastUse = clock();
 	let ending: Promise<void> | undefined;
 	let claimTimer: ReturnType<typeof setTimeout> | undefined;
 	let catalogTimer: ReturnType<typeof setTimeout> | undefined;
@@ -197,24 +197,25 @@ export async function openDoor({
 		if (isLocking()) throw closed("locking");
 	};
 	/** Every change of state but the last. Nothing leads out of `locking`. */
-	function become(next: "opening" | "open" | "finishing", since = 0) {
+	function become(next: "opening" | "open" | "finishing") {
 		refuseLocking();
 		state = next;
-		elapsed.restart(since);
 	}
 	/**
-	 * How long the owner has been away. Below 0 while an open studio may still go unused. It looks at the
-	 * clock itself, since anything can be the first to run after a sleep.
+	 * How long the owner has been away: since the last browser left, or since all have gone unused for as
+	 * long as the owner chose. Below 0 while somebody is there. Everything asks here, and gets the same
+	 * answer whatever is the first to run after a sleep.
 	 */
 	function awayMs() {
-		if (state === "finishing") return elapsed.read();
-		return state === "open" && studio ? elapsed.read() - studio.lockAfter.minutes * 60_000 : -1;
+		if (!opened || !studio) return -1;
+		const unusedAt = lastUse + studio.lockAfter.minutes * 60_000;
+		return clock() - Math.min(opened.access.lastThere(), unusedAt);
 	}
 	/** Whether a submission that starts now gets its answer before the lock. */
 	const maySubmit = () => awayMs() < finishMs - lastSubmitMs;
 	/** A browser came in, so the time begins again for all. */
 	function arrive() {
-		if (state === "open") elapsed.restart();
+		lastUse = clock();
 	}
 
 	/**
@@ -273,6 +274,7 @@ export async function openDoor({
 		const access = createOwnerAccess(storage, {
 			attempts,
 			now,
+			clock,
 			present,
 			inTurn: inStep,
 			onChange: judge,
@@ -285,14 +287,13 @@ export async function openDoor({
 			},
 		});
 		opened = { storage, access, master, recovery: null, replacement: null, replacedBy: null };
-		watch = setInterval(tick, 1000).unref();
+		watch = setInterval(look, 1000).unref();
 		return opened;
 	}
 
 	/** Go as far as the owner has come: to the recovery key, or all the way. */
 	async function advance() {
 		refuseLocking();
-		if (state === "opening") elapsed.restart();
 		if (!opened?.access.present().length) return;
 		if (studio) {
 			if (state === "finishing") become("open");
@@ -302,7 +303,7 @@ export async function openDoor({
 		if (!keyring?.slots.recovery) {
 			// Everyone who signs in gets the whole time.
 			opened.recovery ??= createRecoveryStep();
-			opened.recovery.expires = now() + recoveryMs;
+			opened.recovery.expires = clock() + recoveryMs;
 			return;
 		}
 		opened.recovery = null;
@@ -407,32 +408,27 @@ export async function openDoor({
 	function recoveryStep(session: string) {
 		const { recovery, replacement } = opened ?? {};
 		const step = recovery ?? (replacement?.session === session ? replacement.step : null);
-		return step && now() < step.expires ? step : null;
+		return step && clock() < step.expires ? step : null;
 	}
 	const writePassword = (login: Login) => (seen: Keyring, master: Buffer) =>
 		changePassword(held.path, seen, master, login, profile);
 
-	/** Begin to finish once nobody is there any more, and lock when an opening was given up or has run out. */
+	/** Lock when an opening was given up or has run out, and begin to finish once the owner is away. */
 	function judge() {
 		if (!opened || entering || isLocking()) return;
-		const { access, recovery } = opened;
-		const isThere = access.present().length > 0;
-		// The computer may have slept since the last one left.
-		if (state === "open" && !isThere) become("finishing", Math.max(0, now() - access.leftAt()));
-		if (state !== "opening") return;
-		// The stopwatch goes on when the clock is set back.
-		const isInTime = elapsed.read() < (isThere ? recoveryMs : proofMs);
-		if (isInTime && (isThere ? recovery && now() < recovery.expires : access.waiting())) return;
-		lock();
-	}
-	/** After the time that the owner chose, an unused studio asks every browser for the password again. */
-	function leaveIdle() {
-		if (state !== "open" || entering || !opened) return;
-		const away = awayMs();
-		if (away < 0) return;
-		become("finishing", away);
-		opened.replacement = null;
-		opened.access.dismiss();
+		const { access, recovery, replacement } = opened;
+		access.sweep();
+		if (replacement && clock() >= replacement.step.expires) opened.replacement = null;
+		if (state === "opening") {
+			const isThere = access.present().length > 0;
+			if (isThere ? recovery && clock() < recovery.expires : access.waiting()) return;
+			lock();
+		} else if (state === "open" && awayMs() >= 0) {
+			become("finishing");
+			opened.replacement = null;
+			// Those that are left have to give the password again.
+			access.dismiss();
+		}
 	}
 	/** Lock once the owner's jobs are finished, or have had their time. */
 	async function finish() {
@@ -452,13 +448,8 @@ export async function openDoor({
 		lock();
 	}
 
-	/** What only the clock tells: who never came, whose session ran out, and which opening took too long. */
-	async function tick() {
-		if (entering || isLocking()) return;
-		leaveIdle();
-		const { replacement } = opened ?? {};
-		if (opened && replacement && now() >= replacement.step.expires) opened.replacement = null;
-		await opened?.access.sweep().catch(() => {});
+	/** Do what only the clock tells, before anything is answered. */
+	async function look() {
 		judge();
 		await finish();
 	}
@@ -554,11 +545,11 @@ export async function openDoor({
 		new AccessError("Check the claim token in your terminal.", 403, "invalid-claim");
 	const isClaimToken = (value: string) =>
 		claimToken !== null &&
-		now() < claimToken.expires &&
+		clock() < claimToken.expires &&
 		timingSafeEqual(Buffer.from(digestOf(value)), Buffer.from(claimToken.digest));
 	function createClaimToken() {
 		const token = randomToken();
-		claimToken = { digest: digestOf(token), expires: now() + claimMs };
+		claimToken = { digest: digestOf(token), expires: clock() + claimMs };
 		return token;
 	}
 	function checkLogin(name: string, password: string): Login {
@@ -611,9 +602,7 @@ export async function openDoor({
 		/** Let a request in. Locking waits for its answer. */
 		async admit<T>(work: () => Promise<T>) {
 			// The computer may have slept until this request.
-			judge();
-			leaveIdle();
-			await finish();
+			await look();
 			if (isLocking()) return work();
 			const request = work();
 			underWay.add(request);
@@ -688,9 +677,7 @@ export async function openDoor({
 		giveRecoveryCode(proof: string, key: string, code: string) {
 			return inStep(async () => {
 				if (!opened) throw staleProof();
-				const next = await opened.access.recovery.giveCode(proof, key, code);
-				await advance();
-				return next;
+				return opened.access.recovery.giveCode(proof, key, code);
 			});
 		},
 		/** The last step of a recovery. Only this browser goes on, and it is signed in. */
@@ -757,7 +744,7 @@ export async function openDoor({
 				if (!opened) throw closed("locked");
 				await security.giveCode(owner, session, given.code, at);
 				const step = createRecoveryStep();
-				step.expires = now() + recoveryMs;
+				step.expires = clock() + recoveryMs;
 				opened.replacement = { step, session };
 				opened.replacedBy = null;
 			});
@@ -802,12 +789,12 @@ export async function openDoor({
 
 		/** The owner did something, which an open studio waits for. */
 		use() {
-			if (state === "open" && awayMs() < 0) elapsed.restart();
+			if (awayMs() < 0) lastUse = clock();
 		},
 		/** Lock now, for every browser and without finishing any job. */
 		lock,
 		/** Look at the clock now, as the door does every second while its key is in memory. */
-		tick,
+		tick: look,
 		/** Close for a normal stop, or wait for a lock that is under way. */
 		close: () => end(stopReplyMs),
 	};

@@ -10,6 +10,9 @@ export type SessionIds = { digest: string; sessionId: string; loginId: string };
 
 const randomId = () => randomBytes(16).toString("base64url");
 
+/** When a session ends unless it is used, and at the latest. The other half of `live`. */
+export const endsAt = ({ lastActivity, createdAt }: { lastActivity: number; createdAt: number }) =>
+	Math.min(lastActivity + idleMs, createdAt + lifetimeMs);
 const live = (now: number) => sql`last_activity>${now - idleMs} AND created_at>${now - lifetimeMs}`;
 
 /** The one way that browser keys sign now. */
@@ -34,10 +37,8 @@ export async function deleteSessions(tx: Transaction, where: SQL) {
 	);
 	return rows.map(({ digest }) => digest);
 }
-/** The sessions that ran out, and when. */
 export const deleteExpired = (tx: Transaction, now: number) =>
-	tx.all<{ digest: string; at: number }>(sql`DELETE FROM session WHERE NOT (${live(now)})
-		RETURNING digest, min(last_activity+${idleMs}, created_at+${lifetimeMs}) AS at`);
+	deleteSessions(tx, sql`NOT (${live(now)})`);
 
 /**
  * Store the keyring's revision and end the sessions from before it, except `kept`. The keyring changes
@@ -61,9 +62,9 @@ export async function liveSession(
 			: "key" in where
 				? sql`public_key=${where.key}`
 				: sql`login_id=${where.login}`;
-	const row = await db.get<SessionIds & { key: string; lastActivity: number }>(
+	const row = await db.get<SessionIds & { key: string; lastActivity: number; createdAt: number }>(
 		sql`SELECT digest, session_id AS sessionId, login_id AS loginId, public_key AS key,
-			last_activity AS lastActivity FROM session WHERE ${match} AND ${live(now)}`,
+			last_activity AS lastActivity, created_at AS createdAt FROM session WHERE ${match} AND ${live(now)}`,
 	);
 	return row ?? null;
 }

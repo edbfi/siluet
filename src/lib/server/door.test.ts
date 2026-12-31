@@ -518,26 +518,77 @@ test("Siluet waits for whoever owes a code when the last browser leaves, but not
 	}
 });
 
-test("time that passed since the last session ran out counts for finishing", async () => {
-	const { test } = await leftRunning();
-	await using _test = test;
-	const { bearer } = await test.signIn("b");
-	await test.studio().lockAfter.set(480);
-	const end = test.clock.now + lifetimeMs;
-	while (test.clock.now + 6 * hour < end) {
-		test.clock.now += 6 * hour;
-		await test.door.access?.session(bearer);
-		test.door.use();
+/** Use the studio until a minute before its only session has run out, and answer when that is. */
+async function useToTheEnd({ door, clock, studio }: TestDoor, bearer: string) {
+	const { minutes } = studio().lockAfter;
+	const end = clock.now + lifetimeMs;
+	await studio().lockAfter.set(480);
+	while (clock.now < end - minute) {
+		clock.now = Math.min(clock.now + 6 * hour, end - minute);
+		await door.access?.session(bearer);
+		door.use();
 	}
-	test.clock.now = end - minute;
-	test.door.use();
-	await test.door.tick();
-	expect(test.door.state).toBe("open");
-	test.clock.now = end + finishMs - minute;
-	await test.door.tick();
-	expect(test.door.state).toBe("finishing");
-	test.clock.now += minute;
-	expect(await arrives(test)).toBe("locking");
+	await studio().lockAfter.set(minutes);
+	return end;
+}
+test.each([
+	["the worker", 60],
+	["the worker", 480],
+	["the door", 60],
+	["the door", 480],
+] as const)(
+	"%s wakes up first, and the owner is away since the last session ran out, not only since %i idle minutes",
+	async (first, minutes) => {
+		const provider = scriptedProvider();
+		provider.driver.limits.submit = { count: 1, perMs: lifetimeMs };
+		await using test = await testDoor({ provider });
+		const { bearer } = await test.setUp();
+		await connect(test);
+		await send(test, "Running");
+		await test.studio().settled();
+		await test.studio().lockAfter.set(minutes);
+		const end = await useToTheEnd(test, bearer);
+		provider.driver.limits.submit = { count: 2, perMs: 1000 };
+		await send(test, "Too late");
+		// The one hour is over a moment later, and nothing is sent in its last three minutes.
+		test.clock.now = end + finishMs - 1;
+		if (first === "the worker") await test.studio().settled();
+		expect(await arrives(test)).toBe("finishing");
+		await test.studio().settled();
+		expect(provider.submissions).toHaveLength(1);
+		test.clock.now += 1;
+		expect(await arrives(test)).toBe("locking");
+	},
+);
+
+test("an owed code or new password holds the lock for five minutes, also with the clock set back", async () => {
+	for (const owes of ["code", "password"]) {
+		await using test = await testDoor();
+		const { digest, loginId, words } = await test.setUp();
+		const { loginId: login, code } =
+			owes === "code" ? await enableFactor(test, digest) : { loginId, code: () => "" };
+		const proof =
+			owes === "code"
+				? await pendingSignIn(test, "b")
+				: (await test.door.recover(words, "b")).proof;
+		await test.door.signOut("a", login);
+		await test.door.tick();
+		expect(test.door.state).toBe("finishing");
+		test.clock.now -= hour;
+		await test.door.tick();
+		test.clock.now += proofMs - 1;
+		await test.door.tick();
+		expect(test.door.state).toBe("finishing");
+		test.clock.now += 1;
+		// Not even the step itself takes it any more.
+		await expect(
+			owes === "code"
+				? test.door.access?.completeSignIn(proof, "b", code())
+				: test.door.access?.recovery.allowed(proof, "b"),
+		).rejects.toMatchObject({ reason: "stale-proof" });
+		await test.door.tick();
+		expect(test.door.state).toBe("locking");
+	}
 });
 
 test("a stop while Siluet finishes jobs is a stop", async () => {
@@ -731,6 +782,7 @@ test("a browser that never got its answer, or whose session ran out, does not ke
 	await test.setUp();
 	await using lost = await test.restart();
 	await lost.door.signIn("ada", password, "b");
+	await lost.studio().settled();
 	lost.clock.now += arrivalMs - 1;
 	await lost.door.tick();
 	expect(lost.door.state).toBe("open");

@@ -207,6 +207,7 @@ export async function testStudio(
 			inTurn: (work) => work(),
 			onChange: () => {},
 			now,
+			clock: now,
 		}),
 		catalog: await openCatalog({
 			drivers,

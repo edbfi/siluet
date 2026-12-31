@@ -29,6 +29,7 @@ async function open() {
 		inTurn: (work) => work(),
 		onChange: () => {},
 		now: () => time,
+		clock: () => time,
 	});
 }
 beforeEach(async () => {
@@ -356,9 +357,9 @@ test("a browser has two minutes to come, however often its bearer is renewed", a
 	await claim();
 	time += arrivalMs - 1;
 	await access.resume("a", undefined);
-	await access.sweep();
+	access.sweep();
 	expect(access.present()).toHaveLength(1);
 	time += 1;
-	await access.sweep();
+	access.sweep();
 	expect(access.present()).toEqual([]);
 });
