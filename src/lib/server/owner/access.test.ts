@@ -342,7 +342,7 @@ test("a session that ends while its bearer is looked up is refused, and does not
 	const other = await signIn("b");
 	const asked = access.session(other.bearer);
 	const renewed = access.resume("b", undefined).catch((error: unknown) => error);
-	const changed = access.followKeyring(2, kept.digest);
+	const changed = access.followKeyring(2, { session: kept.digest });
 	expect(await asked).toBeNull();
 	expect(await renewed).toMatchObject({ reason: "locked" });
 	await changed;

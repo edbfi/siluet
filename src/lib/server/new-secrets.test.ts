@@ -1,0 +1,422 @@
+import { expect, spyOn, test } from "bun:test";
+import { enableFactor, password, type TestDoor, testDoor } from "../../../tests/fixtures/door";
+import { first } from "../../../tests/fixtures/jobs";
+import { sketchRequest } from "../../../tests/fixtures/studio";
+import { proofMs } from "./owner/access";
+import * as keyrings from "./storage/keyring";
+import { DirectoryError } from "./storage/private-directory";
+
+// Everything that gives the studio a new password or recovery key.
+
+const next = "another sensible passphrase";
+const minute = 60_000;
+
+const change = ({ door }: TestDoor, session: string, code = "", given: object = {}) =>
+	door.changePassword(session, { password, code, next, ...given });
+/** Show a copy of the new recovery key. */
+async function confirm({ door }: TestDoor, session: string) {
+	const step = door.recoveryStep(session);
+	if (!step) throw new Error("There is no new recovery key.");
+	return door.confirmRecoveryKey(
+		session,
+		step.asked.map((at) => step.words[at]),
+	);
+}
+/** Which password opens the studio in the next process. */
+async function opensWith(test: TestDoor) {
+	const works = [];
+	for (const secret of [password, next])
+		if (
+			await test.door.signIn("ada", secret, "probe", { reopen: true }).then(
+				() => true,
+				() => false,
+			)
+		)
+			works.push(secret);
+	return works;
+}
+const isLive = async ({ door }: TestDoor, digest: string) => !!(await door.access?.isLive(digest));
+
+/** The three ways to a new keyring, from a studio that `a` has open beside another browser. */
+const ways = {
+	password: { opens: next, run: (test: TestDoor, a: string) => change(test, a) },
+	recovery: {
+		opens: next,
+		async run(test: TestDoor, _a: string, words: string) {
+			const { proof } = await test.door.recover(words, "r");
+			await test.door.finishRecovery(proof, "r", next);
+		},
+	},
+	"recovery key": {
+		opens: password,
+		async run(test: TestDoor, a: string) {
+			await test.door.renewRecoveryKey(a, { password, code: "" });
+			await confirm(test, a);
+		},
+	},
+};
+
+test("a new password shuts the other browsers out at once, and the one that asked goes on", async () => {
+	await using test = await testDoor();
+	const { door } = test;
+	const { digest, bearer, words } = await test.setUp();
+	const other = await test.signIn("b");
+	const open = door.access?.ended(other.digest);
+	await change(test, digest);
+	expect(open?.aborted).toBe(true);
+	expect(await door.access?.session(other.bearer)).toBeNull();
+	expect(await door.resume("b", undefined)).toBeNull();
+	expect(await door.access?.session(bearer)).toMatchObject({ digest });
+	expect(door.state).toBe("open");
+
+	await using after = await test.restart();
+	expect(await opensWith(after)).toEqual([next]);
+	expect(await isLive(after, digest)).toBe(true);
+	expect((await after.door.recover(words, "c")).username).toBe("ada");
+});
+
+test("a new password needs the current one, a code, and to be a good one", async () => {
+	await using test = await testDoor();
+	const { digest, code, codes } = await enableFactor(test, (await test.setUp()).digest);
+	test.clock.now += minute;
+	await expect(change(test, digest, code(), { password: next })).rejects.toThrow("Check your");
+	await expect(change(test, digest, code(), { next: "short" })).rejects.toThrow("15 characters");
+	await expect(change(test, digest, code(), { next: "password".repeat(3) })).rejects.toThrow(
+		"easy to guess",
+	);
+	await expect(change(test, digest, code(), { next: "ada".repeat(6) })).rejects.toThrow("easy");
+	await expect(change(test, digest, "")).rejects.toMatchObject({ reason: "invalid-code" });
+	await expect(
+		change(test, digest, (await test.door.access?.username())?.repeat(40)),
+	).rejects.toMatchObject({ reason: "invalid-code" });
+	expect(test.door.state).toBe("open");
+	await change(test, digest, codes[0]);
+	// The same code is used up, and the old password no longer works for anything.
+	await expect(change(test, digest, codes[1])).rejects.toThrow("Check your username");
+	const changed = test.door.changePassword(digest, {
+		password: next,
+		code: codes[0],
+		next: password,
+	});
+	await expect(changed).rejects.toMatchObject({ reason: "invalid-code" });
+});
+
+test("a keyring that cannot be written changes nothing", async () => {
+	for (const [name, { run }] of Object.entries(ways)) {
+		await using test = await testDoor();
+		const { digest, words } = await test.setUp();
+		const other = await test.signIn("b");
+		{
+			const full = () => Promise.reject(new DirectoryError("The disk is full."));
+			using _password = spyOn(keyrings, "changePassword").mockImplementation(full);
+			using _words = spyOn(keyrings, "changeRecoveryWords").mockImplementation(full);
+			await expect(run(test, digest, words)).rejects.toThrow("The disk is full.");
+		}
+		expect([name, test.door.state]).toEqual([name, "open"]);
+		expect(await test.door.access?.session(other.bearer)).not.toBeNull();
+		await using after = await test.restart();
+		expect(await opensWith(after)).toEqual([password]);
+		expect((await after.door.recover(words, "c")).username).toBe("ada");
+	}
+});
+
+test("a stop after the keyring, or a database that fails then, leaves one password and no old session", async () => {
+	for (const [name, { run, opens }] of Object.entries(ways)) {
+		await using test = await testDoor();
+		const { digest, words } = await test.setUp();
+		const other = await test.signIn("b");
+		const { access } = test.door;
+		if (!access) throw new Error("The studio is not open.");
+		let crashed: TestDoor | undefined;
+		using _failing = spyOn(access, "followKeyring").mockImplementation(async () => {
+			crashed = await test.crash();
+			throw new Error("The disk is full.");
+		});
+		await expect(run(test, digest, words)).rejects.toThrow("Siluet could not finish, and locks");
+		expect([name, test.door.state]).toEqual([name, "locking"]);
+		await test.locked;
+		if (!crashed) throw new Error("Expected a crash.");
+		await using stopped = crashed;
+		await using after = await test.restart();
+		for (const next of [stopped, after]) {
+			expect([name, await opensWith(next)]).toEqual([name, [opens]]);
+			expect([await isLive(next, digest), await isLive(next, other.digest)]).toEqual([
+				false,
+				false,
+			]);
+		}
+	}
+});
+
+test("a sign-in with the old password that waited for the new one is refused", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.setUp();
+	const { changePassword } = keyrings;
+	const writing = Promise.withResolvers<void>();
+	const goOn = Promise.withResolvers<void>();
+	using _slow = spyOn(keyrings, "changePassword").mockImplementation(async (...given) => {
+		writing.resolve();
+		await goOn.promise;
+		return changePassword(...given);
+	});
+	const changing = change(test, digest);
+	await writing.promise;
+	const late = test.door.signIn("ada", password, "b").catch((error: unknown) => error);
+	await Bun.sleep(30);
+	goOn.resolve();
+	await changing;
+	expect(await late).toMatchObject({ reason: "stale-proof" });
+	expect(test.door.access?.present()).toEqual([digest]);
+});
+
+test("a stop while the new password is written says which password to use", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.setUp();
+	const { changePassword } = keyrings;
+	let closing: Promise<void> | undefined;
+	using _slow = spyOn(keyrings, "changePassword").mockImplementation(async (...given) => {
+		closing = test.door.close();
+		return changePassword(...given);
+	});
+	await expect(change(test, digest)).rejects.toThrow("Sign in with your new password first");
+	await closing;
+	await using after = await test.restart();
+	expect(await opensWith(after)).toEqual([next]);
+});
+
+/** A studio that is sending one job while another waits. */
+async function sending() {
+	const test = await testDoor();
+	const session = await test.setUp();
+	const studio = test.studio();
+	await studio.providerKeys.connect(test.provider.driver, "key-one");
+	const leaving = Promise.withResolvers<void>();
+	const answered = Promise.withResolvers<void>();
+	test.provider.answers.push(async () => {
+		leaving.resolve();
+		await answered.promise;
+		return { outcome: "accepted", task: "task-late" };
+	});
+	const send = (prompt: string) => first(studio.jobs.send(sketchRequest(studio, { prompt })));
+	const id = await send("Under way");
+	await leaving.promise;
+	const job = async (id: string) => studio.jobs.detail(id);
+	return { test, studio, ...session, id, job, send, answer: answered.resolve };
+}
+
+test("a new password waits for the answer to a submission, and no other starts meanwhile", async () => {
+	const { test, studio, digest, id, job, send, answer } = await sending();
+	await using _test = test;
+	const changing = change(test, digest);
+	await Bun.sleep(30);
+	// Nobody else has to wait for it.
+	const other = await test.signIn("b");
+	expect((await test.door.signOut("b", other.loginId)).outcome).toBe("ended");
+	const waiting = await send("After it");
+	await Bun.sleep(30);
+	expect(test.provider.submissions).toHaveLength(1);
+	expect(await job(waiting)).toMatchObject({ state: "waiting" });
+	answer();
+	await changing;
+	expect(await job(id)).toMatchObject({ state: "running", task: "task-late" });
+	await studio.settled();
+	expect(await job(waiting)).toMatchObject({ state: "running" });
+	expect(test.provider.submissions).toHaveLength(2);
+});
+
+test("without that answer the change is refused, and not even a backup code is used up", async () => {
+	const { test, studio, digest, id, job, answer } = await sending();
+	await using _test = test;
+	const enabled = await enableFactor(test, digest);
+	const { pauseSubmissions } = studio;
+	{
+		using _soon = spyOn(studio, "pauseSubmissions").mockImplementation(() => pauseSubmissions(20));
+		await expect(change(test, enabled.digest, enabled.codes[0])).rejects.toThrow(
+			"Nothing has changed",
+		);
+	}
+	expect(test.door.state).toBe("open");
+	expect(await test.door.access?.security.status(enabled.digest)).toMatchObject({ remaining: 10 });
+	answer();
+	await studio.settled();
+	expect(await job(id)).toMatchObject({ state: "running", task: "task-late" });
+	await change(test, enabled.digest, enabled.codes[0]);
+});
+
+test("a stop while a new password waits refuses it, and keeps the answer", async () => {
+	const { test, digest, id, answer } = await sending();
+	await using _test = test;
+	const changing = change(test, digest).catch((error: unknown) => error);
+	await Bun.sleep(30);
+	const closing = test.door.close();
+	expect(await changing).toMatchObject({ reason: "locking" });
+	answer();
+	await closing;
+	await using after = await test.restart();
+	expect(await opensWith(after)).toEqual([password]);
+	expect(await after.studio().jobs.detail(id)).toMatchObject({ task: "task-late" });
+});
+
+test("a forgotten password is replaced with the recovery key and a code, and never without the code", async () => {
+	await using test = await testDoor();
+	const { digest, words } = await test.setUp();
+	const enabled = await enableFactor(test, digest);
+	await using locked = await test.restart();
+	const { door, clock } = locked;
+	clock.now += minute;
+	const signingIn = await door.signIn("ada", password, "r");
+	if (signingIn.kind !== "pending") throw new Error("Expected a code to be asked for.");
+	await expect(door.finishRecovery(signingIn.proof, "r", next)).rejects.toMatchObject({
+		reason: "stale-proof",
+	});
+	const { proof, needsCode } = await door.recover(words, "r");
+	expect([needsCode, door.state, door.studio]).toEqual([true, "opening", null]);
+	const stale = { reason: "stale-proof" };
+	await expect(door.finishRecovery(proof, "r", next)).rejects.toMatchObject(stale);
+	await expect(door.completeSignIn(proof, "r", enabled.code(clock.now))).rejects.toMatchObject(
+		stale,
+	);
+	await expect(
+		door.giveRecoveryCode(proof, "other", enabled.code(clock.now)),
+	).rejects.toMatchObject(stale);
+	await expect(door.giveRecoveryCode(proof, "r", "000000")).rejects.toMatchObject({
+		reason: "invalid-code",
+	});
+	await expect(door.giveRecoveryCode(proof, "r", words)).rejects.toThrow("replaces your password");
+	await expect(door.finishRecovery(proof, "r", next)).rejects.toMatchObject(stale);
+	const code = enabled.code(clock.now);
+	const accepted = await door.giveRecoveryCode(proof, "r", code);
+	// The browser that lost this answer gets it again, and no other code or browser does.
+	expect(await door.giveRecoveryCode(proof, "r", code)).toEqual(accepted);
+	for (const [key, given] of [
+		["r", "000000"],
+		["other", code],
+	])
+		await expect(door.giveRecoveryCode(proof, key, given)).rejects.toMatchObject(stale);
+	await expect(door.finishRecovery(proof, "r", "short")).rejects.toThrow("15 characters");
+	const issued = await door.finishRecovery(proof, "r", next);
+	expect([door.state, door.access?.present()]).toEqual(["open", [issued.digest]]);
+	expect(await isLive(locked, enabled.digest)).toBe(false);
+	expect(await door.access?.security.status(issued.digest)).toMatchObject({ enabled: true });
+
+	await using after = await locked.restart();
+	await expect(after.door.signIn("ada", password, "c")).rejects.toMatchObject({
+		reason: "invalid-login",
+	});
+	expect((await after.door.signIn("ada", next, "c")).kind).toBe("pending");
+});
+
+test("a recovery that is given up or takes too long locks again", async () => {
+	await using test = await testDoor();
+	const { words } = await test.setUp();
+	await using cancelled = await test.restart();
+	const { proof } = await cancelled.door.recover(words, "r");
+	cancelled.door.cancelSignIn(proof, "r");
+	expect(cancelled.door.state).toBe("locking");
+	await cancelled.locked;
+	await using late = await cancelled.restart();
+	await late.door.recover(words, "r");
+	late.clock.now += proofMs - 1;
+	await late.door.tick();
+	expect(late.door.state).toBe("opening");
+	late.clock.now += 1;
+	await late.door.tick();
+	expect(late.door.state).toBe("locking");
+});
+
+test("recovering in an open studio ends every session but the browser's own", async () => {
+	await using test = await testDoor();
+	const own = await test.setUp();
+	const other = await test.signIn("b");
+	const { proof } = await test.door.recover(own.words, "a");
+	const issued = await test.door.finishRecovery(proof, "a", next);
+	expect(issued.sessionId).toBe(own.sessionId);
+	expect(await test.door.access?.session(other.bearer)).toBeNull();
+	expect(await test.door.access?.session(own.bearer)).toBeNull();
+	expect(await test.door.access?.session(issued.bearer)).not.toBeNull();
+	expect(test.door.state).toBe("open");
+});
+
+test("two-step sign-in that was turned on during a recovery is not passed by it", async () => {
+	for (const moment of ["before the new password", "while it is written"]) {
+		await using test = await testDoor();
+		const { digest, words } = await test.setUp();
+		const { proof } = await test.door.recover(words, "r");
+		const { changePassword } = keyrings;
+		using _writing = spyOn(keyrings, "changePassword").mockImplementation(async (...given) => {
+			await enableFactor(test, digest);
+			return changePassword(...given);
+		});
+		if (moment === "before the new password") await enableFactor(test, digest);
+		await expect(test.door.finishRecovery(proof, "r", next)).rejects.toThrow();
+		if (moment === "while it is written") expect(test.door.state).toBe("locking");
+		await using after = await test.restart();
+		const secret = moment === "while it is written" ? next : password;
+		expect((await after.door.signIn("ada", secret, "r")).kind).toBe("pending");
+	}
+});
+
+test("a recovery key that is mistyped, another studio's or a backup code gets its own answer", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.setUp();
+	await using another = await testDoor();
+	const { words } = await another.setUp();
+	const { codes } = await enableFactor(test, digest);
+	const { recover } = test.door;
+	await expect(recover("abandon ability", "r")).rejects.toThrow("not the 24 words");
+	await expect(recover(words, "r")).rejects.toThrow("It may belong to another one");
+	await expect(recover(codes[0], "r")).rejects.toThrow("This is a backup code");
+});
+
+test("a studio whose setup was not finished says that no recovery key can help", async () => {
+	await using test = await testDoor();
+	await test.claim();
+	await using next = await test.restart();
+	const refusal = await next.door.recover("one two three", "r").catch((error: Error) => error);
+	expect(refusal).toMatchObject({ status: 403 });
+	expect(String(refusal)).toContain("Setup was not finished");
+	expect(String(refusal)).not.toContain(test.directory);
+	expect(next.door.state).toBe("locked");
+});
+
+test("recovery keys can be tried only a few times, which does not hold up the password", async () => {
+	await using test = await testDoor();
+	const { words } = await test.setUp();
+	for (let i = 0; i < 10; i++)
+		await expect(test.door.recover("wrong", "r")).rejects.toMatchObject({ status: 403 });
+	await expect(test.door.recover(words, "r")).rejects.toMatchObject({ status: 429 });
+	await test.signIn("b");
+	test.clock.now += 5 * minute;
+	await test.door.recover(words, "r");
+});
+
+test("the old recovery key works until the new one is confirmed, and not after", async () => {
+	await using test = await testDoor();
+	const { door, clock } = test;
+	const { digest, words } = await test.setUp();
+	const other = await test.signIn("b");
+	const renew = () => door.renewRecoveryKey(digest, { password, code: "" });
+	await expect(door.renewRecoveryKey(digest, { password: next, code: "" })).rejects.toThrow(
+		"Check your",
+	);
+	await renew();
+	// Only the browser that asked sees them, and only for a while.
+	expect([door.recoveryStep(other.digest), door.recovery]).toEqual([null, null]);
+	await expect(door.confirmRecoveryKey(other.digest, [])).rejects.toMatchObject({
+		reason: "stale-proof",
+	});
+	expect(await door.confirmRecoveryKey(digest, ["abandon", "abandon"])).toBe(false);
+	clock.now += 15 * minute;
+	await expect(confirm(test, digest)).rejects.toThrow();
+	await renew();
+	door.keepRecoveryKey(digest);
+	expect(door.recoveryStep(digest)).toBeNull();
+	await renew();
+	const created = door.recoveryStep(digest)?.words.join(" ") ?? "";
+	expect((await door.recover(words, "r")).username).toBe("ada");
+	await confirm(test, digest);
+	await expect(door.recover(words, "r")).rejects.toThrow("a newer recovery key has replaced it");
+	expect((await door.recover(created, "r")).username).toBe("ada");
+	expect(await door.access?.session(other.bearer)).toBeNull();
+	expect(await isLive(test, digest)).toBe(true);
+});

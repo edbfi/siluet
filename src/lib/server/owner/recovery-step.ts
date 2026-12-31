@@ -4,8 +4,8 @@ import { changeRecoveryWords, type Keyring } from "../storage/keyring";
 import { digestOf } from "./credentials";
 
 /**
- * The step after a claim in which the owner writes the recovery key down. Its words are only in memory,
- * and open the studio only once the owner has typed two of them from the copy.
+ * The step in which the owner writes a new recovery key down. Its words are only in memory, and open the
+ * studio only once the owner has typed two of them from the copy. An earlier key works until then.
  */
 export function createRecoveryStep() {
 	const words = createRecoveryWords().split(" ");
@@ -17,13 +17,15 @@ export function createRecoveryStep() {
 		/** Which words are asked for, from 0. */
 		asked,
 		expires: 0,
-		/** The keyring with the recovery key in it, or null when the words are not the ones asked for. */
-		async confirm(directory: string, keyring: Keyring, master: Buffer, typed: string[]) {
+		/** Whether these are the words that were asked for. */
+		matches(typed: string[]) {
 			const digest = (list: string[]) => Buffer.from(digestOf(list.join(" ")));
 			const given = typed.map((word) => word.trim().toLowerCase());
-			if (!timingSafeEqual(digest(given), digest(asked.map((at) => words[at])))) return null;
-			return changeRecoveryWords(directory, keyring, master, words.join(" "));
+			return timingSafeEqual(digest(given), digest(asked.map((at) => words[at])));
 		},
+		/** The keyring with this recovery key in it. */
+		confirm: (directory: string, keyring: Keyring, master: Buffer) =>
+			changeRecoveryWords(directory, keyring, master, words.join(" ")),
 	};
 }
 export type RecoveryStep = ReturnType<typeof createRecoveryStep>;
