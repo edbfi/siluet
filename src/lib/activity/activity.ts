@@ -27,10 +27,11 @@ export function percent({ state, progress, upload }: ActivityItem) {
 	return value === undefined ? null : Math.floor(Math.min(100, Math.max(0, value)));
 }
 
+/** What the job does, for a place that shows how far it is beside it. */
+export const stateText = (item: ActivityItem) =>
+	item.paused && isUnsent(item.state) ? "Paused" : states[item.state].label;
+
 export function statusText(item: ActivityItem) {
-	if (item.paused && isUnsent(item.state)) return "Paused";
 	const done = percent(item);
-	return isMoving(item) && done !== null
-		? `${states[item.state].label} ${done}%`
-		: states[item.state].label;
+	return isMoving(item) && done !== null ? `${stateText(item)} ${done}%` : stateText(item);
 }

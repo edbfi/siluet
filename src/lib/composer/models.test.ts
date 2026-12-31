@@ -102,3 +102,22 @@ test("says which kinds of file a model takes, also deep inside its options", () 
 		all([taken("acme/reel-3-image-to-video", shared), taken("acme/sketch-3-edit", shared)]),
 	).toEqual(["Takes images", "Takes images"]);
 });
+
+test("a searched number means a version, and finds more only when no version fits", () => {
+	const titles = (query: string, ...versions: string[]) =>
+		groupModels(
+			versions.map((version) => ({
+				...sketch,
+				id: `sketch-${version.replace(".", "-")}`,
+				title: `Sketch ${version}`,
+			})),
+			providers,
+			query,
+		).flatMap(({ groups }) => groups.map(({ title }) => title));
+	expect(titles("sketch 5", "4.5", "5", "5.5")).toEqual(["Sketch 5", "Sketch 5.5"]);
+	expect(titles("sketch 2", "02", "1 i2v", "2.3")).toEqual(["Sketch 02", "Sketch 2.3"]);
+	expect(titles("sketch 3", "2.3", "3.0", "v3")).toEqual(["Sketch 3.0", "Sketch v3"]);
+	expect(titles("sketch 5,5", "5", "5.5")).toEqual(["Sketch 5.5"]);
+	expect(titles("sketch 2", "1 i2v")).toEqual([]);
+	expect(titles("sketch 4 5", "4.5", "5")).toEqual(["Sketch 4.5"]);
+});

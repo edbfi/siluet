@@ -478,7 +478,11 @@ test("a saved file that is missing, too large or no longer wanted leaves the dra
 		"Tide loop.webm cannot be used. It is larger than 100 MB.",
 	);
 	expect(await take(Response.json({ message: "No key." }, { status: 503 }))).toBe("No key.");
-	expect(await take(new TypeError("lost"))).toBe("Siluet did not answer. Try again.");
+	// It asks once more before it says so.
+	const lost = take(new TypeError("lost"));
+	await flush();
+	media.at(-1)?.answer(new TypeError("lost"));
+	expect(await lost).toBe("Siluet did not answer. Try again.");
 	expect(await take(found(5), AbortSignal.abort())).toBeUndefined();
 	const late = workspace.take("video", clip, stay);
 	workspace.reset();
@@ -486,6 +490,16 @@ test("a saved file that is missing, too large or no longer wanted leaves the dra
 	expect(await late).toBeUndefined();
 	expect(workspace.draft("video").attachments).toEqual([]);
 	expect(media.every(({ method }) => method === "HEAD")).toBe(true);
+});
+
+test("a saved file is taken although the first answer about it is lost", async () => {
+	const { workspace, media } = setUp();
+	const taken = workspace.take("video", clip, stay);
+	media[0]?.answer(new TypeError("lost"));
+	await flush();
+	media[1]?.answer(found(5));
+	expect(await taken).toBeUndefined();
+	expect(workspace.draft("video").attachments).toMatchObject([{ name: clip.name }]);
 });
 
 test("a saved file that could not be read can be tried again, and stops when it is removed", async () => {

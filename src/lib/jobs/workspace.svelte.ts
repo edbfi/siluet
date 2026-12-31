@@ -60,6 +60,15 @@ const noAnswer = "Siluet did not answer.";
 const tooLarge = "It is larger than 100 MB.";
 /** Repeating a Send ID never makes a second job, so this is safe however the first try ended. */
 const sendRetriesMs = [500, 1000, 2000, 4000, 8000, 15_000];
+/**
+ * Reads again when the first try is cut off, as by a new session under the same login. Firefox also
+ * does it to every open request of a page when a download starts.
+ */
+const twice = <T>(read: () => Promise<T>, signal: AbortSignal) =>
+	read().catch(() => {
+		signal.throwIfAborted();
+		return read();
+	});
 const attachmentUrl = (id: string) => `/attachments/${encodeURIComponent(id)}`;
 
 /**
@@ -217,7 +226,7 @@ export class Workspace {
 		let size: number;
 		try {
 			const init = { method: "HEAD", cache: "no-store", signal: left } as const;
-			const response = await this.#use.fetch(mediaUrl(file), init);
+			const response = await twice(() => this.#use.fetch(mediaUrl(file), init), left);
 			if (isOver()) return;
 			if (response.status === 404) return "This file is no longer in Gallery.";
 			if (!response.ok) return (await readRefusal(response)).message;
@@ -263,11 +272,7 @@ export class Workspace {
 			if (file && size && file.size !== size) throw new Error("The file is not complete.");
 			return file ?? tooLarge;
 		};
-		// A new session under the same login cuts the first try off.
-		const file = await read().catch(() => {
-			signal.throwIfAborted();
-			return read();
-		});
+		const file = await twice(read, signal);
 		signal.throwIfAborted();
 		if (typeof file === "string") return file;
 		this.#complete(id, { file });

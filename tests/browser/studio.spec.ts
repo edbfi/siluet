@@ -578,7 +578,7 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	folder,
 	outside,
 }) => {
-	outside.finish("task-1", [await readFile(picture(folder))]);
+	outside.tasks.set("task-1", { state: "running", progress: 42 });
 	await connect(page, studio);
 	await page.goto(`${studio.origin}/settings/privacy`);
 	const saving = page.getByRole("switch", { name: "Save prompts" });
@@ -588,6 +588,12 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("\nA harbor at dawn\nwith gulls");
 	await send(page).click();
+	const working = recent(page).first();
+	await expect(working.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+	await expect(page.getByRole("tooltip")).toHaveCount(0);
+	await working.getByRole("link", { name: /^Running 42%, / }).hover();
+	await expect(page.getByRole("tooltip")).toContainText("A harbor at dawn");
+	outside.finish("task-1", [await readFile(picture(folder))]);
 	const preview = page.getByRole("region", { name: "Preview", exact: true });
 	await expect(preview.getByRole("heading", { name: "A harbor at dawn" })).toBeVisible();
 	await expect(preview.getByRole("button", { name: /^Show A harbor at dawn, / })).toBeVisible();
@@ -759,7 +765,7 @@ test("an open file stays open while a job changes in the background", async ({
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A harbor");
 	await send(page).click();
-	await expect(recent(page).getByText("Running 10%")).toBeVisible();
+	await expect(recent(page).getByRole("link", { name: /^Running 10%, / })).toBeVisible();
 	await openFile(page, studio, "Tide study.webp");
 	const refreshed = page.waitForResponse((response) => response.url().includes("/gallery/__data"));
 	outside.finish("task-1", ["a new file"]);
@@ -1097,6 +1103,12 @@ test("while the studio is slow to answer for a result, typing, a download and an
 
 	await button("Show Tide over black sand, Tide study.webp").click();
 	const answerDownload = await useSlowly(/^Make into a video/);
+	// The Firefox of these tests never ends the download of a WebP picture, whoever serves it.
+	await page.route("**/download", async (route) => {
+		const response = await route.fetch();
+		const headers = { ...response.headers(), "content-type": "image/png" };
+		await route.fulfill({ response, headers });
+	});
 	await Promise.all([page.waitForEvent("download"), button("Download").click()]);
 	answerDownload();
 	await expect(page).toHaveURL(`${studio.origin}/video`);
@@ -1134,7 +1146,11 @@ test("the job page takes a file into a studio", async ({ page, studio }) => {
 	await expect(page.getByRole("group", { name: "Tide study.webp" })).toHaveCount(0);
 
 	await page.goto(`${studio.origin}/jobs/tide`);
-	await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+	// A press before the page is ready does nothing.
+	await expect(async () => {
+		await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+		await expect(use).toBeVisible({ timeout: 500 });
+	}).toPass();
 	await use.click();
 	await expect(page).toHaveURL(`${studio.origin}/video`);
 	await expect(page.getByRole("button", { name: "Preview Tide study.webp" })).toBeVisible();

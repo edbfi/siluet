@@ -33,6 +33,10 @@ export default defineConfig({
 			keyframes: {
 				"activity-waiting": { to: { transform: "translateX(185%)" } },
 				appear: { to: { opacity: 1 } },
+				turn: { to: { rotate: "1turn" } },
+				dim: { to: { opacity: 0.35 } },
+				lift: { from: { opacity: 0, translate: "0 6px" } },
+				develop: { from: { opacity: 0.15, filter: "blur(14px) saturate(0.3) brightness(1.4)" } },
 			},
 			semanticTokens: {
 				colors: {
