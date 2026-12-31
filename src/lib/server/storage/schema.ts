@@ -1,16 +1,5 @@
 import { createHash } from "node:crypto";
 
-// Also installed when opening a studio created by 0.1.0.
-export const enhancerTables = [
-	`CREATE TABLE IF NOT EXISTS enhancer (
-	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	revision INTEGER NOT NULL,
-	sealed TEXT
-)`,
-	// A receipt prevents a repeated request from spending twice. No prompt or reply is kept.
-	`CREATE TABLE IF NOT EXISTS enhancement (id TEXT PRIMARY KEY)`,
-];
-
 /** Every table, created together in one transaction. */
 export const schema = [
 	`CREATE TABLE installation (
@@ -52,7 +41,13 @@ export const schema = [
 	sealed TEXT,
 	checked_at INTEGER
 )`,
-	...enhancerTables,
+	`CREATE TABLE enhancer (
+	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
+	revision INTEGER NOT NULL,
+	sealed TEXT
+)`,
+	// A receipt prevents a repeated request from spending twice. No prompt or reply is kept.
+	`CREATE TABLE enhancement (id TEXT PRIMARY KEY)`,
 	`CREATE TABLE setting (
 	-- Only what the owner chose. A choice that was never made has no row.
 	name TEXT PRIMARY KEY,

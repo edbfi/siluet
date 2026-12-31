@@ -1,6 +1,4 @@
 import { sql } from "drizzle-orm";
-import { list } from "../jobs/table";
-import { plainRequests } from "../storage/request-files";
 import type { Opened } from "../storage/storage";
 
 /**
@@ -8,7 +6,6 @@ import type { Opened } from "../storage/storage";
  * was lost, and with it the secrets it protected.
  */
 export async function recoverOwner(storage: Opened, passwordHash: string) {
-	const plain = await plainRequests(storage.directory);
 	const lost = await storage.transaction(async (tx) => {
 		await tx.run(sql`UPDATE owner SET password_hash=${passwordHash}, revision=revision+1,
 			factor=NULL, factor_step=-1, factor_failures=0`);
@@ -20,8 +17,8 @@ export async function recoverOwner(storage: Opened, passwordHash: string) {
 		if (lost) {
 			await tx.run(sql`UPDATE provider_key SET revision=revision+1, sealed=NULL, checked_at=NULL`);
 			await tx.run(sql`UPDATE enhancer SET revision=revision+1, sealed=NULL`);
-			// The next start deletes the files. Those that 0.1.0 left as plain text get the new key.
-			await tx.run(sql`UPDATE job SET request_kept=0 WHERE id NOT IN (${list(plain)})`);
+			// The next start deletes the files.
+			await tx.run(sql`UPDATE job SET request_kept=0`);
 		}
 		return lost;
 	});

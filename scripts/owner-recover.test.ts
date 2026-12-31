@@ -101,15 +101,14 @@ test("a cancelled, mismatched or short password changes nothing", async () => {
 	});
 }, 30_000);
 
-test.each(["present", "missing", "empty", "restored"])(
+test.each(["present", "missing", "restored"])(
 	"recovery restores access (key file: %s)",
 	async (state) => {
 		const file = join(directory, "studio.key");
-		const lost = state === "missing" || state === "empty";
+		const lost = state === "missing";
 		await setUp();
 		const key = await Bun.file(file).bytes();
-		if (state === "empty") await writeFile(file, "");
-		else if (state !== "present") await rm(file);
+		if (state !== "present") await rm(file);
 		const recovery = recover();
 		await recovery.type("New password:", `${after}\r`);
 		if (state === "restored") await writeFile(file, key, { mode: 0o600 });
@@ -117,7 +116,7 @@ test.each(["present", "missing", "empty", "restored"])(
 		expect(await recovery.finish()).toBe(0);
 		expect(recovery.output()).toContain("Access restored");
 		for (const text of [
-			"missing or empty, so connect your providers and the prompt enhancer again",
+			"missing, so connect your providers and the prompt enhancer again",
 			"Save now for jobs marked Not saved",
 		])
 			expect(recovery.output().includes(text)).toBe(lost);

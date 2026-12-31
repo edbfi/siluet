@@ -28,9 +28,6 @@ test("Home leads to a provider key first, then follows jobs until their files le
 	await page.getByLabel("API key").fill(fixtureKeys.valid);
 	await page.getByRole("button", { name: "Connect" }).click();
 	await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-	await page.goto(`${studio.origin}/settings/privacy`);
-	await page.getByRole("switch", { name: "Save prompts" }).click();
-	await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 
 	outside.tasks.set("task-1", { state: "running", progress: 10 });
 	await page.goto(`${studio.origin}/video`);

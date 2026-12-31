@@ -5,7 +5,7 @@ import { expect } from "@playwright/test";
 import { startStudio } from "./built-studio";
 import { claimStudio, test } from "./studio-test";
 
-test("the released build starts, is set up, and keeps its owner signed in", async ({ page }) => {
+test("the production build starts, is set up, and keeps its owner signed in", async ({ page }) => {
 	const directory = await mkdtemp(join(tmpdir(), "siluet-smoke-"));
 	try {
 		const studio = await startStudio(directory);

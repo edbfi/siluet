@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { fixtureKeys } from "../fixtures/driver";
 import { test, tileName } from "./studio-test";
@@ -104,14 +106,20 @@ test("a provider key is checked, kept, checked again and removed", async ({
 	await expect(page.getByText("No events.")).toBeVisible();
 });
 
-test("privacy and appearance choices are kept", async ({ page, studio }) => {
+test("privacy and appearance choices are kept", async ({ page, studio, folder }) => {
 	await page.goto(`${studio.origin}/settings/privacy`);
 	const prompts = page.getByRole("switch", { name: "Save prompts" });
+	await expect(prompts).toBeChecked();
+	await prompts.click();
+	const dialog = page.getByRole("alertdialog");
+	await dialog.getByRole("button", { name: "Delete saved prompts" }).click();
+	await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
 	await expect(prompts).not.toBeChecked();
-	// Saved before, by a version that saved them unless it was told not to.
+	// As when a file could not be deleted.
+	await writeFile(join(folder, "data", "requests", "tide.sealed"), "");
+	await page.reload();
 	await expect(page.getByText("1 job from before still has its prompt")).toBeVisible();
 	await page.getByRole("button", { name: "Delete saved prompts" }).click();
-	const dialog = page.getByRole("alertdialog");
 	await dialog.getByRole("button", { name: "Delete saved prompts" }).click();
 	await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
 	await expect(page.getByRole("button", { name: "Delete saved prompts" })).toHaveCount(0);
@@ -145,8 +153,6 @@ test.describe("without a service worker", () => {
 		const dialog = page.getByRole("alertdialog");
 		const confirm = dialog.getByRole("button", { name: "Delete saved prompts" });
 		const failed = dialog.getByText("The saved prompts were not deleted. Try again.");
-		await saving.click();
-		await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 
 		// The request never arrived. Repeating it still means "off".
 		await saving.click();

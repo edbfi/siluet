@@ -116,7 +116,7 @@ export function nameModels(
 		notes,
 		models: models.map(({ provider, operation, id, title, maker: _, ...rest }) => {
 			const { name = title, maker, operations = [] } = names.get(id) ?? {};
-			// Each entry is told apart by its title alone, as in the jobs that are stored with it.
+			// With several, each title ends in its operation. The app takes it off where it groups them.
 			const full = operations.length > 1 ? `${name} ${operationName(operation)}` : name;
 			return { provider, operation, id, title: full, ...(maker && { maker }), ...rest };
 		}),
