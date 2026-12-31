@@ -175,7 +175,10 @@ export class Composer {
 			.filter(({ missing }) => !missing)
 			.map(({ path, message }) => ({
 				path,
-				message: message.replace(/`([^`]+)`/g, (_, name) => labelAt(this.fields, [...path, name])),
+				message: message.replace(
+					/`([^`]+)`/g,
+					(_, name) => fieldAt(this.fields, [...path, name])?.label ?? name,
+				),
 			})),
 	);
 	/** Everything the provider may refuse, in words. It never stops a send. */

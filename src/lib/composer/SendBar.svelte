@@ -58,8 +58,7 @@ function goTo(path: Path) {
 }
 
 /** Goes between the entries of a list in a sentence. */
-const between = (at: number, count: number, last: "and" | "or") =>
-	at === 0 ? "" : at === count - 1 ? ` ${last} ` : ", ";
+const between = (at: number, count: number) => (at === 0 ? "" : at === count - 1 ? " and " : ", ");
 
 const sendShape = css({
 	display: "inline-flex",
@@ -118,11 +117,8 @@ const sendShape = css({
 		{#if composer.needed.length}
 			{composer.sentLacking ? "May be refused without" : "Still needed:"}
 			{#each composer.needed as places, at (at)}
-				{between(at, composer.needed.length, "and")}{#each places as {
-					label,
-					path,
-				}, option (option)}
-					{between(option, places.length, "or")}<button
+				{between(at, composer.needed.length)}{#each places as { label, path }, option (option)}
+					{["", " (or "][option] ?? " or "}<button
 						type="button"
 						class={lineAction}
 						aria-label={`Go to ${label}`}
@@ -130,7 +126,7 @@ const sendShape = css({
 					>
 						{label}
 					</button>
-				{/each}
+				{/each}{places.length > 1 ? ")" : ""}
 			{/each}
 		{/if}
 	</p>
@@ -268,7 +264,10 @@ const sendShape = css({
 		{#if composer.requested && !composer.reconnecting && !failed}
 			<button
 				type="button"
-				class={[headingAction, css({ "@media (min-width: 901px)": { display: "none" } })]}
+				class={[
+					headingAction,
+					css({ display: "none", "@media (max-width: 900px)": { display: "inline" } }),
+				]}
 				onclick={() => composer.showProgress()}
 			>
 				View progress

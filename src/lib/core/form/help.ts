@@ -109,6 +109,9 @@ const shortHelp = 110;
 /** Where a sentence ends, and not an abbreviation or a number. */
 const sentenceEnd = /(?<!\b(?:e\.g|i\.e|etc|vs|approx|incl|max|min|no))[.!?](?=\s+[^\sa-z])/g;
 
+/** Some providers list every value in one sentence. Then its beginning has to do. */
+const longSentence = 240;
+
 /** The first sentence of a long text, or a few short ones. The rest can be folded away. */
 export function leadOf(text: string) {
 	const [line = "", ...others] = text.split("\n");
@@ -116,5 +119,7 @@ export function leadOf(text: string) {
 	const ends = [...line.matchAll(sentenceEnd)].map(({ index }) => index + 1);
 	// A lone "Optional." helps nobody.
 	const telling = ends.filter((end) => end >= 12);
-	return line.slice(0, telling.findLast((end) => end <= shortHelp) ?? telling[0]).trimEnd();
+	const lead = line.slice(0, telling.findLast((end) => end <= shortHelp) ?? telling[0]).trimEnd();
+	if (lead.length <= longSentence) return lead;
+	return `${lead.slice(0, lead.lastIndexOf(" ", shortHelp)).replace(/[,;:]$/, "")}…`;
 }

@@ -80,5 +80,8 @@ test("a long text leads with its first sentence", () => {
 		"The length of the clip, e.g. 5 or 7.5 seconds.",
 	);
 	expect(leadOf(`Optional. ${rest} ${rest}`)).toBe(`Optional. ${rest}`);
+	expect(leadOf(`One of ${"1024x1024, ".repeat(40)}or auto.`)).toMatch(
+		/^One of .{80,110}1024x1024…$/,
+	);
 	expect(leadOf("How sharp it is\n- 1K\n- 2K")).toBe("How sharp it is");
 });

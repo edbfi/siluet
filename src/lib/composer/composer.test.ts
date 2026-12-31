@@ -241,6 +241,55 @@ test("help does not open by repeating its label", () => {
 	]);
 });
 
+test("a rule inside an entry names the other option once", () => {
+	const input = {
+		type: "object",
+		properties: {
+			shots: {
+				type: "array",
+				items: {
+					type: "object",
+					properties: { start_time: { type: "string" }, end_time: { type: "string" } },
+					not: { required: ["start_time", "end_time"] },
+				},
+			},
+		},
+	} as const;
+	const cut = { ...sketch, id: "cut-1", input } as unknown as ModelSpec;
+	const { composer } = setUp({ models: [cut] });
+	composer.chooseModel(cut);
+	composer.change({ shots: [{ start_time: "0", end_time: "1" }] });
+	expect(composer.warnings).toEqual(["Shots 1 must not include Start time and End time together."]);
+});
+
+test("the price line says when it only waits for a clip to be read", async () => {
+	const player = { duration: Number.NaN, removeAttribute() {}, load() {} } as {
+		duration: number;
+		onloadedmetadata?: () => void;
+	};
+	const { document } = globalThis;
+	Object.assign(globalThis, { document: { createElement: () => player } });
+	try {
+		const input = {
+			type: "object",
+			properties: { video_url: { type: "string", format: "uri" } },
+		} as const;
+		const rule = { kind: "quantity", name: "seconds", paths: [["video_url"]] } as const;
+		const price = { currency: "credits", rule, basis: "exact", text: "", readAt: "" } as const;
+		const clip = { ...sketch, id: "clip-1", input, price } as unknown as ModelSpec;
+		const { composer } = setUp({ models: [clip], estimate });
+		composer.chooseModel(clip);
+		composer.addFiles([new File(["x"], "a.mp4", { type: "video/mp4" })]);
+		expect(composer.priceLine.text).toBe("Reading the clip’s length…");
+		player.duration = 4;
+		player.onloadedmetadata?.();
+		await Bun.sleep(0);
+		expect(composer.priceLine.text).toBe("4 credits");
+	} finally {
+		Object.assign(globalThis, { document });
+	}
+});
+
 test("the price line names what the price waits for", () => {
 	const field = (name: string) => ({ kind: "field", path: [name] }) as const;
 	const price = {
