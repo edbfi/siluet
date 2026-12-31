@@ -28,10 +28,7 @@ export function createMedia(
 	access: Pick<OwnerAccess, "ended" | "isLive">,
 	{ shutdown, now = Date.now }: { shutdown: AbortSignal; now?: () => number },
 ) {
-	const codes = new Map<
-		string,
-		{ files: string | SavedFile[]; session: string; expires: number }
-	>();
+	const codes = new Map<string, { files: SavedFile[]; session: string; expires: number }>();
 
 	/** Aborts when the session is signed out, revoked or runs out. Null if it already has. */
 	async function sessionSignal(session: string) {
@@ -115,12 +112,11 @@ export function createMedia(
 			send(request, session, () => source.open(id)),
 		/**
 		 * A code that downloads one file, or several as a ZIP, once, for this session, within a minute.
-		 * Several are checked first, since an archive that has started can only break off. The check ends
-		 * when `request` aborts.
+		 * They are checked first, since a download that has started can only break off. The check ends when
+		 * `request` aborts.
 		 */
 		async createCode(ids: string[], session: string, request: AbortSignal) {
-			const [id = "", ...others] = new Set(ids);
-			const files = others.length ? await check([id, ...others], request) : id;
+			const files = await check([...new Set(ids)], request);
 			for (const [digest, { expires }] of codes) if (expires <= now()) codes.delete(digest);
 			while (codes.size >= maxCodes) codes.delete(codes.keys().next().value as string);
 			const code = randomToken();
@@ -133,8 +129,9 @@ export function createMedia(
 			codes.delete(digest);
 			if (!entry || entry.expires <= now()) return null;
 			const { files, session } = entry;
-			if (typeof files === "string")
-				return send(request, session, () => source.open(files), { download: true });
+			const [file, ...others] = files;
+			if (file && !others.length)
+				return send(request, session, () => source.open(file.id), { download: true });
 			const name = `Siluet ${localDay(now())}.zip`;
 			return send(request, session, async () => openArchive(files, name, source.open), {
 				download: true,

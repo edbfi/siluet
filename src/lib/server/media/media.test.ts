@@ -27,7 +27,7 @@ afterEach(() => rm(directory, { recursive: true, force: true }));
 function create(type = "video/webm", name = "clip.webm", isLive = async () => live) {
 	return createMedia(
 		{
-			find: async () => [],
+			find: async () => [{ id: "clip", name, size: bytes.length, savedAt: 0 }],
 			async open(id) {
 				if (id !== "clip") return null;
 				const handle = await open(join(directory, "file"));
@@ -184,12 +184,14 @@ test("a download code works once, for a minute, for its own file and live sessio
 	expect(await response?.bytes()).toEqual(bytes);
 	expect(await download(code)).toBeNull();
 	expect(await download("guess")).toBeNull();
-	expect(await download(await media.createCode(["missing"], "session", going))).toBeNull();
+	await expect(media.createCode(["missing"], "session", going)).rejects.toThrow("cannot be read");
 	const late = await media.createCode(["clip"], "session", going);
 	time += codeMs;
 	expect(await download(late)).toBeNull();
 	const signedOut = await media.createCode(["clip"], "session", going);
 	live = false;
 	expect(await download(signedOut)).toBeNull();
-	expect(opened).toBe(1);
+	// One check for each code, and the one download.
+	expect(opened).toBe(4);
+	expect(closed).toBe(4);
 });

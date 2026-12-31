@@ -2,7 +2,7 @@
 import type { MediaItem } from "#lib/core/media.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
-import { downloadFile } from "./download.ts";
+import { downloadFiles } from "./download.ts";
 import { canSaveTo, saveTo } from "./save-to.ts";
 
 let { item }: { item: MediaItem } = $props();
@@ -16,7 +16,7 @@ async function run(kind: "download" | "save") {
 	pending = kind;
 	message = problem = "";
 	try {
-		if (kind === "download") await downloadFile(item.id);
+		if (kind === "download") problem = (await downloadFiles([item.id]))?.message ?? "";
 		else if (await saveTo(item)) message = "Saved.";
 	} catch {
 		problem =

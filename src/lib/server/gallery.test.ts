@@ -225,6 +225,11 @@ test("an archive with a file that is damaged or gone is refused by name, or brea
 		message: `Nothing was downloaded. These files cannot be read: ${files[1]?.name}, ${files[2]?.name}, ${files[4]?.name}, a removed file.`,
 		unavailable: [damaged, gone, unreadable, "never"],
 	});
+	const one = await get(`/${unreadable}/download`);
+	expect(await one.json()).toEqual({
+		message: `Nothing was downloaded. These files cannot be read: ${files[4]?.name}.`,
+		unavailable: [unreadable],
+	});
 	const { events: found } = await studio.studio.diagnostics.list({ level: "warning" });
 	expect(found.slice(0, 3).map(({ type }) => type)).toEqual([
 		"gallery.unreadable",

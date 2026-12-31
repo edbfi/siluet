@@ -38,6 +38,3 @@ export async function downloadFiles(ids: string[], signal?: AbortSignal): Promis
 	form.remove();
 	return null;
 }
-export async function downloadFile(id: string) {
-	if (await downloadFiles([id])) throw new Error("The download is not available.");
-}
