@@ -578,7 +578,7 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	folder,
 	outside,
 }) => {
-	outside.finish("task-1", [await readFile(picture(folder))]);
+	outside.tasks.set("task-1", { state: "running", progress: 42 });
 	await connect(page, studio);
 	await page.goto(`${studio.origin}/settings/privacy`);
 	const saving = page.getByRole("switch", { name: "Save prompts" });
@@ -588,6 +588,12 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("\nA harbor at dawn\nwith gulls");
 	await send(page).click();
+	const working = recent(page).first();
+	await expect(working.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+	await expect(page.getByRole("tooltip")).toHaveCount(0);
+	await working.getByRole("link", { name: /^Running 42%, / }).hover();
+	await expect(page.getByRole("tooltip")).toContainText("A harbor at dawn");
+	outside.finish("task-1", [await readFile(picture(folder))]);
 	const preview = page.getByRole("region", { name: "Preview", exact: true });
 	await expect(preview.getByRole("heading", { name: "A harbor at dawn" })).toBeVisible();
 	await expect(preview.getByRole("button", { name: /^Show A harbor at dawn, / })).toBeVisible();
@@ -1097,7 +1103,10 @@ test("while the studio is slow to answer for a result, typing, a download and an
 
 	await button("Show Tide over black sand, Tide study.webp").click();
 	const answerDownload = await useSlowly(/^Make into a video/);
-	await Promise.all([page.waitForEvent("download"), button("Download").click()]);
+	// The Firefox of these tests reports no download for a WebP picture, so its reply has to do.
+	const downloaded = page.waitForResponse("**/download");
+	await button("Download").click();
+	expect((await downloaded).status()).toBe(200);
 	answerDownload();
 	await expect(page).toHaveURL(`${studio.origin}/video`);
 	await expect(tile).toHaveCount(1);

@@ -2,8 +2,8 @@
 import { onDestroy } from "svelte";
 import { prefersReducedMotion } from "svelte/motion";
 import { MediaQuery } from "svelte/reactivity";
-import { isMoving, stateTone, statusText } from "#lib/activity/activity.ts";
-import ProgressBar from "#lib/activity/ProgressBar.svelte";
+import { isMoving } from "#lib/activity/activity.ts";
+import ProgressRing from "#lib/activity/ProgressRing.svelte";
 import dusk from "#lib/assets/after-dusk.webp";
 import dawn from "#lib/assets/temple-at-dawn.webp";
 import Icon from "#lib/components/Icon.svelte";
@@ -11,15 +11,15 @@ import type { Filling, JobSummary } from "#lib/core/contract.ts";
 import { type MediaItem, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { downloadFile } from "#lib/media/download.ts";
-import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { iconAction, textAction, toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { invalidate, preloadData } from "$app/navigation";
 import { counterpart } from "./compare.ts";
 import { jobsKey } from "./keys.ts";
+import RecentTile from "./RecentTile.svelte";
 import ResultView from "./ResultView.svelte";
 import UseMenu from "./UseMenu.svelte";
-import { fileLabel, nameOf, timeText } from "./words.ts";
+import { nameOf, timeText } from "./words.ts";
 import { getWorkspace } from "./workspace.svelte.ts";
 
 let {
@@ -52,6 +52,12 @@ const ordered = $derived(
 const results = $derived(
 	(ordered ?? []).flatMap((job) => job.files.map((item) => ({ job, item }))),
 );
+/** Jobs that this page has shown without a file. */
+const worked = new Set<string>();
+$effect(() => {
+	for (const { job, files } of ordered ?? []) if (!files.length) worked.add(job);
+});
+const moving = $derived(ordered?.find(isMoving));
 let selected = $state<string>();
 let reference = $state<string>();
 let side = $state(false);
@@ -159,22 +165,6 @@ const tools = css({
 	fontVariantNumeric: "tabular-nums",
 });
 const muted = css({ fontSize: "0.85rem", color: "muted" });
-const picture = css({
-	position: "relative",
-	display: "grid",
-	placeItems: "center",
-	width: "100%",
-	aspectRatio: "1.65",
-	maxHeight: "clamp(3.75rem,10svh,6.75rem)",
-	padding: 0,
-	border: 0,
-	borderRadius: "7px",
-	background: "surface",
-	color: "muted",
-	"&[aria-pressed=true]": { outline: "2px solid {colors.accent}", outlineOffset: "3px" },
-	"&[data-pinned=true]": { outline: "2px dashed {colors.muted}", outlineOffset: "3px" },
-	"&:hover, &:focus-visible": { outline: "2px solid {colors.ink}", outlineOffset: "3px" },
-});
 </script>
 
 <section
@@ -348,16 +338,21 @@ const picture = css({
 				background: "surface",
 				borderRadius: "7px",
 				color: "muted",
-				"& svg": { width: "2rem", height: "2rem" },
+				fontSize: "1.25rem",
+				"& > svg": { width: "2rem", height: "2rem" },
+				"& > p": { fontSize: "1rem" },
 			})}
 		>
-			<Icon name={output} />
-			{#if jobs?.some(isMoving)}
+			{#if moving}
+				<ProgressRing item={moving} />
 				<p>Waiting for results…</p>
-			{:else if jobs}
-				<p>No files in recent jobs.</p>
-			{:else if !failed}
-				<p>Loading recent jobs…</p>
+			{:else}
+				<Icon name={output} />
+				{#if jobs}
+					<p>No files in recent jobs.</p>
+				{:else if !failed}
+					<p>Loading recent jobs…</p>
+				{/if}
 			{/if}
 		</div>
 	{/if}
@@ -425,91 +420,14 @@ const picture = css({
 				{#each ordered as job (job.job)}
 					{#each job.files.length ? job.files : [undefined] as file (file?.id)}
 						<li>
-							{#if file}
-								<button
-									type="button"
-									class={[
-										picture,
-										css({
-											"& > span": { borderRadius: "inherit", position: "absolute", inset: 0 },
-										}),
-									]}
-									aria-pressed={file.id === current?.item.id}
-									data-pinned={file.id === pinned?.id}
-									aria-label={`Show ${fileLabel(job, file)}`}
-									title={job.promptLine}
-									onclick={() => pick(file)}
-								>
-									<Thumbnail item={file} />
-								</button>
-							{/if}
-							<a
-								class={css({
-									display: "grid",
-									gap: "0.4rem",
-									fontSize: "0.8rem",
-									color: "muted",
-									textDecoration: "none",
-									fontVariantNumeric: "tabular-nums",
-									"&[data-tone=danger]": { color: "danger" },
-									"&[data-tone=warning]": { color: "warning" },
-									_hover: { color: "accent", textDecoration: "underline" },
-								})}
-								href={jobPath(job)}
-								title={`Open job, ${nameOf(job)}`}
-								aria-label={`${statusText(job)}, open job for ${file ? fileLabel(job, file) : nameOf(job)}`}
-								data-tone={stateTone(job)}
-							>
-								{#if !file}
-									<span
-										class={[
-											picture,
-											css({
-												alignContent: "center",
-												gap: "0.3rem",
-												gridTemplateColumns: "minmax(0,1fr)",
-											}),
-										]}
-									>
-										{#if !job.promptLine}
-											<Icon name={job.output} />
-										{/if}
-										<span
-											class={css({
-												maxWidth: "90%",
-												whiteSpace: "nowrap",
-												overflow: "hidden",
-												textOverflow: "ellipsis",
-												"&[data-prompt]": {
-													color: "ink",
-													font: "450 0.95rem / 1.25 {fonts.display}",
-													textAlign: "center",
-													whiteSpace: "normal",
-													overflowWrap: "anywhere",
-													lineClamp: 3,
-												},
-											})}
-											data-prompt={job.promptLine ? "" : undefined}
-											>{nameOf(job)}</span
-										>
-									</span>
-								{/if}
-								{#if isMoving(job)}
-									<ProgressBar item={job} />
-								{/if}
-								<span
-									class={css({
-										marginTop: "0.35rem",
-										minHeight: "1.65rem",
-										display: "flex",
-										alignItems: "center",
-										justifyContent: "space-between",
-										"& svg": { width: "1rem", height: "1rem" },
-									})}
-								>
-									{statusText(job)}<Icon name="forward" />
-								</span>
-							</a>
+							<RecentTile
+								{job}
+								{file}
+								selected={!!file && file.id === current?.item.id}
+								pinned={!!file && file.id === pinned?.id}
+								isNew={worked.has(job.job)}
+								onpick={pick}
+							/>
 						</li>
 					{/each}
 				{/each}

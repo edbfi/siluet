@@ -15,9 +15,20 @@ type ModelGroup = {
 /** Lower case with every separator as one space, so `gen 2` finds `Gen-2`. */
 const plain = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, " ")} `;
 
+/**
+ * Whether a text holds a searched word. A number has to begin there, since `sketch 5` must not find
+ * version 4.5, which the list would even put first.
+ */
+const finds = (word: string) => {
+	const inside = new RegExp(
+		`${/^\d/.test(word) ? "(?<![\\d.])" : ""}${word.replaceAll(".", "\\.")}`,
+	);
+	return (text: string) => inside.test(text);
+};
+
 /** The models of each provider by title, with their operations, that contain every searched word. */
 export function groupModels(models: ModelSpec[], providers: Provider[], query = "") {
-	const words = plain(query).split(" ").filter(Boolean);
+	const words = plain(query).split(" ").filter(Boolean).map(finds);
 	const names = namesOf(models);
 	return providers.flatMap((provider) => {
 		const groups = new Map<string, ModelGroup>();
@@ -25,7 +36,7 @@ export function groupModels(models: ModelSpec[], providers: Provider[], query = 
 			if (spec.provider !== provider.id) continue;
 			const { title, id, maker = "", operation } = spec;
 			const text = plain(`${title} ${id} ${maker} ${operationName(operation)} ${provider.name}`);
-			if (!words.every((word) => text.includes(word))) continue;
+			if (!words.every((isIn) => isIn(text))) continue;
 			const key = familyKey(spec);
 			const family = names.get(modelKey(spec))?.family ?? title;
 			const group = groups.get(key) ?? { key, title: family, specs: [] };
