@@ -72,6 +72,7 @@ test("the owner stays signed in through reloads, gives the password after a rest
 	// It meets the lock, and must not go on once the owner is back. A real click would first show the tab,
 	// which then notices the lock by itself.
 	await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+	await expect(page.getByRole("dialog", { name: "Siluet is locked" })).toBeVisible();
 	await reopen(other);
 	await expect(other.getByRole("heading", { name: "Gallery" })).toBeVisible();
 	// The other tab of this browser needs no password of its own.

@@ -205,6 +205,7 @@ test("a poster made in the browser becomes the video's preview @routes", async (
 	page,
 	studio: _,
 }) => {
+	// `@routes` is for the `studio` fixture, which keeps Home from saving one first.
 	// Home and Gallery would make the poster by themselves, so this runs on another page.
 	await expect(page.getByLabel("Current password")).toBeVisible();
 	const image = [...(await readFile("tests/fixtures/tide-study.webp"))];
