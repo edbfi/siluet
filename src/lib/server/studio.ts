@@ -8,6 +8,7 @@ import { createDisk, type Disk } from "./files/disk";
 import { createGallery } from "./gallery";
 import { createAct } from "./jobs/actions";
 import { createAttachments } from "./jobs/attachments";
+import { createKeyRefusals } from "./jobs/key-refusals";
 import { createRequests } from "./jobs/requests";
 import { createSend } from "./jobs/send";
 import { createUploads } from "./jobs/uploads";
@@ -74,7 +75,17 @@ export async function openStudio({
 	});
 	const uploads = createUploads({ storage, attachments, diagnostics, network, now, signal });
 	const nameOf = (provider: string) => drivers.find(({ id }) => id === provider)?.name ?? provider;
-	const parts = { storage, drivers, nameOf, keys: providerKeys, requests, uploads, now };
+	const refusals = createKeyRefusals();
+	const parts = {
+		storage,
+		drivers,
+		nameOf,
+		keys: providerKeys,
+		refusals,
+		requests,
+		uploads,
+		now,
+	};
 	const worker = createWorker({
 		...parts,
 		attachments,

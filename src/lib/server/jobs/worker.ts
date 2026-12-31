@@ -9,6 +9,7 @@ import type { Attachments } from "./attachments";
 import { createFollowCharge } from "./charges";
 import { createFollowing } from "./follow";
 import { createJournal } from "./journal";
+import type { KeyRefusals } from "./key-refusals";
 import { createPreparation } from "./prepare";
 import { createQuote } from "./quote";
 import type { Requests } from "./requests";
@@ -27,6 +28,7 @@ type Dependencies = {
 	storage: Storage;
 	drivers: readonly Driver[];
 	keys: Pick<ProviderKeys, "credential">;
+	refusals: KeyRefusals;
 	requests: Requests;
 	attachments: Attachments;
 	uploads: Uploads;

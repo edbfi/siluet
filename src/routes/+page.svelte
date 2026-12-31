@@ -98,6 +98,8 @@ const open = $derived(data.leaving.running + data.leaving.waiting);
 /** Jobs that signing out loses, and those that a lock loses if it comes first. */
 const stuck = $derived(data.openElsewhere ? 0 : data.leaving.stuck);
 const lost = $derived(data.leaving.lost - stuck);
+/** Jobs that Siluet cannot finish first, but that go on later. */
+const later = $derived(data.openElsewhere ? 0 : data.leaving.later);
 let signOutProblem = $state<keyof typeof signOutProblems | null>(null);
 const signOutProblems: Record<Exclude<SignOut, "signed-out"> | "open", string> = {
 	open: "Siluet did not lock. Retry.",
@@ -117,7 +119,7 @@ async function signOut(event: SubmitEvent) {
 		await invalidate(jobsKey, true);
 		// Siluet can have locked meanwhile, and then the owner who comes back did not ask to leave.
 		if (hasLeft) return;
-		asksFirst = open > 0 || data.leaving.lost > 0 || data.openElsewhere;
+		asksFirst = open + later + data.leaving.lost > 0 || data.openElsewhere;
 		if (asksFirst) {
 			signingOut = false;
 			return;
@@ -201,12 +203,15 @@ onMount(() => {
 						<p>
 							{leavingText(data.leaving)}
 							Siluet tries to finish {open === 1 ? "it" : "them"}, then locks, after 1 hour at the
-							latest.
+							latest. Lock now does not wait for {open === 1 ? "it" : "them"}.
 						</p>
 					{:else}
 						<p>Siluet then locks.</p>
 					{/if}
-					{#if open}
+					{#if later}
+						<p>{later === 1 ? "1 job" : `${later} jobs`} cannot be finished before the lock.</p>
+					{/if}
+					{#if open || later}
 						<p>
 							After a lock, jobs go on with your next sign-in. A provider can delete a result after
 							24 hours.
@@ -215,8 +220,8 @@ onMount(() => {
 					{#if stuck}
 						<p>
 							{stuck === 1
-								? "1 job cannot be sent without you. It ends"
-								: `${stuck} jobs cannot be sent without you. They end`}
+								? "1 job cannot be sent before the lock. It ends"
+								: `${stuck} jobs cannot be sent before the lock. They end`}
 							as Not sent, and a prompt that is not saved is lost.
 						</p>
 					{/if}

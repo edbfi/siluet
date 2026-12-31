@@ -126,7 +126,7 @@ test("signing out with a running job saves its file, and only then locks", async
 	await page.getByRole("button", { name: "Sign out" }).click();
 	const dialog = page.getByRole("alertdialog", { name: "Sign out?" });
 	await expect(dialog).toContainText(
-		"1 job is running. Siluet tries to finish it, then locks, after 1 hour at the latest.",
+		"1 job is running. Siluet tries to finish it, then locks, after 1 hour at the latest. Lock now does not wait for it.",
 	);
 	await dialog.getByRole("button", { name: "Sign out" }).click();
 	await expect(page).toHaveURL(`${origin}/sign-in`);

@@ -18,10 +18,12 @@ import {
 	sketchModel,
 	sketchRequest,
 } from "../../../tests/fixtures/studio";
+import { ProviderError } from "../core/driver";
 import { withIndex } from "./catalog/catalog.fixture";
 import * as slot from "./crypto/slot";
-import { claimMs, finishMs, type Kept, lastSubmitMs } from "./door";
+import { claimMs, type Kept } from "./door";
 import * as galleries from "./gallery";
+import { finishMs, lastSubmitMs } from "./jobs/timing";
 import { arrivalMs, proofMs } from "./owner/access";
 import { lifetimeMs } from "./owner/sessions";
 import { changePassword, openKeyring, readKeyring } from "./storage/keyring";
@@ -249,7 +251,7 @@ test("a job that stays silent keeps the key for an hour at most, whatever the cl
 	test.clock.now += finishMs - 1;
 	expect(await arrives(test)).toBe("finishing");
 	// Set back, which must not give it more time.
-	test.clock.now -= 12 * hour;
+	test.clock.now -= finishMs - minute;
 	expect(await arrives(test)).toBe("finishing");
 	test.clock.now += 1;
 	expect(await arrives(test)).toBe("locking");
@@ -369,7 +371,7 @@ test("whoever signs in while the last look for jobs is under way keeps the studi
 	using _jobs = spyOn(test.studio().jobs, "atLeaving").mockImplementation(async () => {
 		looking.resolve();
 		await goOn.promise;
-		return { running: 0, waiting: 0, sending: 0, lost: 0, stuck: 0 };
+		return { running: 0, waiting: 0, sending: 0, lost: 0, stuck: 0, later: 0 };
 	});
 	const look = test.door.tick();
 	await looking.promise;
@@ -405,19 +407,55 @@ test("time that passed while the computer slept counts for finishing, whoever wa
 	expect(await arrives(short)).toBe("locking");
 });
 
-test("jobs that can no longer be sent do not hold the key until the hour is over", async () => {
-	const provider = scriptedProvider();
-	await using test = await testDoor({ provider });
-	const { loginId } = await test.setUp();
-	await connect(test);
-	provider.answers.push(() => ({ outcome: "refused", message: "", retryAfterMs: 2 * hour }));
-	await send(test, "Waiting");
-	await test.studio().settled();
-	await test.door.signOut("a", loginId);
-	test.clock.now += finishMs - lastSubmitMs - 1;
-	expect(await arrives(test)).toBe("finishing");
-	test.clock.now += 1;
-	expect(await arrives(test)).toBe("locking");
+test("a job holds the key only if it can be sent before the last three minutes", async () => {
+	for (const late of [0, 1]) {
+		const provider = scriptedProvider();
+		await using test = await testDoor({ provider });
+		const { loginId } = await test.setUp();
+		await connect(test);
+		const retryAfterMs = finishMs - lastSubmitMs + late;
+		provider.answers.push(() => ({ outcome: "refused", message: "", retryAfterMs }));
+		await send(test, "Waiting");
+		await test.studio().settled();
+		expect(await test.door.signOut("a", loginId)).toMatchObject({ locking: !!late });
+		if (late) continue;
+		test.clock.now += finishMs - lastSubmitMs - 1;
+		expect(await arrives(test)).toBe("finishing");
+		test.clock.now += 1;
+		expect(await arrives(test)).toBe("locking");
+	}
+});
+
+test("a running job whose provider key is gone or refused does not hold the key, and is not given up", async () => {
+	for (const isRemoved of [true, false]) {
+		const { test, id } = await leftRunning();
+		await using _test = test;
+		const { driver, tasks } = test.provider;
+		if (isRemoved) await test.studio().providerKeys.remove(driver);
+		else {
+			tasks.set("task-1", new ProviderError("unauthorized", "No."));
+			// The provider can be wrong about it once or twice, and something is paid for.
+			for (let refusals = 0; refusals < 3; refusals++) {
+				await test.door.tick();
+				expect(test.door.state).toBe("finishing");
+				test.clock.now += 30_000;
+				await test.studio().settled();
+			}
+		}
+		await test.door.tick();
+		expect(test.door.state).toBe("locking");
+		await test.locked;
+
+		using _file = publish("/kept.png", serve(image));
+		tasks.set("task-1", finished(["https://files.example.com/kept.png"]));
+		await using next = await test.restart();
+		await next.signIn("b");
+		await connect(next);
+		next.clock.now += 30_000;
+		await next.studio().settled();
+		expect(await next.studio().jobs.detail(id)).toMatchObject({ state: "done", files: [{}] });
+		expect(test.provider.submissions).toHaveLength(1);
+	}
 });
 
 test("a password without its code is no use, and an opening ends in time with the clock set back", async () => {
@@ -463,8 +501,8 @@ test("files that a stopped process left are finished before the lock, and so is 
 	// They are done just after the jobs were counted.
 	const { jobs, isFinishingFiles } = test.studio();
 	const { atLeaving } = jobs;
-	using _jobs = spyOn(jobs, "atLeaving").mockImplementationOnce(async () => {
-		const left = await atLeaving();
+	using _jobs = spyOn(jobs, "atLeaving").mockImplementationOnce(async (ms) => {
+		const left = await atLeaving(ms);
 		goOn.resolve();
 		while (isFinishingFiles()) await Bun.sleep(1);
 		return left;
@@ -550,13 +588,13 @@ test.each([
 		const end = await useToTheEnd(test, bearer);
 		provider.driver.limits.submit = { count: 2, perMs: 1000 };
 		await send(test, "Too late");
-		// The one hour is over a moment later, and nothing is sent in its last three minutes.
-		test.clock.now = end + finishMs - 1;
+		// The one hour is over a minute later, and nothing is sent in its last three.
+		test.clock.now = end + finishMs - minute;
 		if (first === "the worker") await test.studio().settled();
 		expect(await arrives(test)).toBe("finishing");
 		await test.studio().settled();
 		expect(provider.submissions).toHaveLength(1);
-		test.clock.now += 1;
+		test.clock.now += minute;
 		expect(await arrives(test)).toBe("locking");
 	},
 );

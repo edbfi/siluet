@@ -8,6 +8,7 @@ import { createClock } from "./clock";
 import { type ArgonProfile, type Login, SlotError } from "./crypto/slot";
 import type { NewEvent } from "./diagnostics";
 import type { Disk } from "./files/disk";
+import { finishMs, lastSubmitMs } from "./jobs/timing";
 import type { Network } from "./net/network";
 import { createProviderFetch } from "./net/provider-fetch";
 import { oneAtATime } from "./one-at-a-time";
@@ -51,10 +52,6 @@ const recoveryMs = 15 * 60_000;
 const lockReplyMs = 160_000;
 /** Longest wait for a reply to a submission when Siluet stops. */
 const stopReplyMs = 20_000;
-/** How long the key stays in memory for jobs after the owner has left. */
-export const finishMs = 60 * 60_000;
-/** Before that time is over, no submission starts any more. This is longer than one can take. */
-export const lastSubmitMs = 3 * 60_000;
 
 const catalogEvents: Record<Refreshed["result"], { level: "info" | "warning"; message: string }> = {
 	updated: { level: "info", message: "Siluet has a newer model list." },
@@ -438,11 +435,12 @@ export async function openDoor({
 	/** Lock once the owner's jobs are finished, or have had their time. */
 	async function finish() {
 		if (state !== "finishing" || entering) return;
-		if (studio && awayMs() < finishMs) {
+		const away = awayMs();
+		if (studio && away < finishMs) {
 			const wasBusy = studio.isFinishingFiles();
 			// If they cannot be read, the next look may tell.
-			const left = await studio.jobs.atLeaving().catch(() => null);
-			if (!left || left.running || (left.waiting && maySubmit())) return;
+			const left = await studio.jobs.atLeaving(finishMs - away).catch(() => null);
+			if (!left || left.running || left.waiting) return;
 			// Somebody may have come back meanwhile.
 			if (state !== "finishing" || entering || studio.isFinishingFiles()) return;
 			// Somebody gave the right password or recovery key, and types what comes next.

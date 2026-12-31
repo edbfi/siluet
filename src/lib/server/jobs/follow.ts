@@ -4,6 +4,7 @@ import type { ProviderKeys } from "../provider-keys";
 import type { Storage } from "../storage/storage";
 import { chargeChanges, latestCharge } from "./charges";
 import type { Journal } from "./journal";
+import type { KeyRefusals } from "./key-refusals";
 import { checkPrice } from "./price-check";
 import { type Quote, withheld } from "./quote";
 import type { Requests } from "./requests";
@@ -21,6 +22,7 @@ const lingerMs = 15 * minute;
 export function createFollowing({
 	storage,
 	keys,
+	refusals,
 	requests,
 	journal,
 	quote,
@@ -30,6 +32,7 @@ export function createFollowing({
 }: {
 	storage: Storage;
 	keys: Pick<ProviderKeys, "credential">;
+	refusals: KeyRefusals;
 	requests: Requests;
 	journal: Journal;
 	quote: Quote;
@@ -54,13 +57,15 @@ export function createFollowing({
 		try {
 			const context = status.contextFor(driver, credential.key, job);
 			task = await driver.status(context, job.operation, job.task);
+			refusals.note(job.id, credential.revision, false);
 		} catch (error) {
 			if (signal.aborted) return;
 			await status.slowDown(driver, error);
-			const message =
-				error instanceof ProviderError && error.reason === "unauthorized"
-					? `${driver.name} did not accept your key. Check it in Settings to follow this task.`
-					: silence(driver);
+			const isRefused = error instanceof ProviderError && error.reason === "unauthorized";
+			if (isRefused) refusals.note(job.id, credential.revision, true);
+			const message = isRefused
+				? `${driver.name} did not accept your key. Check it in Settings to follow this task.`
+				: silence(driver);
 			// Once for each silence, however long it lasts.
 			if (message !== job.message)
 				note(job, "job.check", `Siluet could not check a task at ${driver.name}.`, "warning");
@@ -189,9 +194,12 @@ export function createFollowing({
 		try {
 			const context = status.contextFor(driver, credential.key, job);
 			task = await driver.find(context, job.operation, job.id);
+			refusals.note(job.id, credential.revision, false);
 		} catch (error) {
 			if (signal.aborted) return;
 			await status.slowDown(driver, error);
+			if (error instanceof ProviderError && error.reason === "unauthorized")
+				refusals.note(job.id, credential.revision, true);
 		}
 		if (!task) return void (await change(job, again));
 		await change(job, { state: "running", task, message: null, actAt: now() });

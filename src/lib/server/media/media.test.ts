@@ -199,6 +199,6 @@ test("a download code works once, for a minute, for its own file and live sessio
 test("a check of files ends with its session, and gives no code to a browser that has left", async () => {
 	const checking = create().createCode(["clip"], "session", going);
 	ended.abort();
-	await expect(checking).rejects.toThrow("Your session ended");
+	await expect(checking).rejects.toThrow("Your sign-in changed");
 	expect(closed).toBe(opened);
 });

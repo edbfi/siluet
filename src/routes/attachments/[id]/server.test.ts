@@ -92,7 +92,7 @@ test("an upload ends with its session, and no job starts with it", async () => {
 	await page.close().catch(() => {});
 	const reply = await answer;
 	expect(reply.status).toBe(409);
-	expect((await reply.json()).message).toContain("Your session ended");
+	expect((await reply.json()).message).toContain("Your sign-in changed");
 	await studio.settled();
 	expect(test.door.state).toBe("open");
 	expect([test.provider.uploads, test.provider.submissions]).toEqual([[], []]);

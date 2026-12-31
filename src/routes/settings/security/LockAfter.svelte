@@ -39,7 +39,7 @@ function save(next: LockAfter) {
 		<div class={setting.title}><h2 id="lock-after-title">Lock after</h2></div>
 		<p class={setting.para} id="lock-after-help">
 			When nobody has used Siluet for this long, it finishes sent jobs for up to 1 hour and locks.
-			Drafts stay in their tabs. Typing alone does not count as use.
+			Drafts stay in their tabs. Editing a draft does not count as use.
 		</p>
 		<p class={setting.para} role="status">{message}</p>
 		<p class={setting.alert} role="alert">{problem}</p>

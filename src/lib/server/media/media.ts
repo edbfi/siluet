@@ -93,8 +93,7 @@ export function createMedia(
 		const unavailable: string[] = [];
 		const goOn = () => {
 			if (shutdown.aborted) throw new Refused(409, "Siluet is locking. Try again after that.");
-			if (ended.aborted)
-				throw new Refused(409, "Your session ended. Sign in, then start the download again.");
+			if (ended.aborted) throw new Refused(409, "Your sign-in changed. Start the download again.");
 			if (request.aborted) throw new Refused(409, "This download was cancelled.");
 		};
 		for (const id of ids) {

@@ -35,7 +35,7 @@ export const POST: RequestHandler = ({ locals, params, request }) => {
 		})
 		.catch((error) => {
 			if (!ended.aborted || error instanceof Refused) throw error;
-			throw new Refused(409, `Your session ended before ${name} arrived. Try again.`);
+			throw new Refused(409, `Your sign-in changed before ${name} arrived. Try again.`);
 		})
 		.then(json, refuse);
 };
