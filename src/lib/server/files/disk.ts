@@ -18,7 +18,10 @@ function freeBytes(directory: string) {
 export function createDisk(directory: string, readFree = freeBytes) {
 	let pending = 0;
 	return {
-		/** Set `bytes` aside before writing them. Report each write, and release when the file is closed. */
+		/**
+		 * Set `bytes` aside before writing them. Report each write, and release when the file is closed.
+		 * `written` returns how many bytes were more than what was set aside.
+		 */
 		reserve(bytes: number) {
 			if (readFree(directory) - pending - bytes < freeSpaceFloor) throw new DiskFull();
 			pending += bytes;
@@ -28,8 +31,9 @@ export function createDisk(directory: string, readFree = freeBytes) {
 				const used = Math.min(count, left);
 				left -= used;
 				pending -= used;
+				return count - used;
 			};
-			const release = () => written(left);
+			const release = () => void written(left);
 			return { written, release, [Symbol.dispose]: release };
 		},
 	};

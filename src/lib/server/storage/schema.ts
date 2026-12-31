@@ -134,8 +134,6 @@ export const schema = [
 	sealed TEXT NOT NULL,
 	expires_at INTEGER,
 	state TEXT NOT NULL CHECK (state IN ('pending','saved','gone')),
-	-- Its name in the gallery folder, known just before the finished file is put there.
-	file TEXT,
 	PRIMARY KEY (job, position)
 )`,
 	// Jobs whose charge did not match their estimate. Kept after a job is removed.
@@ -144,25 +142,30 @@ export const schema = [
 	model TEXT NOT NULL,
 	catalog_built_at TEXT NOT NULL
 )`,
+	// A file in the gallery folder, on record just before it is put there.
 	`CREATE TABLE asset (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	-- Also what the file and its preview are called on the disk.
 	id TEXT NOT NULL UNIQUE,
 	job TEXT,
 	position INTEGER NOT NULL,
 	title TEXT NOT NULL,
-	-- Its name in the gallery folder.
-	file TEXT NOT NULL UNIQUE,
+	-- What a download of it is called.
+	name TEXT NOT NULL,
 	type TEXT NOT NULL,
+	-- In bytes, before encryption.
 	size INTEGER NOT NULL,
-	-- Null until one was tried, then whether there is one.
+	-- The size of its preview. Null until one was tried, and 0 if there is none.
 	preview INTEGER,
-	missing INTEGER NOT NULL DEFAULT 0,
-	saved_at INTEGER NOT NULL
+	-- Whether its file is not in the folder.
+	missing INTEGER NOT NULL,
+	-- Null until its file is in place.
+	saved_at INTEGER
 )`,
 	`CREATE INDEX asset_job ON asset (job)`,
 	`CREATE TABLE attachment (
 	id TEXT PRIMARY KEY,
-	-- \`awaited\`: a job uses it and the page is still sending it.
+	-- \`awaited\`: its file is not in place yet. It has a size from just before that.
 	state TEXT NOT NULL CHECK (state IN ('awaited','stored','removed')),
 	type TEXT,
 	size INTEGER,

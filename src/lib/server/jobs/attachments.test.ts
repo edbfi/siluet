@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { attachmentId, scriptedProvider, testStudio } from "../../../../tests/fixtures/studio";
+import type { Attachment } from "./attachments";
 import { cleanImage } from "./clean-image";
 
 const clean = (source: Buffer, type: string) => cleanImage(async () => source, type);
@@ -84,6 +86,60 @@ test.each([
 		});
 	},
 );
+
+test("a stored file can be read again and again, and a damaged one is never sent", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const clip = Buffer.concat([
+		Buffer.from("\0\0\0\x18ftypisom", "latin1"),
+		crypto.getRandomValues(Buffer.alloc(3_000_000)),
+	]);
+	const id = attachmentId();
+	await test.attach(id, clip);
+	const path = join(test.directory, "attachments", id.slice("attachment:".length));
+	const stored = { id, size: clip.length } as Attachment;
+	{
+		await using file = await test.studio.attachments.open(stored);
+		for (const _ of [1, 2])
+			expect(Buffer.from(await new Response(file?.stream()).bytes()).equals(clip)).toBe(true);
+	}
+	const bytes = await readFile(path);
+	bytes[2_500_000] = (bytes[2_500_000] ?? 0) ^ 1;
+	await writeFile(path, bytes);
+	const { jobs } = await test.send({ prompt: "Clip", image_urls: [id] });
+	await test.studio.settled();
+	expect(await test.job(jobs[0] ?? "")).toMatchObject({
+		state: "not-sent",
+		message: "A file of this request is no longer here. Add it again and send.",
+	});
+	expect(provider.uploads).toEqual([]);
+	const { events } = await test.studio.diagnostics.list({});
+	expect(events.map(({ type }) => type)).toContain("attachment.damaged");
+});
+
+test("a file is not taken for a later one with the same ID and size", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const [earlier, later] = ["one", "two"].map((name) => Buffer.from(`\0\0\0\x18ftypisom ${name}`));
+	if (!earlier || !later) throw new Error("No clips.");
+	const id = attachmentId();
+	await test.attach(id, earlier);
+	// Siluet stopped once the later file was on record, and before it took the place of the earlier.
+	const sha256 = new Bun.CryptoHasher("sha256").update(later).digest("hex");
+	await test.storage.use((db) =>
+		db.run(sql`UPDATE attachment SET state='awaited', sha256=${sha256} WHERE id=${id}`),
+	);
+	await test.close();
+	const next = await testStudio(provider, { directory: test.directory, at: test.clock.now });
+	expect(await readdir(join(test.directory, "attachments"))).toEqual([]);
+	await next.attach(id, later);
+	await next.send({ prompt: "Clip", image_urls: [id] });
+	await next.studio.settled();
+	expect(provider.uploads.map(({ bytes }) => Buffer.from(bytes))).toEqual([later]);
+	const wrong = { id, size: later.length, sha256: "0" } as Attachment;
+	expect(await next.studio.attachments.open(wrong)).toBeNull();
+	await next.close();
+});
 
 test("a clip, or an image with cleaning turned off, is sent as it is", async () => {
 	const provider = scriptedProvider();

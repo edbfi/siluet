@@ -72,13 +72,14 @@ export function createUploads({
 	) {
 		const { upload } = driver;
 		if (!upload) throw new ProviderError("refused", `${driver.name} takes no files.`);
-		const source = await attachments.open(file);
-		if (!source) throw new FileGone();
 		const lane = { provider: driver.id, kind: "upload" } as const;
 		const start = await storage.transaction((tx) =>
 			takeStart(tx, lane, driver.limits.upload, now()),
 		);
 		if (!start.taken) throw new Later(start.retryAt);
+		// This reads the whole file, so not before the provider may get it.
+		await using source = await attachments.open(file);
+		if (!source) throw new FileGone();
 		const id = keyOf(driver.id, file.sha256);
 		// Its own name could say something private.
 		const name = `${crypto.randomUUID()}.${extensionOf(file.type)}`;
@@ -106,7 +107,7 @@ export function createUploads({
 					name,
 					type: file.type,
 					size: file.size,
-					stream: () => source.stream(),
+					stream: source.stream,
 				},
 			);
 			const sealed = storage.secrets.seal(

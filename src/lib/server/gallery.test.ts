@@ -1,0 +1,291 @@
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { readdir, readFile, rename, stat, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import sharp from "sharp";
+import { finished, gallery, image, serve, task } from "../../../tests/fixtures/jobs";
+import { leaksIn } from "../../../tests/fixtures/leaks";
+import { scriptedProvider, type TestStudio, testStudio } from "../../../tests/fixtures/studio";
+import { imageTurn } from "./media/image-turn";
+import { createMedia } from "./media/media";
+import { maxRangeBytes } from "./media/reply";
+import { refuse } from "./refused";
+
+const mb = 1024 * 1024;
+/** Where the second and third segment of an encrypted file begin, in the file's own bytes. */
+const [second, third] = [mb - 56, 2 * mb - 72];
+function clipOf(size: number) {
+	const clip = Buffer.alloc(size, Buffer.from(Array.from({ length: 251 }, (_, n) => n)));
+	clip.write("\x1a\x45\xdf\xa3 webm", "latin1");
+	return clip;
+}
+/** Larger than a reply that is read whole. */
+const clip = clipOf(9 * mb);
+
+const provider = scriptedProvider();
+let studio: TestStudio;
+let server: ReturnType<typeof Bun.serve>;
+beforeAll(async () => {
+	studio = await testStudio(provider);
+	const live = { ended: () => new AbortController().signal, isLive: async () => true };
+	const media = createMedia(studio.studio.gallery, live, { shutdown: live.ended() });
+	server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch(request) {
+			const [, id = "", download] = new URL(request.url).pathname.split("/");
+			const reply = download
+				? media.download(request, media.createCode(id, "session"))
+				: media.reply(request, id, "session");
+			return (await reply.catch(refuse)) ?? new Response(null, { status: 404 });
+		},
+	});
+});
+afterAll(async () => {
+	await server.stop(true);
+	await studio[Symbol.asyncDispose]();
+});
+const get = (path: string, range?: string, method = "GET") =>
+	fetch(new URL(path, server.url), { method, headers: range ? { range } : {} });
+
+/** Save these files as one job, and give what Gallery then lists for them. */
+async function save(...files: (Uint8Array | string)[]) {
+	const links = files.map((bytes) => studio.host("file", serve(bytes)));
+	const job = await studio.job(await task(studio, provider, finished(links)));
+	expect(job.state).toBe("done");
+	return job.files;
+}
+const pathOf = (id: string) => join(studio.directory, "gallery", id);
+async function flip(path: string, at: number) {
+	const bytes = await readFile(path);
+	bytes[at] = (bytes[at] ?? 0) ^ 1;
+	await writeFile(path, bytes);
+}
+/** Close a studio so that it stopped after its files were in place, and before their rows said so. */
+async function stopUnfinished({ storage, close }: TestStudio) {
+	await storage.use((db) => db.run(sql`UPDATE asset SET missing=1, saved_at=NULL`));
+	await storage.use((db) => db.run(sql`UPDATE result SET state='pending'`));
+	await storage.use((db) => db.run(sql`UPDATE job SET state='saving', act_at=0`));
+	await close();
+}
+
+test("files and previews are ciphertext under random names, and a download is the file itself", async () => {
+	const [picture, video] = await save(image, clip);
+	const id = picture?.id ?? "";
+	expect(picture?.name).toMatch(/^2026-01-02 studio-sketch-1 [0-9a-f]{12} 1\.png$/);
+	const names = await gallery(studio);
+	expect(names).toContain(id);
+	for (const name of names) expect(name).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+
+	const preview = await (await get(`/${id}.preview`)).bytes();
+	expect((await sharp(preview).metadata()).format).toBe("webp");
+	expect(await leaksIn(studio.directory, { image, clip, preview })).toEqual([]);
+
+	const download = await get(`/${id}/download`);
+	expect(download.headers.get("content-disposition")).toContain(`filename="${picture?.name}"`);
+	expect(Buffer.from(await download.bytes())).toEqual(image);
+	expect(Buffer.from(await (await get(`/${video?.id}/download`)).bytes()).equals(clip)).toBe(true);
+	expect(Buffer.from(await (await get(`/${video?.id}`)).bytes()).equals(clip)).toBe(true);
+	const head = await get(`/${video?.id}`, undefined, "HEAD");
+	expect(head.headers.get("content-length")).toBe(String(clip.length));
+});
+
+test("a range is exact wherever it meets the edge of a segment", async () => {
+	const [video] = await save(clip);
+	for (const edge of [second, third])
+		for (const [start, end] of [
+			[edge - 1, edge - 1],
+			[edge, edge],
+			[edge - 1, edge],
+			[edge - 70_000, edge + 70_000],
+		] as const) {
+			const reply = await get(`/${video?.id}`, `bytes=${start}-${end}`);
+			expect(reply.status).toBe(206);
+			expect(reply.headers.get("content-range")).toBe(`bytes ${start}-${end}/${clip.length}`);
+			expect(Buffer.from(await reply.bytes())).toEqual(clip.subarray(start, end + 1));
+		}
+	const open = await get(`/${video?.id}`, `bytes=${second - 5}-`);
+	expect(
+		Buffer.from(await open.bytes()).equals(clip.subarray(second - 5).subarray(0, maxRangeBytes)),
+	).toBe(true);
+	const tail = await get(`/${video?.id}`, "bytes=-3");
+	expect(Buffer.from(await tail.bytes())).toEqual(clip.subarray(-3));
+});
+
+test("a file that was swapped, cut or changed is refused in words, and Diagnostics notes it", async () => {
+	const small = clipOf(3 * mb);
+	const refused = async (id: string, range?: string) => {
+		const reply = await get(`/${id}`, range);
+		expect(reply.status).toBe(422);
+		expect(await reply.json()).toEqual({
+			message: "This file is damaged on the disk. Restore it from a backup.",
+		});
+	};
+	const [a, b, cut, changed, large] = (await save(small, small, small, small, clip)).map(
+		({ id }) => id,
+	);
+	if (!a || !b || !cut || !changed || !large) throw new Error("Not saved.");
+	const [first, other] = await Promise.all([readFile(pathOf(a)), readFile(pathOf(b))]);
+	await writeFile(pathOf(a), other);
+	await writeFile(pathOf(b), first);
+	for (const id of [a, b]) await refused(id);
+	await writeFile(pathOf(cut), (await readFile(pathOf(cut))).subarray(0, 2 * mb));
+	await refused(cut, "bytes=0-9");
+
+	await flip(pathOf(changed), third + 500);
+	// What comes before the damage is still right, and nothing after it is given out.
+	expect((await get(`/${changed}`, "bytes=0-9")).status).toBe(206);
+	await refused(changed, `bytes=${third - 5}-${third + 5}`);
+	await refused(changed);
+	await flip(pathOf(large), 8 * mb);
+	// This one has started by the time it is noticed, so it breaks off.
+	await expect(get(`/${large}/download`).then((reply) => reply.bytes())).rejects.toThrow();
+
+	const { events } = await studio.studio.diagnostics.list({});
+	const [event] = events.filter(({ type }) => type === "gallery.damaged");
+	expect(event).toMatchObject({
+		level: "warning",
+		message: "A file in Gallery is damaged and does not open.",
+		detail: {},
+	});
+});
+
+test("an image that is too large for a preview is saved without one", async () => {
+	const large = await sharp({
+		create: { width: 10_100, height: 10_000, channels: 3, background: "teal" },
+	})
+		.toColourspace("b-w")
+		.png({ compressionLevel: 1 })
+		.toBuffer();
+	const [saved] = await save(large);
+	expect(saved).toMatchObject({ type: "image/png" });
+	expect(saved?.preview).toBeUndefined();
+	expect(await readdir(join(studio.directory, "previews"))).not.toContain(saved?.id);
+	expect(Buffer.from(await (await get(`/${saved?.id}/download`)).bytes()).equals(large)).toBe(true);
+});
+
+test("a stopped save whose file is damaged far into it is deleted, noted and made again", async () => {
+	await using test = await testStudio(provider);
+	const small = clipOf(3 * mb);
+	const id = await task(test, provider, finished([test.host("a", serve(small))]));
+	const [old = ""] = await gallery(test);
+	await stopUnfinished(test);
+	await flip(join(test.directory, "gallery", old), third + 500);
+	const next = await testStudio(provider, { directory: test.directory, at: test.clock.now });
+	await next.studio.settled();
+	const { files } = await next.job(id);
+	expect(files).toHaveLength(1);
+	expect(files[0]?.id).not.toBe(old);
+	expect(await gallery(next)).toEqual([files[0]?.id ?? ""]);
+	const { events } = await next.studio.diagnostics.list({});
+	expect(events.filter(({ type }) => type === "gallery.damaged")).toMatchObject([{ job: id }]);
+	await next.close();
+});
+
+test("a preview belongs to its size on record, and none outlives its file", async () => {
+	const [first, second] = await save(clip, clip);
+	const [kept, removed] = [first?.id ?? "", second?.id ?? ""];
+	const { setPoster, remove } = studio.studio.gallery;
+	const other = await sharp(image).resize(700, 500).negate().toBuffer();
+	await Promise.all([setPoster(kept, image), setPoster(kept, other)]);
+	expect((await get(`/${kept}.preview`)).status).toBe(200);
+	await Promise.all([setPoster(removed, image), remove(removed)]);
+	expect(await readdir(join(studio.directory, "previews"))).not.toContain(removed);
+
+	// A damaged one is given up, and can then be made again.
+	await flip(join(studio.directory, "previews", kept), 60);
+	expect((await get(`/${kept}.preview`)).status).toBe(422);
+	expect((await get(`/${kept}.preview`)).status).toBe(404);
+	await setPoster(kept, image);
+	expect((await get(`/${kept}.preview`)).status).toBe(200);
+});
+
+test("a stopped save that cannot be read is downloaded again, and its file stays", async () => {
+	await using test = await testStudio(provider);
+	await task(test, provider, finished([test.host("a", serve(image))]));
+	const [old = ""] = await gallery(test);
+	await stopUnfinished(test);
+	const [path, away] = [join(test.directory, "gallery", old), join(test.directory, "away")];
+	await rename(path, away);
+	await symlink(away, path);
+	for (const isReadable of [false, true]) {
+		if (isReadable) await rename(away, path);
+		const next = await testStudio(provider, { directory: test.directory });
+		await next.studio.settled();
+		const { items } = await next.studio.gallery.list();
+		expect(items).toHaveLength(1);
+		expect(items[0]?.id).not.toBe(old);
+		expect(await gallery(next)).toEqual([old, items[0]?.id ?? ""].sort());
+		await next.close();
+	}
+});
+
+test("a file that is finished in the background and then deleted is not downloaded again", async () => {
+	await using test = await testStudio(provider);
+	const gate = Promise.withResolvers<void>();
+	const fetched = { a: 0, b: 0 };
+	const a = test.host("a", async () => {
+		if (fetched.a++) await gate.promise;
+		return new Response(image as BodyInit);
+	});
+	const b = test.host("b", () => {
+		fetched.b++;
+		return new Response(image as BodyInit);
+	});
+	const { files } = await test.job(await task(test, provider, finished([a, b])));
+	const [first = "", second = ""] = files.map(({ id }) => id);
+	await test.studio.gallery.remove(first);
+	await stopUnfinished(test);
+	const next = await testStudio(provider, { directory: test.directory });
+	// The job has read what it still has to save, and waits for the first file.
+	const settled = next.studio.settled();
+	while (fetched.a < 2 || !(await next.studio.gallery.list()).items.length) await Bun.sleep(2);
+	await next.studio.gallery.remove(second);
+	gate.resolve();
+	await settled;
+	expect(fetched).toEqual({ a: 2, b: 1 });
+	expect(await gallery(next)).toHaveLength(1);
+	await next.close();
+});
+
+test("a studio that closes ends its saves and previews, touches nothing afterwards, and goes on next time", async () => {
+	await using test = await testStudio(provider);
+	// Another image is being worked on, so this preview has to wait.
+	const other = Promise.withResolvers<void>();
+	void imageTurn(() => other.promise);
+	const [quick, slow] = [test.host("quick", serve(image)), test.host("slow", () => stalled())];
+	const stalled = () => new Response(new ReadableStream({ start: (c) => c.enqueue(image) }));
+	const saving = [quick, slow].map((url) => task(test, provider, finished([url])));
+	while ((await test.studio.gallery.list()).items.length < 1 || (await gallery(test)).length < 2)
+		await Bun.sleep(2);
+	const closing = test.close();
+	other.resolve();
+	await closing;
+	const state = async () => [
+		await gallery(test),
+		await readdir(join(test.directory, "previews")),
+		(await stat(join(test.directory, "database", "studio.db"))).mtimeMs,
+	];
+	const after = await state();
+	expect(after.slice(0, 2)).toEqual([[expect.not.stringContaining(".partial")], []]);
+	const use = spyOn(test.storage, "use");
+	await Bun.sleep(100);
+	expect(await state()).toEqual(after);
+	expect(use).not.toHaveBeenCalled();
+	await Promise.allSettled(saving);
+
+	// The next opening makes up for the preview, and closing waits for that too.
+	const another = Promise.withResolvers<void>();
+	void imageTurn(() => another.promise);
+	const between = await testStudio(provider, { directory: test.directory });
+	await Bun.sleep(50);
+	const closed = between.close().then(() => "closed");
+	expect(await Promise.race([closed, Bun.sleep(100).then(() => "waiting")])).toBe("waiting");
+	another.resolve();
+	await closed;
+
+	const next = await testStudio(provider, { directory: test.directory });
+	await next.studio.settled();
+	expect((await next.studio.gallery.list()).items).toMatchObject([{ preview: expect.any(String) }]);
+	await next.close();
+});

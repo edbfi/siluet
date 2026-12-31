@@ -38,8 +38,8 @@ test("a job goes from Send to a file in Gallery", async () => {
 	expect(job.links).toHaveLength(2);
 	const short = id.replaceAll("-", "").slice(0, 12);
 	const names = [1, 2].map((n) => `2026-01-02 studio-sketch-1 ${short} ${n}.png`);
-	expect(await gallery(test)).toEqual(names);
 	expect(job.files.map(({ name }) => name)).toEqual(names);
+	expect(await gallery(test)).toEqual(job.files.map(({ id }) => id).sort());
 
 	const { items } = await test.studio.gallery.list();
 	expect(items).toMatchObject([

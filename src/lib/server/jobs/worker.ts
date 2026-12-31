@@ -70,6 +70,8 @@ export function createWorker(dependencies: Dependencies) {
 
 	type Work = { stop: AbortController; saving: boolean; sending: boolean; done: Promise<void> };
 	const busy = new Map<string, Work>();
+	/** Files that a stopped process left unfinished. */
+	let finishing: Promise<void> | undefined;
 	/** Jobs whose step failed for a reason nobody foresaw, and when each may go on. */
 	const held = new Map<string, number>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -212,7 +214,12 @@ export function createWorker(dependencies: Dependencies) {
 				if (lost) await preparation.giveUpForgotten(job);
 			}
 			if (isStopping()) return;
-			void gallery.completePreviews().catch(() => {});
+			finishing = gallery
+				.finish()
+				.catch(() => {})
+				.finally(() => {
+					finishing = undefined;
+				});
 			wake();
 		},
 		wake,
@@ -228,6 +235,7 @@ export function createWorker(dependencies: Dependencies) {
 			for (;;) {
 				if (turning) await turning;
 				else if (busy.size) await Promise.race([...busy.values()].map(({ done }) => done));
+				else if (finishing) await finishing;
 				else return;
 			}
 		},
@@ -259,7 +267,7 @@ export function createWorker(dependencies: Dependencies) {
 			closing = true;
 			clearTimeout(timer);
 			await turning;
-			const running = Promise.all([...busy.values()].map(({ done }) => done));
+			const running = Promise.all([finishing, ...[...busy.values()].map(({ done }) => done)]);
 			const { promise: tooLate, resolve } = Promise.withResolvers<void>();
 			const timers = [
 				setTimeout(() => replies.abort(), replyMs),

@@ -72,12 +72,13 @@ export function createSaving({
 			if (!links) throw new Error("A stored link does not open.");
 			const began = performance.now();
 			try {
-				const { size } = await saveFile(job, position, links, stop);
+				const saved = await saveFile(job, position, links, stop);
+				if (!saved) continue;
 				const ms = Math.round(performance.now() - began);
 				note(
 					job,
 					"job.save",
-					`Saved file ${position + 1} (${(size / 1e6).toFixed(1)} MB).`,
+					`Saved file ${position + 1} (${(saved.size / 1e6).toFixed(1)} MB).`,
 					"info",
 					{ ms },
 				);

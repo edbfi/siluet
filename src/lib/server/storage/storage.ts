@@ -61,7 +61,7 @@ export async function createDatabase<T>(
 	}
 }
 
-/** Open the studio's database with its master key, which this overwrites when it closes or fails. */
+/** Open the studio's database with its master key. This overwrites the key when it closes or fails. */
 export async function openStorage(
 	{ id, path: directory }: Pick<Directory, "id" | "path">,
 	master: Buffer,
@@ -96,16 +96,22 @@ export async function openStorage(
 		return result;
 	}
 	const opened = client;
+	const fileKey = deriveKey(master, id, "files");
 	let closing: Promise<void> | undefined;
 	return {
 		id,
 		directory,
 		secrets: createSecrets(master, id),
+		/** Encrypts pictures, videos, previews and attachments. */
+		fileKey,
 		use,
 		transaction: <T>(work: (tx: Transaction) => Promise<T>) =>
 			use((connection) => connection.transaction(work, { behavior: "immediate" })),
 		close() {
-			closing ??= use(() => closeWhole(opened)).finally(() => master.fill(0));
+			closing ??= use(() => closeWhole(opened)).finally(() => {
+				master.fill(0);
+				fileKey.fill(0);
+			});
 			return closing;
 		},
 	};

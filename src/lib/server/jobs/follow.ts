@@ -163,7 +163,7 @@ export function createFollowing({
 			for (const [position, { expiresAt, ...links }] of files.entries()) {
 				const sealed = sealLinks(storage, job.id, position, links);
 				await tx.run(sql`INSERT INTO result VALUES
-					(${job.id}, ${position}, ${sealed}, ${expiresAt?.getTime() ?? null}, 'pending', NULL)`);
+					(${job.id}, ${position}, ${sealed}, ${expiresAt?.getTime() ?? null}, 'pending')`);
 			}
 		});
 		await forgetTask(job);

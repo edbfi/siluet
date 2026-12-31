@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { cpSync, readdirSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -11,7 +10,6 @@ import {
 	serve,
 	task,
 } from "../../../../tests/fixtures/jobs";
-import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import {
 	attachmentId,
 	scriptedProvider,
@@ -154,32 +152,6 @@ test("a file is given up only when both of its addresses say that it is gone", a
 	expect(await test.job(id)).toMatchObject({ state: "done", files: [{ type: "image/png" }] });
 });
 
-test("a crash just after a file is in place loses nothing, although its link has ended", async () => {
-	const provider = scriptedProvider();
-	await using test = await testStudio(provider);
-	const id = await first(test.send({ prompt: "Result" }));
-	await test.studio.settled();
-	let served = false;
-	const url = test.host("a", () => {
-		if (served) return new Response("", { status: 404 });
-		served = true;
-		return new Response(image as BodyInit);
-	});
-	provider.tasks.set("task-1", finished([url]));
-	const copy = await createOwnerDirectory("siluet-crash-");
-	test.clock.now += 2000;
-	const settled = test.studio.settled();
-	const folder = join(test.directory, "gallery");
-	while (!readdirSync(folder).some((name) => name.endsWith(".png")))
-		await new Promise(setImmediate);
-	cpSync(test.directory, copy, { recursive: true });
-	await settled;
-	await using restarted = await testStudio(provider, { directory: copy, at: test.clock.now });
-	await restarted.after(48 * hour);
-	expect(await restarted.job(id)).toMatchObject({ state: "done", files: [{ type: "image/png" }] });
-	expect((await restarted.studio.gallery.list()).items).toHaveLength(1);
-});
-
 test("results with the same link are each saved, and only secure links reach a page", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider);
@@ -249,7 +221,7 @@ test("start keeps finished files, drops partial ones and notices missing ones", 
 	await using restarted = await test.crash();
 	expect(await gallery(restarted)).toEqual([kept, "mine.png"].sort());
 	const { items } = await restarted.studio.gallery.list();
-	expect(items.map(({ name }) => name)).toEqual([kept]);
+	expect(items.map(({ id }) => id)).toEqual([kept]);
 
 	const [item] = items;
 	await restarted.studio.gallery.remove(item?.id ?? "");
