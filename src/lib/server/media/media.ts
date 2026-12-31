@@ -99,9 +99,12 @@ export function createMedia(
 			else unavailable.push(id);
 		}
 		if (!unavailable.length) return files;
-		const names = [...new Set(unavailable.map((id) => found.get(id)?.name ?? "a removed file"))];
+		const names = unavailable.flatMap((id) => found.get(id)?.name ?? []);
+		const removed = unavailable.length - names.length;
 		const more = names.splice(maxNames).length;
-		const list = names.join(", ") + (more ? ` and ${more} more` : "");
+		if (more) names.push(`${more} more`);
+		if (removed) names.push(removed === 1 ? "a removed file" : `${removed} removed files`);
+		const list = names.join(", ");
 		throw new Refused(422, `Nothing was downloaded. These files cannot be read: ${list}.`, {
 			unavailable,
 		});
@@ -135,7 +138,7 @@ export function createMedia(
 			const name = `Siluet ${localDay(now())}.zip`;
 			return send(request, session, async () => openArchive(files, name, source.open), {
 				download: true,
-				damaged: "One of these files is damaged or gone. Go back and start the download again.",
+				damaged: "One of these files cannot be read. Go back and start the download again.",
 			});
 		},
 	};

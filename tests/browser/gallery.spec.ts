@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { addFile, withStorage } from "./first-studio";
@@ -95,6 +95,36 @@ test("two selected files download as one ZIP, by keyboard and pointer", async ({
 	await page.keyboard.press("Escape");
 	await expect(bar).toHaveCount(0);
 	await expect(page.getByRole("button", { name: tileName("Tide loop.webm") })).toBeVisible();
+});
+
+test("a file that cannot be read is named and left out of the selection", async ({
+	page,
+	studio,
+	folder,
+}) => {
+	await page.goto(`${studio.origin}/gallery`);
+	await page.getByRole("button", { name: "Select", exact: true }).click();
+	const bar = page.getByRole("region", { name: "Selected files" });
+	await rm(join(folder, "data", "gallery", "tide.webp"));
+	await bar.getByRole("button", { name: "Select all" }).click();
+	await bar.getByRole("button", { name: "Download" }).click();
+	await expect(bar.getByRole("alert")).toHaveText(
+		"Nothing was downloaded. These files cannot be read: Tide study.webp. The other files are still selected.",
+	);
+	await expect(bar.getByText(/^2 files, /)).toBeVisible();
+	await page.getByRole("button", { name: /^Select .*Tide loop/ }).click();
+	await expect(bar.getByText(/^1 file, /)).toBeVisible();
+	await expect(bar.getByRole("alert")).toHaveCount(0);
+
+	const statuses = await page.evaluate(() =>
+		Promise.all(
+			[[], Array.from({ length: 201 }, (_, n) => `${n}`)].map(async (ids) => {
+				const body = JSON.stringify({ ids });
+				return (await fetch("/media/code", { method: "POST", body })).status;
+			}),
+		),
+	);
+	expect(statuses).toEqual([400, 413]);
 });
 
 test("a download that is cancelled while its files are checked never starts", async ({

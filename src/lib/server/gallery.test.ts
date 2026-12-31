@@ -219,11 +219,13 @@ test("an archive with a file that is damaged or gone is refused by name, or brea
 	await rm(pathOf(gone));
 	await rm(pathOf(unreadable));
 	await symlink(pathOf(good), pathOf(unreadable));
-	const refused = await get(`/${[good, damaged, gone, unreadable, "never"].join()}/download`);
+	const refused = await get(
+		`/${[good, damaged, gone, unreadable, "never", "neither"].join()}/download`,
+	);
 	expect(refused.status).toBe(422);
 	expect(await refused.json()).toEqual({
-		message: `Nothing was downloaded. These files cannot be read: ${files[1]?.name}, ${files[2]?.name}, ${files[4]?.name}, a removed file.`,
-		unavailable: [damaged, gone, unreadable, "never"],
+		message: `Nothing was downloaded. These files cannot be read: ${files[1]?.name}, ${files[2]?.name}, ${files[4]?.name}, 2 removed files.`,
+		unavailable: [damaged, gone, unreadable, "never", "neither"],
 	});
 	const one = await get(`/${unreadable}/download`);
 	expect(await one.json()).toEqual({
@@ -250,7 +252,9 @@ test("an archive with a file that is damaged or gone is refused by name, or brea
 	const [removed = ""] = (await save(image)).map(({ id }) => id);
 	const code = await media.createCode([good, removed], "session", going);
 	await studio.studio.gallery.remove(removed);
-	await expect(media.download(new Request("http://127.0.0.1/"), code)).rejects.toThrow("gone");
+	await expect(media.download(new Request("http://127.0.0.1/"), code)).rejects.toThrow(
+		"cannot be read",
+	);
 	const { events: noted } = await studio.studio.diagnostics.list({ level: "warning" });
 	expect(noted).toMatchObject([
 		{ type: "gallery.removed", message: "A file was removed during a download." },
