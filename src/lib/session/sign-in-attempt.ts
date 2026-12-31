@@ -393,6 +393,13 @@ export function createSignInAttempts(owner: {
 			});
 		},
 		storedKeyChanged,
+		/** The lock is over, whoever ended it. Nothing of this tab's own attempt is left. */
+		reset() {
+			generation++;
+			deferred = false;
+			drop();
+			changed({ factor: false, busy: false, retry: false, message: null });
+		},
 		/** `pagehide`: later steps of the attempt do nothing; its candidate and fields go. */
 		pagehide() {
 			if (!attempt && !view.busy) return;

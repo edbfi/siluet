@@ -239,19 +239,22 @@ export function createSessionClient(
 			state.lock = null;
 			changed();
 		}
+		// What the lock dialog held was meant for this lock only.
+		if (waiting) attempts.reset();
 		waiting?.open();
 	}
 	const answers = async () =>
 		!!(await nativeFetch("/healthz", { cache: "no-store" }).catch(() => null))?.ok;
+	const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 	/** Ask until Siluet answers again. A locked one has taken the place of the one that locks. */
 	async function served(why: keyof typeof silentAfter) {
 		const patience = silentAfter[why];
 		for (let asked = 1; !(await answers()); asked++) {
 			if (asked === patience && state.lock !== "locked") show("silent");
-			await new Promise((resolve) => setTimeout(resolve, asked < patience ? askMs : 8 * askMs));
+			await pause(asked < patience ? askMs : 8 * askMs);
 		}
 	}
-	let waiting: Promise<void> | null = null;
+	let isWaiting = false;
 	/** The studio did nothing for this tab, and said why. */
 	function close(reason: ClosedReason) {
 		if (leaving || mode === "held") return;
@@ -271,17 +274,28 @@ export function createSessionClient(
 	/** Go on once Siluet answers again: with this session, or with the password for it. */
 	function wait(why: keyof typeof silentAfter) {
 		hold();
-		waiting ??= served(why)
-			.then(async () => {
-				if (mode !== "bound") return reopened();
-				const row = await classify(await renew());
-				if (row.kind === "other" || row.kind === "gone") leave(row, null);
-				// The next request asks again.
-				if (row.kind === "failure" || row.kind === "unreadable") reopened();
-			})
-			.finally(() => {
-				waiting = null;
-			});
+		if (isWaiting) return;
+		isWaiting = true;
+		void goOn(why).finally(() => {
+			isWaiting = false;
+		});
+	}
+	/** The page stays away until the session is there again, so a renewal that fails is tried again. */
+	async function goOn(why: keyof typeof silentAfter) {
+		for (let tried = 1; ; tried++) {
+			await served(why);
+			// A tab without a session asks for one with its next request.
+			if (mode !== "bound") return reopened();
+			if (!shut || leaving) return;
+			const row = await classify(await renew());
+			if (row.kind === "bound" || state.lock === "locked" || leaving) return;
+			if (row.kind === "other" || row.kind === "gone") return leave(row, null);
+			// The dialog says so when the password cannot be signed either.
+			if (row.kind === "unreadable") return show("locked");
+			// Another process may lock already, or nothing useful came back.
+			if (tried === silentAfter.unreachable) show("silent");
+			await pause(askMs);
+		}
 	}
 	const started = (): Start => ({ sessionId: bound?.sessionId, generation: state.remountKey });
 	/**

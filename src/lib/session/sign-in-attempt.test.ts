@@ -962,3 +962,27 @@ test("a claim whose answer was lost leads to the sign-in page once Siluet has lo
 	expect(await h.client.attempts.submit("claim", claimFields)).toBeNull();
 	expect(h.navigations).toEqual(["assign /sign-in"]);
 });
+
+test("what the lock dialog held is gone once another tab has opened the studio", async () => {
+	const h = await harness({ stored: await newKey(), path: "/image" });
+	h.queue("/owner/resume", session("s1"), locked);
+	await h.client.classify(await h.client.renew());
+	await h.client.classify(await h.client.renew());
+	h.queue("/owner/reopen", refused("invalid-login"));
+	await h.client.attempts.submit("reopen", signIn);
+	expect(h.view().message).not.toBeNull();
+	// One more answer is still on its way when the other tab is done.
+	const answer = Promise.withResolvers<Answer>();
+	h.queue("/owner/reopen", answer.promise);
+	const late = h.client.attempts.submit("reopen", signIn);
+	await until(() => h.to("/owner/reopen").length === 2);
+	h.queue("/owner/resume", session("s1"));
+	await h.client.check();
+	expect(h.client.closed).toBeNull();
+	const clean = { factor: false, busy: false, retry: false, message: null };
+	expect(h.view()).toMatchObject(clean);
+	answer.resolve(refused("invalid-login"));
+	await late;
+	expect(h.view()).toMatchObject(clean);
+	expect(h.client.attempts.held).toBeNull();
+});

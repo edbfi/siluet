@@ -486,3 +486,49 @@ test("the sign-out that locks forgets the key, drops the drafts and leaves once 
 	expect(h.forgotten).toEqual([key.spki]);
 	expect(h.navigations).toEqual(["assign /sign-in"]);
 });
+
+/** Timers that end at once, so a tab that asks again and again does so without waiting. */
+const instantly = () =>
+	spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+		setImmediate(run);
+		return 0;
+	}) as unknown as typeof setTimeout);
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test("the page stays hidden while a renewal after the lock fails, until one works", async () => {
+	using _timers = instantly();
+	const h = harness();
+	await bound(h);
+	// The next answers fail, and a second process locks too before the last one answers.
+	h.resumes.push(
+		closed("locking"),
+		{ status: 500 },
+		{ status: 500 },
+		closed("locking"),
+		h.session("s1"),
+	);
+	await h.client.classify(await h.client.renew());
+	const reopened = h.client.closed;
+	expect(reopened).not.toBeNull();
+	const from = h.states.length - 1;
+	while (h.resumes.length) await turn();
+	await reopened;
+	const locks = h.states.slice(from).map((state) => (state as { lock: string | null }).lock);
+	expect(locks.indexOf(null)).toBe(locks.length - 1);
+	expect(shown(h)).toMatchObject({ lock: null, loginKey: 0 });
+	expect(count(h.requests, "/healthz")).toBe(4);
+});
+
+test("a key that cannot be read after the lock leaves the dialog, not the page", async () => {
+	using _timers = instantly();
+	const h = harness();
+	await bound(h);
+	h.resumes.push(closed("locking"));
+	h.reads.push(key, "unreadable");
+	await h.client.classify(await h.client.renew());
+	while (shown(h).lock !== "locked") await turn();
+	expect(h.client.closed).not.toBeNull();
+	h.resumes.push(h.session("s1"));
+	await h.client.check(true);
+	expect(shown(h).lock).toBeNull();
+});
