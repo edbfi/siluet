@@ -87,15 +87,16 @@ export async function buildProvider(
 	const drafts = new Map(
 		[...broken, ...sorted.passed].map((draft) => [modelKey(draft.key), draft]),
 	);
-	const named = nameModels(merged.models, kept, corrections);
+	const evidence = [
+		...previous.evidence.filter(({ model }) => kept.has(modelKey(model))),
+		...fresh.flatMap(({ evidence }) => evidence),
+	];
+	const named = nameModels(merged.models, evidence, corrections);
 	const priced = applyPrices(named.models, previous.models, book, drafts);
 	return {
 		provider,
 		models: priced.models,
-		evidence: [
-			...previous.evidence.filter(({ model }) => kept.has(modelKey(model))),
-			...fresh.flatMap(({ evidence }) => evidence),
-		],
+		evidence,
 		changes: {
 			added: merged.added,
 			changed: changesOf(previous.models, priced.models),

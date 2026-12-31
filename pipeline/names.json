@@ -32,8 +32,14 @@
 		},
 		"Bria": { "families": { "bria-rmbg": "Bria RMBG" } },
 		"ByteDance": {
-			"prefixes": ["bytedance/", "doubao-"],
-			"families": { "omnihuman": "OmniHuman", "seedance": "Seedance", "seedream": "Seedream" }
+			"prefixes": ["bytedance/"],
+			"families": {
+				"doubao-seedance": "Seedance",
+				"doubao-seedream": "Seedream",
+				"omnihuman": "OmniHuman",
+				"seedance": "Seedance",
+				"seedream": "Seedream"
+			}
 		},
 		"Google": {
 			"prefixes": ["google/"],

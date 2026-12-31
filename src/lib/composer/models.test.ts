@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import type { ModelSpec } from "#lib/core/model.ts";
+import { type ModelSpec, modelKey } from "#lib/core/model.ts";
 import { reel, sketch } from "#lib/core/models.fixture.ts";
 import type { JsonSchema } from "#lib/core/schema.ts";
-import { groupModels, takes } from "./models.ts";
+import { groupModels, takenFiles } from "./models.ts";
 
 const providers = [
 	{ id: "south", name: "South", reservedFields: [], connected: true },
@@ -34,18 +34,40 @@ test("finds a model by its words in any order, its ID, maker, operation or provi
 });
 
 test("says which kinds of file a model takes, also deep inside its options", () => {
-	expect(takes(sketch)).toBe("Takes images");
 	const url = { type: "string", format: "uri" } as const;
-	const withFields = (properties: JsonSchema["properties"]): ModelSpec => ({
+	const taken = (id: string, properties: JsonSchema["properties"]): ModelSpec => ({
 		...sketch,
+		id,
 		input: { type: "object", properties },
 	});
-	const deep = withFields({
+	const all = (models: ModelSpec[], reservedFields: string[] = []) =>
+		models.map((spec) =>
+			takenFiles(
+				models,
+				providers.map((provider) => ({ ...provider, reservedFields })),
+			).get(modelKey(spec)),
+		);
+	const deep = taken("sketch-3", {
 		shots: { type: "array", items: { type: "object", properties: { video_url: url } } },
 		voice_url: url,
 		image_url: url,
 	});
-	expect(takes(deep)).toBe("Takes images, video and audio");
-	expect(takes(deep, ["image_url"])).toBe("Takes video and audio");
-	expect(takes(withFields({ prompt: { type: "string" }, callback_id: url }))).toBeUndefined();
+	expect(all([sketch, deep])).toEqual(["Takes images", "Takes images, video and audio"]);
+	expect(all([deep], ["image_url"])).toEqual(["Takes video and audio"]);
+	expect(all([taken("sketch-4", { prompt: { type: "string" }, callback_id: url })])).toEqual([
+		undefined,
+	]);
+
+	// Tiers of a model take the same. Its tasks do not, whatever their shared description lists.
+	const shared = { image_url: url };
+	expect(all([taken("reel-3/pro", shared), taken("reel-3/standard", shared)])).toEqual([
+		"Takes images",
+		"Takes images",
+	]);
+	expect(
+		all([taken("reel-3/text-to-video", shared), taken("reel-3/image-to-video", shared)]),
+	).toEqual([undefined, undefined]);
+	expect(
+		all([taken("acme/reel-3-image-to-video", shared), taken("acme/sketch-3-edit", shared)]),
+	).toEqual(["Takes images", "Takes images"]);
 });

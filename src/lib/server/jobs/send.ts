@@ -78,7 +78,7 @@ export function createSend({
 	storage: Storage;
 	drivers: readonly Driver[];
 	findModel: (key: ModelKey) => ModelSpec | undefined;
-	/** The name that the page showed for it. */
+	/** Its name where it stands alone, as on the page of a job. */
 	modelName: (spec: ModelSpec) => string;
 	keys: Pick<ProviderKeys, "credential">;
 	requests: Requests;

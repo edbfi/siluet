@@ -7,7 +7,7 @@ import { type ModelKey, type ModelSpec, modelKey } from "#lib/core/model.ts";
 import { namesOf, operationName } from "#lib/core/model-names.ts";
 import { controlBase, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { groupModels, takes } from "./models.ts";
+import { groupModels, takenFiles } from "./models.ts";
 
 let {
 	models,
@@ -33,18 +33,20 @@ const names = $derived(namesOf(models));
 const nameOf = (spec: ModelSpec) => names.get(modelKey(spec))?.full ?? spec.title;
 
 const providerOf = (spec: ModelSpec) => providers.find(({ id }) => id === spec.provider);
-const taken = $derived(
-	new Map(models.map((spec) => [modelKey(spec), takes(spec, providerOf(spec)?.reservedFields)])),
-);
+const taken = $derived(takenFiles(models, providers));
 
+/** What `recent` was when the list opened, so neither its rows nor the typed text change by themselves. */
+let openedWith = $state.raw<ModelKey[]>();
 const used = $derived.by(() => {
 	const available = new Map(models.map((spec) => [modelKey(spec), spec]));
-	return [...new Set(recent.map(modelKey))].flatMap((key) => available.get(key) ?? []).slice(0, 5);
+	return [...new Set((openedWith ?? recent).map(modelKey))]
+		.flatMap((key) => available.get(key) ?? [])
+		.slice(0, 5);
 });
 
 /** A recently used model is in the list twice, so each of its places needs a value of its own. */
 type Item = { spec: ModelSpec; isRecent?: true };
-const itemKey = ({ spec, isRecent }: Item) => `${isRecent ? "recent " : ""}${modelKey(spec)}`;
+const itemKey = ({ spec, isRecent }: Item) => `${isRecent ? "recent:" : ""}${modelKey(spec)}`;
 const shownRecent = $derived<Item[]>(
 	query.trim() ? [] : used.map((spec) => ({ spec, isRecent: true })),
 );
@@ -84,6 +86,7 @@ const picker = useCombobox(() => ({
 		query = reason === "input-change" ? inputValue : "";
 	},
 	onOpenChange: async ({ open }) => {
+		openedWith = open ? recent : undefined;
 		if (open) return;
 		query = "";
 		// An abandoned search gives way to the name of the model in use.
@@ -96,8 +99,9 @@ const picker = useCombobox(() => ({
 }));
 
 const joined = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
-/** Some makers have a model of their own name. */
-const makerOf = ({ maker, title }: ModelSpec) => maker !== title && maker;
+/** Left out where the name of the model or the provider already says it. */
+const makerOf = (spec: ModelSpec) =>
+	spec.maker !== spec.title && spec.maker !== providerOf(spec)?.name && spec.maker;
 const withdrawn = (spec: ModelSpec) => spec.possiblyWithdrawn && "May be withdrawn";
 
 const option = css({
@@ -135,7 +139,7 @@ const detail = css({ fontWeight: 400 });
 		class={[option, isInset && css({ marginInlineStart: "0.85rem" })]}
 		role="option"
 		aria-selected={isMarked(item)}
-		aria-label={joined(nameOf(item.spec), about)}
+		aria-label={joined(nameOf(item.spec), isInset && makerOf(item.spec), about)}
 	>
 		<span>{name}</span>
 		{#if about}

@@ -54,30 +54,43 @@ async function watch(page: Page) {
 /** The provider takes no more requests for now, so whatever is sent next has to wait. */
 const holdOff = { outcome: "refused", message: "Slow down.", retryAfterMs: 60_000 } as const;
 
-test("the open model list starts with recent models and says what each one takes", async ({
+test("the open model list starts with recent models, and a search in it stays", async ({
 	page,
 	studio,
 }) => {
+	const answer = Promise.withResolvers<void>();
+	await page.route("**/jobs/recent*", async (route) => {
+		await answer.promise;
+		await route.continue();
+	});
 	await page.goto(`${studio.origin}/image`);
 	const field = page.getByRole("combobox", { name: "Model" });
-	await field.click();
+	const list = page.getByRole("listbox", { name: "Model" });
 	const used = page.getByRole("group", { name: "Recently used" });
-	const all = page.getByRole("group", { name: "Fixture Provider No key yet" });
-	await expect(all.getByRole("option")).toHaveText(["Sketch 1 Takes images"]);
-	await used.getByRole("option", { name: "Sketch 1" }).click();
+	await field.click();
+	await expect(list.getByRole("option")).toHaveText(["Sketch 1 Takes images"]);
+	await expect(list.getByText("No key yet")).toBeVisible();
+	await list.getByRole("option").click();
+
+	// The recent jobs arrive during a search.
+	await field.fill("sket");
+	const arrived = page.waitForResponse("**/jobs/recent*");
+	answer.resolve();
+	await arrived;
+	await expect(recent(page)).not.toHaveCount(0);
+	await expect(field).toHaveValue("sket");
+	await page.keyboard.press("Escape");
 	await expect(field).toHaveValue("Sketch 1");
 
-	// Only the place at the top is marked, and a search leaves one of each model.
+	// The model is in the list twice, and only its place at the top is marked.
 	await field.click();
-	const list = page.getByRole("listbox", { name: "Model" });
-	await expect(list.getByRole("option", { selected: true })).toHaveCount(1);
+	const marked = list.getByRole("option", { selected: true });
+	await expect(marked).toHaveCount(1);
 	await expect(used.getByRole("option", { selected: true })).toBeVisible();
 	await field.fill("sketch");
 	await expect(list.getByRole("option")).toHaveCount(1);
-	await expect(list.getByRole("option", { selected: true })).toHaveCount(1);
+	await expect(marked).toHaveCount(1);
 	await expect(field).toHaveValue("sketch");
-	await page.keyboard.press("Escape");
-	await expect(field).toHaveValue("Sketch 1");
 });
 
 test("the enhancer formats a draft before taking instructions and never sends it", async ({

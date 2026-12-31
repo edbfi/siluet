@@ -80,6 +80,25 @@ test("names an option that has only a code, and keeps the provider's own title",
 	]);
 });
 
+test("a model that cannot be read keeps what its title said about its name", async () => {
+	const days = join(folder, "names");
+	const shared = { title: "Sketch 1.1 Image Generation" };
+	const hot = row("sketch-2-hot", { title: "Sketch 2 Mild" });
+	const old = row("sketch-1.0", shared);
+	const first = await build([hot, old, row("sketch-1.1", shared)]);
+	const names = ["Sketch 1.0", "Sketch 1.1", "sketch-2-hot"];
+	expect(first.models.map(({ title }) => title)).toEqual(names);
+	await writeCatalog(days, [first], now);
+
+	const unread = { input_schema: null };
+	const next = await build([{ ...hot, ...unread }, old, row("sketch-1.1", unread)], days);
+	expect(next.changes.kept.map(({ id }) => id)).toEqual(["sketch-1.1", "sketch-2-hot"]);
+	expect(next.models.map(({ title }) => title)).toEqual(names);
+	const why = ({ notes }: typeof first) =>
+		notes.filter(({ text }) => text.includes("reviewed name")).map(({ subject }) => subject);
+	expect([why(first), why(next)]).toEqual([["sketch-2-hot"], ["sketch-2-hot"]]);
+});
+
 test("publishes good models and reports the rest", async () => {
 	const result = await build([
 		row("b"),

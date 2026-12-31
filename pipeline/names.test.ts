@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { type ModelSpec, modelKey } from "../src/lib/core/model";
+import type { Evidence, ModelSpec } from "../src/lib/core/model";
 import { namesOf } from "../src/lib/core/model-names";
 import { sketch } from "../src/lib/core/models.fixture";
 import { readFrom } from "../src/lib/server/catalog/catalog";
@@ -15,8 +15,10 @@ const model = (id: string, title = id, operation = "generate"): ModelSpec => ({
 	title,
 	operation,
 });
-const named = (models: ModelSpec[], corrections: Corrections = {}, kept: ModelSpec[] = []) =>
-	nameModels(models, new Set(kept.map(modelKey)), corrections);
+const evidenceOf = (models: ModelSpec[]): Evidence[] =>
+	models.map((spec) => ({ model: spec, path: [], ...spec.source, quote: spec.title }));
+const named = (models: ModelSpec[], corrections: Corrections = {}) =>
+	nameModels(models, evidenceOf(models), corrections);
 const titles = (...given: Parameters<typeof named>) =>
 	named(...given).models.map(({ title }) => title);
 
@@ -50,13 +52,15 @@ test("shows the ID of a model whose own title names another one, until its name 
 	expect(notes[0]).toEqual({
 		about: "model",
 		subject: "sketch-2-hot",
-		text: "It shows its ID, since its title says something else: Sketch 2 Mild",
+		text: "It needs a reviewed name and shows its ID, since its title says something else: Sketch 2 Mild.",
+		urgent: true,
 	});
+	expect(titles([model("sketch-2", "Sketch 2 Turbo")])).toEqual(["sketch-2"]);
+	// The name of a maker excuses no title of another one.
+	expect(titles([model("sketch-2", "Vidu 2")])).toEqual(["sketch-2"]);
 	expect(titles([spicy], { names: { "sketch-2-hot": "Sketch 2 Mild" } })).toEqual([
 		"Sketch 2 Mild",
 	]);
-	// A model that cannot be read the next time has only its last name left.
-	expect(titles(models, {}, models)).toEqual(["sketch-2-hot", "sketch-2"]);
 });
 
 test("models that would look the same show their IDs", () => {
@@ -69,6 +73,17 @@ test("models that would look the same show their IDs", () => {
 		"Sketch 3 Lite",
 	]);
 	expect(notes).toHaveLength(3);
+	expect(titles([model("sketchpad-2"), model("sketch-pad-2")])).toEqual([
+		"sketchpad-2",
+		"sketch-pad-2",
+	]);
+	// The page writes the first as `Sketch 4 Extend`, with its operation.
+	const operations = [model("sketch-4", undefined, "extend"), model("sketch-4", undefined, "pan")];
+	expect(titles([...operations, model("sketch-4-extend")])).toEqual([
+		"sketch-4",
+		"sketch-4",
+		"sketch-4-extend",
+	]);
 	const reviewed = { names: { "ink-1": "Sketch 1" } };
 	expect(titles([model("ink-1"), model("sketch-1")], reviewed)).toEqual(["ink-1", "sketch-1"]);
 	// Two makers can use the same name.
@@ -94,10 +109,11 @@ test("tells the maker from the start of an ID, and never guesses", () => {
 		["Seedream 99", "ByteDance"],
 		["Vidu Q99 Pro", "ShengShu Technology"],
 	]);
-	expect(makers("acme/acme-1", "acme/sketch-1", "wander-1")).toEqual([
+	expect(makers("acme/acme-1", "acme/sketch-1", "wander-1", "doubao-9.5")).toEqual([
 		["Acme 1", undefined],
 		["Acme Sketch 1", undefined],
 		["Wander 1", undefined],
+		["Doubao 9.5", undefined],
 	]);
 });
 
@@ -106,13 +122,13 @@ test("every entry of the bundled catalog has the name that this step gives, and 
 	const { models } = await readFiles((await readIndex(read)).index, read);
 	for (const { source, corrections } of await loadProviders()) {
 		const own = models.filter(({ provider }) => provider === source.provider);
-		expect(nameModels(own, new Set(own.map(modelKey)), corrections).models).toEqual(own);
+		expect(nameModels(own, evidenceOf(own), corrections).models).toEqual(own);
 
 		const shown = [...namesOf(own).values()].map(({ full }) =>
 			full
 				.toLowerCase()
 				.replace(/\bv(?=\d)|\.0\b/g, "")
-				.replace(/[^a-z\d.]+/g, " "),
+				.replace(/[^a-z\d.]+/g, ""),
 		);
 		expect(shown.filter((name, at) => shown.indexOf(name) !== at)).toEqual([]);
 		// No name states a version that the ID does not have.

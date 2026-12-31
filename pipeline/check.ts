@@ -65,7 +65,9 @@ function withTitles(input: JsonSchema, titles: Record<string, string>): JsonSche
 }
 
 async function findProblem(spec: ModelSpec, seen: Set<string>) {
-	if (!/^[\w][\w./: -]{0,199}$/.test(spec.id)) return "Its ID has unexpected characters.";
+	// A page shows several spaces as one, so two IDs could look the same.
+	if (spec.id.length > 200 || !/^\w[\w./:-]*(?: [\w./:-]+)*$/.test(spec.id))
+		return "Its ID has unexpected characters.";
 	if (seen.has(modelKey(spec))) return "It is described twice.";
 	if (spec.title.length > 300) return "Its title is too long.";
 	if (spec.input.type !== "object") return "Its input is not a group of options.";

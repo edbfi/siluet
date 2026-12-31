@@ -5,7 +5,8 @@
  * only confirms versions and shows how words are written. `names.json` holds what was reviewed for all
  * providers, and `names` in a provider's corrections the names that no rule gets right.
  */
-import { type ModelSpec, modelKey } from "../src/lib/core/model";
+import { type Evidence, type ModelSpec, modelKey } from "../src/lib/core/model";
+import { operationName } from "../src/lib/core/model-names";
 import reviewed from "./names.json";
 import type { Corrections, Note } from "./source";
 
@@ -18,7 +19,7 @@ type Maker = {
 const spelled = new Map(Object.entries(reviewed.words));
 const makers = Object.entries<Maker>(reviewed.makers);
 const prefixes = makers.flatMap(([maker, { prefixes = [] }]) =>
-	prefixes.map((prefix) => ({ maker, prefix })),
+	prefixes.map((prefix) => ({ maker, prefix, words: wordsOf(prefix).map(plain) })),
 );
 const families = makers
 	.flatMap(([maker, { families = {} }]) =>
@@ -35,9 +36,8 @@ const glued = new RegExp(
 
 /** Words that say what a page is about, not which model. */
 const general = new Set(
-	"all and api edit editing generation image images in one official video videos".split(" "),
+	"all and api editing generation image images in one video videos".split(" "),
 );
-for (const { prefix } of prefixes) for (const word of wordsOf(prefix)) general.add(word);
 
 /** Splits `sketch3.1-fast` into `sketch`, `3.1` and `fast`. */
 function wordsOf(text: string) {
@@ -51,67 +51,98 @@ function wordsOf(text: string) {
 }
 
 /** The same for spellings that a reader could take for one another, such as `V3.0` and `3`. */
-const plain = (word: string) =>
-	word
+function plain(word: string) {
+	return word
 		.toLowerCase()
 		.replace(/^v(?=\d)/, "")
 		.replace(/^(\d+)\.0$/, "$1");
-const look = (name: string) => wordsOf(name).map(plain).join(" ");
+}
+/** Without spaces, since `SketchPad` and `Sketch Pad` are easy to mix up too. */
+const look = (name: string) => wordsOf(name).map(plain).join("");
 
-/** Names all models of one provider. `kept` were not read this time and may already have their name. */
+type Named = { name: string; maker?: string; operations: string[] };
+
+/**
+ * Names all models of one provider. The evidence has their titles as the provider wrote them, also of
+ * models that could not be read this time. Without evidence, a model keeps its name.
+ */
 export function nameModels(
 	models: ModelSpec[],
-	kept: Set<string>,
+	evidence: Evidence[],
 	corrections: Corrections,
 ): { models: ModelSpec[]; notes: Note[] } {
 	const notes: Note[] = [];
-	const users = Map.groupBy(models, ({ title }) => title);
-	const isShared = (title: string) => new Set(users.get(title)?.map(({ id }) => id)).size > 1;
-	const names = new Map<string, { name: string; maker?: string }>();
+	const present = new Set(models.map(modelKey));
+	const titles = evidence.filter(({ path, model }) => !path.length && present.has(modelKey(model)));
+	const ownTitles = Map.groupBy(titles, ({ model }) => model.id);
+	const users = new Map(
+		[...Map.groupBy(titles, ({ quote }) => quote)].map(([title, group]) => [
+			title,
+			new Set(group.map(({ model }) => model.id)).size,
+		]),
+	);
+	const names = new Map<string, Named>();
 	for (const [id, specs] of Map.groupBy(models, ({ id }) => id)) {
-		const note = (text: string) => notes.push({ about: "model", subject: id, text });
 		const { maker, words, family } = readId(id);
-		const titles = specs.map(({ title }) => title).filter((title) => title !== id);
-		const joined = joinVersions(words, titles);
-		const other =
-			joined &&
-			specs.find(
-				({ title, operation }) =>
-					title !== id && !isShared(title) && disagrees(title, joined, operation),
-			);
-		// Its last build already found no clear name, and what it read then is gone.
-		const isStuck = !titles.length && specs.every((spec) => kept.has(modelKey(spec)));
-		let name = Object.hasOwn(corrections.names ?? {}, id) ? corrections.names?.[id] : undefined;
-		if (!name && !isStuck) {
-			if (!joined) note("It shows its ID, since no title confirms its version.");
-			else if (other) note(`It shows its ID, since its title says something else: ${other.title}`);
-			else name = spell(joined, family, titles);
+		const own = (ownTitles.get(id) ?? []).filter(({ quote }) => quote !== id);
+		const written = own.map(({ quote }) => quote);
+		const joined = joinVersions(words, written);
+		const other = own.find(
+			({ quote, model }) =>
+				users.get(quote) === 1 && disagrees(quote, joined ?? words, model.operation, maker),
+		);
+		let name: string | undefined;
+		if (Object.hasOwn(corrections.names ?? {}, id)) name = corrections.names?.[id];
+		else if (!ownTitles.has(id)) name = specs[0]?.title;
+		else if (joined && !other) name = spell(joined, family, written);
+		else {
+			const why = other
+				? `its title says something else: ${other.quote}`
+				: "no title confirms its version";
+			notes.push(reviewNote(id, why));
 		}
-		names.set(id, { name: name || id, ...(maker && { maker }) });
+		const operations = specs.map(({ operation }) => operation);
+		names.set(id, { name: name || id, ...(maker && { maker }), operations });
 	}
 	separate(names, notes);
 	return {
 		notes,
-		models: models.map(({ title, maker: _, ...spec }) => {
-			const { name = title, maker } = names.get(spec.id) ?? {};
-			const { provider, operation, id, ...rest } = spec;
+		models: models.map(({ provider, operation, id, title, maker: _, ...rest }) => {
+			const { name = title, maker } = names.get(id) ?? {};
 			return { provider, operation, id, title: name, ...(maker && { maker }), ...rest };
 		}),
 	};
 }
 
+const reviewNote = (id: string, why: string): Note => ({
+	about: "model",
+	subject: id,
+	text: `It needs a reviewed name and shows its ID, since ${why}.`,
+	urgent: true,
+});
+
 /** Models that would look the same show their exact IDs, which never do. */
-function separate(names: Map<string, { name: string }>, notes: Note[]) {
+function separate(names: Map<string, Named>, notes: Note[]) {
 	for (let isDone = false; !isDone; ) {
 		isDone = true;
-		for (const group of Map.groupBy(names, ([, { name }]) => look(name)).values())
-			for (const [id, entry] of group.length > 1 ? group : []) {
-				if (entry.name === id) continue;
-				const text = `It shows its ID, since several models would be called ${entry.name}.`;
-				notes.push({ about: "model", subject: id, text });
+		const shown = [...names].flatMap(([id, { name, operations }]) => [
+			{ id, look: look(name) },
+			// The page adds the operation to the name of a model that has several.
+			...(operations.length > 1 ? operations : []).map((operation) => ({
+				id,
+				look: look(`${name} ${operationName(operation)}`),
+			})),
+		]);
+		for (const group of Map.groupBy(shown, ({ look }) => look).values()) {
+			const ids = new Set(group.map(({ id }) => id));
+			for (const id of ids.size > 1 ? ids : []) {
+				const entry = names.get(id);
+				if (!entry || entry.name === id) continue;
+				notes.push(reviewNote(id, `another model looks the same as ${entry.name}`));
 				entry.name = id;
 				isDone = false;
 			}
+		}
 	}
 }
 
@@ -142,17 +173,14 @@ function joinVersions(words: string[], titles: string[]) {
 	return joined;
 }
 
-/**
- * Whether a title names another model than these words of an ID: it has a version that they lack, or
- * each says something that the other does not.
- */
-function disagrees(title: string, words: string[], operation: string) {
-	const said = wordsOf(title).map(plain);
-	const own = words.map(plain);
-	const known = new Set([...general, ...wordsOf(operation.replaceAll(".", " ")).map(plain)]);
-	const extra = said.filter((word) => !own.includes(word) && !known.has(word));
-	const isMissing = own.some((word) => !said.includes(word) && !known.has(word));
-	return extra.some((word) => /^\d/.test(word)) || (extra.length > 0 && isMissing);
+/** Whether a title says something that these words of an ID do not, such as another version. */
+function disagrees(title: string, words: string[], operation: string, maker?: string) {
+	const known = new Set([
+		...general,
+		...[...words, ...wordsOf(operation.replaceAll(".", " "))].map(plain),
+		...prefixes.flatMap((prefix) => (prefix.maker === maker ? prefix.words : [])),
+	]);
+	return wordsOf(title).some((word) => !known.has(plain(word)));
 }
 
 /** Writes each word as it was reviewed, else as a title has it, else with a capital. */

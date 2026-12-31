@@ -1,6 +1,7 @@
 import type { Provider } from "#lib/core/contract.ts";
-import { type Field, readForm } from "#lib/core/form/fields.ts";
+import { type Field, type FieldOf, readForm } from "#lib/core/form/fields.ts";
 import { type MediaKind, mediaKinds } from "#lib/core/form/media.ts";
+import { wordsOf } from "#lib/core/form/names.ts";
 import { type ModelSpec, modelKey, reservedFor } from "#lib/core/model.ts";
 import { familyKey, namesOf, operationName } from "#lib/core/model-names.ts";
 
@@ -38,26 +39,56 @@ export function groupModels(models: ModelSpec[], providers: Provider[], query = 
 	});
 }
 
-/** The kinds of file that a model takes beside its prompt, such as `Takes images and audio`. */
-export function takes(spec: ModelSpec, reservedFields?: string[]) {
-	const found = new Set(kindsIn(readForm(spec.input, reservedFor(spec, reservedFields))));
-	const words = mediaKinds.filter((kind) => found.has(kind)).map((kind) => plural[kind]);
-	return words.length ? `Takes ${new Intl.ListFormat("en-GB").format(words)}` : undefined;
+/**
+ * The kinds of file that each model takes beside its prompt, such as `Takes images and audio`, by the
+ * key of the model.
+ */
+export function takenFiles(models: ModelSpec[], providers: Provider[]) {
+	const read = models.map((spec) => {
+		const provider = providers.find(({ id }) => id === spec.provider);
+		const fields = mediaIn(readForm(spec.input, reservedFor(spec, provider?.reservedFields)));
+		const { line, task } = splitId(spec.id);
+		const described = fields.map(({ name, schema }) => [name, schema]);
+		return { spec, fields, task, shared: JSON.stringify([spec.provider, line, described]) };
+	});
+	const alike = Map.groupBy(read, ({ shared }) => shared);
+	return new Map(
+		read.flatMap(({ spec, fields, shared, task }) => {
+			// One description for a whole line, such as text to video and image to video, does not say
+			// which of its models takes what.
+			const isVague = alike.get(shared)?.some((other) => other.task !== task);
+			const found = new Set(fields.flatMap(({ control }) => control.accepts));
+			const words = mediaKinds.filter((kind) => found.has(kind)).map((kind) => plural[kind]);
+			return words.length && !isVague
+				? [[modelKey(spec), `Takes ${new Intl.ListFormat("en-GB").format(words)}`]]
+				: [];
+		}),
+	);
 }
 const plural: Record<MediaKind, string> = { image: "images", video: "video", audio: "audio" };
 
-function kindsIn(fields: Field[]): MediaKind[] {
-	return fields.flatMap(({ control }) => {
+const taskWord = /^(?:text|image|video|reference|keyframes?|first|last|frames?|edit|extend|to)$/;
+/** `reel-3/text-to-video` is the task `text to video` of the line `reel 3`. */
+function splitId(id: string) {
+	const { task = [], line = [] } = Object.groupBy(wordsOf(id), (word) =>
+		taskWord.test(word) ? "task" : "line",
+	);
+	return { task: task.join(" "), line: line.join(" ") };
+}
+
+function mediaIn(fields: Field[]): FieldOf<"media">[] {
+	return fields.flatMap((field) => {
+		const { control } = field;
 		switch (control.kind) {
 			case "media":
 				// A field that takes any file does not say what the model does with it.
-				return control.accepts.length < mediaKinds.length ? control.accepts : [];
+				return control.accepts.length < mediaKinds.length ? [{ ...field, control }] : [];
 			case "list":
-				return kindsIn([control.item]);
+				return mediaIn([control.item]);
 			case "group":
-				return kindsIn(control.fields);
+				return mediaIn(control.fields);
 			case "forms":
-				return kindsIn(control.forms);
+				return mediaIn(control.forms);
 			default:
 				return [];
 		}
