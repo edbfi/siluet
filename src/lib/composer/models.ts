@@ -48,7 +48,7 @@ export function takenFiles(models: ModelSpec[], providers: Provider[]) {
 	const read = models.map((spec) => {
 		const provider = providers.find(({ id }) => id === spec.provider);
 		const form = readForm(spec.input, reservedFor(spec, provider?.reservedFields));
-		const fields = mediaIn(form, (text) => namesModel(text, ids, spec.id));
+		const fields = mediaIn(form, (text) => isLimiting(text, ids, spec.id));
 		const { line, task } = splitId(spec.id);
 		const described = fields.map(({ name, schema }) => [name, schema]);
 		return { spec, fields, task, shared: JSON.stringify([spec.provider, line, described]) };
@@ -83,17 +83,24 @@ function splitId(id: string) {
 }
 
 /**
- * Text that names models, such as `Not supported by reel-3-lite`, limits a field to some of them. A
- * name of the same line counts too when the catalog has no such model any more.
+ * Text that names models, such as `Not supported by reel-3-lite`, or the task of another one limits a
+ * field to some of them. A name of the same line counts too when the catalog has no such model any more.
  */
-function namesModel(text: string, ids: Set<string>, id: string) {
+function isLimiting(text: string, ids: Set<string>, id: string) {
 	const [line] = wordsOf(id);
-	return (text.match(/[\w./:-]+/g) ?? []).some(
-		(word) =>
-			ids.has(word.replace(/[.:]+$/, "")) ||
-			(/\w[-/]\w/.test(word) && /\d/.test(word) && wordsOf(word)[0] === line),
+	const own = tasksIn(id);
+	const hasTask =
+		own.length > 0 || wordsOf(id).some((word) => word === "edit" || word === "extend");
+	return (
+		(text.match(/[\w./:-]+/g) ?? []).some(
+			(word) =>
+				ids.has(word.replace(/[.:]+$/, "")) || (/\w[-/]\w/.test(word) && wordsOf(word)[0] === line),
+		) ||
+		(hasTask && tasksIn(text).some((task) => !own.includes(task)))
 	);
 }
+/** Such as `image-to-video`. */
+const tasksIn = (text: string): string[] => text.toLowerCase().match(/[a-z]+-to-[a-z]+/g) ?? [];
 
 type MediaField = FieldOf<"media"> & {
 	/** Only some of the models that share its description take it. */
@@ -102,22 +109,22 @@ type MediaField = FieldOf<"media"> & {
 
 function mediaIn(
 	fields: Field[],
-	isLimiting: (text: string) => boolean,
+	isLimit: (text: string) => boolean,
 	isInLimited = false,
 ): MediaField[] {
 	return fields.flatMap((field) => {
-		const isLimited = isInLimited || isLimiting(field.help ?? "");
+		const isLimited = isInLimited || isLimit(field.help ?? "");
 		const { control } = field;
 		switch (control.kind) {
 			case "media":
 				// A field that takes any file does not say what the model does with it.
 				return control.accepts.length < mediaKinds.length ? [{ ...field, control, isLimited }] : [];
 			case "list":
-				return mediaIn([control.item], isLimiting, isLimited);
+				return mediaIn([control.item], isLimit, isLimited);
 			case "group":
-				return mediaIn(control.fields, isLimiting, isLimited);
+				return mediaIn(control.fields, isLimit, isLimited);
 			case "forms":
-				return mediaIn(control.forms, isLimiting, isLimited);
+				return mediaIn(control.forms, isLimit, isLimited);
 			default:
 				return [];
 		}

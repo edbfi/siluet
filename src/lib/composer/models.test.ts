@@ -86,6 +86,13 @@ test("says which kinds of file a model takes, also deep inside its options", () 
 		undefined,
 	]);
 	expect(all([taken("reel-3/pro", limited)])).toEqual([undefined]);
+	const forTasks = {
+		image_url: { ...url, description: "Image-to-video start frame." },
+		clip_url: { ...url, description: "Clip for reference-to-video." },
+	} as const;
+	for (const task of ["image-to-video", "edit"])
+		expect(all([taken(`reel-3/${task}`, forTasks)])).toEqual([undefined]);
+	expect(all([taken("reel-3/pro", forTasks)])).toEqual(["Takes images and video"]);
 	const extra = { ...limited, clip_url: url };
 	expect(all([taken("reel-3/pro", extra), taken("reel-3/lite", extra)])).toEqual([
 		"Takes images and video",
