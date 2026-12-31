@@ -682,7 +682,13 @@ export async function openDoor({
 		recoveryStep,
 		keepRecoveryKey: (session: string) =>
 			inStep(async () => {
-				if (opened?.replacement?.session === session) opened.replacement = null;
+				// The answer to a confirmation can have been lost on the way.
+				if (opened?.replacement?.session !== session)
+					throw new AccessError(
+						"The new recovery key may be in use already. Keep it and the earlier one until you have made another.",
+						403,
+					);
+				opened.replacement = null;
 			}),
 		/** Finish the recovery step with words from the copy that the owner made. */
 		async confirmRecoveryKey(session: string, words: string[]) {

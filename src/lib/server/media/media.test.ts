@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(directory, { recursive: true, force: true }));
 
-function create(type = "video/webm", name = "clip.webm") {
+function create(type = "video/webm", name = "clip.webm", isLive = async () => live) {
 	return createMedia(
 		{
 			async open(id) {
@@ -38,7 +38,7 @@ function create(type = "video/webm", name = "clip.webm") {
 				return { name, type, size: bytes.length, handle };
 			},
 		},
-		{ ended: () => ended.signal, isLive: async () => live },
+		{ ended: () => ended.signal, isLive },
 		{ shutdown: new AbortController().signal, now: () => time },
 	);
 }
@@ -109,6 +109,15 @@ test.each(["image/svg+xml", "text/html", "constructor"])(
 		expect(closed).toBe(1);
 	},
 );
+
+test("a file stays closed when its session ends while that is asked", async () => {
+	const media = create(undefined, undefined, async () => {
+		ended.abort();
+		return true;
+	});
+	expect(await media.reply(get(), "clip", "session")).toBeNull();
+	expect(opened).toBe(0);
+});
 
 test("an open file closes when its session ends", async () => {
 	const response = await reply();
