@@ -191,13 +191,30 @@ test("a lock between a change and its answer says which password or recovery key
 	await expect(page.getByText("Your password is changed.")).toBeVisible();
 	await page.unrouteAll();
 
+	// Without a lock the page says it, and a later one need not.
+	await page.goto(`${origin}/settings/security/password`);
+	await page.route("**/settings/security/password", (route) => route.abort());
+	await page.getByLabel("Current password").fill(next);
+	await typeNewPassword(page);
+	await page.getByRole("button", { name: "Change password" }).click();
+	await expect(page.getByText("Your password may have changed just now.")).toBeVisible();
+	await page.unrouteAll();
+	await page.getByRole("link", { name: "Back to Security" }).click();
+	await expect(page.getByRole("heading", { name: "Recovery key" })).toBeVisible();
+	await again.stop();
+	const third = await start({ port: new URL(origin).port });
+	await notice();
+	await expect(lock).toBeVisible();
+	await expect(lock).not.toContainText("may have changed");
+	await reopen(page, next);
+
 	await page.goto(`${origin}/settings/security/recovery-key`);
 	await page.getByLabel("Current password").fill(next);
 	await page.getByRole("button", { name: "Show 24 new words" }).click();
 	const confirming = await holdAnswer(page, "/settings/security/recovery-key");
 	const words = await copyRecoveryKey(page, "Use this recovery key");
 	await confirming.made;
-	await again.stop();
+	await third.stop();
 	confirming.end("loss");
 	await start({ port: new URL(origin).port });
 	await notice();

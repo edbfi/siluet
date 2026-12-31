@@ -30,6 +30,7 @@ let {
 	/** It worked. A page goes to this address next. */
 	ondone?: (destination: string) => unknown;
 } = $props();
+const id = $props.id();
 const claim = $derived(kind === "claim");
 // The candidate key, its base and a pending proof live only in this tab's memory.
 let view = $state<AttemptView>({
@@ -201,10 +202,10 @@ async function open(destination: string | null) {
 						autocomplete="off"
 						autocapitalize="none"
 						spellcheck="false"
-						aria-describedby="words-hint"
+						aria-describedby={`${id}-words`}
 					></textarea></label
 				>
-				<small id="words-hint" class={note}>
+				<small id={`${id}-words`} class={note}>
 					{count === 0 ? "Words, separated by spaces or lines." : `${count} of 24 words`}
 				</small>
 			</div>

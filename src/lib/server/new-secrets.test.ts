@@ -428,11 +428,19 @@ test("no other session gets anything from the moment a new password is in place"
 		const syncing = gate();
 		const { syncDirectory } = directories;
 		// The new keyring has its name by then, but may not be on the disk yet.
-		using _sync = spyOn(directories, "syncDirectory").mockImplementation((path) =>
+		using _late = spyOn(directories, "syncDirectory").mockImplementation((path) =>
 			syncing.pass(async () => {
-				if (end === "written") return syncDirectory(path);
-				throw end === "unsure" ? new Error("EIO") : new DirectoryError("The disk is full.");
+				if (end === "unsure") throw new Error("EIO");
+				return syncDirectory(path);
 			}),
+		);
+		const { changePassword } = keyrings;
+		using _early = spyOn(keyrings, "changePassword").mockImplementation((...given) =>
+			end === "refused"
+				? syncing.pass(async () => {
+						throw new DirectoryError("The disk is full.");
+					})
+				: changePassword(...given),
 		);
 		const changing = change(test, digest).catch((error: Error) => error);
 		await syncing.reached;

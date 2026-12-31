@@ -3,6 +3,7 @@ import { onDestroy, type Snippet } from "svelte";
 import { followChange, type Standing } from "#lib/components/owner/change.ts";
 import LongWait from "#lib/components/owner/LongWait.svelte";
 import { credentials, field, fields, primary } from "#lib/components/owner/owner-styles.ts";
+import { sessionClient } from "#lib/session/session-client.ts";
 import { control, label, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { enhance } from "$app/forms";
@@ -42,6 +43,8 @@ let failure = $state<string | null>(null);
 let mounted = true;
 onDestroy(() => {
 	mounted = false;
+	// Said here so far. A lock that took the page away keeps it.
+	sessionClient().dropNote();
 });
 const problem = $derived(failure ?? result?.message);
 const text = css({ color: "muted", fontSize: "0.95rem" });
@@ -114,7 +117,9 @@ const text = css({ color: "muted", fontSize: "0.95rem" });
 					</p>
 				{/if}
 				<button class={primary} type="submit" disabled={sending}>{submit}</button>
-				<LongWait busy={sending} />
+				{#if standing}
+					<LongWait busy={sending} />
+				{/if}
 			</form>
 		{/if}
 		<a class={textAction} href="/settings/security">Back to Security</a>

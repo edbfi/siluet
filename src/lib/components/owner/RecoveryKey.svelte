@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy, type Snippet, tick } from "svelte";
+import { sessionClient } from "#lib/session/session-client.ts";
 import { control, label } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -48,6 +49,8 @@ let failure = $state<string | null>(null);
 let mounted = true;
 onDestroy(() => {
 	mounted = false;
+	// Said here so far. A lock that took the page away keeps it.
+	sessionClient().dropNote();
 });
 const problem = $derived(failure ?? message);
 let top = $state<HTMLElement>();

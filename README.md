@@ -44,7 +44,7 @@ Stop Siluet, run `git pull`, then repeat the last three commands above. Siluet i
 
 Everything is in `~/.local/share/siluet`, or `$XDG_DATA_HOME/siluet`. Set `SILUET_DATA_DIR` to change it. The database is encrypted with your password. Pictures, videos and other files are not.
 
-Siluet locks when you sign out or stop it. Sent jobs go on after your next sign-in, but a provider can delete a result after 24 hours.
+Siluet locks when the last browser signs out or you stop it. Sent jobs go on after your next sign-in, but a provider can delete a result after 24 hours.
 
 To back up, stop Siluet and copy the whole directory. A restored backup can send, and charge for, a job that was still unsent.
 
