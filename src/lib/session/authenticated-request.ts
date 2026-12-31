@@ -117,7 +117,7 @@ export async function authenticatedRequest(
 		if (!client.closed) return fail("The studio is not open.");
 		await Promise.race([client.closed, pending()]);
 		checkAbort(signal);
-		if (client.leaving) return pending();
+		if (client.leaving || client.mode === "held") return pending();
 		return keyed(client.liveBearer());
 	}
 

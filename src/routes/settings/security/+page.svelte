@@ -81,6 +81,7 @@ const submit: SubmitFunction = ({ cancel }) => {
 	const client = sessionClient();
 	const from = location.href;
 	client.beginSecurity();
+	const release = client.keepPage();
 	return async ({ result: outcome, update }) => {
 		try {
 			if (outcome.type === "success" && outcome.data?.kind === "changed") {
@@ -88,12 +89,19 @@ const submit: SubmitFunction = ({ cancel }) => {
 				const changed = outcome.data as { sessionId: string; codes?: string[] };
 				const codes = changed.codes ?? [];
 				Reflect.deleteProperty(changed, "codes");
-				if (client.settleSecurity({ sessionId: changed.sessionId, codes }, mounted, from))
-					await update({ reset: true });
+				const isAdopted = client.settleSecurity(
+					{ sessionId: changed.sessionId, codes },
+					mounted,
+					from,
+				);
+				release();
+				if (isAdopted) await update({ reset: true });
 				return;
 			}
 			client.settleSecurity(null, mounted, from);
-			if (mounted) await update({ reset: false });
+			const isHere = mounted;
+			release();
+			if (isHere) await update({ reset: false });
 		} finally {
 			submitting = false;
 		}

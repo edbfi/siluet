@@ -558,9 +558,14 @@ test("the model list is asked for once a day, also across a lock", async () => {
 	await using early = await testDoor({ at, catalogCheckedAt: at - day + minute });
 	await Bun.sleep(20);
 	expect(asked).toBe(0);
+	using timers = spyOn(globalThis, "setTimeout");
 	await using _due = await testDoor({ at, catalogCheckedAt: at - day });
 	await answered.promise;
 	expect(asked).toBe(1);
+	const nextDay = () => timers.mock.calls.find(([, ms]) => ms === day)?.[0];
+	while (!nextDay()) await Bun.sleep(1);
+	nextDay()?.();
+	while (asked < 2) await Bun.sleep(1);
 	await early.door.close();
 });
 

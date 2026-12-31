@@ -88,6 +88,7 @@ async function main() {
 	}
 	/** Ask until there are 24 words, however they are split into lines. */
 	async function promptWords() {
+		recovery.requireRecoveryKey();
 		let words = await prompt("Recovery key, all 24 words: ");
 		for (;;) {
 			const count = words.match(/[a-z]+/gi)?.length ?? 0;

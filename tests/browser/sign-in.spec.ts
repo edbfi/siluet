@@ -186,6 +186,40 @@ test("an authenticator is added, asked for at sign-in, and recovered with a code
 	await expect(page.getByText("9 backup codes remaining")).toBeVisible();
 });
 
+test("backup codes whose answer comes behind a lock are shown after it", async ({
+	page,
+	start,
+	studio,
+}) => {
+	await page.getByLabel("Current password").fill(password);
+	await page.getByRole("button", { name: "Set up authenticator" }).click();
+	const secret = await page.locator("code").innerText();
+	const answered = Promise.withResolvers<void>();
+	const locked = Promise.withResolvers<void>();
+	await page.route("**/settings/security**", async (route) => {
+		if (route.request().method() !== "POST") return route.fallback();
+		const response = await route.fetch();
+		answered.resolve();
+		await locked.promise;
+		await route.fulfill({ response });
+	});
+	await page.getByLabel("New authenticator code").fill(new TOTP({ secret }).generate());
+	await page.getByRole("button", { name: "Confirm authenticator" }).click();
+	await answered.promise;
+	await studio.stop();
+	await start({ port: new URL(studio.origin).port });
+	await page.evaluate(() => dispatchEvent(new Event("focus")));
+	await expect(page.getByRole("dialog", { name: "Siluet is locked" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Confirm authenticator" })).toHaveCount(0);
+	const received = page.waitForResponse((response) => response.request().method() === "POST");
+	locked.resolve();
+	await received;
+	await reopen(page);
+	const codes = page.getByRole("dialog", { name: "Save your backup codes" });
+	await expect(codes.getByRole("listitem")).toHaveCount(10);
+	await codes.getByRole("button", { name: "Done" }).click();
+});
+
 test("a browser that blocks its storage still reaches sign-in, which says why it cannot finish", async ({
 	page,
 	studio,

@@ -90,3 +90,14 @@ test("without the password or the recovery key nothing opens or changes", async 
 	});
 	expect(await keyringOf(test)).toBe(before);
 });
+
+test("a studio whose setup was not finished says so before it asks for words", async () => {
+	await using test = await testDoor();
+	await test.claim();
+	await test.door.close();
+	await recovering(test, async ({ open, requireRecoveryKey }) => {
+		expect(requireRecoveryKey).toThrow("Setup was not finished");
+		await expect(open({ words: "one two three" })).rejects.toThrow(test.directory);
+		await (await open({ username: "ada", password })).close();
+	});
+});

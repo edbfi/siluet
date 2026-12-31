@@ -21,9 +21,18 @@ export async function openRecovery(directory: string, profile?: ArgonProfile) {
 			throw new DirectoryError(
 				"This studio has no owner yet. Start Siluet and open its setup URL.",
 			);
+		const requireRecoveryKey = () => {
+			if (!keyring.slots.recovery)
+				throw new DirectoryError(
+					`Setup was not finished, so this studio has no recovery key and holds no work yet. Start Siluet and sign in with your password to go on. If you forgot it, start over: delete everything in ${held.path}, or set SILUET_DATA_DIR to an empty directory.`,
+				);
+		};
 		return {
+			/** Refuse before the owner types words that cannot help. */
+			requireRecoveryKey,
 			/** Open the studio with the owner's password or recovery key. */
 			async open(secret: OwnerSecret) {
+				if ("words" in secret) requireRecoveryKey();
 				const master = await openKeyring(keyring, secret, profile).catch((error: unknown) => {
 					if (!(error instanceof SlotError)) throw error;
 					if (error.reason === "mistyped")

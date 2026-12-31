@@ -201,12 +201,10 @@ onMount(() => {
 					{/if}
 					{#if data.lostByLocking}
 						<p>
-							{losesOne ? "1 job was" : `${data.lostByLocking} jobs were`}
-							not sent yet.
-							{data.openElsewhere ? "If Siluet locks first," : "When Siluet locks,"}
-							{losesOne
-								? "it is not sent, and its prompt is lost."
-								: "they are not sent, and their prompts are lost."}
+							{losesOne ? "1 job is" : `${data.lostByLocking} jobs are`}
+							not sent yet. If Siluet locks first,
+							{losesOne ? "it ends" : "they end"}
+							as Not sent, and a prompt that is not saved is lost.
 						</p>
 					{/if}
 				</ConfirmDialog>

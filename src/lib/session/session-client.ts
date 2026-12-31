@@ -48,6 +48,8 @@ type ClientState = {
 	codes: CodesView | null;
 	/** Shown in place of the page. */
 	lock: Lock | null;
+	/** The page is only hidden behind the lock, since it waits for an answer that comes once. */
+	keepsPage: boolean;
 };
 /**
  * - `locking`: Siluet locks, and a locked one takes its place in a moment.
@@ -145,7 +147,13 @@ export function createSessionClient(
 	/** A document load waiting for Done or a back/forward-cache return. Higher priority wins. */
 	let destination: { url: string; priority: number } | null = null;
 	let codesFrom: { url: string; offer: boolean } | null = null;
-	const state: ClientState = { remountKey: 0, loginKey: 0, codes: null, lock: null };
+	const state: ClientState = {
+		remountKey: 0,
+		loginKey: 0,
+		codes: null,
+		lock: null,
+		keepsPage: false,
+	};
 	const listeners = new Set<(state: ClientState) => void>();
 	const changed = () => {
 		for (const listener of listeners) listener({ ...state });
@@ -245,22 +253,35 @@ export function createSessionClient(
 		if (waiting) attempts.reset();
 		waiting?.open();
 	}
-	const answers = async () =>
-		!!(
-			await nativeFetch("/healthz", {
-				cache: "no-store",
-				signal: AbortSignal.timeout(answerMs),
-			}).catch(() => null)
-		)?.ok;
+	/** What Siluet says of itself. `locking` can take minutes, since it waits for a paid answer. */
+	async function presence(): Promise<"there" | "locking" | "silent"> {
+		const response = await nativeFetch("/healthz", {
+			cache: "no-store",
+			signal: AbortSignal.timeout(answerMs),
+		}).catch(() => null);
+		if (response?.ok) return "there";
+		const body = await response?.json().catch(() => null);
+		return body?.status === "locking" ? "locking" : "silent";
+	}
 	const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-	/** Ask until Siluet answers again. A locked one has taken the place of the one that locks. */
+	/**
+	 * Ask until Siluet answers again. A locked one has taken the place of the one that locks. Only
+	 * silence can mean that it was stopped, so nothing else runs out of patience.
+	 */
 	async function served(why: keyof typeof silentAfter) {
-		const patience = silentAfter[why];
-		for (let asked = 1; !(await answers()); asked++) {
-			if (asked === patience && state.lock !== "locked") show("silent");
-			await pause(asked < patience ? askMs : 8 * askMs);
+		let patience = silentAfter[why];
+		for (let silences = 0; ; ) {
+			const found = await presence();
+			if (found === "there") return;
+			if (found === "locking") {
+				silences = 0;
+				patience = silentAfter.locking;
+				if (state.lock !== "locked") show("locking");
+			} else if (++silences === patience && state.lock !== "locked") show("silent");
+			await pause(silences < patience ? askMs : 8 * askMs);
 		}
 	}
+	let keepers = 0;
 	let isWaiting = false;
 	/** The studio did nothing for this tab, and said why. */
 	function close(reason: ClosedReason) {
@@ -289,7 +310,7 @@ export function createSessionClient(
 	}
 	/** The page stays away until the session is there again, so a renewal that fails is tried again. */
 	async function goOn(why: keyof typeof silentAfter) {
-		for (let tried = 1; ; tried++) {
+		for (let failures = 0; ; ) {
 			await served(why);
 			// A tab without a session asks for one with its next request.
 			if (mode !== "bound") return reopened();
@@ -300,7 +321,7 @@ export function createSessionClient(
 			// The dialog says so when the password cannot be signed either.
 			if (row.kind === "unreadable") return show("locked");
 			// Another process may lock already, or nothing useful came back.
-			if (tried === silentAfter.unreachable) show("silent");
+			if (row.kind === "failure" && ++failures === silentAfter.unreachable) show("silent");
 			await pause(askMs);
 		}
 	}
@@ -334,6 +355,8 @@ export function createSessionClient(
 							? "replaced"
 							: "changed",
 			};
+		// The codes are shown only once, and nothing is left to give the password for.
+		reopened();
 		changed();
 	}
 
@@ -598,9 +621,28 @@ export function createSessionClient(
 		get hidden() {
 			return state.lock !== null;
 		},
+		/**
+		 * Keep the page while it waits for the answer to a change, also behind a lock: the server can
+		 * have made the change, and may show its result only once. Call what this returns with the answer.
+		 */
+		keepPage() {
+			keepers++;
+			let isKept = true;
+			const settle = () => {
+				if (state.keepsPage === keepers > 0) return;
+				state.keepsPage = keepers > 0;
+				changed();
+			};
+			settle();
+			return () => {
+				if (isKept) keepers--;
+				isKept = false;
+				settle();
+			};
+		},
 		/** A read got no answer. True if Siluet is there after all, and otherwise requests wait for it. */
 		async reaches() {
-			if (await answers()) return true;
+			if ((await presence()) === "there") return true;
 			if (!leaving && mode === "bound") wait("unreachable");
 			return false;
 		},

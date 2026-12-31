@@ -40,6 +40,13 @@ test("the production build starts, is set up, keeps its owner signed in and lock
 });
 
 test("the production build has no way to keep the key", async () => {
-	const { stdout } = Bun.spawnSync(["grep", "-rlE", "--include=*.js", "siluet\\.dev-", "build"]);
-	expect(stdout.toString()).toBe("");
+	const { exitCode, stdout } = Bun.spawnSync([
+		"grep",
+		"-rlE",
+		"--include=*.js",
+		"siluet\\.dev-",
+		"build",
+	]);
+	// 1 says that it read the build and found nothing.
+	expect([exitCode, stdout.toString()]).toEqual([1, ""]);
 });
