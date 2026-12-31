@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmod, mkdtemp, readdir, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { chmod, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { createKey, readKey } from "./secrets";
-import { databaseFile, keyFile, lockFile, markerFile, openStorage } from "./storage";
+import { lockFile, markerFile } from "./directory";
+import { keyFile, readKey } from "./key-file";
+import { databaseFile, openStorage } from "./storage";
 
 let directory: string;
 beforeEach(async () => {
@@ -32,41 +33,6 @@ test("an empty directory becomes a studio and opens again with the same ID", asy
 	await again.close();
 });
 
-test("a directory with anything unknown in it is refused and left untouched", async () => {
-	const markers = [
-		null,
-		"",
-		crypto.randomUUID(),
-		`siluet 0123456789abcdef ${crypto.randomUUID()}\n`,
-		"x".repeat(5000),
-	];
-	for (const marker of markers) {
-		await rm(directory, { recursive: true, force: true });
-		directory = await createOwnerDirectory();
-		await writeFile(join(directory, databaseFile), "not ours");
-		if (marker !== null) await writeFile(join(directory, markerFile), marker);
-		const before = await readdir(directory);
-		for (const mode of ["studio", "recovery"] as const)
-			await expect(openStorage(directory, mode)).rejects.toThrow("does not recognize");
-		expect(await readdir(directory)).toEqual(before);
-		expect(await Bun.file(join(directory, databaseFile)).text()).toBe("not ours");
-	}
-});
-
-test("a linked marker is refused", async () => {
-	await setUp();
-	const marker = join(directory, markerFile);
-	const outside = await createOwnerDirectory();
-	try {
-		await writeFile(join(outside, "marker"), await Bun.file(marker).text());
-		await unlink(marker);
-		await symlink(join(outside, "marker"), marker);
-		await expect(openStorage(directory)).rejects.toThrow("does not recognize");
-	} finally {
-		await rm(outside, { recursive: true, force: true });
-	}
-});
-
 test("a first start that was interrupted finishes on the next one", async () => {
 	const id = await setUp(false);
 	for (const file of await readdir(directory))
@@ -74,34 +40,6 @@ test("a first start that was interrupted finishes on the next one", async () => 
 	const again = await openStorage(directory);
 	expect(again.id).toBe(id);
 	await again.close();
-});
-
-test("a key that cannot be written whole never appears", async () => {
-	const path = join(directory, keyFile);
-	const script = `import { createKey } from ${JSON.stringify(join(import.meta.dir, "secrets.ts"))};
-		await createKey(${JSON.stringify(directory)}, ${JSON.stringify(path)});`;
-	// No file may grow, so the first byte of the key already fails.
-	const child = Bun.spawnSync([
-		"sh",
-		"-c",
-		'ulimit -f 0; exec "$0" -e "$1"',
-		process.execPath,
-		script,
-	]);
-	expect(child.stderr.toString()).toContain("EFBIG");
-	expect(await readdir(directory)).toEqual([]);
-});
-
-test("a directory that never got its marker becomes a studio", async () => {
-	const partial = `${markerFile}.${crypto.randomUUID()}`;
-	for (const names of [[partial], [lockFile, `${lockFile}-journal`, partial]]) {
-		await rm(directory, { recursive: true, force: true });
-		directory = await createOwnerDirectory();
-		for (const name of names) await writeFile(join(directory, name), "");
-		await expect(openStorage(directory, "recovery")).rejects.toThrow("no Siluet studio");
-		expect((await readdir(directory)).sort()).toEqual(names.sort());
-		expect(await setUp(false)).toBe(await setUp(false));
-	}
 });
 
 test("an unfinished key file counts as no key, and an empty one as damaged", async () => {
@@ -116,17 +54,6 @@ test("an unfinished key file counts as no key, and an empty one as damaged", asy
 	await writeFile(path, "");
 	for (const mode of ["studio", "recovery"] as const)
 		await expect(openStorage(directory, mode)).rejects.toThrow("damaged");
-});
-
-test("a new key never replaces a file that may hold one", async () => {
-	const path = join(directory, keyFile);
-	const key = Buffer.alloc(32, 7);
-	await writeFile(path, key, { mode: 0o600 });
-	expect(await createKey(directory, path)).toEqual(key);
-	await writeFile(path, key.subarray(1));
-	await expect(createKey(directory, path)).rejects.toThrow("damaged");
-	expect(await Bun.file(path).bytes()).toHaveLength(31);
-	expect(await readdir(directory)).toEqual([keyFile]);
 });
 
 test("a lost database or key is reported instead of replaced", async () => {
@@ -158,37 +85,11 @@ test("a database from another studio is refused", async () => {
 	}
 });
 
-test("one process or handle uses the directory at a time", async () => {
-	const storage = await openStorage(directory);
-	await expect(openStorage(directory)).rejects.toThrow("already running");
-	const script = `import { openStorage } from ${JSON.stringify(join(import.meta.dir, "storage.ts"))};
-		await openStorage(${JSON.stringify(directory)}).catch((e) => console.log(e.message));`;
-	const other = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe" });
-	expect(await new Response(other.stdout).text()).toContain("already running");
-	await storage.close();
-	await (await openStorage(directory)).close();
-});
-
-test("recovery needs a studio with an owner", async () => {
-	await expect(openStorage(directory, "recovery")).rejects.toThrow("no Siluet studio");
-	expect(await readdir(directory)).toEqual([]);
-	await expect(openStorage(join(directory, "absent"), "recovery")).rejects.toThrow(
-		"no data directory",
-	);
+test("recovery needs an owner", async () => {
 	await setUp(false);
 	await expect(openStorage(directory, "recovery")).rejects.toThrow("no owner yet");
 	await setUp();
 	await (await openStorage(directory, "recovery")).close();
-});
-
-test("a directory inside the checkout is refused", async () => {
-	const inside = await mkdtemp(join(process.cwd(), "storage-test-"));
-	try {
-		await expect(openStorage(inside)).rejects.toThrow("outside the studio files");
-		expect(await readdir(inside)).toEqual([]);
-	} finally {
-		await rm(inside, { recursive: true, force: true });
-	}
 });
 
 test("work waits for an open transaction, and a failed one leaves nothing behind", async () => {
