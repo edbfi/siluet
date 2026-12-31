@@ -62,13 +62,13 @@ test("the owner stays signed in through reloads, gives the password after a rest
 	const { origin } = studio;
 	await page.goto(origin);
 	await expect(page.getByText("ada", { exact: true })).toBeVisible();
+	// Home saves a preview of the video, which would meet the lock before "Sign out" does.
+	const preview = () => page.evaluate(async () => (await fetch("/media/tide.webm.preview")).status);
+	await expect.poll(preview, { timeout: 15_000 }).toBe(200);
 	const other = await context.newPage();
 	await other.goto(`${origin}/gallery`);
 	await expect(other.getByRole("heading", { name: "Gallery" })).toBeVisible();
 
-	// Home saves a preview of the video, which would meet the lock before "Sign out" does.
-	const preview = () => page.evaluate(async () => (await fetch("/media/tide.webm.preview")).status);
-	await expect.poll(preview, { timeout: 15_000 }).toBe(200);
 	await studio.stop();
 	const again = await start({ port: new URL(origin).port });
 	expect(again.origin).toBe(origin);
