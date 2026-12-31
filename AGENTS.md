@@ -28,9 +28,9 @@ Paths are under `src/lib/`, except those of the last two rows.
 | `server/` | `door.ts` decides when the studio is open, and works while it is locked. `studio.ts` is everything that works only while it is open. `sources.ts` names the providers it uses. |
 | `server/jobs/` | From Send to a saved file. `worker.ts` decides which job is due and hands it to one step: `prepare.ts`, `submit.ts`, `follow.ts`, `charges.ts` or `save.ts`. `send.ts`, `actions.ts` and `views.ts` answer pages. |
 | `server/catalog/` | Checking a catalog and keeping it up to date. The pipeline checks its output with the same code. |
-| `server/crypto/` | Deriving keys, with every label in `derive.ts`, wrapping the master key with the owner's secrets in `slot.ts`, and sealing small values in `seal.ts` |
+| `server/crypto/` | Deriving keys, with every label in `derive.ts`, wrapping the master key with the owner's secrets in `slot.ts`, sealing small values in `seal.ts`, and the format of encrypted files in `stream.ts` |
 | `server/storage/` | `directory.ts` decides who may use the data directory: its checks, marker and lock. `keyring.ts` keeps the wrapped master key, `claim.ts` gives a directory its owner, and `storage.ts` opens the encrypted database, with the tables of `schema.ts`. |
-| `server/files/` | Writing a file without filling the disk, and telling its type |
+| `server/files/` | Writing encrypted files without filling the disk, reading them, and telling their type |
 | `server/owner/` | The signed endpoints, sessions, the authenticator and the recovery key |
 | `server/http/`, `server/net/` | What comes in, and the only ways out to the network: pinned to public addresses, with limits |
 | `server/media/`, `media/` | Private files: serving them, and showing them in a page |
@@ -54,7 +54,9 @@ Paths are under `src/lib/`, except those of the last two rows.
 - Locking ends the process, the only sure way to forget the key, but first waits for the answer to a submission. Nothing leads out of `locking`, so `door.ts` looks at its state again after every wait.
 - While the studio is not open, requests get 423 and nothing is done. The tab repeats only reads.
 - Only `changeKeyring` in `door.ts` replaces the keyring: after the answers to submissions, and before the database.
-- Write nothing private in plain, also not to `$TMPDIR`, except pictures, videos, previews and attachments. `leak-scan.test.ts` checks this.
+- Write nothing private in plain, also not to `$TMPDIR`. `leak-scan.test.ts` checks this.
+- Only `files/encrypted-folder.ts` writes pictures, videos, previews and attachments. Record a file before `place` puts it into its folder.
+- Use `sharp` only in memory and inside `imageTurn`. Its process must start with `VIPS_DISC_THRESHOLD`.
 - Turso's encryption is experimental. Pin its exact version, and before an update read its release notes and run the storage and leak tests, on ARM too.
 - Seal secrets in the database with `storage.secrets`, and pass provider text through `redact` before storing it.
 - Drafts, uploads, prompt reviews and unanswered sends live in the tab's `Workspace`. It repeats a send only with its own Send ID, and a prompt review never repeats a request.
