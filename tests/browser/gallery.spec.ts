@@ -1,3 +1,4 @@
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { addFile, withStorage } from "./first-studio";
@@ -49,6 +50,133 @@ test("Gallery needs nothing but the studio, shows a job's files and removes one"
 	await page.reload();
 	await expect(page.getByRole("button", { name: /^Open Tide/ })).toHaveCount(2);
 	expect(elsewhere).toEqual([]);
+});
+
+test("two selected files download as one ZIP, by keyboard and pointer", async ({
+	page,
+	studio,
+}) => {
+	await page.goto(`${studio.origin}/gallery`);
+	await page.getByRole("button", { name: "Select", exact: true }).click();
+	const bar = page.getByRole("region", { name: "Selected files" });
+	await expect(bar.getByRole("button", { name: "Select all" })).toBeFocused();
+	const tile = (name: string) =>
+		page.getByRole("button", { name: new RegExp(`^Select (.+, )?${RegExp.escape(name)}$`) });
+	const [picture, video] = [tile("Tide study.webp"), tile("Tide loop.webm")];
+	await page.keyboard.press("Enter");
+	await expect(bar.getByText(/^3 files, 5\.\d MB$/)).toBeVisible();
+	await page.keyboard.press("Enter");
+	await expect(picture).toHaveAttribute("aria-pressed", "false");
+	await picture.focus();
+	await page.keyboard.press("Space");
+	await video.click();
+	await expect(bar.getByText(/^2 files, /)).toBeVisible();
+	const sent = page.waitForRequest((request) => request.url().endsWith("/download"));
+	const [download] = await Promise.all([
+		page.waitForEvent("download"),
+		bar.getByRole("button", { name: "Download" }).click(),
+	]);
+	expect(download.suggestedFilename()).toMatch(/^Siluet \d{4}-\d\d-\d\d\.zip$/);
+	expect((await sent).url()).toBe(`${studio.origin}/download`);
+	const zip = await readFile(await download.path());
+	const names = ["Tide study.webp", "Tide loop.webm"];
+	for (const [n, path] of ["tide-study.webp", "tide-loop.webm"].entries()) {
+		// Stored as it is, right behind its name.
+		const start = zip.indexOf(names[n] ?? "") + (names[n]?.length ?? 0);
+		const file = await readFile(`tests/fixtures/${path}`);
+		expect(zip.subarray(start, start + file.length).equals(file)).toBe(true);
+	}
+	expect(zip.includes("Tide lines.svg")).toBe(false);
+	await expect(bar).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Select", exact: true })).toBeFocused();
+
+	await page.keyboard.press("Enter");
+	await expect(bar).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(bar).toHaveCount(0);
+	await expect(page.getByRole("button", { name: tileName("Tide loop.webm") })).toBeVisible();
+});
+
+test("a file that cannot be read is named and left out of the selection", async ({
+	page,
+	studio,
+	folder,
+}) => {
+	await page.goto(`${studio.origin}/gallery`);
+	await page.getByRole("button", { name: "Select", exact: true }).click();
+	const bar = page.getByRole("region", { name: "Selected files" });
+	await rm(join(folder, "data", "gallery", "tide.webp"));
+	await bar.getByRole("button", { name: "Select all" }).click();
+	await bar.getByRole("button", { name: "Download" }).click();
+	await expect(bar.getByRole("alert")).toHaveText(
+		"Nothing was downloaded. This file cannot be read: Tide study.webp. The other files are still selected.",
+	);
+	await expect(bar.getByText(/^2 files, /)).toBeVisible();
+	await page.getByRole("button", { name: /^Select .*Tide loop/ }).click();
+	await expect(bar.getByText(/^1 file, /)).toBeVisible();
+	await expect(bar.getByRole("alert")).toHaveCount(0);
+	await page.getByRole("button", { name: /^Select .*Tide loop/ }).click();
+	await expect(bar.getByText(/^2 files, /)).toBeVisible();
+	await expect(bar.getByRole("alert")).toHaveCount(0);
+
+	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: tileName("Tide study.webp") }).click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("button", { name: "Download Tide study.webp" }).click();
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"Nothing was downloaded. This file cannot be read: Tide study.webp.",
+	);
+	await page.keyboard.press("ArrowRight");
+	await expect(dialog.getByRole("button", { name: "Download Tide loop.webm" })).toBeFocused();
+	await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+	const statuses = await page.evaluate(() =>
+		Promise.all(
+			[[], Array.from({ length: 201 }, (_, n) => `${n}`)].map(async (ids) => {
+				const body = JSON.stringify({ ids });
+				return (await fetch("/media/code", { method: "POST", body })).status;
+			}),
+		),
+	);
+	expect(statuses).toEqual([400, 413]);
+});
+
+test("a download that is cancelled while its files are checked never starts", async ({
+	page,
+	studio,
+}) => {
+	await page.goto(`${studio.origin}/gallery`);
+	const select = page.getByRole("button", { name: "Select", exact: true });
+	const bar = page.getByRole("region", { name: "Selected files" });
+	const answer = Promise.withResolvers<void>();
+	await page.route("**/media/code", async (route) => {
+		await answer.promise;
+		await route.fallback().catch(() => {});
+	});
+	const downloads: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().endsWith("/download")) downloads.push(request.url());
+	});
+	for (const cancel of [
+		() => page.keyboard.press("Escape"),
+		() => bar.getByRole("button", { name: "Cancel" }).click(),
+		() => page.getByRole("link", { name: "Jobs", exact: true }).click(),
+	]) {
+		await select.click();
+		await bar.getByRole("button", { name: "Select all" }).click();
+		await bar.getByRole("button", { name: "Download" }).click();
+		await expect(bar.getByRole("status")).toHaveText("Checking files…");
+		const tile = page.getByRole("button", { name: /^Select .*Tide study/ });
+		await tile.click({ force: true });
+		await expect(tile).toHaveAttribute("aria-pressed", "true");
+		const [stopped] = await Promise.all([page.waitForEvent("requestfailed"), cancel()]);
+		expect(stopped.url()).toBe(`${studio.origin}/media/code`);
+		await expect(bar).toHaveCount(0);
+	}
+	answer.resolve();
+	await expect(page.getByRole("heading", { level: 1, name: "Jobs" })).toBeVisible();
+	await page.waitForTimeout(300);
+	expect(downloads).toEqual([]);
 });
 
 test("a video opens even if its preview appears during the press", async ({ page, studio }) => {

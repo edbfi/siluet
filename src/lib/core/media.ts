@@ -22,4 +22,6 @@ export type MediaItem = {
 	/** Address under `/media/` of a small image that stands for the file, once there is one. */
 	preview?: string;
 };
+/** The most files in one download. All are looked at before it starts. */
+export const maxDownloadFiles = 200;
 export const mediaUrl = (id: string) => `/media/${encodeURIComponent(id)}`;

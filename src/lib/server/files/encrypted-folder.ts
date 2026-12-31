@@ -103,7 +103,7 @@ export async function openFolder(
 		has: (id: string) =>
 			lstat(pathOf(id)).then(
 				() => true,
-				() => false,
+				(error) => error?.code !== "ENOENT",
 			),
 		remove: (id: string) => rm(pathOf(id), { force: true }),
 	};

@@ -10,7 +10,7 @@ import Icon from "#lib/components/Icon.svelte";
 import type { Filling, JobSummary } from "#lib/core/contract.ts";
 import { type MediaItem, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
-import { downloadFile } from "#lib/media/download.ts";
+import { downloadFiles } from "#lib/media/download.ts";
 import { iconAction, textAction, toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { invalidate, preloadData } from "$app/navigation";
@@ -119,7 +119,10 @@ async function act(action: "download" | "fill") {
 	busy = true;
 	issue = "";
 	try {
-		if (action === "download") return await downloadFile(item.id);
+		if (action === "download") {
+			issue = (await downloadFiles([item.id]))?.message ?? "";
+			return;
+		}
 		selected = item.id;
 		const before = workspace.draft(output);
 		// SvelteKit keeps a page it read ahead, and its prompt can be deleted meanwhile. So neither use

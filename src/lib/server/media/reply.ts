@@ -22,6 +22,8 @@ export type MediaFile = {
 export const maxRangeBytes = 2 * 1024 * 1024;
 /** A reply up to this size is read before it is sent. */
 const wholeBytes = 8 * 1024 * 1024;
+/** How much of it is read before it looks again whether it may still be sent. */
+const stepBytes = 1024 * 1024;
 const chunkBytes = 64 * 1024;
 
 function disposition(kind: "inline" | "attachment", name: string) {
@@ -33,11 +35,17 @@ function disposition(kind: "inline" | "attachment", name: string) {
 	return `${kind}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-async function readWhole({ handle }: MediaFile, start: number, length: number) {
+/** Null if `stop` aborts first. */
+async function readWhole({ handle }: MediaFile, start: number, length: number, stop: AbortSignal) {
 	const bytes = new Uint8Array(length);
 	let read = 0;
 	while (read < length) {
-		const { bytesRead } = await handle.read(bytes, read, length - read, start + read);
+		const step = Math.min(stepBytes, length - read);
+		const { bytesRead } = await handle.read(bytes, read, step, start + read).catch((error) => {
+			if (stop.aborted) return { bytesRead: 0 };
+			throw error;
+		});
+		if (stop.aborted) return null;
 		if (!bytesRead) throw new Error("The file is shorter than expected.");
 		read += bytesRead;
 	}
@@ -45,7 +53,8 @@ async function readWhole({ handle }: MediaFile, start: number, length: number) {
 }
 
 /**
- * Send a private file, in full or the range asked for. It stops when `signal` aborts.
+ * Send a private file, in full or the range asked for. It stops when `signal` aborts, and gives null
+ * if that is before the reply starts.
  *
  * Bun 1.5.0 sends a streamed body without its `Content-Length`. Every range and most images are small
  * enough to send whole, which keeps it. A larger file is streamed, so it can still be stopped.
@@ -79,12 +88,16 @@ export async function fileReply(
 	if (range) headers.set("content-range", `bytes ${start}-${end}/${size}`);
 	if (request.method === "HEAD") headers.set("content-length", String(length));
 	if (request.method === "HEAD" || !size) return empty(status);
+	const stop = AbortSignal.any([request.signal, signal]);
+	if (stop.aborted) {
+		await handle.close();
+		return null;
+	}
 	if (length <= wholeBytes) {
-		const bytes = await readWhole(file, start, length).finally(() => handle.close());
-		return new Response(bytes, { status, headers });
+		const bytes = await readWhole(file, start, length, stop).finally(() => handle.close());
+		return bytes && !stop.aborted ? new Response(bytes, { status, headers }) : null;
 	}
 
-	const stop = AbortSignal.any([request.signal, signal]);
 	let position = start;
 	let closed: Promise<void> | undefined;
 	const close = () => {
@@ -99,8 +112,7 @@ export async function fileReply(
 				controller.error(new Error("The file was closed."));
 				void close();
 			};
-			if (stop.aborted) abort();
-			else stop.addEventListener("abort", abort, { once: true });
+			stop.addEventListener("abort", abort, { once: true });
 		},
 		async pull(controller) {
 			const chunk = new Uint8Array(Math.min(chunkBytes, end - position + 1));

@@ -8,7 +8,8 @@ import { openFolder } from "./files/encrypted-folder";
 import { detectType, extensionOf } from "./files/file-type";
 import type { Requests } from "./jobs/requests";
 import { changeJob, type Job, list as listOf, readJob } from "./jobs/table";
-import type { MediaSource } from "./media/media";
+import { localDay } from "./local-day";
+import type { MediaSource, SavedFile } from "./media/media";
 import { createThumbnail } from "./media/thumbnail";
 import { openDownload } from "./net/download";
 import type { Network } from "./net/network";
@@ -58,12 +59,6 @@ const safeName = (text: string) =>
 		.replace(/[^\p{L}\p{N}._-]+/gu, "-")
 		.replace(/^[.-]+|[.-]+$/g, "")
 		.slice(0, 80) || "model";
-
-function dateOf(time: number) {
-	const date = new Date(time);
-	const two = (value: number) => String(value).padStart(2, "0");
-	return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-}
 
 /** The files of each of these jobs, in the order they were delivered. */
 export async function filesOf(db: Pick<Connection, "all">, jobs: string[]) {
@@ -248,26 +243,38 @@ export async function createGallery({
 		}).catch(() => {});
 
 	const source: MediaSource = {
-		async open(id) {
+		find: (ids) =>
+			storage.use((db) =>
+				db.all<SavedFile>(sql`SELECT id, name, size, saved_at AS savedAt FROM asset
+					WHERE missing=0 AND id IN (${listOf(ids)})`),
+			),
+		async open(id, isExpected = false) {
 			const isPreview = id.endsWith(previewSuffix);
 			const asset = await read(isPreview ? id.slice(0, -previewSuffix.length) : id);
+			const warn = (type: string, message: string) =>
+				diagnostics.record({ level: "warning", type, message, job: asset?.job ?? undefined });
+			if (!asset && isExpected) warn("gallery.removed", "A file was removed during a download.");
 			if (!asset || (isPreview && !asset.preview)) return null;
 			const { name, type, size } = isPreview
 				? { name: "preview.webp", type: "image/webp", size: asset.preview ?? 0 }
 				: asset;
+			const kind = isPreview ? "preview" : "file";
 			const note = async (error: unknown): Promise<never> => {
-				if (!(error instanceof DamagedFile)) throw error;
-				diagnostics.record({
-					level: "warning",
-					type: "gallery.damaged",
-					message: `A ${isPreview ? "preview" : "file"} in Gallery is damaged and does not open.`,
-					job: asset.job ?? undefined,
-				});
+				if (!(error instanceof DamagedFile)) {
+					// Only the system gives its errors a code. A lock closes files too, which is no fault.
+					if (!stopping.aborted && typeof (error as NodeJS.ErrnoException)?.code === "string")
+						warn("gallery.unreadable", `Siluet could not read a ${kind} in Gallery.`);
+					throw error;
+				}
+				warn("gallery.damaged", `A ${kind} in Gallery is damaged and does not open.`);
 				if (isPreview) await dropPreview(asset.id).catch(() => {});
 				throw error;
 			};
 			const file = await (isPreview ? previews : files).open(asset.id, size).catch(note);
-			if (!file) return null;
+			if (!file) {
+				if (!isPreview) warn("gallery.missing", "A saved file is no longer in the gallery folder.");
+				return null;
+			}
 			const { read: readAt, close } = file;
 			return { name, type, size, handle: { read: (...at) => readAt(...at).catch(note), close } };
 		},
@@ -358,7 +365,7 @@ export async function createGallery({
 				});
 				const { size, head } = file;
 				const type = detectType(head);
-				const name = `${dateOf(job.endedAt ?? 0)} ${safeName(job.model)} ${job.id.replaceAll("-", "").slice(0, 12)} ${position + 1}.${extensionOf(type)}`;
+				const name = `${localDay(job.endedAt ?? 0)} ${safeName(job.model)} ${job.id.replaceAll("-", "").slice(0, 12)} ${position + 1}.${extensionOf(type)}`;
 				const isNew = await saveTurn(async () => {
 					signal.throwIfAborted();
 					if (await storage.use(isSaved)) return false;

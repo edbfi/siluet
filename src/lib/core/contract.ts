@@ -58,6 +58,8 @@ export type Refusal = {
 	message: string;
 	/** An attachment could not be cleaned. It is accepted when repeated with `unchangedHeader`. */
 	uncleaned?: true;
+	/** The files that cannot be read, so that a download has to go without them. */
+	unavailable?: string[];
 	/** Written by the browser itself, with status 503: the request never reached its route. */
 	unsent?: true;
 };
