@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createSecrets } from "./secrets";
+import { createSecrets } from "./seal";
 
 const key = randomBytes(32);
 const secrets = createSecrets(key, "studio");

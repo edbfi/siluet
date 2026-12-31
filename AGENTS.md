@@ -28,7 +28,8 @@ Paths are under `src/lib/`, except those of the last two rows.
 | `server/` | `studio.ts` opens everything from one data directory. `sources.ts` names the providers it uses. |
 | `server/jobs/` | From Send to a saved file. `worker.ts` decides which job is due and hands it to one step: `prepare.ts`, `submit.ts`, `follow.ts`, `charges.ts` or `save.ts`. `send.ts`, `actions.ts` and `views.ts` answer pages. |
 | `server/catalog/` | Checking a catalog and keeping it up to date. The pipeline checks its output with the same code. |
-| `server/storage/` | The data directory, its marker, lock and key, and the schema |
+| `server/crypto/` | Sealing small values, with a key of its own for each purpose |
+| `server/storage/` | `directory.ts` decides who may use the data directory: its checks, marker and lock. `storage.ts` opens the database in it, with the tables of `schema.ts`. |
 | `server/files/` | Writing a file without filling the disk, and telling its type |
 | `server/owner/` | Claiming, sign-in, the authenticator, sessions and recovery |
 | `server/http/`, `server/net/` | What comes in, and the only ways out to the network: pinned to public addresses, with limits |

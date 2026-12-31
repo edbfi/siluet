@@ -1,94 +1,15 @@
-import { Database, SQLiteError } from "bun:sqlite";
-import { constants } from "node:fs";
-import { lstat, open, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
-import { requireSupportedPlatform } from "../platform";
-import { syncDirectory } from "./directory-sync";
-import { DirectoryError, preparePrivateDirectory } from "./private-directory";
-import { schema, schemaId } from "./schema";
-import { createKey, createSecrets, readKey, type Secrets } from "./secrets";
+import { createSecrets, type Secrets } from "../crypto/seal";
+import { type Directory, holdDirectory, unrecognized } from "./directory";
+import { createKey, keyFile, readKey } from "./key-file";
+import { DirectoryError } from "./private-directory";
+import { schema } from "./schema";
 
-export const markerFile = "installation.id";
 export const databaseFile = "studio.db";
-export const keyFile = "studio.key";
-export const lockFile = "studio.lock";
-
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const markerText = (id: string) => `siluet ${schemaId} ${id}\n`;
-
-const unrecognized = (directory: string) =>
-	new DirectoryError(
-		`Siluet does not recognize the files in ${directory}. Another version of Siluet may have made them, so do not delete them. If one did, check out its commit to open them. To start a new studio, set SILUET_DATA_DIR to an empty directory.`,
-	);
-const inUse = () => new DirectoryError("Siluet is already running with this data directory.");
-
-/**
- * Whether a first start left nothing but its lock and an unfinished marker. The marker comes before
- * everything else, so there is nothing to lose.
- */
-const neverMarked = (names: string[]) =>
-	names.every(
-		(name) =>
-			name === lockFile ||
-			name === `${lockFile}-journal` ||
-			(name.startsWith(`${markerFile}.`) && uuid.test(name.slice(markerFile.length + 1))),
-	);
-
-/** Write the marker whole or not at all. */
-async function writeMarker(directory: string, id: string) {
-	const partial = join(directory, `${markerFile}.${crypto.randomUUID()}`);
-	try {
-		await writeFile(partial, markerText(id), { flag: "wx", mode: 0o600, flush: true });
-		await rename(partial, join(directory, markerFile));
-	} finally {
-		await rm(partial, { force: true });
-	}
-	await syncDirectory(directory);
-}
-
-/**
- * The installation ID in the directory's marker, or null for a directory that never got one.
- * Anything else is refused. This only reads, and first runs before Siluet touches any file there.
- */
-async function readMarker(directory: string) {
-	const names = await readdir(directory);
-	if (neverMarked(names)) return null;
-	if (!names.includes(markerFile)) throw unrecognized(directory);
-	const file = await open(
-		join(directory, markerFile),
-		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-	).catch(() => {
-		throw unrecognized(directory);
-	});
-	try {
-		const bytes = Buffer.alloc(128);
-		const { bytesRead } = await file.read(bytes);
-		const text = bytes.toString("utf8", 0, bytesRead);
-		const id = text.trimEnd().split(" ")[2] ?? "";
-		if (!uuid.test(id) || text !== markerText(id)) throw unrecognized(directory);
-		return id;
-	} catch {
-		throw unrecognized(directory);
-	} finally {
-		await file.close();
-	}
-}
-
-/** Held until the process closes it or exits, so only one process uses the directory. */
-function acquireLock(directory: string) {
-	const lock = new Database(join(directory, lockFile), { create: true });
-	try {
-		lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
-		return lock;
-	} catch (error) {
-		lock.close();
-		// Taking the lock writes a journal, which also fails on a full disk.
-		throw error instanceof SQLiteError && error.code === "SQLITE_BUSY" ? inUse() : error;
-	}
-}
 
 const exists = (path: string) =>
 	lstat(path).then(
@@ -99,25 +20,21 @@ const exists = (path: string) =>
 /** Open the data directory. Recovery needs one that an owner has already set up. */
 export function openStorage(path: string, mode?: "studio"): Promise<Storage>;
 export function openStorage(path: string, mode: Mode): Promise<Opened>;
-export function openStorage(path: string, mode: Mode = "studio"): Promise<Opened> {
-	return openDirectory(path, mode === "recovery");
+export async function openStorage(path: string, mode: Mode = "studio"): Promise<Opened> {
+	const recovery = mode === "recovery";
+	const held = await holdDirectory(path, { create: !recovery });
+	try {
+		return await openDatabase(held, recovery);
+	} catch (error) {
+		held.release();
+		throw error;
+	}
 }
 
-async function openDirectory(path: string, recovery: boolean) {
-	requireSupportedPlatform();
-	const directory = await preparePrivateDirectory(path, { create: !recovery });
-	let marked = await readMarker(directory);
-	if (!marked && recovery)
-		throw new DirectoryError(`There is no Siluet studio in ${directory}. Check SILUET_DATA_DIR.`);
-
-	const lock = acquireLock(directory);
+/** Open the database in a directory that this process holds. Closing it releases the directory. */
+async function openDatabase({ id, path: directory, release }: Directory, recovery: boolean) {
 	let client: Awaited<ReturnType<typeof connect>> | undefined;
 	try {
-		// Another first start may have written the marker just before this one took the lock.
-		marked ??= await readMarker(directory);
-		const id = marked ?? crypto.randomUUID();
-		if (!marked) await writeMarker(directory, id);
-
 		const keyPath = join(directory, keyFile);
 		const database = join(directory, databaseFile);
 		let key = await readKey(keyPath);
@@ -176,20 +93,19 @@ async function openDirectory(path: string, recovery: boolean) {
 			close() {
 				closing ??= use(async () => {
 					await opened.close();
-					lock.close();
+					release();
 				});
 				return closing;
 			},
 		};
 	} catch (error) {
 		await client?.close().catch(() => {});
-		lock.close();
 		throw error;
 	}
 }
 
 type Mode = "studio" | "recovery";
-export type Opened = Awaited<ReturnType<typeof openDirectory>>;
+export type Opened = Awaited<ReturnType<typeof openDatabase>>;
 export type Storage = Opened & { secrets: Secrets };
 export type Connection = Parameters<Parameters<Opened["use"]>[0]>[0];
 export type Transaction = Parameters<Parameters<Opened["transaction"]>[0]>[0];

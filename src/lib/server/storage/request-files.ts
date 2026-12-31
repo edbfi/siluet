@@ -1,7 +1,7 @@
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { Secrets } from "../crypto/seal";
 import { syncDirectory } from "./directory-sync";
-import type { Secrets } from "./secrets";
 
 /** What is kept of a job: its request, and what the provider said that may quote a request. */
 type Kind = "request" | "message";
