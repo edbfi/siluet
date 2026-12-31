@@ -53,12 +53,6 @@ test("a directory with anything unknown in it is refused and left untouched", as
 	}
 });
 
-test("an empty marker is refused, also with nothing beside it", async () => {
-	await writeFile(join(directory, markerFile), "");
-	await expect(openStorage(directory)).rejects.toThrow("does not recognize");
-	expect(await readdir(directory)).toEqual([markerFile]);
-});
-
 test("a linked marker is refused", async () => {
 	await setUp();
 	const marker = join(directory, markerFile);

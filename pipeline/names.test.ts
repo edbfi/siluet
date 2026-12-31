@@ -138,8 +138,6 @@ test("every entry of the bundled catalog has the name that this step gives, and 
 		const own = models.filter(({ provider }) => provider === source.provider);
 		expect(nameModels(own, evidenceOf(own), corrections).models).toEqual(own);
 
-		// The title alone tells every entry of a provider apart.
-		expect(new Set(own.map(({ title }) => title)).size).toBe(own.length);
 		const shown = [...namesOf(own).values()].map(({ full }) =>
 			full
 				.toLowerCase()

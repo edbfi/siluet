@@ -586,9 +586,6 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 }) => {
 	outside.tasks.set("task-1", { state: "running", progress: 42 });
 	await connect(page, studio);
-	await page.goto(`${studio.origin}/settings/privacy`);
-	const saving = page.getByRole("switch", { name: "Save prompts" });
-	await expect(saving).toBeChecked();
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("\nA harbor at dawn\nwith gulls");
@@ -623,6 +620,7 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	await expect(gallery.getByRole("dialog", { name: "A harbor at dawn" })).toBeVisible();
 
 	await page.goto(`${studio.origin}/settings/privacy`);
+	const saving = page.getByRole("switch", { name: "Save prompts" });
 	await expect(saving).toBeChecked();
 	await saving.click();
 	const dialog = page.getByRole("alertdialog", { name: "Delete saved prompts?" });

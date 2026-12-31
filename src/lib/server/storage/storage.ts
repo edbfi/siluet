@@ -21,7 +21,7 @@ const markerText = (id: string) => `siluet ${schemaId} ${id}\n`;
 
 const unrecognized = (directory: string) =>
 	new DirectoryError(
-		`Siluet does not recognize the files in ${directory}. Another version of Siluet may have made them, so do not delete them. To start a new studio, set SILUET_DATA_DIR to an empty directory.`,
+		`Siluet does not recognize the files in ${directory}. Another version of Siluet may have made them, so do not delete them. To open them, check out the commit that made them. To start a new studio, set SILUET_DATA_DIR to an empty directory.`,
 	);
 const inUse = () => new DirectoryError("Siluet is already running with this data directory.");
 
@@ -121,7 +121,7 @@ async function openDirectory(path: string, recovery: boolean) {
 		const keyPath = join(directory, keyFile);
 		const database = join(directory, databaseFile);
 		let key = await readKey(keyPath);
-		// The key file comes last, so a directory without one never finished being set up.
+		// The database comes before the key, so a key without one means that it was lost.
 		const lost = () =>
 			new DirectoryError(`${database} is missing. Restore the whole directory from a backup.`);
 		if (key && !(await exists(database))) throw lost();

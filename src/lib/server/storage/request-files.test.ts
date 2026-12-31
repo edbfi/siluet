@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { openRequestFiles } from "./request-files";
@@ -16,23 +16,12 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-/** Everything in the folder, by name. */
-const contents = async () =>
-	Object.fromEntries(
-		await Promise.all(
-			(await readdir(folder)).map(async (name) => [
-				name,
-				await readFile(join(folder, name), "utf8"),
-			]),
-		),
-	);
-
 test("a request opens only for its own job, and never when it was changed", async () => {
 	const storage = await openStorage(directory);
 	const files = await openRequestFiles(directory, storage.secrets);
 	await files.write("request", "one", text);
 	expect(await files.read("request", "one")).toBe(text);
-	const { "one.sealed": sealed = "" } = await contents();
+	const sealed = await readFile(join(folder, "one.sealed"), "utf8");
 	expect(sealed).not.toContain("amber");
 	expect(Buffer.from(sealed, "base64").toString("latin1")).not.toContain("amber");
 	expect((await stat(join(folder, "one.sealed"))).mode & 0o077).toBe(0);

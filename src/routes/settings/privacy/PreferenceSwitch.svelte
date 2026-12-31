@@ -22,7 +22,7 @@ let {
 	enabled: boolean;
 	/**
 	 * For the setting that deletes saved prompts when it is turned off, which is always asked about:
-	 * how many jobs had one when the page was read. Some can be left from before.
+	 * how many jobs had one when the page was read. With it off, those could not be deleted.
 	 */
 	saved?: number;
 	children: Snippet;
@@ -77,8 +77,8 @@ const id = $props.id();
 		{/if}
 		{#if saved && !enabled}
 			<p class={setting.para}>
-				Saving is off, but {saved === 1 ? "1 job" : `${saved} jobs`} from before still
-				{saved === 1 ? "has its" : "have their"} prompt.
+				Saving is off, but the prompts of {saved === 1 ? "1 job" : `${saved} jobs`} could not be
+				deleted.
 			</p>
 		{/if}
 		{#if saved !== undefined && (enabled || saved || asking)}
