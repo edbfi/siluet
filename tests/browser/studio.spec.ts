@@ -584,6 +584,8 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	folder,
 	outside,
 }) => {
+	// The other tabs ask only every 15 seconds.
+	test.slow();
 	outside.tasks.set("task-1", { state: "running", progress: 42 });
 	await connect(page, studio);
 	await visit(page, "Image Studio");
