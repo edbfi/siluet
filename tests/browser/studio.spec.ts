@@ -1122,7 +1122,8 @@ test("while the studio is slow to answer for a result, typing, a download and an
 
 test("the job page takes a file into a studio @routes", async ({ page, studio }) => {
 	await page.goto(`${studio.origin}/jobs/tide`);
-	await page.getByRole("button", { name: "Show Tide study.webp" }).click();
+	// By keyboard, since the video above moves the buttons when it has loaded.
+	await page.getByRole("button", { name: "Show Tide study.webp" }).press("Enter");
 	const use = page.getByRole("button", { name: "Make into a video" });
 
 	// Someone who leaves before the studio answers is not called back.

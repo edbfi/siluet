@@ -122,7 +122,8 @@ test("a file that cannot be read is named and left out of the selection", async 
 	await page.keyboard.press("Escape");
 	await page.getByRole("button", { name: tileName("Tide study.webp") }).click();
 	const dialog = page.getByRole("dialog");
-	await dialog.getByRole("button", { name: "Download Tide study.webp" }).click();
+	// By keyboard, since a click gives a button no focus in Safari.
+	await dialog.getByRole("button", { name: "Download Tide study.webp" }).press("Enter");
 	await expect(dialog.getByRole("alert")).toHaveText(
 		"Nothing was downloaded. This file cannot be read: Tide study.webp.",
 	);
