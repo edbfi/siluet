@@ -108,7 +108,7 @@ test("a searched number means a version, and finds more only when no version fit
 		groupModels(
 			versions.map((version) => ({
 				...sketch,
-				id: `sketch-${version}`,
+				id: `sketch-${version.replace(".", "-")}`,
 				title: `Sketch ${version}`,
 			})),
 			providers,

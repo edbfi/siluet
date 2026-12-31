@@ -38,7 +38,7 @@ const done = $derived(percent(item));
 			strokeWidth: 2.5,
 			"&[data-turning]": {
 				animation: "turn 1.1s linear infinite",
-				// Without turning, it would look like a share of the way.
+				// A still arc would look like a share of the way, so a whole ring dims.
 				"@media (prefers-reduced-motion: reduce)": {
 					animation: "dim 1.2s ease-in-out infinite alternate",
 				},
@@ -56,6 +56,7 @@ const done = $derived(percent(item));
 				strokeLinecap: "round",
 				transition: "stroke-dashoffset 700ms cubic-bezier(0.16, 1, 0.3, 1)",
 				_motionReduce: { transition: "none" },
+				"[data-turning] > &": { _motionReduce: { strokeDashoffset: 0 } },
 				"&[data-empty]": { stroke: "transparent" },
 				"@media (forced-colors: active)": { stroke: "Highlight" },
 			})}

@@ -41,7 +41,9 @@ export function groupModels(models: ModelSpec[], providers: Provider[], query = 
 	const texts = models.map((spec) => {
 		const { title, id, maker = "", operation } = spec;
 		const provider = providers.find(({ id }) => id === spec.provider)?.name ?? "";
-		const text = plain(`${title} ${id} ${maker} ${operationName(operation)} ${provider}`);
+		// `sketch-4-5` is version 4.5, not a version 5.
+		const spelled = id.replace(/(?<![\d.])(\d)-(\d)(?![\d\p{L}])/gu, "$1.$2");
+		const text = plain(`${title} ${spelled} ${maker} ${operationName(operation)} ${provider}`);
 		return { spec, text };
 	});
 	let found: ModelSpec[] = [];

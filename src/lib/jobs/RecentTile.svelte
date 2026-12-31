@@ -10,7 +10,7 @@ import type { MediaItem } from "#lib/core/media.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { fileLabel, nameOf, sentText } from "./words.ts";
+import { fileLabel, nameOf, sentText, stateHelp } from "./words.ts";
 
 let {
 	job,
@@ -48,6 +48,7 @@ const caption = useTooltip(() => ({
 	},
 }));
 const tone = $derived(stateTone(job));
+const reason = $derived(tone && [job.message, stateHelp(job)].filter(Boolean).join(" "));
 /** Once, as the tile appears. */
 const develops = untrack(() => isNew);
 
@@ -137,7 +138,7 @@ const box = css({
 	</span>
 </a>
 {#if caption().open}
-	<div {...caption().getPositionerProps()} class={css({ zIndex: 10 })}>
+	<div {...caption().getPositionerProps()}>
 		<div
 			{...caption().getContentProps()}
 			class={css({
@@ -169,17 +170,17 @@ const box = css({
 				{nameOf(job)}
 			</p>
 			<p class={note}>{job.promptLine ? job.title : job.provider}, {sentText(job)}</p>
-			{#if tone && job.message}
+			{#if reason}
 				<p
 					class={css({
 						fontSize: "0.85rem",
-						lineClamp: 3,
+						lineClamp: 8,
 						"&[data-tone=danger]": { color: "danger" },
 						"&[data-tone=warning]": { color: "warning" },
 					})}
 					data-tone={tone}
 				>
-					{job.message}
+					{reason}
 				</p>
 			{/if}
 		</div>
