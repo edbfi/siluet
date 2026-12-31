@@ -590,6 +590,17 @@ test("a page that waits for the answer to a change is kept behind a lock, until 
 	expect(shown(h)).toMatchObject({ lock: null, codes: { codes: ["a", "b"], notice: null } });
 });
 
+test("a player that gets no bearer brings up the lock, also if another process answers at once", async () => {
+	const h = harness();
+	await bound(h);
+	h.client.refused("bearer-s1");
+	h.resumes.push({ status: 500 }, closed("locked"));
+	expect(await h.client.mediaBearer(null)).toBeNull();
+	while (shown(h).lock === null) await turn();
+	expect(shown(h).lock).toBe("locked");
+	expect(count(h.requests, "/healthz")).toBe(1);
+});
+
 test("a lock says what counts after a change that it interrupted, and forgets it when it ends", async () => {
 	const h = harness();
 	await bound(h);
