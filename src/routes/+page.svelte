@@ -4,7 +4,6 @@ import { isMoving } from "#lib/activity/activity.ts";
 import dusk from "#lib/assets/after-dusk.webp";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
-import { isUnsent } from "#lib/core/job.ts";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
 import RecentWork from "#lib/jobs/RecentWork.svelte";
@@ -95,9 +94,6 @@ let signingOut = $state(false);
 /** Signing out has effects that the owner should know before. */
 let asksFirst = $state(false);
 const moving = $derived(unfinished.filter(isMoving));
-const losesPrompt = $derived(
-	moving.some(({ state, promptLine }) => isUnsent(state) && !promptLine),
-);
 let signOutProblem = $state<Exclude<SignOut, "signed-out"> | null>(null);
 const signOutProblems = {
 	other: "This browser signed in again since. Sign out again to end that session.",
@@ -109,7 +105,10 @@ const signOutProblems = {
 async function signOut(event: SubmitEvent) {
 	event.preventDefault();
 	if (signingOut) return;
-	if (!asksFirst && (moving.length || data.unfinished.more || data.openElsewhere)) {
+	if (
+		!asksFirst &&
+		(moving.length || data.unfinished.more || data.lostByLocking || data.openElsewhere)
+	) {
 		asksFirst = true;
 		return;
 	}
@@ -178,8 +177,13 @@ onMount(() => {
 							Siluet then locks. Jobs that were sent go on at their provider, and Siluet saves their
 							files after your next sign-in. A provider can delete them after 24 hours.
 						</p>
-						{#if losesPrompt}
-							<p>A job that is not sent yet will not be sent, and its prompt is lost.</p>
+						{#if data.lostByLocking === 1}
+							<p>1 job was not sent yet. It will not be sent, and its prompt is lost.</p>
+						{:else if data.lostByLocking}
+							<p>
+								{data.lostByLocking} jobs were not sent yet. They will not be sent, and their
+								prompts are lost.
+							</p>
 						{/if}
 					{/if}
 				</ConfirmDialog>

@@ -9,6 +9,12 @@ export const digestOf = (value: string) => createHash("sha256").update(value).di
 export const normalUsername = (name: string) => name.trim().normalize("NFC");
 export const normalPassword = (password: string) => password.normalize("NFC");
 
+/** Whether an owner can have this name. */
+export function isUsername(name: string) {
+	const text = normalUsername(name);
+	return !!text && Array.from(text).length <= 64 && !/\p{Cc}/u.test(text);
+}
+
 const longestPattern = 8;
 /** Whether the text is one pattern of a few characters, over and over. */
 function repeats(text: string) {

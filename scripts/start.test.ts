@@ -8,7 +8,10 @@ import { launchStudio } from "./start";
 
 type Env = Parameters<NonNullable<Parameters<typeof launchStudio>[1]>["start"]>[0];
 /** A launcher whose processes end with these codes. */
-function scripted(codes: number[], { stopped = false, catalogCheckedAt = 0 } = {}) {
+function scripted(
+	codes: number[],
+	{ stopsAfter = Number.POSITIVE_INFINITY, catalogCheckedAt = 0 } = {},
+) {
 	const envs: Env[] = [];
 	return {
 		envs,
@@ -19,7 +22,9 @@ function scripted(codes: number[], { stopped = false, catalogCheckedAt = 0 } = {
 				expect(env.SILUET_SERVER_PORT).toBe(new URL(env.SILUET_SERVER_ORIGIN).port || "80");
 				return codes.shift() ?? 0;
 			},
-			stopped,
+			get stopped() {
+				return envs.length >= stopsAfter;
+			},
 			catalogCheckedAt,
 		},
 	};
@@ -48,10 +53,17 @@ test("after a lock the next process gets the same address, however often it lock
 	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, taken.launcher, () => 41234)).toBe(75);
 });
 
-test("a stop during a lock starts nothing again", async () => {
-	const { launcher, envs } = scripted([76, 0], { stopped: true });
-	expect(await launchStudio({}, launcher)).toBe(0);
-	expect(envs).toHaveLength(1);
+test("a stop during a lock, a collision or the choice of a port starts nothing more", async () => {
+	const locked = scripted([76, 0], { stopsAfter: 1 });
+	expect(await launchStudio({}, locked.launcher)).toBe(0);
+	expect(locked.envs).toHaveLength(1);
+	const collided = scripted([75, 0], { stopsAfter: 1 });
+	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, collided.launcher, () => 41234)).toBe(0);
+	expect(collided.envs).toHaveLength(1);
+	// While the first port is chosen.
+	const early = scripted([0], { stopsAfter: 0 });
+	expect(await launchStudio({ SILUET_SERVER_PORT: "0" }, early.launcher, () => 41234)).toBe(0);
+	expect(early.envs).toHaveLength(0);
 });
 
 test("fixed listeners keep their port and reject a mismatched origin before launch", async () => {

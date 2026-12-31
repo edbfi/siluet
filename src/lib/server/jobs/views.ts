@@ -201,6 +201,14 @@ export function createViews({
 			});
 			return { items: (await named(items)).map(toOpenJob), more };
 		},
+		/** Jobs that are not sent yet and would never be after a lock, since only memory has their prompts. */
+		async lostByLocking() {
+			const row = await storage.use((db) =>
+				db.get<{ n: number }>(sql`SELECT count(*) AS n FROM job
+					WHERE state IN ('uploading','waiting') AND request_kept=0`),
+			);
+			return row?.n ?? 0;
+		},
 		async activity(): Promise<Activity> {
 			const builtAt = catalogBuiltAt();
 			// Read before the jobs, so a deletion meanwhile is told by the next answer.

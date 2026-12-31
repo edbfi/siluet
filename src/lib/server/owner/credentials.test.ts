@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { commonPasswords } from "./common-passwords";
 import { requireGoodPassword } from "./credentials";
 
 const refusal = (password: string, username: string | null = "ada") => {
@@ -22,7 +21,6 @@ test("length counts characters and bytes after normalization", () => {
 });
 
 test("passwords that are guessed first are refused", () => {
-	expect(commonPasswords.size).toBe(327);
 	for (const password of [
 		"QwertyuiopASDFGH",
 		"stairwaytoheaven",

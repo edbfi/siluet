@@ -9,11 +9,6 @@ import { normalUsername, requireGoodPassword } from "./credentials";
 import { AccessError } from "./errors";
 import { adoptKeyring } from "./sessions";
 
-const refusals = {
-	mistyped: "These are not the 24 words of a recovery key. Check each word.",
-	damaged: "The keyring is damaged. Restore the whole directory from your backup.",
-};
-
 /**
  * What the owner can do in a terminal while Siluet is stopped. Everything needs the password or the
  * recovery key, since nothing opens without one of them.
@@ -31,11 +26,17 @@ export async function openRecovery(directory: string, profile?: ArgonProfile) {
 			async open(secret: OwnerSecret) {
 				const master = await openKeyring(keyring, secret, profile).catch((error: unknown) => {
 					if (!(error instanceof SlotError)) throw error;
-					const wrong =
+					if (error.reason === "mistyped")
+						throw new AccessError(
+							"These are not the 24 words of a recovery key. Check each word.",
+							403,
+						);
+					throw new AccessError(
 						"words" in secret
 							? "This recovery key does not open this studio. Check each word."
-							: "Check your username and password.";
-					throw new AccessError(error.reason === "wrong" ? wrong : refusals[error.reason], 403);
+							: "Check your username and password.",
+						403,
+					);
 				});
 				const storage = await openStorage(held, Buffer.from(master));
 				const { username, hasFactor } = (await storage.use((db) =>
@@ -52,8 +53,21 @@ export async function openRecovery(directory: string, profile?: ArgonProfile) {
 					async setPassword(password: string) {
 						requireGoodPassword(password, username);
 						const login: Login = { username: normalUsername(username), password };
-						const changed = await changePassword(held.path, keyring, master, login, profile);
-						await storage.transaction((tx) => adoptKeyring(tx, changed.revision));
+						const changed = await changePassword(held.path, keyring, master, login, profile).catch(
+							(error: unknown) => {
+								if (error instanceof DirectoryError) throw error;
+								throw new DirectoryError(
+									"Siluet could not finish. Try the new password first, and then the old one.",
+								);
+							},
+						);
+						await storage
+							.transaction((tx) => adoptKeyring(tx, changed.revision))
+							.catch(() => {
+								throw new DirectoryError(
+									"Your new password already applies, but Siluet could not write its database. Check the free space on the disk. The earlier sessions end when you sign in.",
+								);
+							});
 					},
 					/** Turn off two-step sign-in and end every session. */
 					turnOffFactor: () =>

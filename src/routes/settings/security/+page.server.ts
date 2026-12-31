@@ -1,6 +1,7 @@
 import { error, fail } from "@sveltejs/kit";
 import type { SecurityChange } from "#lib/server/owner/access.ts";
 import { AccessError } from "#lib/server/owner/errors.ts";
+import { DirectoryError } from "#lib/server/storage/private-directory.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 const changes: readonly unknown[] = ["enable", "replace", "regenerate", "disable"];
@@ -36,6 +37,8 @@ export const actions = {
 			setHeaders({ "x-siluet-bearer": result.bearer });
 			return { kind: result.kind, sessionId: result.sessionId, codes: result.codes };
 		} catch (e) {
+			if (e instanceof DirectoryError)
+				return fail(503, { kind: "error" as const, message: e.message, proof: "", action: null });
 			if (!(e instanceof AccessError)) throw e;
 			// After a wrong code the same setup can be tried again.
 			const retry = e.reason === "invalid-code" && (change === "enable" || change === "replace");

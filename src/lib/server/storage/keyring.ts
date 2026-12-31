@@ -109,9 +109,16 @@ async function load(path: string, installation: string) {
 /** The master key. Whoever calls this overwrites it after use. */
 export async function openKeyring(keyring: Keyring, secret: OwnerSecret, profile?: ArgonProfile) {
 	const { password, recovery } = keyring.slots;
-	if ("password" in secret) return openPasswordSlot(password, keyring, secret, profile);
-	if (!recovery) throw new SlotError("wrong");
-	return openRecoverySlot(recovery, keyring, secret.words);
+	try {
+		if ("password" in secret) return await openPasswordSlot(password, keyring, secret, profile);
+		if (!recovery) throw new SlotError("wrong");
+		return openRecoverySlot(recovery, keyring, secret.words);
+	} catch (error) {
+		if (!(error instanceof SlotError) || error.reason !== "damaged") throw error;
+		throw new DirectoryError(
+			"The keyring is damaged. Restore the whole directory from your backup.",
+		);
+	}
 }
 
 // A read removes what a crash left behind, so it must not run while a write is under way.

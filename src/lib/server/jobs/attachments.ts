@@ -39,6 +39,7 @@ export async function createAttachments({
 	diagnostics,
 	now,
 	onStored,
+	signal: stopping,
 }: {
 	storage: Storage;
 	disk: Disk;
@@ -46,6 +47,8 @@ export async function createAttachments({
 	now: () => number;
 	/** A file arrived that jobs may be waiting for. */
 	onStored: () => void;
+	/** Aborts when the studio ends. */
+	signal: AbortSignal;
 }) {
 	const folder = join(storage.directory, "attachments");
 	await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -79,7 +82,7 @@ export async function createAttachments({
 				limit: maxAttachmentBytes,
 				size,
 				disk,
-				signal,
+				signal: AbortSignal.any([signal, stopping]),
 			});
 			const type = detectType(written.head);
 			const [kind] = type.split("/");
@@ -120,6 +123,7 @@ export async function createAttachments({
 			onStored();
 			return { treatment };
 		} catch (error) {
+			if (stopping.aborted) throw new Refused(409, "Siluet is locking. Try again after that.");
 			if (error instanceof DiskFull) throw new Refused(409, error.message);
 			if (!(error instanceof FileError)) throw error;
 			if (error.reason === "too-large")

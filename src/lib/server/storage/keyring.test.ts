@@ -145,7 +145,7 @@ test("a tampered keyring is refused, or its slots do not open", async () => {
 		...rest,
 		slots: { password: { ...password, argon2id: { ...password.argon2id, passes: 9 } }, recovery },
 	}));
-	await expect(openKeyring(costly, login, profile)).rejects.toMatchObject({ reason: "damaged" });
+	expect(await refusal(openKeyring(costly, login, profile))).toContain("is damaged");
 	expect(await opens(costly, { words })).toBe(true);
 });
 

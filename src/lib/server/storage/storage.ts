@@ -61,7 +61,7 @@ export async function createDatabase<T>(
 	}
 }
 
-/** Open the studio's database with its master key, which this overwrites when it closes. */
+/** Open the studio's database with its master key, which this overwrites when it closes or fails. */
 export async function openStorage(
 	{ id, path: directory }: Pick<Directory, "id" | "path">,
 	master: Buffer,
@@ -80,6 +80,7 @@ export async function openStorage(
 		}
 		if (!(await db.get(sql`SELECT 1 FROM owner`))) throw new Error("There is no owner.");
 	} catch (cause) {
+		master.fill(0);
 		await client?.close().catch(() => {});
 		throw new DirectoryError(
 			`Siluet could not open the database in ${folder}. It may be damaged. Restore the whole directory from your backup.`,

@@ -30,6 +30,8 @@ async function main() {
 	const pending: string[] = [];
 	// A recovery key can be pasted with each word on a line of its own.
 	const maxLines = 30;
+	// A password of 1024 bytes can take three times as many before it is normalized.
+	const maxLineBytes = 3 * 1024;
 	let line = "",
 		skipLf = false,
 		listener: (() => void) | undefined;
@@ -50,7 +52,7 @@ async function main() {
 			} else if (char === "\b" || char === "\u007f") {
 				line = Array.from(line).slice(0, -1).join("");
 			} else line += char;
-			if (Buffer.byteLength(line) > 1024 || pending.length > maxLines) {
+			if (Buffer.byteLength(line) > maxLineBytes || pending.length > maxLines) {
 				abort();
 				return;
 			}

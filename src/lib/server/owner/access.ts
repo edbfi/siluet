@@ -15,6 +15,7 @@ import {
 } from "./errors";
 import { backupDigest, checkStep, createBackupCodes, setupMaterial } from "./factors";
 import {
+	adoptKeyring,
 	deleteExpired,
 	deleteSessions,
 	insertSession,
@@ -27,6 +28,10 @@ import {
 export const proofMs = 5 * 60_000;
 /** Requests closer together than this count as one activity. */
 const activityMs = 60_000;
+/** How long a browser may take to use its first bearer. Its answer can get lost on the way. */
+export const arrivalMs = 2 * 60_000;
+/** How often the door's tick looks for sessions that ran out. */
+const sweepMs = 60_000;
 /** Wrong codes in a row before only recovery on this computer helps. */
 const codeLimit = 100;
 
@@ -82,8 +87,12 @@ export function createOwnerAccess(
 		now?: () => number;
 	},
 ) {
-	/** Sessions whose browser gave the password since the studio was opened. Only these get a bearer. */
-	const present = new Set(earlier);
+	/**
+	 * Sessions whose browser gave the password since the studio was opened. Only these get a bearer.
+	 * Until a browser has used one, it counts only up to this time.
+	 */
+	const present = new Map<string, number | null>([...earlier].map((digest) => [digest, null]));
+	let sweptAt = now();
 	/** Password accepted, code outstanding. Held in memory, by the digest of the proof. */
 	const pending = new Map<string, Pending>();
 	/** An authenticator being set up, by session. */
@@ -101,15 +110,18 @@ export function createOwnerAccess(
 			const { session, ...result } = await db.transaction((tx) => work(tx, ended), {
 				behavior: "immediate",
 			});
-			bearers.endSessions(ended);
-			for (const digest of ended) {
-				candidates.delete(digest);
-				present.delete(digest);
-			}
+			leave(ended);
 			const issued = session && (await issue(db, session));
 			if (issued || ended.length) onChange();
 			return { ...(result as unknown as T), ...(issued && { issued }) };
 		});
+	}
+	function leave(digests: string[]) {
+		bearers.endSessions(digests);
+		for (const digest of digests) {
+			candidates.delete(digest);
+			present.delete(digest);
+		}
 	}
 	/** Let this session's browser in. */
 	async function issue(
@@ -117,7 +129,7 @@ export function createOwnerAccess(
 		{ digest, sessionId, loginId }: SessionIds,
 	): Promise<NewSession> {
 		const username = (await readOwner(db))?.username ?? "";
-		present.add(digest);
+		if (present.get(digest) !== null) present.set(digest, now() + arrivalMs);
 		return { digest, sessionId, loginId, username, bearer: bearers.issue(digest) };
 	}
 
@@ -214,7 +226,29 @@ export function createOwnerAccess(
 		/** Let in the browser that claimed the studio. */
 		admit: (session: SessionIds) => storage.use((db) => issue(db, session)),
 		/** Which sessions gave the password since the studio was opened. */
-		present: () => [...present],
+		present: () => [...present.keys()],
+		/** Let go of browsers that never came, and of those whose session ran out. */
+		async sweep() {
+			leave([...present].flatMap(([id, until]) => (until !== null && until <= now() ? id : [])));
+			if (now() >= sweptAt && now() - sweptAt < sweepMs) return;
+			sweptAt = now();
+			await commit(async (tx, ended) => {
+				ended.push(...(await deleteExpired(tx, now())));
+				return {};
+			});
+		},
+		/**
+		 * After a new password or recovery key, only the session that asked goes on. The others are shut
+		 * out at once, and their rows go with the transaction.
+		 */
+		async followKeyring(revision: number, kept: string) {
+			leave([...present.keys()].filter((digest) => digest !== kept));
+			pending.clear();
+			await commit(async (tx, ended) => {
+				ended.push(...(await adoptKeyring(tx, revision, kept)));
+				return {};
+			});
+		},
 		/** How many browsers have given the password and still owe a code. */
 		waiting() {
 			for (const [digest, { expires }] of pending) if (expires <= now()) pending.delete(digest);
@@ -277,6 +311,7 @@ export function createOwnerAccess(
 				});
 				return null;
 			}
+			present.set(digest, null);
 			if (!peek && now() - found.lastActivity > activityMs)
 				await storage.use((db) => touchSession(db, digest, now()));
 			return found;

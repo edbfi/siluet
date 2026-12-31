@@ -10,10 +10,11 @@ import type { Disk } from "./files/disk";
 import type { Network } from "./net/network";
 import { createProviderFetch } from "./net/provider-fetch";
 import { oneAtATime } from "./one-at-a-time";
-import { createOwnerAccess, type OwnerAccess, proofMs } from "./owner/access";
+import { createOwnerAccess, type OwnerAccess } from "./owner/access";
 import { createAttempts } from "./owner/attempts";
 import {
 	digestOf,
+	isUsername,
 	normalPassword,
 	normalUsername,
 	randomToken,
@@ -25,7 +26,7 @@ import { adoptKeyring, insertSession } from "./owner/sessions";
 import { claimDirectory, findKeyring } from "./storage/claim";
 import { holdDirectory } from "./storage/directory";
 import { type Keyring, openKeyring } from "./storage/keyring";
-import { checkout } from "./storage/private-directory";
+import { checkout, DirectoryError } from "./storage/private-directory";
 import { openStorage, type Storage } from "./storage/storage";
 import { openStudio, type Studio } from "./studio";
 
@@ -154,6 +155,8 @@ export async function openDoor({
 	function refreshIn(ms: number) {
 		catalogTimer = setTimeout(() => {
 			refreshing = refreshCatalog();
+			// `end` hears of a failure as well.
+			refreshing.catch(() => {});
 		}, ms).unref();
 	}
 	refreshIn(Math.min(refreshMs, Math.max(0, catalogCheckedAt + refreshMs - now())));
@@ -162,14 +165,20 @@ export async function openDoor({
 	const refuseLocking = () => {
 		if (isLocking()) throw closed("locking");
 	};
+	/** Every change of state but the last. Nothing leads out of `locking`. */
+	function become(next: "opening" | "open") {
+		refuseLocking();
+		state = next;
+	}
 
 	/** The master key, if this is the owner's login. Whoever calls this overwrites it after use. */
 	async function unwrap(username: string, password: string) {
 		const seen = keyring;
 		const release = attempts.start("sign-in");
 		const wrong = new AccessError("Check your username and password.", 403, "invalid-login");
-		// Too long to be a password, so it is refused before the slow hash.
-		if (!seen || Buffer.byteLength(normalPassword(password)) > 1024) throw wrong;
+		// These cannot be the owner's, so they are refused before the slow hash.
+		if (!seen || !isUsername(username) || Buffer.byteLength(normalPassword(password)) > 1024)
+			throw wrong;
 		const master = await openKeyring(seen, { username, password }, profile).catch(
 			(error: unknown) => {
 				throw error instanceof SlotError && error.reason === "wrong" ? wrong : error;
@@ -184,13 +193,20 @@ export async function openDoor({
 		return master;
 	}
 
-	/** Open the database with a master key that belongs to the keyring, before anybody is let in. */
+	/**
+	 * Open the database with a master key that belongs to the keyring, before anybody is let in. This
+	 * takes the key over. If it fails, the key was in memory for nothing, and the process ends.
+	 */
 	async function unlock(master: Buffer, revision: number, present?: string[]) {
-		const storage = await openStorage(held, Buffer.from(master));
+		let storage: Storage | undefined;
 		try {
+			storage = await openStorage(held, Buffer.from(master));
 			await storage.transaction((tx) => adoptKeyring(tx, revision));
+			become("opening");
 		} catch (error) {
-			await storage.close();
+			master.fill(0);
+			lock();
+			await storage?.close();
 			throw error;
 		}
 		const access = createOwnerAccess(storage, {
@@ -206,14 +222,14 @@ export async function openDoor({
 			},
 		});
 		opened = { storage, access, master, recovery: null };
-		state = "opening";
-		watch = setInterval(judge, 1000).unref();
+		watch = setInterval(tick, 1000).unref();
 		return opened;
 	}
 
 	/** Go as far as the owner has come: to the recovery key, or all the way. */
 	async function advance() {
-		if (!opened || studio || isLocking() || !opened.access.present().length) return;
+		refuseLocking();
+		if (!opened || studio || !opened.access.present().length) return;
 		if (!keyring?.slots.recovery) {
 			// Everyone who signs in gets the whole time.
 			opened.recovery ??= createRecoveryStep();
@@ -222,14 +238,54 @@ export async function openDoor({
 		}
 		opened.recovery = null;
 		const { storage, access, master } = opened;
-		const open = await openStudio({ storage, access, catalog, drivers, network, now, disk });
-		if (isLocking()) return void (await open.close(0));
-		studio = open;
-		state = "open";
-		clearInterval(watch);
+		const { signal } = shutdown;
+		// Known before anything else can happen, since `end` has to close it.
+		studio = await openStudio({
+			storage,
+			access,
+			catalog,
+			drivers,
+			network,
+			now,
+			disk,
+			signal,
+		}).catch((error: unknown) => {
+			refuseLocking();
+			throw error;
+		});
+		become("open");
 		keep?.(() => ({ master: Buffer.from(master), present: access.present() }));
 		if (unrecorded) studio.diagnostics.record(unrecorded);
 		unrecorded = null;
+	}
+
+	/**
+	 * Replace the keyring, for a new password or recovery key. From then on only the session that asked
+	 * goes on. `change` returns null if it did nothing. Without a sure end the studio locks, and the next
+	 * opening ends the other sessions.
+	 */
+	async function changeKeyring(
+		{ access, master }: Opened,
+		session: string,
+		change: (keyring: Keyring, master: Buffer) => Promise<Keyring | null>,
+	) {
+		if (!keyring) throw staleProof();
+		let isSure = true;
+		try {
+			const changed = await change(keyring, master).catch((error: unknown) => {
+				// Any other error can come after the new file is in place.
+				isSure = error instanceof DirectoryError;
+				throw error;
+			});
+			if (!changed) return false;
+			isSure = false;
+			keyring = changed;
+			await access.followKeyring(changed.revision, session);
+			isSure = true;
+			return true;
+		} finally {
+			if (!isSure) lock();
+		}
 	}
 
 	/** Lock once nobody is there any more, or an opening has run out. */
@@ -240,6 +296,13 @@ export async function openDoor({
 			if (state === "open" || (recovery && now() < recovery.expires)) return;
 		} else if (state === "opening" && access.waiting()) return;
 		lock();
+	}
+
+	/** What only the clock tells: who never came, whose session ran out, and which opening took too long. */
+	async function tick() {
+		if (entering || isLocking()) return;
+		await opened?.access.sweep().catch(() => {});
+		judge();
 	}
 
 	/** One step through the door, after the one before it. */
@@ -258,7 +321,7 @@ export async function openDoor({
 
 	/**
 	 * Finish what is under way, while the port is still open, and close everything. Submissions wait
-	 * `replyMs` for their answer.
+	 * `replyMs` for their answer. Every part runs, whatever becomes of the others.
 	 */
 	function end(replyMs: number) {
 		ending ??= (async () => {
@@ -268,17 +331,33 @@ export async function openDoor({
 			clearTimeout(claimTimer);
 			clearTimeout(catalogTimer);
 			keep?.(null);
-			studio?.stop();
+			const failures: unknown[] = [];
+			const part = async (work: () => unknown) => {
+				try {
+					await work();
+				} catch (error) {
+					failures.push(error);
+				}
+			};
 			const { promise: tooLate, resolve } = Promise.withResolvers<void>();
 			const timer = setTimeout(resolve, replyMs + 1000);
 			const answered = async () => {
 				while (underWay.size) await Promise.allSettled(underWay);
 			};
-			await Promise.all([Promise.race([answered(), tooLate]), studio?.close(replyMs), refreshing]);
+			await Promise.all([
+				part(() => Promise.race([answered(), tooLate])),
+				part(() => refreshing),
+				part(async () => {
+					// A step under way may still open the database or the studio.
+					await inOrder(async () => {});
+					await studio?.close(replyMs);
+				}),
+			]);
 			clearTimeout(timer);
-			await opened?.storage.close();
+			await part(() => opened?.storage.close());
 			opened?.master.fill(0);
-			held.release();
+			await part(held.release);
+			if (failures.length) throw failures[0];
 		})();
 		return ending;
 	}
@@ -302,7 +381,7 @@ export async function openDoor({
 	}
 	function checkLogin(name: string, password: string): Login {
 		const username = normalUsername(name);
-		if (!username || Array.from(username).length > 64 || /\p{Cc}/u.test(username))
+		if (!isUsername(username))
 			throw new AccessError("Use a username of 1–64 characters without control characters.", 400);
 		requireGoodPassword(password, username);
 		return { username, password };
@@ -310,8 +389,12 @@ export async function openDoor({
 
 	if (kept && keyring) {
 		// `vite dev` loaded the server again, so the owner is still there.
-		await unlock(kept.master, keyring.revision, kept.present);
-		await advance();
+		const { master, present } = kept;
+		const { revision } = keyring;
+		await inStep(async () => {
+			await unlock(master, revision, present);
+			await advance();
+		});
 	}
 
 	const door = {
@@ -372,7 +455,11 @@ export async function openDoor({
 						return insertSession(tx, key, now());
 					},
 					profile,
-				);
+				).catch(async (error: unknown) => {
+					// If the keyring is there, the next process finishes this claim.
+					if (await findKeyring(held).catch(() => true)) lock();
+					throw error;
+				});
 				claimToken = null;
 				keyring = claimed.keyring;
 				const { access } = await unlock(master, keyring.revision);
@@ -398,8 +485,6 @@ export async function openDoor({
 					return result;
 				} finally {
 					master.fill(0);
-					// The database did not open, but its key was in memory.
-					if (!opened) lock();
 				}
 			});
 		},
@@ -427,19 +512,18 @@ export async function openDoor({
 		/** Finish the recovery step with words from the copy that the owner made. */
 		confirmRecoveryKey(session: string, words: string[]) {
 			return inStep(async () => {
-				if (!opened?.recovery || !keyring) throw staleProof();
-				const { storage, master, recovery } = opened;
-				const changed = await recovery.confirm(held.path, keyring, master, words);
-				if (!changed) return false;
-				keyring = changed;
-				await storage.transaction((tx) => adoptKeyring(tx, changed.revision, session));
-				await advance();
-				return true;
+				const { recovery } = opened ?? {};
+				if (!opened || !recovery || now() >= recovery.expires) throw staleProof();
+				const saved = await changeKeyring(opened, session, (keyring, master) =>
+					recovery.confirm(held.path, keyring, master, words),
+				);
+				if (saved) await advance();
+				return saved;
 			});
 		},
 
-		/** Look at the clock now, as the door does every second while it opens. */
-		judge,
+		/** Look at the clock now, as the door does every second while its key is in memory. */
+		tick,
 		/** Close for a normal stop, or wait for a lock that is under way. */
 		close: () => end(stopReplyMs),
 	};

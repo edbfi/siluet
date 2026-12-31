@@ -108,8 +108,8 @@ test("the recovery key sets a new password, and a mistake before that changes no
 	expect(await recovery.finish()).toBe(0);
 	expect(recovery.output()).toContain("Your username is ada.");
 	expect(recovery.output()).toContain("Password changed");
-	for (const secret of [after, words.split(" ")[3]])
-		expect(recovery.output()).not.toContain(` ${secret}`);
+	// Some of the words also stand in what the command itself says, but never with their number.
+	for (const typed of [after, ...list]) expect(recovery.output()).not.toContain(typed);
 	await withDoor(async (test) => {
 		await expect(test.signIn()).rejects.toThrow("password");
 		expect((await test.door.signIn("ada", after, "key")).kind).toBe("session");

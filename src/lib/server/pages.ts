@@ -26,6 +26,7 @@ export async function loadHomePage(
 		openElsewhere: access.present().some((digest) => digest !== session),
 		connected: statuses.some(({ state }) => state === "connected"),
 		unfinished: await jobs.unfinished(homeJobs),
+		lostByLocking: await jobs.lostByLocking(),
 		recent: await gallery.recent(homeFiles),
 	};
 }

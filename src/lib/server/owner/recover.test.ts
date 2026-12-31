@@ -78,11 +78,14 @@ test("without the password or the recovery key nothing opens or changes", async 
 	const { test, words } = await stopped();
 	await using _test = test;
 	const before = await keyringOf(test);
-	const [one, two, ...rest] = words.split(" ");
+	const swapped = words.split(" ");
+	// Words can repeat, so the first one changes places with one that differs.
+	const other = swapped.findIndex((word) => word !== swapped[0]);
+	[swapped[0], swapped[other]] = [swapped[other], swapped[0]];
 	await recovering(test, async ({ open }) => {
 		await expect(open({ username: "ada", password: next })).rejects.toThrow("Check your username");
 		await expect(open({ username: "eve", password })).rejects.toThrow("Check your username");
-		await expect(open({ words: [two, one, ...rest].join(" ") })).rejects.toThrow("Check each word");
+		await expect(open({ words: swapped.join(" ") })).rejects.toThrow("Check each word");
 		await expect(open({ words: "one two three" })).rejects.toThrow("not the 24 words");
 	});
 	expect(await keyringOf(test)).toBe(before);

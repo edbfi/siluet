@@ -89,6 +89,8 @@ export async function launchStudio(
 		if (settings.SILUET_SERVER_ORIGIN !== undefined && settings.SILUET_SERVER_ORIGIN !== origin) {
 			throw new Error("The configured origin must match the loopback listener.");
 		}
+		// The stop may have come while the port was chosen, or between two processes.
+		if (launcher.stopped) return 0;
 		const code = await launcher.start({
 			...settings,
 			SILUET_SERVER_HOST: host,
@@ -97,7 +99,6 @@ export async function launchStudio(
 			SILUET_CATALOG_CHECKED_AT: String(launcher.catalogCheckedAt),
 		});
 		if (code === lockedCode) {
-			if (launcher.stopped) return 0;
 			// Open pages and browser keys belong to this address.
 			fixed = port;
 		} else if (code !== bindCollision || fixed) return code;

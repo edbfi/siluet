@@ -35,6 +35,11 @@ export async function testDoor({
 		onLocked: locked.resolve,
 		...options,
 	});
+	/** Use the bearer, as a browser does as soon as it has the answer. */
+	async function arrive<T extends { bearer: string }>(session: T) {
+		await door.access?.session(session.bearer);
+		return session;
+	}
 	return {
 		door,
 		provider,
@@ -43,7 +48,8 @@ export async function testDoor({
 		outside,
 		/** Resolves once the studio is locked and closed, as this process would end. */
 		locked: locked.promise,
-		claim: (key = "a") => door.claim(door.createClaimToken(), "ada", password, key),
+		claim: async (key = "a") =>
+			arrive(await door.claim(door.createClaimToken(), "ada", password, key)),
 		/** Type the words that the recovery step asks for. */
 		saveRecoveryKey(session: string) {
 			const { recovery } = door;
@@ -63,7 +69,7 @@ export async function testDoor({
 		async signIn(key = "a", how: Parameters<Door["signIn"]>[3] = {}) {
 			const result = await door.signIn("ada", password, key, how);
 			if (result.kind !== "session") throw new Error("Expected a session.");
-			return result;
+			return arrive(result);
 		},
 		studio() {
 			if (!door.studio) throw new Error("The studio is not open.");

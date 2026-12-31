@@ -190,6 +190,8 @@ export async function testStudio(
 	const now = () => clock.now;
 	const drivers = [provider.driver];
 	const storage = await openTestStorage(folder);
+	const shutdown = new AbortController();
+	const stop = () => shutdown.abort();
 	const studio = await openStudio({
 		storage,
 		access: createOwnerAccess(storage, {
@@ -208,9 +210,11 @@ export async function testStudio(
 		network,
 		now,
 		disk: createDisk(folder, () => outside.freeBytes),
+		signal: shutdown.signal,
 	});
 	/** Close as a normal stop does. */
 	const close = async () => {
+		stop();
 		await studio.close(20_000);
 		await storage.close();
 	};
@@ -221,6 +225,7 @@ export async function testStudio(
 	return {
 		studio,
 		storage,
+		stop,
 		close,
 		directory: folder,
 		clock,

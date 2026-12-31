@@ -1,19 +1,24 @@
-import { expect, test } from "bun:test";
-import { readdir, rm, writeFile } from "node:fs/promises";
+import { expect, spyOn, test } from "bun:test";
+import { cp, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TOTP } from "otpauth";
 import { password, profile, type TestDoor, testDoor } from "../../../tests/fixtures/door";
 import { finished, first, image, serve } from "../../../tests/fixtures/jobs";
+import { createOwnerDirectory } from "../../../tests/fixtures/owner-directory";
 import {
+	attachmentId,
 	publish,
 	scriptedProvider,
 	sketchModel,
 	sketchRequest,
 } from "../../../tests/fixtures/studio";
 import { withIndex } from "./catalog/catalog.fixture";
+import * as slot from "./crypto/slot";
 import { claimMs } from "./door";
-import { proofMs } from "./owner/access";
+import { arrivalMs, proofMs } from "./owner/access";
+import { idleMs } from "./owner/sessions";
 import { changePassword, openKeyring, readKeyring } from "./storage/keyring";
+import { DirectoryError } from "./storage/private-directory";
 
 const minute = 60_000;
 const day = 24 * 60 * minute;
@@ -26,7 +31,9 @@ async function enableFactor({ door, clock }: TestDoor, session: string) {
 	const setup = await security?.change("enable", session, password, "");
 	if (!security || setup?.kind !== "candidate") throw new Error("Expected an authenticator.");
 	const code = new TOTP({ secret: setup.manual }).generate({ timestamp: clock.now });
-	return security.activate(session, setup.digest, code);
+	const changed = await security.activate(session, setup.digest, code);
+	await door.access?.session(changed.bearer);
+	return changed;
 }
 /** The right password of a studio with two-step sign-in. */
 async function pendingSignIn({ door }: TestDoor, key: string) {
@@ -104,10 +111,10 @@ test("a recovery key that is not saved in 15 minutes locks, and is another one n
 	await test.claim();
 	const words = test.door.recovery?.words;
 	test.clock.now += 15 * minute - 1;
-	test.door.judge();
+	await test.door.tick();
 	expect(test.door.state).toBe("opening");
 	test.clock.now += 1;
-	test.door.judge();
+	await test.door.tick();
 	expect(test.door.state).toBe("locking");
 	await test.locked;
 
@@ -135,10 +142,10 @@ test("a password whose code is given up or never comes locks again", async () =>
 	await using late = await cancelled.restart();
 	await pendingSignIn(late, "b");
 	late.clock.now += proofMs - 1;
-	late.door.judge();
+	await late.door.tick();
 	expect(late.door.state).toBe("opening");
 	late.clock.now += 1;
-	late.door.judge();
+	await late.door.tick();
 	expect(late.door.state).toBe("locking");
 });
 
@@ -149,7 +156,7 @@ test("a second browser that never gives its code disturbs nobody", async () => {
 	test.door.cancelSignIn(proof, "b");
 	await pendingSignIn(test, "c");
 	test.clock.now += proofMs;
-	test.door.judge();
+	await test.door.tick();
 	expect(test.door.state).toBe("open");
 });
 
@@ -205,6 +212,203 @@ test("locking waits for the answer to a submission, and its file is saved after 
 	await next.studio().settled();
 	expect(await next.studio().jobs.detail(id)).toMatchObject({ state: "done", files: [{}] });
 	expect(test.provider.submissions).toHaveLength(1);
+});
+
+test("a stop at any moment of a sign-in leaves nothing running, and no task without its ID", async () => {
+	const provider = scriptedProvider();
+	provider.driver.limits.submit = { count: 1, perMs: 1000 };
+	await using test = await testDoor({ provider });
+	await test.setUp();
+	await connect(test);
+	await test.studio().preferences.set("savePrompts", true);
+	await send(test, "First");
+	const waiting = await send(test, "Second");
+	await test.studio().settled();
+	expect(await test.studio().jobs.detail(waiting)).toMatchObject({ state: "waiting" });
+	test.clock.now += 5000;
+	await Promise.all(
+		Array.from({ length: 16 }, async (_, moment) => {
+			// Each answers slowly, so a submission is still under way when the door closes.
+			const own = scriptedProvider();
+			own.answers.push(async () => {
+				await Bun.sleep(10);
+				return { outcome: "accepted", task: "task-own" };
+			});
+			const copy = await createOwnerDirectory("siluet-door-");
+			await cp(test.directory, copy, { recursive: true });
+			await using stopped = await testDoor({
+				provider: own,
+				directory: copy,
+				at: test.clock.now,
+			});
+			const entering = stopped.signIn("b").then(
+				() => null,
+				(error: unknown) => error,
+			);
+			await Bun.sleep(moment);
+			await stopped.door.close();
+			const refusal = await entering;
+			if (refusal) expect(refusal).toMatchObject({ reason: "locking" });
+			expect(stopped.door.state).toBe("locking");
+			const sent = own.submissions.length;
+			await Bun.sleep(15);
+			expect(own.submissions).toHaveLength(sent);
+
+			await using next = await stopped.restart();
+			await next.signIn("c");
+			await next.studio().settled();
+			expect(own.submissions).toHaveLength(1);
+			expect(await next.studio().jobs.detail(waiting)).toMatchObject({
+				state: "running",
+				task: "task-own",
+			});
+		}),
+	);
+});
+
+test("closing waits for the step under way, so the keyring and the database agree afterwards", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.claim();
+	const { recovery } = test.door;
+	if (!recovery) throw new Error("There is no recovery step.");
+	const { confirm } = recovery;
+	const goOn = Promise.withResolvers<void>();
+	recovery.confirm = async (...given) => {
+		await goOn.promise;
+		return confirm(...given);
+	};
+	const saving = test.saveRecoveryKey(digest).catch((error: unknown) => error);
+	await Bun.sleep(0);
+	let isClosed = false;
+	const closing = test.door.close().then(() => {
+		isClosed = true;
+	});
+	await Bun.sleep(20);
+	expect(isClosed).toBe(false);
+	goOn.resolve();
+	await closing;
+	expect(await saving).toMatchObject({ reason: "locking" });
+	expect(test.door.studio).toBeNull();
+	await using next = await test.restart();
+	expect((await next.signIn("a", { reopen: true })).digest).toBe(digest);
+	expect(next.door.state).toBe("open");
+});
+
+test("a new recovery key ends every other session at once, and the last sign-out still locks", async () => {
+	await using test = await testDoor();
+	const { digest, loginId } = await test.claim();
+	const other = await test.signIn("b");
+	await test.saveRecoveryKey(digest);
+	expect(test.door.access?.present()).toEqual([digest]);
+	expect(await test.door.access?.session(other.bearer)).toBeNull();
+	expect(await test.door.resume("b", undefined)).toBeNull();
+	await test.door.signOut("a", loginId);
+	await test.locked;
+});
+
+test("once the keyring may have changed, a failure locks, and the next opening ends the old sessions", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.claim();
+	const { recovery, access } = test.door;
+	if (!recovery || !access) throw new Error("There is no recovery step.");
+	const { confirm } = recovery;
+	recovery.confirm = () => Promise.reject(new DirectoryError("The disk is full."));
+	await expect(test.saveRecoveryKey(digest)).rejects.toThrow("The disk is full.");
+	expect(test.door.state).toBe("opening");
+	recovery.confirm = confirm;
+
+	using failing = spyOn(access, "followKeyring").mockRejectedValue(new Error("The disk is full."));
+	await expect(test.saveRecoveryKey(digest)).rejects.toThrow("The disk is full.");
+	expect(failing).toHaveBeenCalled();
+	expect(test.door.state).toBe("locking");
+	await test.locked;
+	await using next = await test.restart();
+	await next.signIn("b");
+	expect(next.door.state).toBe("open");
+	expect(await next.door.resume("a", undefined)).toBeNull();
+
+	// The new file can be in place although its writing failed.
+	await using late = await testDoor();
+	const claimed = await late.claim();
+	if (late.door.recovery) late.door.recovery.confirm = () => Promise.reject(new Error("EIO"));
+	await expect(late.saveRecoveryKey(claimed.digest)).rejects.toThrow("EIO");
+	expect(late.door.state).toBe("locking");
+});
+
+test("the time for the recovery key is over by the clock, not by the next look at it", async () => {
+	await using test = await testDoor();
+	const { digest } = await test.claim();
+	test.clock.now += 15 * minute;
+	await expect(test.saveRecoveryKey(digest)).rejects.toMatchObject({ reason: "stale-proof" });
+	expect(test.door.state).toBe("locking");
+});
+
+test("a browser that never got its answer, or whose session ran out, does not keep the studio open", async () => {
+	await using test = await testDoor();
+	await test.setUp();
+	await using lost = await test.restart();
+	await lost.door.signIn("ada", password, "b");
+	lost.clock.now += arrivalMs - 1;
+	await lost.door.tick();
+	expect(lost.door.state).toBe("open");
+	lost.clock.now += 1;
+	await lost.door.tick();
+	expect(lost.door.state).toBe("locking");
+	await lost.locked;
+
+	await using used = await lost.restart();
+	await used.signIn("c");
+	used.clock.now += idleMs - 1;
+	await used.door.tick();
+	expect(used.door.state).toBe("open");
+	used.clock.now += minute;
+	await used.door.tick();
+	expect(used.door.state).toBe("locking");
+});
+
+test("a part of closing that fails keeps nothing else from ending", async () => {
+	const failed = Promise.withResolvers<void>();
+	const test = await testDoor({
+		onCatalogCheck: () => {
+			failed.resolve();
+			throw new Error("The launcher is gone.");
+		},
+	});
+	const opened = await test.claim();
+	await failed.promise;
+	await expect(test.door.close()).rejects.toThrow("The launcher is gone.");
+	const next = await testDoor({ directory: test.directory, at: test.clock.now });
+	expect((await next.signIn("a", { reopen: true })).sessionId).toBe(opened.sessionId);
+	await next.door.close();
+	await rm(test.directory, { recursive: true, force: true });
+});
+
+test("a name that nobody can have is refused as a wrong one, without the slow hash", async () => {
+	await using test = await testDoor();
+	await test.setUp();
+	using hash = spyOn(slot, "openPasswordSlot");
+	for (const name of ["", "a".repeat(65)])
+		await expect(test.door.signIn(name, password, "b")).rejects.toMatchObject({
+			reason: "invalid-login",
+		});
+	expect(hash).not.toHaveBeenCalled();
+});
+
+test("a stalled upload ends with the studio", async () => {
+	await using test = await testDoor();
+	const { loginId } = await test.setUp();
+	const upload = test.door.admit(() =>
+		test.studio().attachments.receive(attachmentId(), new ReadableStream(), {
+			name: "slow.png",
+			size: 10,
+			unchanged: false,
+			signal: new AbortController().signal,
+		}),
+	);
+	await Bun.sleep(5);
+	await test.door.signOut("a", loginId);
+	await expect(upload).rejects.toThrow("Siluet is locking");
+	await test.locked;
 });
 
 test("locking waits for a request that was let in", async () => {

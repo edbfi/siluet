@@ -29,6 +29,7 @@ export async function openStudio({
 	network,
 	now = Date.now,
 	disk,
+	signal,
 }: {
 	storage: Storage;
 	access: OwnerAccess;
@@ -37,9 +38,9 @@ export async function openStudio({
 	network?: Network;
 	now?: () => number;
 	disk?: Disk;
+	/** Aborts when the studio ends. No new work starts then, and open replies end. */
+	signal: AbortSignal;
 }) {
-	const shutdown = new AbortController();
-	const { signal } = shutdown;
 	const space = disk ?? createDisk(storage.directory);
 	const diagnostics = createDiagnostics(storage, now);
 	const preferences = createPreferences(storage);
@@ -64,6 +65,7 @@ export async function openStudio({
 		diagnostics,
 		now,
 		onStored: () => worker.wake(),
+		signal,
 	});
 	const uploads = createUploads({ storage, attachments, diagnostics, network, now, signal });
 	const nameOf = (provider: string) => drivers.find(({ id }) => id === provider)?.name ?? provider;
@@ -80,6 +82,7 @@ export async function openStudio({
 		...createViews({ ...parts, catalogBuiltAt: () => catalog.builtAt }),
 	};
 
+	signal.throwIfAborted();
 	await worker.start();
 	return {
 		drivers,
@@ -101,13 +104,8 @@ export async function openStudio({
 		gallery,
 		/** Do everything that jobs have due at the current time. */
 		settled: worker.settled,
-		/** End open requests at once, so the server can finish them and stop. */
-		stop: () => shutdown.abort(),
-		/** Finish what is running. A submission may wait this long for its reply. */
-		async close(replyMs: number) {
-			shutdown.abort();
-			await worker.close(replyMs);
-		},
+		/** After `signal`: finish what is running. A submission may wait this long for its reply. */
+		close: worker.close,
 	};
 }
 export type Studio = Awaited<ReturnType<typeof openStudio>>;
