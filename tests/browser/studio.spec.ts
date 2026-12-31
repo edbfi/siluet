@@ -69,7 +69,7 @@ test("the open model list starts with recent models, and a search in it stays", 
 	const used = page.getByRole("group", { name: "Recently used" });
 	await field.click();
 	await expect(list.getByRole("option")).toHaveText(["Sketch 1 Takes images"]);
-	await expect(list.getByText("No key yet")).toBeVisible();
+	await expect(list.getByText("Key needed")).toBeVisible();
 	await list.getByRole("option").click();
 
 	// The recent jobs arrive during a search.

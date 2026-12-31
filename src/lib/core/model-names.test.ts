@@ -12,8 +12,9 @@ test("names an entry by the words its operations share, and by its operation", (
 });
 
 test("tells an operation on a link from the same one on a task", () => {
-	const extend = { ...reel, operation: "video.extend" };
-	const names = namesOf([extend, { ...reel, operation: "video.extend-url" }]);
+	const extend = { ...reel, operation: "video.extend", title: "Reel 2 Extend" };
+	const byLink = { ...reel, operation: "video.extend-url", title: "Reel 2 Extend URL" };
+	const names = namesOf([extend, byLink]);
 	expect([...names.values()].map(({ full }) => full)).toEqual([
 		"Reel 2 (Extend)",
 		"Reel 2 (Extend URL)",

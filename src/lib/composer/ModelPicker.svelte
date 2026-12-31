@@ -103,7 +103,9 @@ const picker = useCombobox(() => ({
 const joined = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
 /** Left out where the name of the model or the provider already says it. */
 const makerOf = (spec: ModelSpec) =>
-	spec.maker !== spec.title && spec.maker !== providerOf(spec)?.name && spec.maker;
+	spec.maker !== names.get(modelKey(spec))?.family &&
+	spec.maker !== providerOf(spec)?.name &&
+	spec.maker;
 const withdrawn = (spec: ModelSpec) => spec.possiblyWithdrawn && "May be withdrawn";
 
 const option = css({
@@ -238,7 +240,7 @@ const detail = css({ fontWeight: 400 });
 						>
 							{provider.name}
 							{#if !provider.connected}
-								<span class={detail}>No key yet</span>
+								<span class={detail}>Key needed</span>
 							{/if}
 						</p>
 						{#each families as family (family.key)}

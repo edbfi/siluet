@@ -88,8 +88,8 @@ test("models that would look the same show their IDs", () => {
 	// The page writes the first as `Sketch 4 Extend`, with its operation.
 	const operations = [model("sketch-4", undefined, "extend"), model("sketch-4", undefined, "pan")];
 	expect(titles([...operations, model("sketch-4-extend")])).toEqual([
-		"sketch-4",
-		"sketch-4",
+		"sketch-4 Extend",
+		"sketch-4 Pan",
 		"sketch-4-extend",
 	]);
 	const reviewed = { names: { "ink-1": "Sketch 1" } };
@@ -101,12 +101,14 @@ test("models that would look the same show their IDs", () => {
 	]);
 });
 
-test("one name for every operation of a model", () => {
+test("adds the operation to the name of a model that has several, once", () => {
 	const operations = [
 		model("sketch-1.5", "Sketch Extend", "video.extend"),
 		model("sketch-1.5", "Sketch Generation", "video.generate"),
 	];
-	expect(titles(operations)).toEqual(["Sketch 1.5", "Sketch 1.5"]);
+	const { models } = named(operations);
+	expect(models.map(({ title }) => title)).toEqual(["Sketch 1.5 Extend", "Sketch 1.5 Generate"]);
+	expect(nameModels(models, [], {}).models).toEqual(models);
 });
 
 test("tells the maker from the start of an ID, and never guesses", () => {
@@ -117,11 +119,15 @@ test("tells the maker from the start of an ID, and never guesses", () => {
 		["Seedream 99", "ByteDance"],
 		["Vidu Q99 Pro", "ShengShu Technology"],
 	]);
-	expect(makers("acme/acme-1", "acme/sketch-1", "wander-1", "doubao-9.5")).toEqual([
+	expect(
+		makers("acme/acme-1", "acme/sketch-1", "wander-1", "doubao-9.5", "magic2", "flux.99-x"),
+	).toEqual([
 		["Acme 1", undefined],
 		["Acme Sketch 1", undefined],
 		["Wander 1", undefined],
 		["Doubao 9.5", undefined],
+		["Magic 2", undefined],
+		["Flux 99 X", "Black Forest Labs"],
 	]);
 });
 
@@ -132,6 +138,8 @@ test("every entry of the bundled catalog has the name that this step gives, and 
 		const own = models.filter(({ provider }) => provider === source.provider);
 		expect(nameModels(own, evidenceOf(own), corrections).models).toEqual(own);
 
+		// Released versions store the title alone with a job.
+		expect(new Set(own.map(({ title }) => title)).size).toBe(own.length);
 		const shown = [...namesOf(own).values()].map(({ full }) =>
 			full
 				.toLowerCase()

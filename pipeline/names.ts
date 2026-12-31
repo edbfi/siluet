@@ -6,7 +6,7 @@
  * providers, and `names` in a provider's corrections the names that no rule gets right.
  */
 import { type Evidence, type ModelSpec, modelKey } from "../src/lib/core/model";
-import { operationName } from "../src/lib/core/model-names";
+import { operationName, withoutOperation } from "../src/lib/core/model-names";
 import reviewed from "./names.json";
 import type { Corrections, Note } from "./source";
 
@@ -19,18 +19,18 @@ type Maker = {
 const spelled = new Map(Object.entries(reviewed.words));
 const makers = Object.entries<Maker>(reviewed.makers);
 const prefixes = makers.flatMap(([maker, { prefixes = [] }]) =>
-	prefixes.map((prefix) => ({ maker, prefix, words: wordsOf(prefix).map(plain) })),
+	prefixes.map((prefix) => ({ maker, prefix, words: tokensOf(prefix).map(plain) })),
 );
 const families = makers
 	.flatMap(([maker, { families = {} }]) =>
-		Object.entries(families).map(([family, name]) => ({ maker, name, words: wordsOf(family) })),
+		Object.entries(families).map(([family, name]) => ({ maker, name, words: tokensOf(family) })),
 	)
 	// The longest first, since a shorter one may start the same.
 	.sort((a, b) => b.words.length - a.words.length);
 
 /** The start of an ID such as `sketchq3`, which has no mark between family and version. */
 const glued = new RegExp(
-	`^(?:${families.flatMap(({ words }) => (words.length > 1 ? [] : words)).join("|")})(?=[a-z]\\d)`,
+	`^(?:${families.flatMap(({ words }) => (words.length > 1 ? [] : words)).join("|")})(?=[oqv]\\d)`,
 	"i",
 );
 
@@ -40,9 +40,9 @@ const general = new Set(
 );
 
 /** Splits `sketch3.1-fast` into `sketch`, `3.1` and `fast`. */
-function wordsOf(text: string) {
+function tokensOf(text: string) {
 	return text
-		.split(/[^A-Za-z\d.]+/)
+		.split(/[^A-Za-z\d.]+|(?<=[A-Za-z]{3})\.(?=\d)/)
 		.filter(Boolean)
 		.flatMap((word) => {
 			const [, name, version] = /^([A-Za-z]{3,})(\d+(?:\.\d+)*)$/.exec(word) ?? [];
@@ -58,7 +58,7 @@ function plain(word: string) {
 		.replace(/^(\d+)\.0$/, "$1");
 }
 /** Without spaces, since `SketchPad` and `Sketch Pad` are easy to mix up too. */
-const look = (name: string) => wordsOf(name).map(plain).join("");
+const look = (name: string) => tokensOf(name).map(plain).join("");
 
 type Named = { name: string; maker?: string; operations: string[] };
 
@@ -99,7 +99,8 @@ export function nameModels(
 		);
 		let name: string | undefined;
 		if (Object.hasOwn(corrections.names ?? {}, id)) name = corrections.names?.[id];
-		else if (!ownTitles.has(id)) name = specs[0]?.title;
+		else if (!ownTitles.has(id))
+			name = specs[0] && (specs.length > 1 ? withoutOperation(specs[0]) : specs[0].title);
 		else if (joined && !other) name = spell(joined, family, written);
 		else {
 			const why = other
@@ -114,8 +115,10 @@ export function nameModels(
 	return {
 		notes,
 		models: models.map(({ provider, operation, id, title, maker: _, ...rest }) => {
-			const { name = title, maker } = names.get(id) ?? {};
-			return { provider, operation, id, title: name, ...(maker && { maker }), ...rest };
+			const { name = title, maker, operations = [] } = names.get(id) ?? {};
+			// Each entry is told apart by its title alone, as in the jobs that are stored with it.
+			const full = operations.length > 1 ? `${name} ${operationName(operation)}` : name;
+			return { provider, operation, id, title: full, ...(maker && { maker }), ...rest };
 		}),
 	};
 }
@@ -157,7 +160,7 @@ function readId(id: string) {
 	const start = prefixes.find(({ prefix }) => lower.startsWith(prefix));
 	// `acme/acme-one` names its maker twice.
 	const own = start ? id.slice(start.prefix.length) : id.replace(/^([\w.-]+)\/(?=\1\b)/i, "");
-	const words = wordsOf(own.replace(glued, "$& "));
+	const words = tokensOf(own.replace(glued, "$& "));
 	const family = families.find((family) =>
 		family.words.every((word, at) => words[at]?.toLowerCase() === word),
 	);
@@ -166,7 +169,7 @@ function readId(id: string) {
 
 /** Reads `2-5` as version 2.5 if a title says so. Otherwise nobody knows what the numbers mean. */
 function joinVersions(words: string[], titles: string[]) {
-	const said = new Set(titles.flatMap(wordsOf).map(plain));
+	const said = new Set(titles.flatMap(tokensOf).map(plain));
 	const joined: string[] = [];
 	for (const word of words) {
 		const last = joined.at(-1);
@@ -183,19 +186,19 @@ function joinVersions(words: string[], titles: string[]) {
 function disagrees(title: string, words: string[], operation: string, maker?: string) {
 	const known = new Set([
 		...general,
-		...[...words, ...wordsOf(operation.replaceAll(".", " ")), ...wordsOf(maker ?? "")].map(plain),
+		...[...words, ...tokensOf(operation.replaceAll(".", " ")), ...tokensOf(maker ?? "")].map(plain),
 		...prefixes.flatMap((prefix) => (prefix.maker === maker ? prefix.words : [])),
 	]);
 	// Words in another script, or a plus sign, can name another model too.
 	if (/(?![A-Za-z])\p{L}|\+/u.test(title)) return true;
-	return wordsOf(title).some((word) => !known.has(plain(word)));
+	return tokensOf(title).some((word) => !known.has(plain(word)));
 }
 
 /** Writes each word as it was reviewed, else as a title has it, else with a capital. */
 function spell(words: string[], family: (typeof families)[number] | undefined, titles: string[]) {
 	const written = new Map(
 		titles
-			.flatMap(wordsOf)
+			.flatMap(tokensOf)
 			.filter((word) => /[A-Z]/.test(word))
 			.map((word) => [word.toLowerCase(), word]),
 	);
