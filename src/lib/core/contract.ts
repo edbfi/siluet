@@ -137,6 +137,8 @@ export type Activity = {
 	catalog: string;
 	/** Another value once a file was saved or removed, or lost its job. */
 	files: string;
+	/** Changes when cleanup removes saved inputs, without discarding prompt searches. */
+	inputs?: string;
 	/** The newest saved result, without its file ID or name. */
 	latest?: { seq: number; job: string | null };
 	/** Another value once saved prompts were deleted, and after a restart. */

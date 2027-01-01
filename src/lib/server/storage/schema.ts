@@ -52,7 +52,8 @@ export const schema = [
 	days INTEGER CHECK (days>0),
 	last_run INTEGER,
 	failed INTEGER NOT NULL DEFAULT 0,
-	-- A fixed cutoff for the run still in progress, even after a restart.
+	-- A failed run can still be retrying when the next daily scan falls due.
+	started_at INTEGER NOT NULL,
 	cutoff INTEGER
 )`,
 	// Only these copies were eligible when the run began. Check them again as they go.

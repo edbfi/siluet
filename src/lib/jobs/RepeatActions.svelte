@@ -9,6 +9,7 @@ import { css } from "#styled-system/css";
 import { beforeNavigate, goto } from "$app/navigation";
 import { page } from "$app/state";
 import { filePage } from "./file-page.ts";
+import RepeatFailure from "./RepeatFailure.svelte";
 import { readRefusal } from "./refusal.ts";
 import { getWorkspace, reuseUrl } from "./workspace.svelte.ts";
 
@@ -31,7 +32,7 @@ const compact = $derived(!!onfill);
 let loaded = $state.raw<RepeatOffer>();
 const current = $derived(offer ?? loaded);
 const pending = $derived(workspace.repeating(job));
-const failed = $derived(pending && workspace.failedSends(pending.output, job));
+const failed = $derived(pending?.state === "failed");
 let editing = $state(false);
 let problem = $state("");
 let accepted = $state("");
@@ -41,6 +42,7 @@ beforeNavigate(({ willUnload }) => {
 });
 let reading: AbortController | undefined;
 onDestroy(() => {
+	if (workspace.visibleRepeat === job) workspace.visibleRepeat = undefined;
 	reading?.abort();
 	opening?.abort();
 });
@@ -61,11 +63,13 @@ async function read() {
 	}
 }
 onMount(() => {
+	workspace.visibleRepeat = job;
 	if (offer) return;
 	void read();
 	let version = "";
-	return activityPoller().subscribe(({ catalog, deletion }) => {
-		const next = `${catalog} ${deletion}`;
+	return activityPoller().subscribe(({ catalog, deletion, inputs, items, more }) => {
+		const state = items.find((item) => item.job === job)?.state;
+		const next = `${catalog} ${deletion} ${inputs} ${state ?? more}`;
 		if (version && version !== next) {
 			loaded = undefined;
 			void read();
@@ -76,6 +80,7 @@ onMount(() => {
 
 async function generate() {
 	if (pending || editing || !current || !("estimate" in current)) return;
+	onhold?.();
 	problem = "";
 	accepted = "";
 	const result = await workspace.repeat(job, current);
@@ -188,14 +193,7 @@ const message = css({ flexBasis: "100%", overflowWrap: "anywhere", fontSize: "0.
 		</button>
 	{/if}
 	{#if failed}
-		<p role="alert" class={message}>
-			{#if failed.unknown}
-				The first attempt may have arrived. Try again uses the same Send ID.
-			{/if}
-			{failed.message}
-		</p>
-		<button type="button" class={textAction} onclick={failed.retry}>Try again</button>
-		<button type="button" class={textAction} onclick={failed.dismiss}>Dismiss</button>
+		<RepeatFailure {job} />
 	{:else if problem}
 		<p role="alert" class={message}>{problem}</p>
 		{#if !current}

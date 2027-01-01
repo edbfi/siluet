@@ -122,6 +122,7 @@ export async function createAttachments({
 		return null;
 	}
 
+	let revision: string | undefined;
 	const receiving = new Map<string, number>();
 	/** For a file and its row, which change together. */
 	const inTurn = oneAtATime();
@@ -236,6 +237,7 @@ export async function createAttachments({
 
 	return {
 		retained,
+		revision: () => revision,
 		/** A saved edit is in a draft again. Cleanup and holding the files cannot pass one another. */
 		hold: (job: string, workspace: string) =>
 			inTurn(async () => {
@@ -266,9 +268,10 @@ export async function createAttachments({
 							sql`UPDATE job_attachment SET kept=0 WHERE attachment IN (${list(removed)})`,
 						);
 					}
-					return removed.length === rows.length;
+					return { changed: removed.length > 0, all: removed.length === rows.length };
 				});
-				if (!complete) throw new Error("A saved input could not be deleted.");
+				if (complete.changed) revision = crypto.randomUUID();
+				if (!complete.all) throw new Error("A saved input could not be deleted.");
 			}),
 		/** Take a file from the page. The same ID again answers as before and keeps the first file. */
 		async receive(

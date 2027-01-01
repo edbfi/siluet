@@ -22,6 +22,7 @@ const batch = 32;
 type Rule = {
 	kind: RetentionKind;
 	days: number | null;
+	startedAt: number;
 	lastRun: number | null;
 	failed: number;
 	cutoff: number | null;
@@ -29,13 +30,14 @@ type Rule = {
 
 async function rules(db: Pick<Connection, "all">) {
 	const rows = await db.all<Rule>(
-		sql`SELECT kind, days, last_run AS lastRun, failed, cutoff FROM retention`,
+		sql`SELECT kind, days, started_at AS startedAt, last_run AS lastRun, failed, cutoff FROM retention`,
 	);
 	return retentionKinds.map(
 		(kind) =>
 			rows.find((row) => row.kind === kind) ?? {
 				kind,
 				days: kind === "events" ? eventDays : null,
+				startedAt: 0,
 				lastRun: null,
 				failed: 0,
 				cutoff: null,
@@ -101,8 +103,9 @@ export function createRetention({
 				throw new Refused(409, "The items have changed. Review the cleanup again.");
 		}
 		const initial = kind === "events" ? eventDays : null;
-		await tx.run(sql`INSERT INTO retention (kind, days, cutoff) VALUES
-			(${kind}, ${configure ? days : initial}, ${cutoff}) ON CONFLICT (kind) DO UPDATE SET
+		await tx.run(sql`INSERT INTO retention (kind, days, cutoff, started_at) VALUES
+			(${kind}, ${configure ? days : initial}, ${cutoff}, ${at}) ON CONFLICT (kind) DO UPDATE SET
+			started_at=excluded.started_at,
 			days=${configure ? sql`excluded.days` : sql`retention.days`}, cutoff=excluded.cutoff, failed=0`);
 		await tx.run(sql`DELETE FROM cleanup WHERE kind=${kind}`);
 		if (cutoff === null) return;
@@ -250,8 +253,21 @@ export function createRetention({
 						(cutoff !== null || (days !== null && (lastRun === null || lastRun <= now() - day))),
 				);
 				if (!due) return false;
-				if (due.cutoff !== null) await advance(due);
-				else await storage.transaction((tx) => begin(tx, due.kind, due.days, false));
+				if (due.cutoff === null)
+					await storage.transaction((tx) => begin(tx, due.kind, due.days, false));
+				else if (due.failed && due.days !== null && due.startedAt <= now() - day) {
+					// Keep retrying the original IDs. Only the daily rule can add new ones.
+					const at = now();
+					const cutoff = at - age(due.days);
+					const candidates = copies(due.kind, at, cutoff);
+					await storage.transaction(async (tx) => {
+						await tx.run(sql`INSERT OR IGNORE INTO cleanup (kind,id)
+							SELECT ${due.kind}, id FROM (${candidates})`);
+						await tx.run(sql`UPDATE retention SET started_at=${at}, cutoff=max(cutoff,${cutoff}), failed=0
+							WHERE kind=${due.kind}`);
+					});
+					after.delete(due.kind);
+				} else await advance(due);
 				return true;
 			}),
 		close: () => inTurn(async () => {}),

@@ -338,6 +338,27 @@ test("a failed deletion is visible and retried, without expanding to newly compl
 	expect(provider.submissions).toHaveLength(3);
 });
 
+test("daily cleanup keeps retrying a blocked copy without skipping the next day's work", async () => {
+	const provider = scriptedProvider();
+	await using opened = await testStudio(provider, { savePrompts: true });
+	const { retention } = opened.studio;
+	const blocked = await task(opened, provider, finished([]));
+	const file = join(opened.directory, "requests", `${blocked}.sealed`);
+	const saved = join(opened.directory, "aside");
+	await opened.after(day);
+	await rename(file, saved);
+	await mkdir(file);
+	await retention.configure("prompts", 1);
+	const next = await task(opened, provider, finished([]));
+	await opened.after(day);
+	expect((await opened.job(next)).input).toBeUndefined();
+	expect((await retention.read()).prompts).toMatchObject({ failed: true, remaining: 1 });
+	await rmdir(file);
+	await rename(saved, file);
+	await opened.after(5 * 60_000);
+	expect((await retention.read()).prompts).toMatchObject({ failed: false, count: 0, remaining: 0 });
+});
+
 test("locking part way through a batch leaves exactly the unfinished work for the next opening", async () => {
 	const provider = scriptedProvider();
 	await using opened = await testStudio(provider);

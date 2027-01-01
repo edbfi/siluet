@@ -83,6 +83,7 @@ export const reuseUrl = (job: string) => `/jobs/${encodeURIComponent(job)}/reuse
  */
 export class Workspace {
 	#draftHeaders = { [workspaceHeader]: crypto.randomUUID() };
+	#requestedDraft = false;
 	readonly #use: Dependencies;
 	#drafts = $state.raw<Partial<Record<OutputKind, Draft>>>({});
 	#filled = $state.raw<Partial<Record<OutputKind, Filled>>>({});
@@ -122,7 +123,7 @@ export class Workspace {
 	}
 
 	releaseDrafts() {
-		if (!Object.keys(this.uploads).length) return;
+		if (!this.#requestedDraft && !Object.keys(this.uploads).length) return;
 		void this.#use
 			.fetch("/attachments", { method: "DELETE", headers: this.#draftHeaders, keepalive: true })
 			.catch(() => {});
@@ -130,6 +131,7 @@ export class Workspace {
 
 	reset() {
 		this.releaseDrafts();
+		this.#requestedDraft = false;
 		this.#draftHeaders = { [workspaceHeader]: crypto.randomUUID() };
 		for (const review of Object.values(this.#reviews)) review.clear();
 		for (const filled of Object.values(this.#filled)) filled?.previousReview.clear();
@@ -169,6 +171,8 @@ export class Workspace {
 	): Promise<{ output: OutputKind } | { message: string } | undefined> {
 		const login = this.#login;
 		const before = { image: this.draft("image"), video: this.draft("video") };
+		// The studio can hold inputs even when navigation cuts off the reply.
+		this.#requestedDraft = true;
 		const response = await this.#use.fetch(reuseUrl(job), {
 			method: "POST",
 			headers: this.#draftHeaders,
@@ -509,6 +513,16 @@ export class Workspace {
 
 	repeating(job: string) {
 		return this.#sends.find(({ request }) => "repeat" in request && request.repeat === job);
+	}
+
+	/** When the original action leaves the page, its unanswered repeat stays within reach. */
+	visibleRepeat = $state<string>();
+	get missedRepeats() {
+		return this.#sends.flatMap(({ request, state }) =>
+			state === "failed" && "repeat" in request && request.repeat !== this.visibleRepeat
+				? [request.repeat]
+				: [],
+		);
 	}
 
 	/** Reconnects use this press's ID, even after leaving the page that started it. */

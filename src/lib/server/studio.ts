@@ -100,7 +100,7 @@ export async function openStudio({
 		signal,
 	});
 	const catalogBuiltAt = () => catalog.builtAt;
-	const views = createViews({ ...parts, signal, catalogBuiltAt });
+	const views = createViews({ ...parts, attachments, signal, catalogBuiltAt });
 	const repeat = createRepeat({ catalog, drivers, attachments, views });
 	const jobs = {
 		offer: repeat.offer,

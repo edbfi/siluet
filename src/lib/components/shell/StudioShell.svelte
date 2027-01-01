@@ -4,8 +4,10 @@ import { onMount, type Snippet } from "svelte";
 import ActivityMenu from "#lib/activity/ActivityMenu.svelte";
 import Icon from "#lib/components/Icon.svelte";
 import Brand from "#lib/components/owner/Brand.svelte";
+import RepeatFailure from "#lib/jobs/RepeatFailure.svelte";
+import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
 import { skipLink } from "#lib/styles/navigation.ts";
-import { cx } from "#styled-system/css";
+import { css, cx } from "#styled-system/css";
 import { navigating } from "$app/state";
 import * as shell from "./studio-shell-styles.ts";
 
@@ -20,6 +22,7 @@ let {
 	children: Snippet;
 } = $props();
 let menuReady = $state(false);
+const workspace = getWorkspace();
 const settings = $derived(pathname.startsWith("/settings"));
 const composing = $derived(pathname === "/image" || pathname === "/video");
 const destinations = [
@@ -134,6 +137,26 @@ function current(href: string) {
 			{/if}
 		</div>
 	</header>
+	{#if workspace.missedRepeats.length}
+		<div class={css({ background: "accentSurface", maxHeight: "30dvh", overflowY: "auto" })}>
+			{#each workspace.missedRepeats as job (job)}
+				<div
+					class={[
+						shell.frame,
+						css({
+							display: "flex",
+							gap: "0 1rem",
+							alignItems: "center",
+							flexWrap: "wrap",
+							paddingBlock: "0.5rem",
+						}),
+					]}
+				>
+					<RepeatFailure {job} away />
+				</div>
+			{/each}
+		</div>
+	{/if}
 	{#if navigating.to}
 		<div class={shell.loading} role="status">
 			<span class={shell.screenReaderText}>Loading…</span>

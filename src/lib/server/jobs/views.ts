@@ -8,7 +8,7 @@ import { filesOf, type Gallery } from "../gallery";
 import { createListing } from "../library";
 import type { Connection, Storage } from "../storage/storage";
 import { actionsFor, cancelled } from "./actions";
-import { attachmentsOf } from "./attachments";
+import { type Attachments, attachmentsOf } from "./attachments";
 import type { KeyRefusals } from "./key-refusals";
 import { catalogVersion, unreliablePrices } from "./price-check";
 import type { Requests } from "./requests";
@@ -43,6 +43,7 @@ async function readOpen(db: Connection, also = sql`0`) {
 /** What pages show of jobs. Nothing here changes one. */
 export function createViews({
 	storage,
+	attachments,
 	nameOf,
 	catalogBuiltAt,
 	requests,
@@ -53,6 +54,7 @@ export function createViews({
 	signal,
 }: {
 	storage: Storage;
+	attachments: Attachments;
 	nameOf: (provider: string) => string;
 	catalogBuiltAt: () => string;
 	requests: Requests;
@@ -274,6 +276,7 @@ export function createViews({
 					items: (await summarize(db, shown)).map(toActivity),
 					latest,
 					files: gallery.revision(),
+					inputs: attachments.revision(),
 					charging: charging.map(({ id }) => id),
 					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
 					more: items.length - shown.length,
