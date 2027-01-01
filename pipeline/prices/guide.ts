@@ -152,7 +152,7 @@ function readRows(
 	rows: Row[],
 	schema: JsonSchema,
 	terms: Record<string, string>,
-	{ formula: whole = "table", choices: reviewed }: Partial<PriceCorrection> = {},
+	{ formula: whole = "table", choices: reviewed, unpricedFlags }: Partial<PriceCorrection> = {},
 	isFlagged = false,
 ) {
 	const charges = new Set(rows.map(({ quote }) => String(quote.charge_type)));
@@ -289,7 +289,7 @@ function readRows(
 		others,
 		unlisted: [...unset, ...Object.keys(others)],
 	});
-	return unlessFlagged(rule, used, schema, isFlagged);
+	return unlessFlagged(rule, used, schema, isFlagged, unpricedFlags);
 }
 
 /** Common other names of a setting. Unless the model documents one, it leaves no total. */

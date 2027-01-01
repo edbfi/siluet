@@ -45,26 +45,27 @@ export const acceptsFlags = (
 const repeats = ["repeat", "r"];
 
 /**
- * A flag in the prompt, such as `--turbo`, can choose a speed with a price of its own or repeat the
- * work. The price holds only without such a flag. A speed that the request states overrules a flag only
- * where the provider says so.
+ * A prompt flag can repeat the work or change a priced option. A speed that the request states
+ * overrules a speed flag only where the provider says so.
  */
 export function unlessFlagged(
 	price: PriceRule,
 	used: Set<string>,
 	schema: JsonSchema,
 	isFlagged: boolean,
+	unpricedFlags: string[] = [],
 ): PriceRule {
-	if (!isFlagged) return price;
+	if (!isFlagged && !unpricedFlags.length) return price;
 	const { enum: listed = [], "x-suggestions": suggested = [] } = used.has("speed")
 		? (findOption(schema, ["speed"]) ?? {})
 		: {};
 	const speeds = [...listed, ...suggested].map((value) => String(value).toLowerCase());
+	const always = [...repeats, ...unpricedFlags.map((flag) => flag.toLowerCase())];
 	const without = (flags: string[]) => ({
 		on: { kind: "flagged", paths: [["prompt"]], flags: [...new Set(flags)] } as PriceRule,
 		equals: false,
 	});
-	const all = { when: [without([...speeds, ...repeats])], price };
+	const all = { when: [without([...speeds, ...always])], price };
 	const { description = "" } = findOption(schema, ["prompt"]) ?? {};
 	if (!speeds.length || !/\bfields? takes? precedence\b/i.test(description))
 		return { kind: "table", rows: [all] };
@@ -75,7 +76,7 @@ export function unlessFlagged(
 	return {
 		kind: "table",
 		rows: [
-			{ when: [states(true), without(repeats)], price },
+			{ when: [states(true), without(always)], price },
 			{ when: [states(false), ...all.when], price },
 		],
 	};

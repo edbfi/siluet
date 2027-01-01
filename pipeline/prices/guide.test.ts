@@ -314,15 +314,23 @@ test("finds the rows of an operation, and settings under another name", () => {
 test("a reviewed condition holds until the settings of the table change", () => {
 	const rows = [row("per_request", 1, { resolution: "720p" })];
 	const review = (print: string): Corrections => ({
-		prices: [{ models: { demo: print }, note: "", formula: "present(speed) ? unknown : table" }],
+		prices: [
+			{
+				models: { demo: print },
+				note: "",
+				formula: "present(speed) ? unknown : table",
+				unpricedFlags: ["fast"],
+			},
+		],
 	});
-	const schema = only("resolution", "speed");
+	const schema = only("resolution", "speed", "prompt");
 	const print = /\[(\w+)\]$/.exec(
 		read(rows, { resolution }, schema, { corrections: review("") }).problem ?? "",
 	)?.[1];
 	const corrections = review(print ?? "");
 	const reviewed = read(rows, { resolution }, schema, { corrections });
 	expect([reviewed.total({}), reviewed.total({ speed: "fast" })]).toEqual([1, undefined]);
+	expect(reviewed.total({ prompt: "A cat --fast" })).toBeUndefined();
 
 	const dearer = [row("per_request", 3, { resolution: "720p" })];
 	expect(read(dearer, { resolution }, schema, { corrections }).total({})).toBe(3);

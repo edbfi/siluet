@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { composeIssue, title, updateIssue } from "./report";
+import { composeIssue, readFindings, title, updateIssue } from "./report";
 
 const url = "https://github.com/edbfi/siluet/actions/runs/1";
 const findings = (text: string) => [
@@ -42,6 +42,13 @@ test("names what has the same problem on one line", () => {
 	expect(body).toContain("price: Not understood. (10: m0, m1, m2, m3, m4, m5, m6, m7, m8, m9)");
 });
 
+test("a missing or unreadable catalog can report a failure but cannot clear the issue", async () => {
+	for (const folder of [undefined, import.meta.path]) {
+		await expect(readFindings(folder, false)).rejects.toThrow();
+		expect(await readFindings(folder, true)).toEqual([]);
+	}
+});
+
 test("leaves known gaps out", () => {
 	const notes = [{ about: "price" as const, subject: "one", text: "Billed by tokens" }];
 	expect(
@@ -67,7 +74,11 @@ const server = Bun.serve({
 	async fetch(request) {
 		if (request.headers.get("authorization") !== "Bearer secret")
 			return new Response("", { status: 401 });
-		if (request.method === "GET") return Response.json(issues);
+		if (request.method === "GET") {
+			const query = new URL(request.url).searchParams;
+			const start = (Number(query.get("page") ?? 1) - 1) * 100;
+			return Response.json(issues.slice(start, start + 100));
+		}
 		const content = await request.json();
 		changes.push(`${request.method} ${new URL(request.url).pathname} ${JSON.stringify(content)}`);
 		return Response.json({});
@@ -78,7 +89,8 @@ beforeEach(() => {
 	issues = [];
 	changes = [];
 });
-const update = (body?: string) => updateIssue(`${server.url}issues`, "secret", body);
+const update = (failed = false) =>
+	updateIssue(`${server.url}issues`, "secret", { url, failed, findings: [] });
 const ours = (state: string) => ({
 	number: 7,
 	title,
@@ -86,19 +98,22 @@ const ours = (state: string) => ({
 	user: { login: "github-actions[bot]" },
 });
 
-test("opens one issue, updates it in place and closes it", async () => {
+test("keeps the same issue through failures, recovery and another failure", async () => {
+	const failure = composeIssue({ url, failed: true, findings: [] });
 	await update();
 	expect(changes).toEqual([]);
 	issues = [{ ...ours("open"), number: 3, user: { login: "someone" } }];
-	await update("Look");
-	issues.push(ours("closed"));
+	await update(true);
+	issues.push(...Array(99).fill({ ...ours("open"), title: "Another report" }), ours("open"));
+	await update(true);
 	await update();
-	await update("Again");
-	issues = [ours("open")];
+	issues = [ours("closed")];
 	await update();
+	await update(true);
 	expect(changes).toEqual([
-		`POST /issues {"title":"${title}","body":"Look","labels":["ci"]}`,
-		'PATCH /issues/7 {"state":"open","body":"Again"}',
-		'PATCH /issues/7 {"state":"closed"}',
+		`POST /issues {"title":"${title}","body":"${failure}","labels":["ci"]}`,
+		`PATCH /issues/7 {"state":"open","body":"${failure}"}`,
+		`PATCH /issues/7 {"state":"closed","body":"[This run](${url}) found nothing that needs review."}`,
+		`PATCH /issues/7 {"state":"open","body":"${failure}"}`,
 	]);
 });

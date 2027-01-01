@@ -82,7 +82,13 @@ export function readBilling(
 		const total: Price = {
 			...price,
 			basis: reviewed?.basis ?? price.basis,
-			rule: unlessFlagged(known, used, model.input, acceptsFlags(model, corrections)),
+			rule: unlessFlagged(
+				known,
+				used,
+				model.input,
+				acceptsFlags(model, corrections),
+				reviewed?.unpricedFlags,
+			),
 		};
 		if (typeof billing.default_credits === "number") {
 			const usual = estimate(total, { input: {}, schema: withDefaults(model.input, parameters) });
@@ -116,8 +122,25 @@ function withoutAmounts(text: string, billing: JsonObject) {
 		/(?<=\* )\d+(?:\.\d+)?(?![\w.])|(?<![\w.])\d+(?:\.\d+)?(?= \*)/g,
 		unnamed,
 	);
-	return factors(credits(text));
+	return factors(credits(text.replace(listedRates, tableNames)));
+
+	// A formula can spell out a whole table, as in "size_credits[size] (small=2, large=4)".
+	// Keep every number unless each entry agrees with the table it names.
+	function tableNames(full: string, name: string, option: string, list: string) {
+		const table = billing[name];
+		if (!isObject(table)) return full;
+		const remaining = new Set(Object.keys(table));
+		const keys = [];
+		for (const item of list.split(", ")) {
+			const [, key, amount] = /^(\w+)=(\d+(?:\.\d+)?)$/.exec(item) ?? [];
+			if (!key || !remaining.delete(key) || table[key] !== Number(amount)) return full;
+			keys.push(`${key}=<${name}.${key}>`);
+		}
+		return remaining.size ? full : `${name}[${option}] (${keys.join(", ")})`;
+	}
 }
+
+const listedRates = /\b(\w+_credits)\[(\w+)\] \(([^()]*)\)/g;
 
 const mainFormula = (billing: JsonObject) =>
 	typeof billing.credits === "number"

@@ -74,7 +74,7 @@ type Issue = {
 	pull_request?: unknown;
 };
 
-export async function updateIssue(issues: string, token: string, body: string | undefined) {
+export async function updateIssue(issues: string, token: string, run: Run) {
 	const call = async (url: string, method = "GET", content?: object) => {
 		const response = await fetch(url, {
 			method,
@@ -89,16 +89,44 @@ export async function updateIssue(issues: string, token: string, body: string | 
 		if (!response.ok) throw new Error(`GitHub answered with HTTP ${response.status}.`);
 		return response.json();
 	};
+	const body = composeIssue(run);
 	const query = new URLSearchParams({ creator: author, state: "all", per_page: "100" });
-	const found = ((await call(`${issues}?${query}`)) as Issue[]).find(
+	let found: Issue | undefined;
+	for (let page = 1; ; page++) {
+		query.set("page", String(page));
+		const batch = (await call(`${issues}?${query}`)) as Issue[];
 		// Anyone can open an issue with this title.
-		(issue) => issue.title === title && issue.user?.login === author && !issue.pull_request,
-	);
+		found = batch.find(
+			(issue) => issue.title === title && issue.user?.login === author && !issue.pull_request,
+		);
+		if (found || batch.length < 100) break;
+	}
 	if (body === undefined) {
 		if (found?.state === "open")
-			await call(`${issues}/${found.number}`, "PATCH", { state: "closed" });
+			await call(`${issues}/${found.number}`, "PATCH", {
+				state: "closed",
+				body: `[This run](${run.url}) found nothing that needs review.`,
+			});
 	} else if (found) await call(`${issues}/${found.number}`, "PATCH", { state: "open", body });
 	else await call(issues, "POST", { title, body, labels });
+}
+
+/** Only a checked catalog can clear the issue. A failed publish reports its own cause. */
+export async function readFindings(
+	folder: string | undefined,
+	failed: boolean,
+): Promise<Findings[]> {
+	if (!folder) {
+		if (failed) return [];
+		throw new Error("Cannot clear the issue without a catalog.");
+	}
+	const providers = trusted(await loadProviders());
+	try {
+		return (await receive(folder, providers)).findings;
+	} catch (error) {
+		if (!failed) throw error;
+		return [];
+	}
 }
 
 if (import.meta.main) {
@@ -109,14 +137,12 @@ if (import.meta.main) {
 		return value;
 	};
 	const failed = env("RUN_FAILED") !== "false";
-	const providers = trusted(await loadProviders());
-	// A folder that fails the checks also stopped the publishing job, which says why.
-	const received = folder ? await receive(folder, providers).catch(() => undefined) : undefined;
+	const findings = await readFindings(folder, failed);
 	const repository = env("GITHUB_REPOSITORY");
 	const url = `${env("GITHUB_SERVER_URL")}/${repository}/actions/runs/${env("GITHUB_RUN_ID")}`;
-	await updateIssue(
-		`${env("GITHUB_API_URL")}/repos/${repository}/issues`,
-		env("GITHUB_TOKEN"),
-		composeIssue({ url, failed, findings: received?.findings ?? [] }),
-	);
+	await updateIssue(`${env("GITHUB_API_URL")}/repos/${repository}/issues`, env("GITHUB_TOKEN"), {
+		url,
+		failed,
+		findings,
+	});
 }

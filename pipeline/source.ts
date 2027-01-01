@@ -125,6 +125,8 @@ export type PriceCorrection = {
 	choices?: Record<string, string[]>;
 	/** Rates in the price data that do not change the total. */
 	ignore?: string[];
+	/** Prompt flags that can change the price in ways the formula cannot read. */
+	unpricedFlags?: string[];
 	basis?: "maximum";
 };
 
