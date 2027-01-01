@@ -3,7 +3,7 @@ import { modelKey, type OutputKind } from "../core/model";
 import type { Price } from "../core/price";
 import { catalogVersion } from "./jobs/price-check";
 import { finishMs } from "./jobs/timing";
-import { reuse } from "./reuse";
+import { draftOf, reuse } from "./reuse";
 import type { Studio } from "./studio";
 
 /** A price that only repeats the provider's words, and says why. */
@@ -76,8 +76,22 @@ export async function loadJobPage(
 	const reviewPrompt = !!job.input?.prompt && creativeSuggestions && !!(await enhancer.read()).base;
 	return {
 		job,
+		offer: await jobs.offer(job),
 		reviewPrompt,
 		savesPrompts: savePrompts,
 		...reuse(job, catalog.models, driver?.reservedFields ?? []),
 	};
+}
+
+/** Read on Edit draft, since prompts and files can disappear while a page is open. */
+export async function loadDraft(
+	{ jobs, catalog, drivers, attachments }: Studio,
+	id: string,
+	workspace: string,
+) {
+	const job = await jobs.detail(id);
+	if (!job) return null;
+	const driver = drivers.find(({ id }) => id === job.model.provider);
+	const retained = await attachments.hold(id, workspace);
+	return draftOf(job, catalog.models, driver?.reservedFields ?? [], retained);
 }

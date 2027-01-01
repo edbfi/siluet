@@ -68,7 +68,7 @@ test("the open model list starts with recent models, and a search in it stays @r
 	const list = page.getByRole("listbox", { name: "Model" });
 	const used = page.getByRole("group", { name: "Recently used" });
 	await field.click();
-	await expect(list.getByRole("option")).toHaveText(["Sketch 1 Takes images"]);
+	await expect(list.getByRole("option")).toHaveAccessibleName("Sketch 1 · Takes images");
 	await expect(list.getByText("Key needed")).toBeVisible();
 	await list.getByRole("option").click();
 
@@ -442,7 +442,9 @@ test("an open studio drops a price that was wrong twice, and keeps the draft wit
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A harbor");
-	await expect(page.getByText("4 credits", { exact: true })).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Estimate and Request details" }),
+	).toHaveAccessibleDescription("4 credits");
 	for (const task of ["task-1", "task-2"]) outside.finish(task, ["a file"], 9);
 	await send(page).click();
 	await send(page).click();
@@ -486,7 +488,7 @@ test("without a key the studio links to Settings and sends nothing", async ({
 	expect(sends).toEqual([]);
 });
 
-test("run again, continue with and continue fill a studio and send nothing by themselves", async ({
+test("edit draft, continue with and continue fill a studio and send nothing by themselves", async ({
 	page,
 	studio,
 	outside,
@@ -513,10 +515,10 @@ test("run again, continue with and continue fill a studio and send nothing by th
 	await visit(page, "Jobs");
 	await page.getByRole("link", { name: "Open job, Tide over black sand" }).click();
 	await expect(page.getByText("Charged: 3.5 credits")).toBeVisible();
-	await page.getByRole("button", { name: "Run again" }).click();
+	await page.getByRole("button", { name: "Edit draft" }).click();
 	await expect(page).toHaveURL(`${studio.origin}/image`);
 	await expect(prompt(page)).toHaveValue("Tide over black sand");
-	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("2");
+	await expect(page.getByLabel("Count per job", { exact: true })).toHaveValue("2");
 	await page.getByRole("button", { name: "Go back to my draft" }).click();
 	await expect(prompt(page)).toHaveValue("My own draft");
 
@@ -558,7 +560,7 @@ test("options come back without a saved prompt", async ({ page, studio, outside 
 	await visit(page, "Image Studio");
 	await choose(page, "sketch", "Sketch 1");
 	await prompt(page).fill("A private harbor");
-	await page.getByLabel("Count", { exact: true }).fill("3");
+	await page.getByLabel("Count per job", { exact: true }).fill("3");
 	await send(page).click();
 	await expect.poll(() => outside.submissions[0]?.input.n).toBe(3);
 	await page.reload();
@@ -571,8 +573,8 @@ test("options come back without a saved prompt", async ({ page, studio, outside 
 		"href",
 		"/settings/privacy",
 	);
-	await page.getByRole("button", { name: "Run again" }).click();
-	await expect(page.getByLabel("Count", { exact: true })).toHaveValue("3");
+	await page.getByRole("button", { name: "Edit draft" }).click();
+	await expect(page.getByLabel("Count per job", { exact: true })).toHaveValue("3");
 	await expect(prompt(page)).toHaveValue("");
 	await expect(page.getByText(/The job has no saved prompt/)).toBeVisible();
 });
@@ -609,7 +611,7 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 		await context.newPage(),
 	];
 	await again.goto(`${studio.origin}/image`);
-	await again.getByRole("button", { name: "Run again" }).click();
+	await again.getByRole("button", { name: "Edit draft" }).click();
 	await expect(prompt(again)).toHaveValue(/harbor at dawn/);
 	await jobs.goto(`${studio.origin}/jobs`);
 	await expect(jobs.getByRole("heading", { name: "A harbor at dawn" })).toBeVisible();
@@ -633,7 +635,7 @@ test("saved prompts name jobs and files everywhere, until they are deleted in an
 	await expect(page.getByText("Saved prompts were deleted.")).toBeVisible();
 	await expect(saving).not.toBeChecked();
 	expect(await readdir(join(folder, "data", "requests"))).toEqual([]);
-	await again.getByRole("button", { name: "Run again" }).click();
+	await again.getByRole("button", { name: "Edit draft" }).click();
 	await expect(again.getByText(/The job has no saved prompt/)).toBeVisible();
 	await expect(prompt(again)).toHaveValue("");
 	await again
@@ -687,12 +689,15 @@ test("the jobs page follows a job until its files are there", async ({
 	await send(page).click();
 	await visit(page, "Jobs");
 	await expect(jobs.getByText("Siluet will not send it again.")).toBeVisible();
-	await jobs.getByRole("button", { name: "Remove", exact: true }).click();
+	await jobs.getByRole("button", { name: "Remove job: A harbor" }).first().click();
 	const dialog = page.getByRole("alertdialog");
+	await expect(dialog).toContainText("may have been charged");
 	await dialog.getByRole("button", { name: "Remove" }).click();
 	await expect(jobs.getByText("Siluet will not send it again.")).toHaveCount(0);
 	for (const name of ["A harbor", "Tide over black sand"]) {
-		await jobs.getByRole("button", { name: `Remove: ${name}` }).click();
+		await jobs.getByRole("button", { name: `Remove job: ${name}` }).click();
+		await expect(dialog).toContainText("stay in Gallery");
+		await dialog.getByRole("button", { name: "Remove" }).click();
 		await expect(jobs.getByRole("heading", { name })).toHaveCount(0);
 	}
 	await expect(jobs.getByText("Every job you send appears here")).toBeVisible();
@@ -772,11 +777,10 @@ test("an open file stays open while a job changes in the background", async ({
 	await send(page).click();
 	await expect(recent(page).getByRole("link", { name: /^Running 10%, / })).toBeVisible();
 	await openFile(page, studio, "Tide study.webp");
-	const refreshed = page.waitForResponse((response) => response.url().includes("/gallery/__data"));
 	outside.finish("task-1", ["a new file"]);
-	await refreshed;
-	// The page takes in the answer just after it arrives.
-	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await expect(
+		page.getByRole("button", { name: /^Open A harbor, /, includeHidden: true }),
+	).toHaveCount(1);
 	await expect(page.getByRole("dialog")).toBeVisible();
 	await expect(page.getByRole("dialog").getByAltText("Tide study.webp")).toBeVisible();
 });
@@ -848,15 +852,13 @@ test("a phone shows what is needed, leads to it, and leads back to the job after
 	await page.goto(`${studio.origin}/image`);
 	await choose(page, "sketch", "Sketch 1");
 	const progress = page.getByRole("button", { name: "View progress" });
-	await expect(page.getByText("Still needed: Prompt")).toBeVisible();
-	await expect(page.getByText("May be refused")).toHaveCount(0);
-	await send(page).click();
 	await expect(page.getByText("May be refused without Prompt")).toBeVisible();
 	await page.getByRole("button", { name: "Go to Prompt" }).click();
 	await expect(prompt(page)).toBeFocused();
 	await expect(prompt(page)).toBeInViewport({ ratio: 1 });
 	await page.keyboard.type("Waves");
 	await expect(page.getByText("May be refused")).toHaveCount(0);
+	await send(page).click();
 
 	await page
 		.getByText("More options")
@@ -980,7 +982,7 @@ test("the studio compares saved images and reuses a result without sending", asy
 	expect(download.suggestedFilename()).toBe("Tide loop.webm");
 	await button("Previous result").click();
 	await expect(tide).toHaveAttribute("aria-pressed", "true");
-	await button("Run again").click();
+	await button("Edit draft").click();
 	await expect(prompt(page)).toHaveValue("Tide over black sand");
 	await page.getByRole("button", { name: "Go back to my draft" }).click();
 	await expect(prompt(page)).toHaveValue("Bright water");

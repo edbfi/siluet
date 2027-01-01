@@ -208,7 +208,7 @@ test("an edit replaces what was left out, but no file the user still has", () =>
 	expect(composer.request).toEqual({ prompt: "p", n: 1, image_urls: [id, b] });
 });
 
-test("what is missing is asked for, and only a send without it makes that a warning", () => {
+test("what is missing is separate from other warnings and remains advisory", () => {
 	const { composer, sent } = setUp();
 	const needed = () => composer.needed.map((places) => places.map(({ label }) => label).join("/"));
 	composer.chooseModel(reel);
@@ -216,12 +216,11 @@ test("what is missing is asked for, and only a send without it makes that a warn
 	composer.change({ ...composer.draft.values, duration: 11, shots: [{}] });
 	expect(needed()).toEqual(["Shots 1 › Prompt"]);
 	expect(composer.warnings).toEqual(["Duration must be at most 10."]);
-	expect(composer.sentLacking).toBe(false);
 	composer.send();
-	expect([sent.length, composer.sentLacking]).toEqual([1, true]);
+	expect(sent).toHaveLength(1);
 	composer.change({ ...composer.draft.values, shots: [{ prompt: "Waves" }] });
 	composer.change({ ...composer.draft.values, shots: undefined });
-	expect([needed(), composer.sentLacking]).toEqual([["Prompt/Shots"], false]);
+	expect(needed()).toEqual(["Prompt/Shots"]);
 });
 
 test("a rule between options uses their labels", () => {

@@ -1,16 +1,24 @@
 import { sql } from "drizzle-orm";
-import { jobLimit, type SendReply, type SendRequest } from "../../core/contract";
+import {
+	jobLimit,
+	type RepeatRequest,
+	type SendReply,
+	type SendRequest,
+} from "../../core/contract";
 import type { Driver } from "../../core/driver";
 import { readForm } from "../../core/form/fields";
 import { attachmentIds, findReserved } from "../../core/form/request";
 import { isObject, type JsonObject } from "../../core/json";
-import { type ModelKey, type ModelSpec, reservedFor } from "../../core/model";
+import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "../../core/model";
 import type { Estimate } from "../../core/price";
 import { isDate } from "../catalog/check";
+import { readPreference } from "../preferences";
 import type { ProviderKeys } from "../provider-keys";
 import { Refused } from "../refused";
 import type { Connection, Storage, Transaction } from "../storage/storage";
+import { reusable } from "./attachments";
 import { claim } from "./claims";
+import { unreliablePrices } from "./price-check";
 import { safeOptions } from "./private-text";
 import type { Requests } from "./requests";
 import { insertJob, list as listOf } from "./table";
@@ -22,17 +30,48 @@ const isText = (value: unknown): value is string =>
 	typeof value === "string" && value.length > 0 && value.length <= 300;
 
 /** Check the shape of a request to send. The provider judges the options themselves. */
-export function parseSend(value: unknown): SendRequest {
+export function parseSend(value: unknown): SendRequest | RepeatRequest {
 	const wrong = () =>
 		new Refused(400, "This request could not be read. Reload the page and try again.");
 	if (!isObject(value)) throw wrong();
-	const { sendId, model, input, attachments, jobs, estimate, catalogBuiltAt, continues } = value;
+	const {
+		sendId,
+		model,
+		input,
+		attachments,
+		clipSeconds,
+		held,
+		jobs,
+		estimate,
+		catalogBuiltAt,
+		continues,
+		repeat,
+	} = value;
 	if (typeof sendId !== "string" || !uuid.test(sendId)) throw wrong();
+	if (!isObject(estimate) || typeof estimate.known !== "boolean") throw wrong();
+	if (repeat !== undefined) {
+		if (!isText(repeat) || !estimate.known) throw wrong();
+		return { sendId, repeat, estimate: estimate as RepeatRequest["estimate"] };
+	}
 	if (!isObject(model) || !isText(model.provider) || !isText(model.operation) || !isText(model.id))
 		throw wrong();
-	if (!isObject(input) || !isObject(estimate) || typeof estimate.known !== "boolean") throw wrong();
+	if (!isObject(input)) throw wrong();
 	if (!isDate(catalogBuiltAt)) throw wrong();
 	if (!Array.isArray(attachments) || !attachments.every((id) => typeof id === "string"))
+		throw wrong();
+	if (clipSeconds !== undefined) {
+		if (!isObject(clipSeconds)) throw wrong();
+		const used = new Set(attachmentIds(input));
+		for (const [id, seconds] of Object.entries(clipSeconds)) {
+			if (!used.has(id) || !attachments.includes(id)) throw wrong();
+			if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) throw wrong();
+		}
+	}
+	if (
+		held !== undefined &&
+		(!Array.isArray(held) ||
+			!held.every((id) => typeof id === "string" && attachments.includes(id)))
+	)
 		throw wrong();
 	if (continues !== undefined && !isText(continues)) throw wrong();
 	if (!Number.isInteger(jobs) || Number(jobs) < 1 || Number(jobs) > jobLimit)
@@ -43,6 +82,8 @@ export function parseSend(value: unknown): SendRequest {
 		model: { provider, operation, id },
 		input,
 		attachments: attachments as string[],
+		...(clipSeconds && { clipSeconds: clipSeconds as Record<string, number> }),
+		...(held && { held: held as string[] }),
 		jobs: Number(jobs),
 		estimate: estimate as Estimate,
 		catalogBuiltAt,
@@ -67,6 +108,8 @@ function keptEstimate(estimate: Estimate, spec: ModelSpec): Estimate {
 export function createSend({
 	storage,
 	drivers,
+	repeat,
+	catalogBuiltAt,
 	findModel,
 	modelName,
 	keys,
@@ -77,6 +120,8 @@ export function createSend({
 }: {
 	storage: Storage;
 	drivers: readonly Driver[];
+	repeat: (press: RepeatRequest) => Promise<SendRequest>;
+	catalogBuiltAt: () => string;
 	findModel: (key: ModelKey) => ModelSpec | undefined;
 	/** Its name where it stands alone, as on the page of a job. */
 	modelName: (spec: ModelSpec) => string;
@@ -99,7 +144,13 @@ export function createSend({
 		});
 
 	/** A file is here, still at the provider, or expected from the page. */
-	async function useAttachment(tx: Transaction, id: string, provider: string, revision: number) {
+	async function useAttachment(
+		tx: Transaction,
+		id: string,
+		provider: string,
+		revision: number,
+		keep: boolean,
+	) {
 		const known = await tx.get<{ state: string; sha256: string | null }>(
 			sql`SELECT state, sha256 FROM attachment WHERE id=${id}`,
 		);
@@ -107,17 +158,21 @@ export function createSend({
 			return tx.run(
 				sql`INSERT INTO attachment (id, state, used_at) VALUES (${id}, 'awaited', ${now()})`,
 			);
-		if (known.state === "removed" && !(await uploads.link(tx, provider, revision, known.sha256)))
-			return tx.run(sql`UPDATE attachment SET state='awaited', released_at=NULL, used_at=${now()}
+		if (
+			known.state === "removed" &&
+			(keep || !(await uploads.link(tx, provider, revision, known.sha256)))
+		)
+			return tx.run(sql`UPDATE attachment SET state='awaited', used_at=${now()}
 				WHERE id=${id}`);
 		return tx.run(sql`UPDATE attachment SET used_at=${now()} WHERE id=${id}`);
 	}
 
-	return async function send(request: SendRequest): Promise<SendReply> {
-		const { sendId, model, input, jobs, continues } = request;
-		const first = await earlier(sendId);
+	return async function send(press: SendRequest | RepeatRequest): Promise<SendReply> {
+		const first = await earlier(press.sendId);
 		if (first) return first;
 
+		const request = "repeat" in press ? await repeat(press) : press;
+		const { sendId, model, input, jobs, continues } = request;
 		const spec = findModel(model);
 		const driver = drivers.find(({ id }) => id === model.provider);
 		if (!spec || !driver)
@@ -136,60 +191,88 @@ export function createSend({
 		const createdAt = now();
 		const ids = Array.from({ length: jobs }, () => crypto.randomUUID());
 		const inputs = new Map<string, JsonObject>(ids.map((id) => [id, input]));
-		const reply = await requests.publish(inputs, (kept) =>
+		const reply = await requests.publish(inputs, (kept, sizes) =>
 			storage.transaction(async (tx) => {
 				const added = await tx.get(sql`INSERT INTO send VALUES (${sendId}, ${JSON.stringify(ids)})
 					ON CONFLICT (id) DO NOTHING RETURNING id`);
 				// The same press arrived twice at once, and the other one made the jobs.
 				if (!added) return null;
-				for (const id of files) await useAttachment(tx, id, driver.id, credential.revision);
+				// Cleanup or a new charge can arrive between checking a repeat and recording it.
+				if ("repeat" in press) {
+					const source = await tx.get(sql`SELECT id FROM job WHERE id=${press.repeat}
+						AND request_kept=1 AND state='done' AND continues IS NULL`);
+					if (!source) throw new Refused(409, "The original request is no longer here.");
+					if ((await unreliablePrices(tx, request.catalogBuiltAt)).has(modelKey(model)))
+						throw new Refused(409, "Review the price in the draft.");
+				}
+				if (request.held?.length) {
+					const kept =
+						"repeat" in press
+							? sql`AND id IN (SELECT attachment FROM job_attachment WHERE job=${press.repeat} AND kept=1)`
+							: sql``;
+					const stored =
+						await tx.all(sql`SELECT id FROM attachment WHERE state='stored' AND ${await reusable(tx)}
+						AND id IN (${listOf(request.held)}) ${kept}`);
+					if (stored.length !== request.held.length)
+						throw new Refused(
+							409,
+							"A saved input is missing or needs metadata removal. Attach it again in the draft.",
+						);
+				}
+				const keep = files.length > 0 && (await readPreference(tx, "saveInputs"));
+				const clipSeconds = keep ? request.clipSeconds : undefined;
+				for (const id of files) await useAttachment(tx, id, driver.id, credential.revision, keep);
 				for (const [position, id] of ids.entries()) {
-					await insertJob(tx, {
-						id,
-						send: sendId,
-						position: position + 1,
-						batchJobs: jobs,
-						provider: driver.id,
-						operation: spec.operation,
-						model: spec.id,
-						title: modelName(spec),
-						output: spec.output,
-						options: safeOptions(readForm(spec.input, reserved), input),
-						estimate: keptEstimate(request.estimate, spec),
-						catalogBuiltAt: request.catalogBuiltAt,
-						referenceField: spec.referenceField ?? null,
-						continues: continues ?? null,
-						claimedBy: null,
-						keyRevision: credential.revision,
-						requestKept: kept ? 1 : 0,
-						state: files.length ? "uploading" : "waiting",
-						paused: 0,
-						attempts: 0,
-						message: null,
-						notice: null,
-						progress: null,
-						task: null,
-						next: null,
-						charge: null,
-						createdAt,
-						sentAt: null,
-						answeredAt: null,
-						endedAt: null,
-						actAt: createdAt,
-						chargeAt: null,
-					});
+					await insertJob(
+						tx,
+						{
+							id,
+							send: sendId,
+							position: position + 1,
+							batchJobs: jobs,
+							provider: driver.id,
+							operation: spec.operation,
+							model: spec.id,
+							title: modelName(spec),
+							output: spec.output,
+							options: safeOptions(readForm(spec.input, reserved), input),
+							estimate: keptEstimate(request.estimate, spec),
+							catalogBuiltAt: request.catalogBuiltAt,
+							referenceField: spec.referenceField ?? null,
+							continues: continues ?? null,
+							claimedBy: null,
+							keyRevision: credential.revision,
+							requestKept: kept ? 1 : 0,
+							state: files.length ? "uploading" : "waiting",
+							paused: 0,
+							attempts: 0,
+							message: null,
+							notice: null,
+							progress: null,
+							task: null,
+							next: null,
+							charge: null,
+							createdAt,
+							sentAt: null,
+							answeredAt: null,
+							endedAt: null,
+							actAt: createdAt,
+							chargeAt: null,
+						},
+						sizes.get(id),
+					);
 					for (const file of files)
-						await tx.run(sql`INSERT INTO job_attachment VALUES (${id}, ${file})`);
+						await tx.run(sql`INSERT INTO job_attachment (job, attachment, kept, seconds)
+							VALUES (${id}, ${file}, ${Number(keep)}, ${clipSeconds?.[file] ?? null})`);
 				}
 				if (continues) await claim(tx, request, ids[0] ?? "");
-				return replyTo(tx, ids);
+				const answer = await replyTo(tx, ids);
+				if ("repeat" in press && catalogBuiltAt() !== request.catalogBuiltAt)
+					throw new Refused(409, "The catalog changed. Review the price in the draft.");
+				return answer;
 			}),
 		);
-		if (!reply) {
-			for (const id of ids) requests.forget(id);
-			await requests.sweep();
-			return (await earlier(sendId)) ?? { jobs: [] };
-		}
+		if (!reply) return (await earlier(sendId)) ?? { jobs: [] };
 		worker.wake();
 		return reply;
 	};

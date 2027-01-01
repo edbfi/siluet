@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { MediaQuery } from "svelte/reactivity";
 import dusk from "#lib/assets/after-dusk.webp";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
@@ -16,6 +17,7 @@ import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 const phone = "@media (max-width: 760px)";
+const stacked = new MediaQuery("(max-width: 900px)");
 const workspace = css({
 	display: "grid",
 	gridTemplateColumns: "minmax(17rem, 1fr) minmax(0, 1.85fr)",
@@ -163,10 +165,16 @@ onMount(() => {
 				</a>
 			{/if}
 			<div>
-				<a class={launch} href="/image" data-main={data.connected || undefined}>
+				<a
+					class={launch}
+					href={stacked.current ? "/image#editor" : "/image"}
+					data-main={data.connected || undefined}
+				>
 					<Icon name="image" />Create an image
 				</a>
-				<a class={launch} href="/video"><Icon name="video" />Create a video</a>
+				<a class={launch} href={stacked.current ? "/video#editor" : "/video"}
+					><Icon name="video" />Create a video</a
+				>
 			</div>
 		</div>
 		{#if unfinished.length}

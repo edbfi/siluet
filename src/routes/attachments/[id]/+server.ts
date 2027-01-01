@@ -1,5 +1,6 @@
 import { json } from "@sveltejs/kit";
 import { fileNameHeader, unchangedHeader } from "#lib/core/contract.ts";
+import { workspaceId } from "#lib/server/http/workspace.ts";
 import { Refused, refuse } from "#lib/server/refused.ts";
 import type { RequestHandler } from "./$types";
 
@@ -28,6 +29,7 @@ export const POST: RequestHandler = ({ locals, params, request }) => {
 	const length = headers.get("content-length");
 	return attachments
 		.receive(params.id, body, {
+			workspace: workspaceId(request),
 			name,
 			size: length && /^\d+$/.test(length) ? Number(length) : null,
 			unchanged: headers.get(unchangedHeader) === "true",
@@ -40,7 +42,7 @@ export const POST: RequestHandler = ({ locals, params, request }) => {
 		.then(json, refuse);
 };
 
-export const DELETE: RequestHandler = async ({ locals, params }) => {
-	await locals.studio.attachments.release(params.id);
+export const DELETE: RequestHandler = async ({ locals, params, request }) => {
+	await locals.studio.attachments.release(params.id, workspaceId(request));
 	return new Response(null, { status: 204 });
 };

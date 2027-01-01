@@ -4,16 +4,18 @@ import { activityPoller } from "#lib/activity/poller.ts";
 import Icon from "#lib/components/Icon.svelte";
 import Composer from "#lib/composer/Composer.svelte";
 import type { ComposerProps } from "#lib/composer/composer.svelte.ts";
+import { goTo } from "#lib/composer/focus.ts";
 import type { JobSummary, Provider } from "#lib/core/contract.ts";
 import { estimate } from "#lib/core/estimate.ts";
 import type { ModelSpec, OutputKind } from "#lib/core/model.ts";
 import { validate } from "#lib/core/validate.ts";
 import { note, panel, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { invalidate } from "$app/navigation";
+import { afterNavigate, invalidate } from "$app/navigation";
 import { modelsKey } from "./keys.ts";
 import { followJobs } from "./live.svelte.ts";
 import RecentJobs from "./RecentJobs.svelte";
+import { draftSource } from "./source.ts";
 import { ageText, jobLabel, timeText } from "./words.ts";
 import { getWorkspace } from "./workspace.svelte.ts";
 
@@ -39,7 +41,9 @@ let {
 } = $props();
 
 const workspace = getWorkspace();
-const recentLimit = 12;
+// The composer places incoming files as soon as it mounts, even if they were already in the draft.
+const arrived = untrack(() => workspace.draft(output).arrived?.at(-1));
+const source = $derived(draftSource(workspace.draft(output), arrived));
 let jobs = $state.raw<JobSummary[]>();
 let failed = $state(false);
 
@@ -83,12 +87,7 @@ onMount(() =>
 		}
 	}),
 );
-const recent = $derived(
-	jobs
-		?.filter((job) => job.output === output)
-		.slice(0, recentLimit)
-		.map(live),
-);
+const recent = $derived(jobs?.filter((job) => job.output === output).map(live));
 const earlierJobs = $derived(
 	(jobs ?? []).flatMap((job) =>
 		job.task && job.state === "done"
@@ -125,11 +124,27 @@ const notice = css({
 
 let recentJobs: ReturnType<typeof RecentJobs>;
 let controls: HTMLDivElement;
+function edit() {
+	controls.scrollIntoView({ block: "start" });
+	if (controls.querySelector("[data-field='[\"prompt\"]']")) {
+		goTo(["prompt"]);
+		return;
+	}
+	const model = controls.querySelector<HTMLInputElement>("input[role=combobox]");
+	model?.focus({ preventScroll: true });
+	model?.scrollIntoView({ block: "nearest" });
+}
+afterNavigate(({ type, to }) => {
+	if (type === "link" && to?.url.hash === "#editor") edit();
+	if (type === "goto" && filled && !to?.url.searchParams.has("enhancer")) void revealDraft();
+});
+
 async function revealDraft() {
 	restored++;
 	await tick();
 	controls.scrollTop = 0;
 	controls.scrollIntoView({ block: "start" });
+	controls.querySelector<HTMLInputElement>("input[role=combobox]")?.focus({ preventScroll: true });
 }
 const media = [
 	{ kind: "image", name: "Image" },
@@ -152,6 +167,7 @@ const media = [
 	})}
 >
 	<div
+		id="editor"
 		bind:this={controls}
 		class={css({
 			display: "flex",
@@ -171,41 +187,64 @@ const media = [
 		})}
 	>
 		<h1 class={css({ srOnly: true })}>{title}</h1>
-		<nav
-			aria-label="Studio navigation for image and video"
+		<div
 			class={css({
-				display: "flex",
-				gap: "0.25rem",
-				padding: "0.25rem",
-				background: "canvas",
-				borderRadius: "11px",
-				marginBlockEnd: "1.25rem",
+				display: "none",
+				"@media (max-width: 900px)": {
+					display: "flex",
+					alignItems: "center",
+					gap: "1rem",
+					justifyContent: "end",
+					marginBlockEnd: "1rem",
+				},
 			})}
 		>
-			{#each media as { kind, name } (kind)}
-				<a
-					href={`/${kind}`}
-					aria-current={kind === output ? "page" : undefined}
-					aria-label={`${name} Studio`}
-					class={css({
-						display: "flex",
-						justifyContent: "center",
-						alignItems: "center",
-						gap: "0.5rem",
-						flex: 1,
-						minHeight: "2.5rem",
-						borderRadius: "8px",
-						fontSize: "0.925rem",
-						fontWeight: 600,
-						textDecoration: "none",
-						color: "muted",
-						"&[aria-current]": { color: "accent", background: "accentSurface" },
-						"&:not([aria-current]):hover": { color: "ink", background: "field" },
-					})}
-					><Icon name={kind} />{name}</a
-				>
-			{/each}
-		</nav>
+			<nav
+				aria-label="Studio navigation for image and video"
+				class={css({
+					display: "none",
+					"@media (max-width: 48em)": { display: "flex" },
+					flex: 1,
+					gap: "0.25rem",
+					padding: "0.25rem",
+					background: "canvas",
+					borderRadius: "11px",
+				})}
+			>
+				{#each media as { kind, name } (kind)}
+					<a
+						href={`/${kind}`}
+						aria-current={kind === output ? "page" : undefined}
+						aria-label={`${name} Studio`}
+						class={css({
+							display: "flex",
+							justifyContent: "center",
+							alignItems: "center",
+							gap: "0.5rem",
+							flex: 1,
+							minHeight: "44px",
+							"@media (max-width: 24em)": { "& > svg": { display: "none" } },
+							borderRadius: "8px",
+							fontSize: "0.925rem",
+							fontWeight: 600,
+							textDecoration: "none",
+							color: "muted",
+							"&[aria-current]": { color: "accent", background: "accentSurface" },
+							"&:not([aria-current]):hover": { color: "ink", background: "field" },
+						})}
+						><Icon name={kind} />{name}</a
+					>
+				{/each}
+			</nav>
+			<button
+				type="button"
+				class={textAction}
+				aria-label="View preview"
+				onclick={() => recentJobs.preview()}
+			>
+				View
+			</button>
+		</div>
 
 		{#if needsUpdate}
 			<div class={notice} role="status">
@@ -234,11 +273,13 @@ const media = [
 					{#if filled.continues}
 						This continues your {filled.name} job. Press Send when it is ready.
 					{:else if filled.optionsOnly}
-						Only saved options were restored for {filled.name}. The job has no saved prompt.
+						Restored saved options for {filled.name}. The job has no saved prompt.
 					{:else}
 						Filled in for {filled.name}. Press Send when it is ready.
 					{/if}
-					{#if filled.missingFiles}
+					{#if filled.missingLabels.length}
+						Attach files again for {filled.missingLabels.join(", ")}.
+					{:else if filled.missingFiles}
 						{filled.missingFiles === 1 ? "A file" : `${filled.missingFiles} files`}
 						must be attached again.
 					{/if}
@@ -311,6 +352,8 @@ const media = [
 		<RecentJobs
 			bind:this={recentJobs}
 			jobs={recent}
+			{source}
+			onedit={edit}
 			{failed}
 			onretry={retry}
 			{output}

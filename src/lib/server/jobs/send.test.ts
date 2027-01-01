@@ -32,12 +32,13 @@ test("the same Send ID makes its jobs once, repeated or raced, and after they ar
 	expect(await readdir(join(test.directory, "requests"))).toEqual([]);
 });
 
-test("a request without the date of its catalog is refused", () => {
+test("Send checks the catalog date and accepts only measured lengths of attached clips", () => {
+	const clip = attachmentId();
 	const request = {
 		sendId: crypto.randomUUID(),
 		model: { provider: "acme", operation: "generate", id: "studio/sketch:1" },
-		input: {},
-		attachments: [],
+		input: { video_url: clip },
+		attachments: [clip],
 		jobs: 1,
 		estimate: { known: false, text: "" } as const,
 	};
@@ -45,6 +46,18 @@ test("a request without the date of its catalog is refused", () => {
 	expect(parseSend({ ...request, catalogBuiltAt })).toEqual({ ...request, catalogBuiltAt });
 	for (const wrong of [undefined, 5, "", "yesterday", "2026-01-01"])
 		expect(() => parseSend({ ...request, catalogBuiltAt: wrong })).toThrow("could not be read");
+	for (const clipSeconds of [
+		null,
+		[],
+		{ [attachmentId()]: 3 },
+		{ [clip]: "4" },
+		{ [clip]: 0 },
+		{ [clip]: -1 },
+		{ [clip]: Infinity },
+	])
+		expect(() => parseSend({ ...request, catalogBuiltAt, clipSeconds })).toThrow(
+			"could not be read",
+		);
 });
 
 test("the server refuses reserved fields and unknown models, but not an unexpected option", async () => {

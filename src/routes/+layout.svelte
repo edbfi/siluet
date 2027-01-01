@@ -73,7 +73,10 @@ onMount(() => {
 		if (isDownloadUnload() || client.leaving) return;
 		if (workspace.holdsWork) event.preventDefault();
 	};
-	const pagehide = () => client.pagehide();
+	const pagehide = (event: PageTransitionEvent) => {
+		if (!event.persisted) workspace.releaseDrafts();
+		client.pagehide();
+	};
 	addEventListener("focus", focus);
 	addEventListener("pageshow", pageshow);
 	addEventListener("pagehide", pagehide);

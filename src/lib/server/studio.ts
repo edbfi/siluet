@@ -19,6 +19,8 @@ import type { Network } from "./net/network";
 import type { OwnerAccess } from "./owner/access";
 import { createPreferences, openLockAfter, type PreferenceName } from "./preferences";
 import { createProviderKeys } from "./provider-keys";
+import { createRepeat } from "./repeat";
+import { createRetention } from "./retention";
 import type { Storage } from "./storage/storage";
 
 /** Everything that works only while the studio is open, or finishes its jobs. */
@@ -78,6 +80,7 @@ export async function openStudio({
 	const refusals = createKeyRefusals();
 	const parts = {
 		storage,
+		gallery,
 		drivers,
 		nameOf,
 		keys: providerKeys,
@@ -86,24 +89,31 @@ export async function openStudio({
 		uploads,
 		now,
 	};
+	const retention = createRetention({ storage, requests, attachments, gallery, now, signal });
 	const worker = createWorker({
 		...parts,
+		retention,
 		attachments,
-		gallery,
 		diagnostics,
 		network,
 		maySubmit,
 		signal,
 	});
+	const catalogBuiltAt = () => catalog.builtAt;
+	const views = createViews({ ...parts, attachments, signal, catalogBuiltAt });
+	const repeat = createRepeat({ catalog, drivers, attachments, views });
 	const jobs = {
+		offer: repeat.offer,
 		send: createSend({
 			...parts,
+			repeat: repeat.request,
+			catalogBuiltAt,
 			worker,
 			findModel: (key) => catalog.models.find((spec) => modelKey(spec) === modelKey(key)),
 			modelName: (spec) => nameIn(catalog.models, spec),
 		}),
 		act: createAct({ ...parts, worker }),
-		...createViews({ ...parts, catalogBuiltAt: () => catalog.builtAt }),
+		...views,
 	};
 
 	signal.throwIfAborted();
@@ -116,10 +126,14 @@ export async function openStudio({
 		enhancer: createEnhancer(storage, { diagnostics, network, signal, now }),
 		preferences: {
 			read: preferences.read,
-			set: (name: PreferenceName, value: boolean) =>
-				name === "savePrompts" ? requests.savePrompts(value) : preferences.set(name, value),
+			async set(name: PreferenceName, value: boolean) {
+				if (name === "savePrompts") return requests.savePrompts(value);
+				await preferences.set(name, value);
+				if (name === "cleanImages") attachments.invalidate();
+			},
 		},
 		lockAfter,
+		retention,
 		/** How many jobs have a saved prompt, or a message left that may quote one. */
 		savedPrompts: requests.count,
 		catalog,

@@ -1,17 +1,18 @@
-import type { GalleryItem, GalleryPage } from "#lib/core/contract.ts";
+import type { GalleryItem } from "#lib/core/contract.ts";
+import { maxDownloadFiles } from "#lib/core/media.ts";
 
-const withoutPrompt = ({ promptLine: _, ...item }: GalleryItem): GalleryItem => item;
-
-/**
- * Joins pages that were read at different times, newest first. A later reading wins. Saved prompts
- * may have been deleted between two readings, so only those read since the last deletion are kept.
- */
-export function joinPages(deletion: string, ...pages: GalleryPage[]): GalleryPage {
-	const read = pages.flatMap((page) =>
-		page.deletion === deletion ? page.items : page.items.map(withoutPrompt),
-	);
-	const items = new Map(read.map((item) => [item.id, item]));
-	return { items: [...items.values()].sort((a, b) => b.savedAt - a.savedAt), deletion };
+/** Keep just the selected files when their page leaves the grid. A selection needs no prompt. */
+export function selection(ids: string[], chosen: GalleryItem[], shown: GalleryItem[]) {
+	const files = new Map([...chosen, ...shown].map((item) => [item.id, item]));
+	const result: GalleryItem[] = [];
+	for (const id of new Set(ids)) {
+		const item = files.get(id);
+		if (!item) continue;
+		const { promptLine: _, ...file } = item;
+		result.push(file);
+		if (result.length === maxDownloadFiles) break;
+	}
+	return result;
 }
 
 /** The items of each day, for items that are already in order. */

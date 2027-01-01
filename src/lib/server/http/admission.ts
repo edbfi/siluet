@@ -21,6 +21,7 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/settings/security",
 	"/settings/security/password",
 	"/settings/security/recovery-key",
+	"/settings/storage",
 	"/setup",
 	"/sign-in",
 	"/video",

@@ -8,7 +8,7 @@ import {
 	type Value,
 	type Values,
 } from "#lib/core/form/request.ts";
-import { isObject, type Json } from "#lib/core/json.ts";
+import { isObject } from "#lib/core/json.ts";
 import { mediaRank } from "./arrange.ts";
 
 /** A copy of the group with one entry replaced, or removed when `next` is not set. */
@@ -40,14 +40,6 @@ export const isOnlyFiles = (value: Value): boolean =>
 	value === undefined ||
 	isAttachmentId(value) ||
 	(typeof value === "object" && value !== null && Object.values(value).every(isOnlyFiles));
-
-/** The request as it will look with links in place of attached files, for checking only. */
-export function withLinks(value: Json): Json {
-	if (isAttachmentId(value)) return "https://files.invalid/attachment";
-	if (Array.isArray(value)) return value.map(withLinks);
-	if (!isObject(value)) return value;
-	return Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, withLinks(entry)]));
-}
 
 type Slot = { path: Path; accepts: MediaKind[]; free: boolean; rank: number };
 

@@ -1,5 +1,4 @@
 <script lang="ts">
-import { onDestroy } from "svelte";
 import { prefersReducedMotion } from "svelte/motion";
 import { MediaQuery } from "svelte/reactivity";
 import { isMoving } from "#lib/activity/activity.ts";
@@ -7,26 +6,28 @@ import ProgressRing from "#lib/activity/ProgressRing.svelte";
 import dusk from "#lib/assets/after-dusk.webp";
 import dawn from "#lib/assets/temple-at-dawn.webp";
 import Icon from "#lib/components/Icon.svelte";
-import type { Filling, JobSummary } from "#lib/core/contract.ts";
+import type { JobSummary } from "#lib/core/contract.ts";
 import { type MediaItem, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { downloadFiles } from "#lib/media/download.ts";
 import { countUse } from "#lib/session/use.ts";
 import { iconAction, textAction, toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { invalidate, preloadData } from "$app/navigation";
-import { counterpart } from "./compare.ts";
-import { jobsKey } from "./keys.ts";
+import { snapshot } from "$app/navigation";
+import { counterpart, previewJobs } from "./compare.ts";
 import RecentTile from "./RecentTile.svelte";
+import RepeatActions from "./RepeatActions.svelte";
 import ResultView from "./ResultView.svelte";
+import type { Source } from "./source.ts";
 import UseMenu from "./UseMenu.svelte";
 import { nameOf, timeText } from "./words.ts";
-import { getWorkspace } from "./workspace.svelte.ts";
 
 let {
 	jobs,
 	failed,
 	output,
+	source,
+	onedit,
 	onretry,
 	onfill,
 }: {
@@ -34,16 +35,19 @@ let {
 	jobs?: JobSummary[];
 	failed: boolean;
 	output: OutputKind;
+	source?: Source;
+	onedit: () => void;
 	onretry: () => void;
 	onfill: () => void;
 } = $props();
 
-const workspace = getWorkspace();
 const id = $props.id();
-const jobPath = (job: JobSummary) => `/jobs/${encodeURIComponent(job.job)}`;
+let selected = $state<string>();
+let reference = $state<string>();
+const recent = $derived(jobs && previewJobs(jobs, selected, reference));
 // A provider may return a still and a clip together. Lead with the kind this studio makes.
 const ordered = $derived(
-	jobs?.map((job) => ({
+	recent?.map((job) => ({
 		...job,
 		files: job.files.toSorted(
 			(a, b) => Number(shownAs(b.type) === output) - Number(shownAs(a.type) === output),
@@ -61,40 +65,59 @@ $effect(() => {
 		else worked.add(job);
 });
 const moving = $derived(ordered?.find(isMoving));
-let selected = $state<string>();
-let reference = $state<string>();
 let side = $state(false);
+let strip = $state<HTMLUListElement>();
+let restoredLeft = $state(0);
+// Always read the files and their names afresh. The strip arrives after history is restored.
+snapshot({
+	capture: () => ({ selected, reference, side, left: strip?.scrollLeft ?? 0 }),
+	restore: (state) => ({ selected, reference, side, left: restoredLeft } = state),
+});
+$effect(() => {
+	if (!strip || !restoredLeft) return;
+	strip.scrollLeft = restoredLeft;
+	restoredLeft = 0;
+});
 let view = $state<ReturnType<typeof ResultView>>();
 let busy = $state(false);
 let issue = $state("");
-let strip = $state<HTMLUListElement>();
 let list: HTMLElement;
+let frame: HTMLElement;
+export function preview() {
+	frame.focus({ preventScroll: true });
+	frame.scrollIntoView({ block: "start" });
+}
 /** Brings the newest jobs into view, with the preview above them. */
 export function reveal() {
 	const behavior = prefersReducedMotion.current ? "auto" : "smooth";
 	strip?.scrollTo({ left: 0 });
 	list.focus({ preventScroll: true });
-	list.scrollIntoView({ block: "center", behavior });
+	if (frame.offsetHeight <= window.innerHeight) frame.scrollIntoView({ block: "start", behavior });
+	else list.scrollIntoView({ block: "end", behavior });
 }
-let closed = false;
-onDestroy(() => {
-	closed = true;
-});
 
 // Follow new results until the owner picks one. Polling can reorder the strip.
-const current = $derived(results.find(({ item }) => item.id === selected) ?? results.at(0));
+const current = $derived(
+	results.find(({ item }) => item.id === selected) ?? (source ? undefined : results.at(0)),
+);
 const index = $derived(current ? results.indexOf(current) : -1);
 const image = $derived(current && shownAs(current.item.type) === "image");
 const other = $derived(image && current ? counterpart(results, current)?.item : undefined);
 const pinned = $derived(
-	image && reference !== current?.item.id
+	image && selected === current?.item.id && reference !== selected
 		? results.find(({ item }) => item.id === reference)?.item
 		: undefined,
 );
 const portrait = new MediaQuery("(max-width: 520px) and (orientation: portrait)");
 const layout = $derived(!pinned || !side ? "slider" : portrait.current ? "stack" : "side");
 const splitLabel = $derived(portrait.current ? "Stack images" : "Side by side");
-const example = $derived(jobs?.length === 0 && !failed);
+const example = $derived(!source && jobs?.length === 0 && !failed);
+const heading = $derived.by(() => {
+	if (current) return nameOf(current.job);
+	if (source) return shownAs(source.item.type) === "image" ? "Source image" : "Source video";
+	if (example) return output === "image" ? "Temple at dawn" : "After dusk";
+	return "Preview";
+});
 
 function pick(file: MediaItem) {
 	countUse();
@@ -115,41 +138,15 @@ function compare() {
 	side = false;
 }
 
-async function act(action: "download" | "fill") {
+async function download() {
 	if (!current || busy) return;
-	const { job, item } = current;
+	const { item } = current;
 	busy = true;
 	issue = "";
 	try {
-		if (action === "download") {
-			issue = (await downloadFiles([item.id]))?.message ?? "";
-			return;
-		}
-		selected = item.id;
-		const before = workspace.draft(output);
-		// SvelteKit keeps a page it read ahead, and its prompt can be deleted meanwhile. So neither use
-		// an earlier one nor leave this one behind.
-		await invalidate(jobsKey, true);
-		const page = await preloadData(jobPath(job));
-		void invalidate(jobsKey, true);
-		if (closed || current?.item.id !== item.id) return;
-		// Someone who edits the draft meanwhile keeps it. A file that finishes loading is no edit.
-		const now = workspace.draft(output);
-		const edits = ["model", "values", "leftOut", "json", "jobs"] as const;
-		if (edits.some((name) => now[name] !== before[name])) return;
-		if (page.type !== "loaded" || page.status !== 200) {
-			issue = "The job could not be read.";
-			return;
-		}
-		const filling: Filling | undefined = page.data.again;
-		if (filling?.output !== output) {
-			issue = "Open the job to use its settings.";
-			return;
-		}
-		workspace.fill(filling);
-		onfill();
+		issue = (await downloadFiles([item.id]))?.message ?? "";
 	} catch {
-		issue = action === "download" ? "The download could not start." : "The job could not be read.";
+		issue = "The download could not start.";
 	} finally {
 		busy = false;
 	}
@@ -175,6 +172,8 @@ const muted = css({ fontSize: "0.85rem", color: "muted" });
 </script>
 
 <section
+	bind:this={frame}
+	tabindex="-1"
 	class={css({
 		display: "grid",
 		height: "100%",
@@ -207,52 +206,65 @@ const muted = css({ fontSize: "0.85rem", color: "muted" });
 			}),
 		]}
 	>
-		<div
-			class={css({
-				display: "flex",
-				alignItems: "baseline",
-				flexWrap: "wrap",
-				columnGap: "0.85rem",
-				minWidth: 0,
-				// The model and the time go below a prompt, which gets the whole line.
-				"&[data-prompt]": { display: "grid", gridTemplateColumns: "minmax(0,1fr)" },
-			})}
-			data-prompt={current?.job.promptLine ? "" : undefined}
-		>
-			<h2
-				title={current?.job.promptLine}
+		<div class={[line, css({ flex: "1 1 auto" })]}>
+			<div
 				class={css({
-					font: "500 clamp(1.6rem,2.25vw,2.15rem)/1.2 {fonts.display}",
-					letterSpacing: "-0.025em",
-					overflow: "hidden",
-					whiteSpace: "nowrap",
-					textOverflow: "ellipsis",
+					display: "flex",
+					alignItems: "baseline",
+					flexWrap: "wrap",
+					columnGap: "0.85rem",
+					minWidth: 0,
+					// The model and the time go below a prompt, which gets the whole line.
+					"&[data-prompt]": { display: "grid", gridTemplateColumns: "minmax(0,1fr)" },
 				})}
+				data-prompt={current?.job.promptLine ? "" : undefined}
 			>
-				{current
-					? nameOf(current.job)
-					: example
-						? output === "image"
-							? "Temple at dawn"
-							: "After dusk"
-						: "Preview"}
-			</h2>
-			{#if current}
-				<span class={muted}
-					>{current.job.promptLine ? `${current.job.title}, ` : ""}{timeText(
-						current.job.createdAt,
-					)}</span
+				<h2
+					title={current?.job.promptLine}
+					class={css({
+						font: "500 clamp(1.6rem,2.25vw,2.15rem)/1.2 {fonts.display}",
+						letterSpacing: "-0.025em",
+						overflow: "hidden",
+						whiteSpace: "nowrap",
+						textOverflow: "ellipsis",
+					})}
 				>
-			{:else if example}
-				<span class={muted}>{output === "image" ? "Example image" : "Example still"}</span>
-			{/if}
+					{heading}
+				</h2>
+				{#if current}
+					<span class={muted}
+						>{current.job.promptLine ? `${current.job.title}, ` : ""}{timeText(
+							current.job.createdAt,
+						)}</span
+					>
+				{:else if source}
+					<span class={[muted, css({ overflowWrap: "anywhere" })]}>
+						{source.item.name}{source.waiting ? " · Waiting for a place" : ""}
+					</span>
+				{:else if example}
+					<span class={muted}>{output === "image" ? "Example image" : "Example still"}</span>
+				{/if}
+			</div>
+			<button
+				type="button"
+				class={[
+					textAction,
+					css({ flex: "none", "@media (min-width: 901px)": { display: "none" } }),
+				]}
+				aria-label="Edit request"
+				onclick={onedit}
+			>
+				Edit
+			</button>
 		</div>
 		{#if current}
 			<div
 				class={[
 					tools,
 					css({
-						"@media (max-width: 600px)": { flex: "1 0 100%", flexWrap: "wrap", gap: "0.25rem" },
+						flexWrap: "wrap",
+						maxWidth: "100%",
+						"@media (max-width: 600px)": { flex: "1 0 100%", gap: "0.125rem" },
 					}),
 				]}
 			>
@@ -282,15 +294,13 @@ const muted = css({ fontSize: "0.85rem", color: "muted" });
 						<Icon name={side ? "compare" : portrait.current ? "stack" : "side"} />
 					</button>
 				{:else}
-					<button
-						type="button"
-						class={toolAction}
-						title="Fill the draft with this job’s settings"
-						disabled={busy}
-						onclick={() => act("fill")}
-					>
-						<Icon name="again" /> Run again
-					</button>
+					{#key `${current.item.id} ${current.job.state}`}
+						<RepeatActions
+							job={current.job.job}
+							{onfill}
+							onhold={() => (selected = current?.item.id)}
+						/>
+					{/key}
 					<UseMenu
 						item={current.item}
 						onhold={() => (selected = current?.item.id)}
@@ -302,7 +312,7 @@ const muted = css({ fontSize: "0.85rem", color: "muted" });
 						aria-label="Download"
 						title="Download"
 						disabled={busy}
-						onclick={() => act("download")}
+						onclick={download}
 					>
 						<Icon name="download" />
 					</button>
@@ -327,12 +337,14 @@ const muted = css({ fontSize: "0.85rem", color: "muted" });
 
 	{#if current}
 		<ResultView item={current.item} {pinned} {layout} bind:this={view} />
+	{:else if source}
+		<ResultView item={source.item} layout="slider" />
 	{:else if example}
 		<div class={css({ display: "grid", placeItems: "center", containerType: "size" })}>
 			<img
 				class={css({ width: "min(100cqw,160cqh)", borderRadius: "6px" })}
 				src={output === "image" ? dawn : dusk}
-				alt={output === "image" ? "Temple at dawn" : "After dusk"}
+				alt={heading}
 			>
 		</div>
 	{:else}
@@ -379,12 +391,27 @@ const muted = css({ fontSize: "0.85rem", color: "muted" });
 				<button type="button" class={textAction} onclick={onretry}>Try again</button>
 			</p>
 		{/if}
-		<div class={line}>
-			<div class={line}>
+		<div class={[line, css({ flexWrap: "wrap" })]}>
+			<div class={[line, css({ flexWrap: "wrap" })]}>
 				<h3 {id} class={css({ margin: 0, fontSize: "1rem", fontWeight: 550 })}>Recent jobs</h3>
 				<a class={[textAction, css({ marginInlineStart: "0.4rem" })]} href="/jobs">All jobs</a>
+				{#if source && results.length && !pinned}
+					<button
+						type="button"
+						class={textAction}
+						onclick={() => {
+							if (current) {
+								selected = reference = undefined;
+								issue = "";
+								countUse();
+							} else step(1);
+						}}
+					>
+						{current ? "Show source" : "View latest result"}
+					</button>
+				{/if}
 			</div>
-			{#if results.length > 1}
+			{#if current && results.length > 1}
 				<div class={tools}>
 					<button
 						type="button"

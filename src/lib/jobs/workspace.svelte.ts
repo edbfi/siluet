@@ -8,10 +8,14 @@ import {
 	type Filling,
 	fileNameHeader,
 	maxAttachmentBytes,
+	type RepeatOffer,
+	type RepeatRequest,
 	type SendReply,
 	type SendRequest,
 	unchangedHeader,
+	workspaceHeader,
 } from "#lib/core/contract.ts";
+import { kindOfFile } from "#lib/core/form/media.ts";
 import { attachmentIds, replaceFiles, type Values } from "#lib/core/form/request.ts";
 import { type MediaItem, mediaUrl, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
@@ -38,7 +42,7 @@ type Dependencies = {
 /** One press of Send that has no answer yet, or was refused. */
 type Send = {
 	output: OutputKind;
-	request: SendRequest;
+	request: SendRequest | RepeatRequest;
 	state: "sending" | "retrying" | "failed";
 	message?: string;
 	/** No answer came to one of its tries, so its jobs may exist all the same. */
@@ -52,7 +56,9 @@ type Filled = {
 	previousReview: PromptReview;
 	/** What it was filled with. The draft holds the same values until the user edits them. */
 	values: Values;
+	leftOut: Draft["leftOut"];
 	missingFiles: number;
+	missingLabels: string[];
 	optionsOnly: boolean;
 };
 
@@ -70,12 +76,15 @@ const twice = <T>(read: () => Promise<T>, signal: AbortSignal) =>
 		return read();
 	});
 const attachmentUrl = (id: string) => `/attachments/${encodeURIComponent(id)}`;
+export const reuseUrl = (job: string) => `/jobs/${encodeURIComponent(job)}/reuse`;
 
 /**
  * What a tab holds while the user moves between pages: both drafts, uploads to the studio, and sends
  * that are not answered yet. It lives in memory only, and is emptied when the login ends.
  */
 export class Workspace {
+	#draftHeaders = { [workspaceHeader]: crypto.randomUUID() };
+	#requestedDraft = false;
 	readonly #use: Dependencies;
 	#drafts = $state.raw<Partial<Record<OutputKind, Draft>>>({});
 	#filled = $state.raw<Partial<Record<OutputKind, Filled>>>({});
@@ -85,7 +94,7 @@ export class Workspace {
 	/** Rises when jobs were accepted. */
 	accepted = $state(0);
 
-	/** Files by ID, kept after sending so that Run again can attach them once more. */
+	/** Files by ID, kept after sending so that Edit draft can attach them once more. */
 	readonly #files = new Map<string, Attachment>();
 	readonly #transfers = new Map<string, AbortController>();
 	readonly #sent = new Set<string>();
@@ -114,7 +123,17 @@ export class Workspace {
 		);
 	}
 
+	releaseDrafts() {
+		if (!this.#requestedDraft && !Object.keys(this.uploads).length) return;
+		void this.#use
+			.fetch("/attachments", { method: "DELETE", headers: this.#draftHeaders, keepalive: true })
+			.catch(() => {});
+	}
+
 	reset() {
+		this.releaseDrafts();
+		this.#requestedDraft = false;
+		this.#draftHeaders = { [workspaceHeader]: crypto.randomUUID() };
 		for (const review of Object.values(this.#reviews)) review.clear();
 		for (const filled of Object.values(this.#filled)) filled?.previousReview.clear();
 		this.#login++;
@@ -146,8 +165,47 @@ export class Workspace {
 		return this.#filled[output];
 	}
 
+	/** A late answer must not replace a newer draft, or cross a change of login. */
+	async edit(
+		job: string,
+		signal: AbortSignal,
+	): Promise<{ output: OutputKind } | { message: string } | undefined> {
+		const login = this.#login;
+		const before = { image: this.draft("image"), video: this.draft("video") };
+		// The studio can hold inputs even when navigation cuts off the reply.
+		this.#requestedDraft = true;
+		const response = await this.#use.fetch(reuseUrl(job), {
+			method: "POST",
+			headers: this.#draftHeaders,
+			signal,
+		});
+		if (!response.ok) return readRefusal(response);
+		const filling: Filling = await response.json();
+		if (login !== this.#login) return;
+		const { output } = filling;
+		const now = this.draft(output);
+		// Finishing an upload is not an edit. Typing in the meantime is.
+		const changes = ["model", "values", "leftOut", "json", "jobs", "arrived"] as const;
+		if (signal.aborted || changes.some((key) => now[key] !== before[output][key])) {
+			this.#drop(filling.retained ?? []);
+			if (signal.aborted) return;
+			return { message: "Your draft changed. Open this job’s draft again to replace it." };
+		}
+		this.fill(filling);
+		return { output };
+	}
+
 	/** Puts an earlier job's request into its studio. It sends nothing. */
-	fill({ name, output, model, input, continues, optionsOnly = false }: Filling) {
+	fill({
+		name,
+		output,
+		model,
+		input,
+		continues,
+		optionsOnly = false,
+		retained = [],
+		fileLabels = {},
+	}: Filling) {
 		const current = this.draft(output);
 		const filled = this.#filled[output];
 		// Reviewing a copy leaves the draft unchanged until the owner applies an edit.
@@ -156,7 +214,7 @@ export class Workspace {
 			filled?.values === current.values &&
 			!current.json?.error &&
 			!current.arrived?.length &&
-			!current.leftOut?.files.length;
+			filled.leftOut === current.leftOut;
 		const previous = filled && isCopy ? filled.previous : current;
 		const previousReview = filled && isCopy ? filled.previousReview : review;
 		const replaced = isCopy ? current : filled?.previous;
@@ -165,16 +223,38 @@ export class Workspace {
 		this.#reviews = { ...this.#reviews, [output]: this.#newReview() };
 		const attachments = new Map<string, Attachment>();
 		const used = new Set(attachmentIds(input));
+		const waiting: string[] = [];
+		for (const [at, { id, type, treatment, seconds }] of retained.entries()) {
+			const kind = kindOfFile({ type, name: "" });
+			if (!kind || (!optionsOnly && !used.has(id))) continue;
+			const known = this.#files.get(id);
+			const name = known?.name ?? fileLabels[id] ?? `Saved ${kind} ${at + 1}`;
+			// A tab can still preview its original. The send uses only the prepared copy.
+			attachments.set(id, {
+				id,
+				name,
+				kind,
+				retained: true,
+				file: known?.file,
+				seconds: seconds ?? known?.seconds,
+			});
+			this.uploads = { ...this.uploads, [id]: { state: "done", treatment } };
+			if (!used.has(id)) waiting.push(id);
+		}
 		for (const id of used) {
+			if (attachments.has(id)) continue;
 			const known = this.#files.get(id);
 			// The studio lets go of a sent file, so it is uploaded once more under an ID of its own.
 			if (known?.file || known?.saved) attachments.set(id, { ...known, id: newAttachmentId() });
 		}
 		const values = replaceFiles(input, (id) => attachments.get(id)?.id) as Values;
+		const missing = [...used].filter((id) => !attachments.has(id));
+		const leftOut = waiting.length ? { values: {}, files: waiting } : undefined;
 		this.setDraft(output, {
 			model,
 			values,
 			attachments: [...attachments.values()],
+			leftOut,
 			continues,
 		});
 		this.#filled = {
@@ -185,12 +265,15 @@ export class Workspace {
 				previous,
 				previousReview,
 				values,
+				leftOut,
 				optionsOnly,
-				missingFiles: used.size - attachments.size,
+				missingFiles: missing.length,
+				missingLabels: missing.flatMap((id) => fileLabels[id] ?? []),
 			},
 		};
-		for (const attachment of attachments.values()) this.attach(attachment);
-		for (const { id } of replaced?.attachments ?? []) this.detach(id);
+		for (const attachment of attachments.values())
+			if (!attachment.retained) this.attach(attachment);
+		if (replaced) this.#drop(replaced.attachments);
 	}
 
 	/** Goes back to what the user had before. */
@@ -200,9 +283,11 @@ export class Workspace {
 		const { attachments } = this.draft(output);
 		this.review(output).clear();
 		this.#reviews = { ...this.#reviews, [output]: filled.previousReview };
+		// Removing a shared file from the copy did not remove it from this draft.
+		for (const { id } of filled.previous.attachments) this.#detached.delete(id);
 		this.setDraft(output, filled.previous);
 		this.#filled = { ...this.#filled, [output]: undefined };
-		for (const { id } of attachments) this.detach(id);
+		this.#drop(attachments);
 	}
 
 	/** Keeps the filled draft and lets the one before it go. */
@@ -211,7 +296,15 @@ export class Workspace {
 		if (!filled) return;
 		filled.previousReview.clear();
 		this.#filled = { ...this.#filled, [output]: undefined };
-		for (const { id } of filled.previous.attachments) this.detach(id);
+		this.#drop(filled.previous.attachments);
+	}
+
+	/** A retained input can be in both drafts. Keep it when the other one takes over. */
+	#drop(files: { id: string }[]) {
+		const active = new Set(
+			Object.values(this.#drafts).flatMap(({ attachments }) => attachments.map(({ id }) => id)),
+		);
+		for (const { id } of files) if (!active.has(id)) this.detach(id);
 	}
 
 	/**
@@ -335,6 +428,7 @@ export class Workspace {
 				method: "POST",
 				headers: {
 					accept: "application/json",
+					...this.#draftHeaders,
 					[fileNameHeader]: encodeURIComponent(file.name),
 					...(unchanged && { [unchangedHeader]: "true" }),
 				},
@@ -376,16 +470,32 @@ export class Workspace {
 	/** Lets the studio delete a file, once nothing here can still ask for it. */
 	#letGo(id: string) {
 		if (!this.#detached.has(id)) return;
-		if (this.#sends.some(({ request }) => request.attachments.includes(id))) return;
+		if (
+			this.#sends.some(
+				({ request }) => "attachments" in request && request.attachments.includes(id),
+			)
+		)
+			return;
+		// A retained file can be in the filled draft and the draft it temporarily replaced.
+		const uses = (draft: Draft) => draft.attachments.some((file) => file.id === id);
+		if (Object.values(this.#filled).some((filled) => filled && uses(filled.previous))) return;
+		if (
+			Object.values(this.#drafts).some((draft) =>
+				draft.attachments.some((file) => file.id === id && file.retained),
+			)
+		)
+			return;
 		// A job that was sent waits for this file.
-		if (this.#sent.has(id) && this.uploads[id]?.state !== "done") return;
+		if (this.#sent.has(id) && this.uploads[id] && this.uploads[id]?.state !== "done") return;
 		this.#transfers.get(id)?.abort();
 		this.#transfers.delete(id);
 		this.#detached.delete(id);
 		if (!this.#sent.has(id)) this.#files.delete(id);
 		const { [id]: _, ...uploads } = this.uploads;
 		this.uploads = uploads;
-		void this.#use.fetch(attachmentUrl(id), { method: "DELETE" }).catch(() => {});
+		void this.#use
+			.fetch(attachmentUrl(id), { method: "DELETE", headers: this.#draftHeaders })
+			.catch(() => {});
 	}
 
 	/** Sent files that did not upload and that no draft shows any more. */
@@ -403,18 +513,57 @@ export class Workspace {
 	/** Takes one press of Send, from a page with the catalog of this date. The caller goes on at once. */
 	send(output: OutputKind, sending: Sending, catalogBuiltAt: string) {
 		const attachments = sending.attachments.map(({ id }) => id);
-		for (const id of attachments) this.#sent.add(id);
-		const request: SendRequest = { ...sending, attachments, catalogBuiltAt };
+		const measured = sending.attachments.flatMap(({ id, seconds = 0 }) =>
+			seconds > 0 && Number.isFinite(seconds) ? [[id, seconds] as const] : [],
+		);
+		const held = sending.attachments.filter((file) => file.retained).map(({ id }) => id);
+		for (const id of attachments) if (!held.includes(id)) this.#sent.add(id);
+		const request: SendRequest = {
+			...sending,
+			attachments,
+			catalogBuiltAt,
+			...(measured.length && { clipSeconds: Object.fromEntries(measured) }),
+			...(held.length && { held }),
+		};
 		this.#sends = [...this.#sends, { output, request, state: "sending" }];
 		void this.#deliver(request);
 	}
 
-	reconnecting(output: OutputKind) {
-		return this.#sends.some((send) => send.output === output && send.state === "retrying");
+	repeating(job: string) {
+		return this.#sends.find(({ request }) => "repeat" in request && request.repeat === job);
 	}
 
-	failedSends(output: OutputKind) {
-		const failed = this.#sends.filter((send) => send.output === output && send.state === "failed");
+	/** When the original action leaves the page, its unanswered repeat stays within reach. */
+	visibleRepeat = $state<string>();
+	get missedRepeats() {
+		return this.#sends.flatMap(({ request, state }) =>
+			state === "failed" && "repeat" in request && request.repeat !== this.visibleRepeat
+				? [request.repeat]
+				: [],
+		);
+	}
+
+	/** Reconnects use this press's ID, even after leaving the page that started it. */
+	async repeat(job: string, offer: RepeatOffer) {
+		if (!("estimate" in offer) || this.repeating(job)) return;
+		const request = { sendId: crypto.randomUUID(), repeat: job, estimate: offer.estimate };
+		this.#sends = [...this.#sends, { output: offer.output, request, state: "sending" }];
+		return this.#deliver(request);
+	}
+
+	reconnecting(output: OutputKind) {
+		return this.#sends.some(
+			(send) => send.output === output && send.state === "retrying" && !("repeat" in send.request),
+		);
+	}
+
+	failedSends(output: OutputKind, repeat?: string) {
+		const failed = this.#sends.filter(
+			({ request, state, output: studio }) =>
+				studio === output &&
+				state === "failed" &&
+				("repeat" in request ? request.repeat === repeat : repeat === undefined),
+		);
 		const last = failed.at(-1);
 		if (!last) return;
 		return {
@@ -442,12 +591,12 @@ export class Workspace {
 		);
 	}
 
-	#finish({ sendId, attachments }: SendRequest) {
-		this.#sends = this.#sends.filter(({ request }) => request.sendId !== sendId);
-		for (const id of attachments) this.#letGo(id);
+	#finish(sent: Send["request"]) {
+		this.#sends = this.#sends.filter(({ request }) => request.sendId !== sent.sendId);
+		if ("attachments" in sent) for (const id of sent.attachments) this.#letGo(id);
 	}
 
-	async #deliver(request: SendRequest) {
+	async #deliver(request: Send["request"]) {
 		const login = this.#login;
 		for (const pause of [0, ...sendRetriesMs]) {
 			if (pause) {
@@ -457,11 +606,11 @@ export class Workspace {
 			if (login !== this.#login) return;
 			const answer = await this.#post(request);
 			if (login !== this.#login) return;
-			if (answer === "accepted") {
+			if (answer && "job" in answer) {
 				this.#finish(request);
 				this.accepted++;
 				this.#use.onaccepted();
-				return;
+				return answer;
 			}
 			if (answer) {
 				const { message, unsent } = answer;
@@ -478,7 +627,7 @@ export class Workspace {
 	}
 
 	/** Nothing is returned when the outcome is unknown. */
-	async #post(request: SendRequest) {
+	async #post(request: Send["request"]) {
 		const before = this.uploads;
 		try {
 			const response = await this.#use.fetch("/send", {
@@ -493,7 +642,7 @@ export class Workspace {
 			const { jobs, awaited = [] }: SendReply = await response.json();
 			// An upload that has changed since then may have arrived after the studio wrote this.
 			for (const id of awaited) if (this.uploads[id] === before[id]) this.#uploadAgain(id);
-			return jobs.length ? "accepted" : undefined;
+			return jobs[0] ? { job: jobs[0] } : undefined;
 		} catch {
 			return;
 		}

@@ -1,8 +1,19 @@
 import { expect, test } from "bun:test";
-import { finished, first, image, task } from "../../../../tests/fixtures/jobs";
+import { finished, first, image, serve, task } from "../../../../tests/fixtures/jobs";
 import { scriptedProvider, type TestStudio, testStudio } from "../../../../tests/fixtures/studio";
 
 const minute = 60_000;
+
+test("the newest result in Activity identifies only its job and save order", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider, { savePrompts: true });
+	const job = await task(test, provider, finished([test.host("photo", serve(image))]));
+	const { latest } = await test.studio.jobs.activity();
+	if (!latest) throw new Error("Missing result.");
+	expect(latest).toEqual({ seq: expect.any(Number), job });
+	await test.studio.jobs.act(job, "remove");
+	expect((await test.studio.jobs.activity()).latest).toEqual({ seq: latest.seq, job: null });
+});
 
 /** What Activity says of the only job, which a page must agree with. */
 async function readItem(test: TestStudio) {

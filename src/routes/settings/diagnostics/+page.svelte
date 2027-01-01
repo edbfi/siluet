@@ -52,8 +52,8 @@ function link(name: string, value: string | number) {
 					>
 				</div>
 				<p class={setting.para}>
-					Siluet notes failed requests on this computer for 30 days, without keys, prompts, links or
-					file names. It never sends them anywhere.
+					Siluet keeps up to 5,000 events on this computer, without keys, prompts, links or file
+					names. Set how long to keep them in <a href="/settings/storage">Storage</a>.
 				</p>
 			</div>
 			<form

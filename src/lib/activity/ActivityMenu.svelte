@@ -5,24 +5,34 @@ import Icon from "#lib/components/Icon.svelte";
 import type { Activity } from "#lib/core/contract.ts";
 import { css } from "#styled-system/css";
 import { afterNavigate } from "$app/navigation";
-import { isMoving, stateTone, statusText } from "./activity.ts";
+import { page } from "$app/state";
+import { isMoving, newResult, stateTone, statusText } from "./activity.ts";
 import * as styles from "./activity-styles.ts";
 import ProgressBar from "./ProgressBar.svelte";
 import { activityPoller } from "./poller.ts";
 
 const bodyId = $props.id();
 let activity = $state.raw<Activity>();
+let ready = $state<string>();
 let button = $state<HTMLButtonElement>();
 let focused = $state(false);
 const panel = usePopover(() => ({
 	id: bodyId,
 	portalled: false,
+	onOpenChange: ({ open }) => {
+		if (!open) ready = undefined;
+	},
 	// Ark restores focus on the next frame, after an idle trigger would disappear.
 	onEscapeKeyDown: () => button?.focus({ preventScroll: true }),
 	positioning: { placement: "bottom-start", gutter: 8, overflowPadding: 12 },
 }));
 const trigger = $derived(panel().getTriggerProps());
-afterNavigate(() => panel().setOpen(false));
+$effect(() => {
+	if (ready && page.route.id === "/jobs/[id]" && page.params.id === ready) ready = undefined;
+});
+afterNavigate(() => {
+	if (panel().open) panel().setOpen(false);
+});
 const items = $derived(activity?.items ?? []);
 const first = $derived(items[0]);
 const tone = $derived(first && stateTone(first));
@@ -31,12 +41,13 @@ const count = $derived(total ? `${total} ${total === 1 ? "job" : "jobs"}` : "Not
 
 onMount(() =>
 	activityPoller().subscribe((next) => {
+		ready = newResult(activity, next, ready);
 		activity = next;
 	}),
 );
 </script>
 
-{#if first || panel().open || focused}
+{#if first || ready || panel().open || focused}
 	<section class={styles.root} aria-label="Activity">
 		<button
 			{...trigger}
@@ -46,11 +57,12 @@ onMount(() =>
 			type="button"
 			class={styles.toggle}
 			aria-controls={panel().open ? trigger["aria-controls"] : undefined}
-			aria-label={`Activity, ${count}${tone && first ? `, ${statusText(first)}` : ""}`}
-			title={first ? `${first.title} · ${statusText(first)}` : count}
+			aria-label={`Activity, ${count}${tone && first ? `, ${statusText(first)}` : ""}${ready ? ", result ready" : ""}`}
+			title={first ? `${first.title} · ${statusText(first)}` : ready ? "Result ready" : count}
 			data-tone={tone}
 		>
-			{total ? count : "Activity"} <Icon name={tone ? "warning" : "open"} />
+			{total ? count : ready ? "Result ready" : "Activity"}
+			<Icon name={tone ? "warning" : ready ? "check" : "open"} />
 		</button>
 		{#if panel().open}
 			<div {...panel().getPositionerProps()} class={styles.positioner}>
@@ -59,6 +71,9 @@ onMount(() =>
 						<span {...panel().getTitleProps()}>Activity</span>
 						<span class={styles.muted}>{count}</span>
 					</div>
+					{#if ready}
+						<a class={styles.all} href={`/jobs/${encodeURIComponent(ready)}`}>View latest result</a>
+					{/if}
 					{#if items.length}
 						<!-- biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics with list-style: none. -->
 						<ul class={styles.items} role="list" aria-label="Jobs">
@@ -88,5 +103,6 @@ onMount(() =>
 	</section>
 {/if}
 <p class={css({ srOnly: true })} role="status">
+	{ready ? "A result is ready." : ""}
 	{first ? `${first.title} · ${statusText(first).replace(/ \d+%$/, "")}` : ""}
 </p>

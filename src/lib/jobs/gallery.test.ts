@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { GalleryItem } from "#lib/core/contract.ts";
-import { byDay, joinPages } from "./gallery.ts";
+import { maxDownloadFiles } from "#lib/core/media.ts";
+import { byDay, selection } from "./gallery.ts";
 
 const item = (id: string, savedAt: number): GalleryItem => ({
 	id,
@@ -12,22 +13,17 @@ const item = (id: string, savedAt: number): GalleryItem => ({
 	size: 1,
 });
 
-test("joins pages without repeating a file, and keeps files of one moment in their order", () => {
-	const later = { ...item("b", 2), preview: "/media/b.preview" };
-	const { items: joined } = joinPages(
-		"1",
-		{ items: [item("a", 3), item("b", 2), item("c", 2)], deletion: "1" },
-		{ items: [later, item("d", 1)], deletion: "1" },
-	);
-	expect(joined.map(({ id }) => id)).toEqual(["a", "b", "c", "d"]);
-	expect(joined[1]).toBe(later);
-});
-
-test("prompts that were read before a deletion are dropped, and the files stay", () => {
-	const named = (id: string, savedAt: number) => ({ ...item(id, savedAt), promptLine: "Harbor" });
-	const old = { items: [named("a", 1)], deletion: "1" };
-	const joined = joinPages("2", old, { items: [named("b", 2)], deletion: "2" });
-	expect(joined).toEqual({ items: [named("b", 2), item("a", 1)], deletion: "2" });
+test("selection survives page eviction without retaining prompts or unselected files", () => {
+	const choice = selection(["a"], [], [{ ...item("a", 1), promptLine: "private" }, item("b", 2)]);
+	expect(choice).toEqual([item("a", 1)]);
+	const pair = selection(["a", "c", "c"], choice, [item("c", 3)]);
+	expect(pair).toEqual([item("a", 1), item("c", 3)]);
+	expect(selection(["c"], pair, [])).toEqual([item("c", 3)]);
+	const many = Array.from({ length: maxDownloadFiles }, (_, i) => item(String(i), i));
+	expect(selection(["a", ...many.map(({ id }) => id)], pair, many)).toEqual([
+		item("a", 1),
+		...many.slice(0, -1),
+	]);
 });
 
 test("groups files by local day", () => {

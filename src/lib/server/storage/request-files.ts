@@ -21,14 +21,16 @@ export async function openRequestFiles(directory: string, secrets: Secrets) {
 		async write(kind: Kind, job: string, text: string) {
 			const path = pathOf(kind, job);
 			const partial = `${path}.partial`;
+			const sealed = secrets.seal(kind, [job], text);
 			const file = await open(partial, "w", 0o600);
 			try {
-				await file.writeFile(secrets.seal(kind, [job], text));
+				await file.writeFile(sealed);
 				await file.sync();
 			} finally {
 				await file.close();
 			}
 			await rename(partial, path);
+			return sealed.length;
 		},
 		/**
 		 * Null when the file is gone, damaged, another job's, or sealed with a key that was lost. Fails
@@ -50,7 +52,7 @@ export async function openRequestFiles(directory: string, secrets: Secrets) {
 		},
 		async remove(kind: Kind, job: string) {
 			const path = pathOf(kind, job);
-			for (const each of [path, `${path}.partial`]) await rm(each, { force: true }).catch(() => {});
+			for (const each of [path, `${path}.partial`]) await rm(each, { force: true });
 		},
 		/**
 		 * Delete every file but the requests of these jobs and the messages that `isWanted` accepts, given

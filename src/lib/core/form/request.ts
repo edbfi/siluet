@@ -46,6 +46,14 @@ export function startValues(fields: Field[]): Values {
 	);
 }
 
+/** The request as it will look with links in place of attached files, for checking only. */
+export function withLinks(value: Json): Json {
+	if (isAttachmentId(value)) return "https://files.invalid/attachment";
+	if (Array.isArray(value)) return value.map(withLinks);
+	if (!isObject(value)) return value;
+	return Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, withLinks(entry)]));
+}
+
 /** Every text in a value that stands for an attached file. */
 export function attachmentIds(value: Value): string[] {
 	if (isAttachmentId(value)) return [value];

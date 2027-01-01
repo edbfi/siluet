@@ -47,6 +47,21 @@ export const schema = [
 	name TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 )`,
+	`CREATE TABLE retention (
+	kind TEXT PRIMARY KEY,
+	days INTEGER CHECK (days>0),
+	last_run INTEGER,
+	failed INTEGER NOT NULL DEFAULT 0,
+	-- A failed run can still be retrying when the next daily scan falls due.
+	started_at INTEGER NOT NULL,
+	cutoff INTEGER
+)`,
+	// Only these copies were eligible when the run began. Check them again as they go.
+	`CREATE TABLE cleanup (
+	kind TEXT NOT NULL,
+	id TEXT NOT NULL,
+	PRIMARY KEY (kind, id)
+)`,
 	`CREATE TABLE rate_start (
 	provider TEXT NOT NULL,
 	kind TEXT NOT NULL,
@@ -101,6 +116,7 @@ export const schema = [
 	-- Whether its sealed files are wanted: its request, and a message that may quote it. Any others
 	-- are deleted.
 	request_kept INTEGER NOT NULL,
+	request_bytes INTEGER NOT NULL DEFAULT 0,
 	state TEXT NOT NULL,
 	-- Nothing happens until the owner acts.
 	paused INTEGER NOT NULL DEFAULT 0,
@@ -126,7 +142,12 @@ export const schema = [
 )`,
 	`CREATE INDEX job_act ON job (act_at)`,
 	`CREATE INDEX job_charge ON job (charge_at)`,
-	`CREATE INDEX job_state ON job (state)`,
+	`CREATE INDEX job_charging ON job (seq, id) WHERE charge_at IS NOT NULL`,
+	`CREATE INDEX job_state ON job (state, created_at)`,
+	`CREATE INDEX job_created ON job (created_at)`,
+	`CREATE INDEX job_provider ON job (provider, created_at)`,
+	`CREATE INDEX job_output ON job (output, created_at)`,
+	`CREATE INDEX job_kept ON job (created_at) WHERE request_kept=1`,
 	`CREATE TABLE result (
 	job TEXT NOT NULL,
 	position INTEGER NOT NULL,
@@ -149,10 +170,14 @@ export const schema = [
 	id TEXT NOT NULL UNIQUE,
 	job TEXT,
 	position INTEGER NOT NULL,
+	-- A file keeps its model even when the owner removes its job.
+	provider TEXT NOT NULL,
+	model TEXT NOT NULL,
 	title TEXT NOT NULL,
 	-- What a download of it is called.
 	name TEXT NOT NULL,
 	type TEXT NOT NULL,
+	kind TEXT NOT NULL CHECK (kind IN ('image','video','other')),
 	-- In bytes, before encryption.
 	size INTEGER NOT NULL,
 	-- The size of its preview. Null until one was tried, and 0 if there is none.
@@ -163,6 +188,9 @@ export const schema = [
 	saved_at INTEGER
 )`,
 	`CREATE INDEX asset_job ON asset (job)`,
+	`CREATE INDEX asset_saved ON asset (saved_at) WHERE missing=0`,
+	`CREATE INDEX asset_kind ON asset (kind, saved_at) WHERE missing=0`,
+	`CREATE INDEX asset_provider ON asset (provider, saved_at) WHERE missing=0`,
 	`CREATE TABLE attachment (
 	id TEXT PRIMARY KEY,
 	-- \`awaited\`: its file is not in place yet. It has a size from just before that.
@@ -171,15 +199,23 @@ export const schema = [
 	size INTEGER,
 	sha256 TEXT,
 	treatment TEXT,
-	-- When its draft stopped using it.
-	released_at INTEGER,
 	used_at INTEGER NOT NULL
+)`,
+	// The same prepared input may be in drafts in several tabs at once.
+	`CREATE TABLE attachment_draft (
+	attachment TEXT NOT NULL,
+	workspace TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	PRIMARY KEY (attachment, workspace)
 )`,
 	`CREATE TABLE job_attachment (
 	job TEXT NOT NULL,
 	attachment TEXT NOT NULL,
+	kept INTEGER NOT NULL DEFAULT 0,
+	seconds REAL,
 	PRIMARY KEY (job, attachment)
 )`,
+	`CREATE INDEX attachment_jobs ON job_attachment (attachment, kept, job)`,
 	// A file's link at a provider, for every job that sends the same bytes with the same key.
 	`CREATE TABLE upload (
 	provider TEXT NOT NULL,

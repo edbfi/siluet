@@ -450,6 +450,26 @@ test("a file that is finished in the background and then deleted is not download
 	await next.close();
 });
 
+test("preview recovery reaches older files even when a whole batch cannot open", async () => {
+	await using test = await testStudio(provider);
+	const job = await task(test, provider, finished([test.host("photo", serve(image))]));
+	const id = (await test.job(job)).files[0]?.id ?? "";
+	await rm(join(test.directory, "previews", id));
+	await test.storage.transaction(async (tx) => {
+		await tx.run(sql`UPDATE asset SET preview=NULL WHERE id=${id}`);
+		const unavailable = Array.from(
+			{ length: 60 },
+			() =>
+				sql`(${crypto.randomUUID()}, 0, 'a', 'm', 'Model', 'a.png', 'image/png', 'image', 1, 0, 1)`,
+		);
+		await tx.run(sql`INSERT INTO asset
+			(id, position, provider, model, title, name, type, kind, size, missing, saved_at)
+			VALUES ${sql.join(unavailable, sql`,`)}`);
+	});
+	await test.studio.gallery.finish();
+	expect((await test.job(job)).files[0]?.preview).toBeDefined();
+});
+
 test("a studio that closes ends its saves and previews, touches nothing afterwards, and goes on next time", async () => {
 	await using test = await testStudio(provider);
 	// Another image is being worked on, so this preview has to wait.

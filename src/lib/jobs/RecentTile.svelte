@@ -10,6 +10,7 @@ import type { MediaItem } from "#lib/core/media.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
+import { filePage } from "./file-page.ts";
 import { fileLabel, nameOf, sentText, stateHelp } from "./words.ts";
 
 let {
@@ -111,7 +112,7 @@ const box = css({
 		"&[data-tone=warning]": { color: "warning" },
 		_hover: { color: "accent", "& > span:last-child": { textDecoration: "underline" } },
 	})}
-	href={`/jobs/${encodeURIComponent(job.job)}`}
+	href={filePage(job.job, file?.id)}
 	aria-label={`${statusText(job)}, open job for ${file ? fileLabel(job, file) : nameOf(job)}`}
 	data-tone={tone}
 >

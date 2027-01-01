@@ -6,6 +6,7 @@ import type { Connection, Storage, Transaction } from "./storage/storage";
 const defaults = {
 	/** Keep each job's prompt and options, sealed. */
 	savePrompts: false,
+	saveInputs: false,
 	/** Remove metadata from images before they are uploaded. */
 	cleanImages: true,
 	/** Offer suggestions when reviewing a formatted prompt. */
@@ -50,6 +51,7 @@ export function createPreferences(storage: Storage) {
 		read: (): Promise<Preferences> =>
 			storage.use(async (db) => ({
 				savePrompts: await readPreference(db, "savePrompts"),
+				saveInputs: await readPreference(db, "saveInputs"),
 				cleanImages: await readPreference(db, "cleanImages"),
 				creativeSuggestions: await readPreference(db, "creativeSuggestions"),
 			})),

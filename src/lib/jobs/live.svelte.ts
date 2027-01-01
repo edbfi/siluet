@@ -20,8 +20,8 @@ export function isBehind(
 	const withDetails = now - last.at >= detailsMs;
 	const versionOf = ({ job, state, paused, details }: ActivityItem) =>
 		[job, state, !!paused, withDetails && details].join(" ");
-	const stamp = ({ items, more, charging, files, deletion }: Activity) =>
-		[deletion, files, more, ...items.map(versionOf), ...charging].join();
+	const stamp = ({ items, more, charging, files, deletion, catalog, inputs }: Activity) =>
+		[catalog, deletion, files, inputs, more, ...items.map(versionOf), ...charging].join();
 	const items = new Map(activity.items.map((item) => [item.job, item]));
 	const left = !activity.more && shown.some((job) => isMoving(job) && !items.has(job.job));
 	// A job can change and change back between two polls, and be read in the middle.

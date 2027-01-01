@@ -7,14 +7,18 @@ test("choices start at their defaults and are kept", async () => {
 	const preferences = createPreferences(opened.storage);
 	expect(await preferences.read()).toEqual({
 		savePrompts: false,
+		saveInputs: false,
 		cleanImages: true,
 		creativeSuggestions: false,
 	});
 	await preferences.set("cleanImages", false);
+	await preferences.set("saveInputs", true);
+	expect((await preferences.read()).savePrompts).toBe(false);
 	await preferences.set("savePrompts", true);
 	await preferences.set("creativeSuggestions", true);
 	expect(await preferences.read()).toEqual({
 		savePrompts: true,
+		saveInputs: true,
 		cleanImages: false,
 		creativeSuggestions: true,
 	});

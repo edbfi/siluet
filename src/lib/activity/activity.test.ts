@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import type { ActivityItem } from "../core/contract";
+import type { Activity, ActivityItem } from "../core/contract";
 import type { JobState } from "../core/job";
-import { isMoving, percent, stateTone, statusText } from "./activity";
+import { isMoving, newResult, percent, stateTone, statusText } from "./activity";
 
 const item = (state: JobState, more: Partial<ActivityItem> = {}): ActivityItem => ({
 	job: "j",
@@ -37,4 +37,24 @@ test("a job that waits for the owner is not moving and shows no figure", () => {
 		expect(isMoving(item(state))).toBe(false);
 		expect(statusText(item(state, { progress: 40 }))).not.toContain("%");
 	}
+});
+
+test("only a newly saved result offers a job, until seen or removed", () => {
+	const empty: Activity = {
+		items: [],
+		more: 0,
+		charging: [],
+		files: "",
+		catalog: "",
+		deletion: "",
+	};
+	const old = { ...empty, latest: { seq: 4, job: "old" } };
+	const next = { ...empty, latest: { seq: 7, job: "new" } };
+	expect(newResult(undefined, old)).toBeUndefined();
+	expect(newResult(empty, old)).toBe("old");
+	expect(newResult(old, next)).toBe("new");
+	expect(newResult(next, next, "new")).toBe("new");
+	expect(newResult(next, next)).toBeUndefined();
+	expect(newResult(next, old, "new")).toBeUndefined();
+	expect(newResult(next, { ...next, latest: { seq: 7, job: null } }, "new")).toBeUndefined();
 });

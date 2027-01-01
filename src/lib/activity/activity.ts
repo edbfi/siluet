@@ -1,4 +1,4 @@
-import type { ActivityItem } from "../core/contract";
+import type { Activity, ActivityItem } from "../core/contract";
 import { isUnsent, type JobState } from "../core/job";
 
 const states: Record<JobState, { label: string; moving?: true; tone?: "danger" | "warning" }> = {
@@ -28,10 +28,17 @@ export function percent({ state, progress, upload }: ActivityItem) {
 }
 
 /** What the job does, for a place that shows how far it is beside it. */
-export const stateText = (item: ActivityItem) =>
+export const stateText = (item: Pick<ActivityItem, "state" | "paused">) =>
 	item.paused && isUnsent(item.state) ? "Paused" : states[item.state].label;
 
 export function statusText(item: ActivityItem) {
 	const done = percent(item);
 	return isMoving(item) && done !== null ? `${stateText(item)} ${done}%` : stateText(item);
+}
+
+/** Ignore the initial library and older files uncovered by deletion. */
+export function newResult(previous: Activity | undefined, { latest }: Activity, shown?: string) {
+	if (!previous || !latest?.job) return;
+	if (latest.seq > (previous.latest?.seq ?? 0)) return latest.job;
+	if (latest.seq === previous.latest?.seq && latest.job === shown) return shown;
 }

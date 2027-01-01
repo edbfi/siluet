@@ -61,22 +61,47 @@ async function run(action: JobAction) {
 	<!-- The buttons flow with whatever is around them. -->
 	<div class={css({ display: "contents" })}>
 		{#each offered as action (action)}
-			{#if action === "remove" && warning}
+			{#if action === "remove"}
 				<form
+					class={css({ marginInlineStart: "auto" })}
 					onsubmit={(event) => {
 						event.preventDefault();
 						void run("remove");
 					}}
 				>
+					<button
+						type="button"
+						class={[
+							textAction,
+							css({
+								color: "danger",
+								textDecoration: "none",
+								_hover: { textDecoration: "underline" },
+							}),
+						]}
+						aria-label={`Remove job: ${name}`}
+						aria-disabled={!!pending}
+						onclick={() => {
+							if (!pending) asking = true;
+						}}
+					>
+						Remove job
+					</button>
 					<ConfirmDialog
 						bind:open={asking}
 						title="Remove this job?"
 						action="Remove"
 						pending={pending === "remove"}
 						error={problem || null}
-						trigger={textAction}
+						trigger={null}
 					>
-						<p>{warning} Files that are already saved stay in Gallery.</p>
+						{#if warning}
+							<p>{warning}</p>
+						{/if}
+						<p>
+							This removes the job, its saved request and inputs no other job or draft uses. Files
+							already saved stay in Gallery. This cannot be undone.
+						</p>
 					</ConfirmDialog>
 				</form>
 			{:else}

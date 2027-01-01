@@ -4,6 +4,7 @@ import { shownAs } from "#lib/core/media.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
+import { filePage } from "./file-page.ts";
 import { nameOf, timeText } from "./words.ts";
 
 /** The newest pictures, the first one large. */
@@ -14,9 +15,6 @@ const [first, ...others] = $derived(files);
 const large = $derived(
 	first && shownAs(first.type) === "image" ? { ...first, preview: undefined } : first,
 );
-// A file outlives its job.
-const pageOf = ({ id, job }: RecentFile) =>
-	job ? `/jobs/${encodeURIComponent(job)}?file=${encodeURIComponent(id)}` : "/gallery";
 
 const tile = css({
 	display: "grid",
@@ -62,7 +60,7 @@ const clipped = css({ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: 
 	{#if first && large}
 		<a
 			class={tile}
-			href={pageOf(first)}
+			href={filePage(first.job, first.id)}
 			title={first.promptLine}
 			aria-label={`Open ${nameOf(first)}, ${first.name}`}
 			data-large
@@ -103,7 +101,7 @@ const clipped = css({ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: 
 				<li>
 					<a
 						class={tile}
-						href={pageOf(file)}
+						href={filePage(file.job, file.id)}
 						title={file.promptLine}
 						aria-label={`Open ${nameOf(file)}, ${file.name}`}
 					>

@@ -47,6 +47,7 @@ test("an upload is use for as long as its bytes flow, and not once it stalls", a
 		const page = writable.getWriter();
 		const answer = ask(test, "/attachments/[id]", attachmentId(), POST, bearer, {
 			method: "POST",
+			headers: { "x-siluet-workspace": crypto.randomUUID() },
 			body: readable,
 		});
 		const png = Buffer.from("89504e470d0a1a0a", "hex");
@@ -85,6 +86,7 @@ test("an upload ends with its session, and no job starts with it", async () => {
 	const page = writable.getWriter();
 	const answer = ask(test, "/attachments/[id]", id, POST, bearer, {
 		method: "POST",
+		headers: { "x-siluet-workspace": crypto.randomUUID() },
 		body: readable,
 	});
 	await page.write(await Bun.file("tests/fixtures/tide-study.webp").bytes());

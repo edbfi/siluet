@@ -3,7 +3,8 @@ import type { Exchange } from "./net/provider-fetch";
 import { redact } from "./redact";
 import type { Storage } from "./storage/storage";
 
-export const retentionMs = 30 * 86_400_000;
+export const eventDays = 30;
+export const retentionMs = eventDays * 86_400_000;
 export const maxEvents = 5000;
 const repeatMs = 60_000;
 const pageSize = 50;
@@ -59,8 +60,9 @@ export function createDiagnostics(storage: Storage, now = Date.now) {
 
 	const prune = () =>
 		storage.use((db) =>
-			db.run(sql`DELETE FROM event WHERE at<=${now() - retentionMs}
-				OR id<=(SELECT max(id) FROM event)-${maxEvents}`),
+			db.run(sql`DELETE FROM event WHERE at<=${now()}-86400000*
+					coalesce((SELECT days FROM retention WHERE kind='events'), ${eventDays})
+				OR id<=(SELECT id FROM event ORDER BY id DESC LIMIT 1 OFFSET ${maxEvents})`),
 		);
 	/** The same problem again within a minute, as while a provider is down, adds nothing. */
 	function repeated({ type, provider, job, message }: NewEvent) {
@@ -73,12 +75,13 @@ export function createDiagnostics(storage: Storage, now = Date.now) {
 
 	function record(event: NewEvent) {
 		if (repeated(event)) return;
+		const at = now();
 		const { level, type, message, provider = null, job = null, detail = {} } = event;
 		const body = JSON.stringify(safeDetail(detail));
 		storage
 			.use((db) =>
 				db.run(sql`INSERT INTO event (at, level, type, message, provider, job, detail)
-					VALUES (${now()}, ${level}, ${type}, ${message}, ${provider}, ${job}, ${body})`),
+					VALUES (${at}, ${level}, ${type}, ${message}, ${provider}, ${job}, ${body})`),
 			)
 			.then(() => (writes++ % 100 ? undefined : prune()))
 			.catch(() => {});

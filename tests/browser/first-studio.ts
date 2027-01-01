@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import { shownAs } from "../../src/lib/core/media";
 import type { ModelSpec } from "../../src/lib/core/model";
 import { reel, sketch } from "../../src/lib/core/models.fixture";
 import { withIndex, writeFiles } from "../../src/lib/server/catalog/catalog.fixture";
@@ -54,8 +55,9 @@ export async function addFile(
 	const { signal } = new AbortController();
 	await using file = await gallery.write(id, bytes, { limit: size, size, signal });
 	await storage.use((db) =>
-		db.run(sql`INSERT INTO asset (id, job, position, title, name, type, size, missing, saved_at)
-			VALUES (${id}, ${job ?? null}, 0, 'Sketch 1', ${name}, ${type}, ${size}, 0, ${savedAt})`),
+		db.run(sql`INSERT INTO asset (id, job, position, provider, model, title, name, type, kind, size, missing, saved_at)
+			VALUES (${id}, ${job ?? null}, 0, 'fixture', ${priced.id}, 'Sketch 1',
+				${name}, ${type}, ${shownAs(type) ?? "other"}, ${size}, 0, ${savedAt})`),
 	);
 	await file.place();
 }
@@ -118,50 +120,54 @@ export async function createFirstStudio(directory: string, media: string) {
 	await claim(directory);
 	await withStorage(directory, async (storage) => {
 		const builtAt = await writeCatalog(directory);
-		const createdAt = Date.now() - 60_000;
-		await storage.transaction((tx) =>
-			insertJob(tx, {
-				id: "tide",
-				send: crypto.randomUUID(),
-				position: 1,
-				batchJobs: 1,
-				provider: "fixture",
-				operation: "generate",
-				model: "sketch-1",
-				title: "Sketch 1",
-				output: "image",
-				options: [{ label: "Count", value: 2 }],
-				estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
-				catalogBuiltAt: builtAt,
-				referenceField: null,
-				continues: null,
-				claimedBy: null,
-				keyRevision: 1,
-				requestKept: 1,
-				state: "done",
-				paused: 0,
-				attempts: 0,
-				message: null,
-				notice: null,
-				progress: null,
-				task: "task-tide",
-				next: null,
-				charge: { state: "settled", amount: 3.5, currency: "credits" },
-				createdAt,
-				sentAt: createdAt,
-				answeredAt: createdAt,
-				endedAt: createdAt,
-				actAt: null,
-				chargeAt: null,
-			}),
-		);
-		await storage.transaction((tx) => writePreference(tx, "savePrompts", true));
 		const requests = await openRequestFiles(directory, storage.secrets);
-		await requests.write(
+		const requestBytes = await requests.write(
 			"request",
 			"tide",
 			JSON.stringify({ prompt: "Tide over black sand", n: 2 }),
 		);
+		const createdAt = Date.now() - 60_000;
+		await storage.transaction((tx) =>
+			insertJob(
+				tx,
+				{
+					id: "tide",
+					send: crypto.randomUUID(),
+					position: 1,
+					batchJobs: 1,
+					provider: "fixture",
+					operation: "generate",
+					model: "sketch-1",
+					title: "Sketch 1",
+					output: "image",
+					options: [{ label: "Count", value: 2 }],
+					estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+					catalogBuiltAt: builtAt,
+					referenceField: null,
+					continues: null,
+					claimedBy: null,
+					keyRevision: 1,
+					requestKept: 1,
+					state: "done",
+					paused: 0,
+					attempts: 0,
+					message: null,
+					notice: null,
+					progress: null,
+					task: "task-tide",
+					next: null,
+					charge: { state: "settled", amount: 3.5, currency: "credits" },
+					createdAt,
+					sentAt: createdAt,
+					answeredAt: createdAt,
+					endedAt: createdAt,
+					actAt: null,
+					chargeAt: null,
+				},
+				requestBytes,
+			),
+		);
+		await storage.transaction((tx) => writePreference(tx, "savePrompts", true));
 		for (const file of [
 			{ id: "tide.svg", name: "Tide lines.svg", type: "image/svg+xml" },
 			{ id: "tide.webm", name: "Tide loop.webm", type: "video/webm", job: "tide" },

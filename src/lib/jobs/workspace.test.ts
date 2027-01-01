@@ -3,7 +3,7 @@ import type { Attachment } from "#lib/composer/attachments.ts";
 import type { Sending } from "#lib/composer/composer.svelte.ts";
 import "#lib/composer/runes.fixture.ts";
 import { newAttachmentId } from "#lib/core/attachment.ts";
-import type { SendRequest } from "#lib/core/contract.ts";
+import type { Filling, RepeatRequest, SendRequest } from "#lib/core/contract.ts";
 import type { EnhanceInput } from "#lib/core/enhancer.ts";
 
 const { Workspace } = await import("./workspace.svelte.ts");
@@ -15,7 +15,7 @@ const accepted = () => Response.json({ jobs: ["1"] });
 const refused = (message: string) => Response.json({ message }, { status: 400 });
 
 function setUp(answers: (() => Response | Promise<Response>)[] = []) {
-	const sent: SendRequest[] = [];
+	const sent: (SendRequest | RepeatRequest)[] = [];
 	const released: string[] = [];
 	const pauses: number[] = [];
 	const uploads: { url: string; headers: Record<string, string>; signal: AbortSignal }[] = [];
@@ -45,7 +45,7 @@ function setUp(answers: (() => Response | Promise<Response>)[] = []) {
 				asked.push({ ...request, signal: init.signal as AbortSignal });
 				return request.promise;
 			}
-			sent.push(JSON.parse(String(init.body)));
+			if (url === "/send") sent.push(JSON.parse(String(init.body)));
 			return (answers.shift() ?? accepted)();
 		},
 		upload: (url, { headers, signal }) => {
@@ -107,7 +107,7 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 	expect(workspace.holdsWork).toBe(true);
 	await flush();
 	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "a", "a"]);
-	expect(sent.map(({ catalogBuiltAt }) => catalogBuiltAt)).toEqual([builtAt, builtAt, builtAt]);
+	for (const request of sent) expect(request).toMatchObject({ catalogBuiltAt: builtAt });
 	expect(pauses).toEqual([500, 1000]);
 	expect([accepts(), workspace.holdsWork, workspace.failedSends("image")]).toEqual([
 		1,
@@ -287,7 +287,7 @@ test("an earlier job fills a studio, attaches files again and can be undone", as
 	expect(workspace.filled("image")).toBeUndefined();
 });
 
-test("Run again twice keeps the user's own draft, until they edit the filled one", () => {
+test("Edit draft twice keeps the user's own draft, until they edit the filled one", () => {
 	const { workspace, released, asked } = setUp();
 	const fill = (prompt: string) =>
 		workspace.fill({
@@ -527,7 +527,7 @@ test("a saved file that could not be read can be tried again, and stops when it 
 	expect(workspace.uploads).toEqual({});
 });
 
-test("Run again keeps a draft that a saved file was added to", async () => {
+test("Edit draft keeps a draft that a saved file was added to", async () => {
 	const { workspace, media, released } = setUp();
 	const again = () =>
 		workspace.fill({ name: "Reel 2", output: "video", model: press("a").model, input: {} });
@@ -539,4 +539,174 @@ test("Run again keeps a draft that a saved file was added to", async () => {
 	expect(released).toEqual([]);
 	workspace.restore("video");
 	expect(workspace.draft("video").attachments).toMatchObject([{ name: clip.name }]);
+});
+
+test("Generate again has one ID across reconnects and leaves the draft and its review intact", async () => {
+	const { workspace, sent, accepts } = setUp([lost, accepted, accepted]);
+	const draft = {
+		model: press("a").model,
+		values: { prompt: "New" },
+		attachments: [file],
+		jobs: "5",
+	};
+	workspace.setDraft("image", draft);
+	const review = workspace.review("image");
+	review.instructions = "Add fog.";
+	const offer = {
+		output: "image",
+		estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+	} as const;
+	const work = workspace.repeat("selected", offer);
+	await workspace.repeat("selected", offer);
+	expect(await work).toEqual({ job: "1" });
+	expect(sent).toHaveLength(2);
+	expect(sent[0]).toEqual({
+		sendId: expect.any(String),
+		repeat: "selected",
+		estimate: offer.estimate,
+	});
+	expect(sent.slice(1)).toEqual(sent.slice(0, 1));
+	await workspace.repeat("selected", offer);
+	expect(sent[2]?.sendId).not.toBe(sent[0]?.sendId);
+	expect(accepts()).toBe(2);
+	expect(workspace.draft("image")).toBe(draft);
+	expect(workspace.review("image")).toBe(review);
+	expect(review.instructions).toBe("Add fog.");
+});
+
+test("retrying a draft leaves a failed repeat for its own button", async () => {
+	const { workspace, sent } = setUp([() => refused("Price changed."), () => refused("No key.")]);
+	await workspace.repeat("selected", {
+		output: "image",
+		estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+	});
+	workspace.send("image", press("draft"), builtAt);
+	await flush();
+	expect(workspace.failedSends("image")?.count).toBe(1);
+	workspace.failedSends("image")?.retry();
+	await flush();
+	expect(sent.slice(2)).toEqual([sent[1]]);
+	expect(workspace.failedSends("image", "selected")?.message).toBe("Price changed.");
+});
+
+test("Edit draft uses retained copies in place and identifies the missing role", async () => {
+	const { workspace, sent, uploads, released } = setUp();
+	const mask = newAttachmentId();
+	const other = newAttachmentId();
+	const filling: Filling = {
+		name: "Sketch 1",
+		output: "image",
+		model: press("a").model,
+		input: { prompt: "Earlier", mask_url: mask, image_urls: [file.id] },
+		retained: [file.id, other].map((id) => ({
+			id,
+			type: "image/png",
+			size: 20,
+			treatment: "cleaned",
+		})),
+		fileLabels: { [file.id]: "Images 1", [mask]: "Mask" },
+	};
+	workspace.fill(filling);
+	const draft = workspace.draft("image");
+	expect(draft.attachments).toEqual([
+		{ id: file.id, name: "Images 1", kind: "image", retained: true },
+	]);
+	expect(draft.values.image_urls).toEqual([file.id]);
+	expect(draft.values.mask_url).toBeUndefined();
+	expect(workspace.filled("image")?.missingLabels).toEqual(["Mask"]);
+	workspace.fill(filling);
+	expect(released).toEqual([]);
+	workspace.send(
+		"image",
+		{ ...press("one", draft.attachments), input: { image_urls: [file.id] } },
+		builtAt,
+	);
+	workspace.restore("image");
+	expect(released).toEqual([]);
+	await flush();
+	expect(uploads).toEqual([]);
+	expect(sent[0]).toMatchObject({ attachments: [file.id], held: [file.id] });
+	expect(released).toEqual([file.id]);
+});
+
+test("saved inputs wait for placement and opening another copy preserves the original draft", () => {
+	const { workspace, uploads, sent, released } = setUp();
+	const mine = { values: { prompt: "mine" }, attachments: [{ ...file, id: newAttachmentId() }] };
+	workspace.setDraft("image", mine);
+	const copy: Filling = {
+		name: "Sketch 1",
+		output: "image",
+		model: press("a").model,
+		input: { seed: 3 },
+		optionsOnly: true,
+		retained: [{ id: file.id, type: "image/png", size: 20, treatment: "cleaned" }],
+	};
+	workspace.fill(copy);
+	expect(workspace.draft("image")).toMatchObject({
+		values: { seed: 3 },
+		leftOut: { files: [file.id] },
+		attachments: [{ id: file.id, retained: true }],
+	});
+	expect(workspace.filled("image")?.missingFiles).toBe(0);
+	workspace.fill(copy);
+	expect(released).toEqual([]);
+	workspace.restore("image");
+	expect(workspace.draft("image")).toBe(mine);
+	expect([uploads, sent]).toEqual([[], []]);
+});
+
+test("restoring and resending a shared attachment keeps the preview and the draft hold", async () => {
+	const { workspace, uploads, released, settle } = setUp();
+	const mine = { values: { image_urls: [file.id] }, attachments: [file] };
+	workspace.setDraft("image", mine);
+	workspace.attach(file);
+	settle[0]?.(Response.json({ treatment: "cleaned" }));
+	workspace.send("image", press("original", [file]), builtAt);
+	await flush();
+	workspace.fill({
+		name: "Sketch 1",
+		output: "image",
+		model: press("a").model,
+		input: mine.values,
+		retained: [{ id: file.id, type: "image/png", size: 20, treatment: "cleaned" }],
+	});
+	const restored = workspace.draft("image").attachments[0];
+	workspace.setDraft("image", { values: {}, attachments: [] });
+	workspace.detach(file.id);
+	workspace.restore("image");
+	workspace.send("image", press("next", workspace.draft("image").attachments), builtAt);
+	await flush();
+	expect(released).toEqual([]);
+	expect(restored?.file).toBe(file.file);
+	expect(restored?.name).toBe(file.name);
+	expect(uploads).toHaveLength(1);
+	workspace.setDraft("image", { values: {}, attachments: [] });
+	workspace.detach(file.id);
+	expect(released).toEqual([file.id]);
+});
+
+test("a late Edit draft cannot overwrite newer work or bring back a request after sign-out", async () => {
+	const earlier = Promise.withResolvers<Response>();
+	const later = Promise.withResolvers<Response>();
+	const { workspace, sent, released } = setUp([() => earlier.promise, () => later.promise]);
+	const reply = () =>
+		Response.json({
+			name: "Sketch 1",
+			output: "image",
+			model: press("a").model,
+			input: { prompt: "Earlier", image_urls: [file.id] },
+			retained: [{ id: file.id, type: "image/png", size: 20, treatment: "cleaned" }],
+		});
+	const pending = workspace.edit("first", stay);
+	workspace.setDraft("image", { values: { prompt: "Typing" }, attachments: [] });
+	earlier.resolve(reply());
+	expect(await pending).toMatchObject({ message: expect.stringContaining("draft changed") });
+	expect(workspace.draft("image").values.prompt).toBe("Typing");
+	expect(released).toEqual([file.id]);
+	const reset = workspace.edit("second", stay);
+	workspace.reset();
+	later.resolve(reply());
+	expect(await reset).toBeUndefined();
+	expect(workspace.draft("image").values).toEqual({});
+	expect(sent).toEqual([]);
 });
