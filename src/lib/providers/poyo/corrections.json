@@ -169,9 +169,16 @@
 		},
 		{
 			"models": {
-				"midjourney": "35665108db0d0c23"
+				"midjourney": "870e1b4332417c2c"
 			},
-			"note": "Only the speed sets the price."
+			"note": "Version 9 uses Fast with separate HD and Thinking rates. The other versions charge by speed.",
+			"formula": "version == '9' ? (speed == 'fast' ? v9_credits[tier] : unknown) : (thinking ? unknown : by_speed)",
+			"terms": {
+				"tier": "thinking ? (hd ? 'hd_thinking_fast' : 'thinking_fast') : (hd ? 'hd_fast' : 'fast')",
+				"by_speed": "version == '8.2' ? no_turbo : version == '8.1' ? no_turbo : version == 'niji 8' ? no_turbo : (hd ? unknown : speed_credits[speed])",
+				"no_turbo": "speed == 'turbo' ? unknown : speed_credits[speed]"
+			},
+			"unpricedFlags": ["v", "version", "niji", "hd", "thinking"]
 		},
 		{
 			"models": {

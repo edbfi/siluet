@@ -123,11 +123,15 @@ test("a speed flag in the prompt leaves the price open unless the request states
 		speed_credits: { fast: 1, turbo: 2 },
 	};
 	expect(read(billing, schema("What to draw.")).total({})).toBe(1);
-	const flagged = read(billing, schema("Accepts inline flags; explicit fields take precedence."));
+	const input = schema("Accepts inline flags; explicit fields take precedence.");
+	const flagged = read(billing, input);
 	expect(flagged.total({ prompt: "A cat --ar 16:9" })).toBe(1);
 	expect(flagged.total({ prompt: "A cat --Turbo" })).toBeUndefined();
 	expect(flagged.total({ prompt: "A cat --turbo", speed: "fast" })).toBe(1);
 	expect(flagged.total({ speed: "turbo" })).toBe(2);
+	const reviewed = read(billing, input, review(billing, input, { unpricedFlags: ["HD"] }));
+	expect(reviewed.total({ prompt: "A cat --hd", speed: "fast" })).toBeUndefined();
+	expect(reviewed.total({ prompt: "A cat --turbo", speed: "fast" })).toBe(1);
 });
 
 test("limits a price that is silent about results, length, shots or clips", () => {
@@ -228,6 +232,20 @@ test("a review holds while a text only repeats another amount of the same rate",
 	// The last ones repeat an amount as a limit, and beside the name of its rate.
 	for (const text of ["n * 6", "n * 5 + 1", "min(n, 5) * 5", "5 * n * credits_per_unit"])
 		expect(read(billing(5, text), schema, reviewed(print)).problem).toContain("changed since");
+});
+
+test("follows new amounts only when a formula repeats the rates of its own table", () => {
+	const schema = only("resolution");
+	const billing = (rate: number, stated = rate) => ({
+		resolution_credits: { "720p": rate, "4k": 6 },
+		formula: `resolution_credits[resolution] (720p=${stated}, 4k=6)`,
+	});
+	const corrections = review(billing(2), schema, { formula: "resolution_credits[resolution]" });
+	const priced = (data: JsonObject) => read(data, schema, corrections);
+	expect(priced(billing(2)).total({})).toBe(2);
+	expect(priced(billing(3.5)).total({})).toBe(3.5);
+	for (const data of [billing(3, 2), billing(2, 3), billing(2, 6)])
+		expect(priced(data).problem).toContain("changed since");
 });
 
 test("a review ends when a number changes that is no rate, or whose rate the text names", () => {
