@@ -16,6 +16,7 @@ import { readPreference } from "../preferences";
 import type { ProviderKeys } from "../provider-keys";
 import { Refused } from "../refused";
 import type { Connection, Storage, Transaction } from "../storage/storage";
+import { reusable } from "./attachments";
 import { claim } from "./claims";
 import { unreliablePrices } from "./price-check";
 import { safeOptions } from "./private-text";
@@ -98,6 +99,7 @@ export function createSend({
 	storage,
 	drivers,
 	repeat,
+	catalogBuiltAt,
 	findModel,
 	modelName,
 	keys,
@@ -109,6 +111,7 @@ export function createSend({
 	storage: Storage;
 	drivers: readonly Driver[];
 	repeat: (press: RepeatRequest) => Promise<SendRequest>;
+	catalogBuiltAt: () => string;
 	findModel: (key: ModelKey) => ModelSpec | undefined;
 	/** Its name where it stands alone, as on the page of a job. */
 	modelName: (spec: ModelSpec) => string;
@@ -197,10 +200,14 @@ export function createSend({
 						"repeat" in press
 							? sql`AND id IN (SELECT attachment FROM job_attachment WHERE job=${press.repeat} AND kept=1)`
 							: sql``;
-					const stored = await tx.all(sql`SELECT id FROM attachment WHERE state='stored'
+					const stored =
+						await tx.all(sql`SELECT id FROM attachment WHERE state='stored' AND ${await reusable(tx)}
 						AND id IN (${listOf(request.held)}) ${kept}`);
 					if (stored.length !== request.held.length)
-						throw new Refused(409, "A saved input is missing. Attach it again in the draft.");
+						throw new Refused(
+							409,
+							"A saved input is missing or needs metadata removal. Attach it again in the draft.",
+						);
 				}
 				const keep = files.length > 0 && (await readPreference(tx, "saveInputs"));
 				for (const id of files) await useAttachment(tx, id, driver.id, credential.revision, keep);
@@ -248,7 +255,10 @@ export function createSend({
 							VALUES (${id}, ${file}, ${Number(keep)})`);
 				}
 				if (continues) await claim(tx, request, ids[0] ?? "");
-				return replyTo(tx, ids);
+				const answer = await replyTo(tx, ids);
+				if ("repeat" in press && catalogBuiltAt() !== request.catalogBuiltAt)
+					throw new Refused(409, "The catalog changed. Review the price in the draft.");
+				return answer;
 			}),
 		);
 		if (!reply) return (await earlier(sendId)) ?? { jobs: [] };

@@ -149,8 +149,12 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 				}
 				let page = await load(mode === "refresh" ? (pages[0]?.start ?? {}) : start);
 				signal.throwIfAborted();
-				if (mode === "refresh" && page.start.around && !page.items.length) {
-					// The file from the Home link was removed. Use a surviving neighbour.
+				if (
+					mode === "refresh" &&
+					!page.items.length &&
+					(page.start.around || page.start.before || page.start.after)
+				) {
+					// Cleanup may have removed the linked file or everything past this cursor.
 					const nearby = items.find((item) => key(item) !== page.start.around);
 					page = await load(nearby ? { around: key(nearby) } : {});
 					if (!page.items.length && nearby) page = await load({});

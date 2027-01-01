@@ -82,7 +82,7 @@ export const reuseUrl = (job: string) => `/jobs/${encodeURIComponent(job)}/reuse
  * that are not answered yet. It lives in memory only, and is emptied when the login ends.
  */
 export class Workspace {
-	readonly #draftHeaders = { [workspaceHeader]: crypto.randomUUID() };
+	#draftHeaders = { [workspaceHeader]: crypto.randomUUID() };
 	readonly #use: Dependencies;
 	#drafts = $state.raw<Partial<Record<OutputKind, Draft>>>({});
 	#filled = $state.raw<Partial<Record<OutputKind, Filled>>>({});
@@ -121,7 +121,16 @@ export class Workspace {
 		);
 	}
 
+	releaseDrafts() {
+		if (!Object.keys(this.uploads).length) return;
+		void this.#use
+			.fetch("/attachments", { method: "DELETE", headers: this.#draftHeaders, keepalive: true })
+			.catch(() => {});
+	}
+
 	reset() {
+		this.releaseDrafts();
+		this.#draftHeaders = { [workspaceHeader]: crypto.randomUUID() };
 		for (const review of Object.values(this.#reviews)) review.clear();
 		for (const filled of Object.values(this.#filled)) filled?.previousReview.clear();
 		this.#login++;
@@ -210,11 +219,12 @@ export class Workspace {
 		const attachments = new Map<string, Attachment>();
 		const used = new Set(attachmentIds(input));
 		const waiting: string[] = [];
-		for (const [at, { id, type }] of retained.entries()) {
+		for (const [at, { id, type, treatment }] of retained.entries()) {
 			const kind = kindOfFile({ type, name: "" });
 			if (!kind || (!optionsOnly && !used.has(id))) continue;
 			const name = fileLabels[id] ?? `Saved ${kind} ${at + 1}`;
 			attachments.set(id, { id, name, kind, retained: true });
+			this.uploads = { ...this.uploads, [id]: { state: "done", treatment } };
 			if (!used.has(id)) waiting.push(id);
 		}
 		for (const id of used) {
@@ -510,7 +520,9 @@ export class Workspace {
 	}
 
 	reconnecting(output: OutputKind) {
-		return this.#sends.some((send) => send.output === output && send.state === "retrying");
+		return this.#sends.some(
+			(send) => send.output === output && send.state === "retrying" && !("repeat" in send.request),
+		);
 	}
 
 	failedSends(output: OutputKind, repeat?: string) {
@@ -518,7 +530,7 @@ export class Workspace {
 			({ request, state, output: studio }) =>
 				studio === output &&
 				state === "failed" &&
-				(!repeat || ("repeat" in request && request.repeat === repeat)),
+				("repeat" in request ? request.repeat === repeat : repeat === undefined),
 		);
 		const last = failed.at(-1);
 		if (!last) return;

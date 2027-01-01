@@ -74,9 +74,9 @@ afterNavigate(() => {
 // Keep the next step available at either edge without mounting the whole library.
 $effect(() => {
 	if (!current || list.problem || list.busy) return;
-	if (list.next && (at === items.length - 1 || (current.job && items.at(-1)?.job === current.job)))
+	if (list.next && at === items.length - 1)
 		void untrack(() => list.move({ after: list.next }, false));
-	else if (list.previous && (at === 0 || (current.job && items[0]?.job === current.job)))
+	else if (list.previous && at === 0)
 		void untrack(() => list.move({ before: list.previous }, false));
 });
 

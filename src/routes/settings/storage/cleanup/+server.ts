@@ -23,7 +23,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				(action === "configure" && !days)
 			)
 				error(400, "Choose how long to keep these items.");
-			if (action === "preview") return Response.json(await retention.preview(kind, days));
+			if (action === "preview")
+				return Response.json(await retention.preview(kind, days, body.includeDrafts === true));
 			if (!isObject(expected)) error(400, "Review the cleanup first.");
 			const { count, bytes, repeats, revision } = expected;
 			if (
@@ -34,7 +35,13 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			)
 				error(400, "Review the cleanup first.");
 			if (action !== "configure" && action !== "clean") error(400, "Choose a cleanup rule.");
-			await retention[action](kind, days, { count, bytes, repeats, revision });
+			await retention[action](kind, days, {
+				count,
+				bytes,
+				repeats,
+				revision,
+				includeDrafts: expected.includeDrafts === true,
+			});
 			locals.studio.wake();
 		}
 		return new Response(null, { status: 204 });

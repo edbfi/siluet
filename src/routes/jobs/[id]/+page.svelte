@@ -128,7 +128,12 @@ const shown = (value: unknown) =>
 					_empty: { display: "none" },
 				})}
 			>
-				<JobActions {job} ondone={(action) => (action === "remove" ? goto("/jobs") : refresh())} />
+				{#key job.job}
+					<JobActions
+						{job}
+						ondone={(action) => (action === "remove" ? goto("/jobs") : refresh())}
+					/>
+				{/key}
 			</div>
 		</section>
 		{#if wanted !== null && !file}

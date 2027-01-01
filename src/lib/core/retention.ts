@@ -15,6 +15,9 @@ export type StorageSummary = Record<
 >;
 
 export type CleanupPreview = {
+	/** Only a one-time cleanup may explicitly discard draft inputs. */
+	includeDrafts?: boolean;
+	held?: number;
 	revision: string;
 	count: number;
 	bytes: number;

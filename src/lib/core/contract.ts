@@ -219,7 +219,7 @@ export type Filling = {
 	input: JsonObject;
 	optionsOnly?: boolean;
 	/** Prepared copies that can be used in place, each by its ID in the request. */
-	retained?: { id: string; type: string; size: number }[];
+	retained?: { id: string; type: string; size: number; treatment: AttachmentReply["treatment"] }[];
 	/** Where to replace an input if neither the studio nor the tab still has it. */
 	fileLabels?: Record<string, string>;
 	/** The job whose task it continues. */

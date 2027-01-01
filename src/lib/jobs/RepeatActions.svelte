@@ -188,7 +188,12 @@ const message = css({ flexBasis: "100%", overflowWrap: "anywhere", fontSize: "0.
 		</button>
 	{/if}
 	{#if failed}
-		<p role="alert" class={message}>{failed.message}</p>
+		<p role="alert" class={message}>
+			{#if failed.unknown}
+				The first attempt may have arrived. Try again uses the same Send ID.
+			{/if}
+			{failed.message}
+		</p>
 		<button type="button" class={textAction} onclick={failed.retry}>Try again</button>
 		<button type="button" class={textAction} onclick={failed.dismiss}>Dismiss</button>
 	{:else if problem}

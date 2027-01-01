@@ -114,7 +114,7 @@ test("five edits share the prepared image and mask until the last job and draft 
 		expect((await sharp(file.bytes).metadata()).exif).toBeUndefined();
 	const bytes = provider.uploads.reduce((sum, file) => sum + file.bytes.length, 0);
 	expect((await retention.read()).inputs).toMatchObject({ count: 2, bytes });
-	expect(await retention.preview("inputs", 0)).toEqual(empty);
+	expect(await retention.preview("inputs", 0)).toEqual({ ...empty, held: 2 });
 	await attachments.release(photo);
 	await attachments.release(mask);
 	await opened.after(day - 1);
@@ -128,9 +128,9 @@ test("five edits share the prepared image and mask until the last job and draft 
 	const review = await cleanup.preview("inputs", 1);
 	expect(review).toMatchObject({ count: 2, bytes, repeats: 5 });
 	const workspace = crypto.randomUUID();
-	await files.hold(last, [photo, mask], workspace);
+	await files.hold(last, workspace);
 	await expect(cleanup.clean("inputs", 1, review)).rejects.toMatchObject({ status: 409 });
-	expect(await cleanup.preview("inputs", 1)).toEqual(empty);
+	expect(await cleanup.preview("inputs", 1)).toEqual({ ...empty, held: 2 });
 	await files.release(photo, workspace);
 	await files.release(mask, workspace);
 	await next.after(60_000);
@@ -153,7 +153,7 @@ test("the original upload and edits in other tabs hold independently through a r
 	await attachments.receive(id, new Response(image).body, {
 		name: "input.png",
 		size: image.length,
-		unchanged: true,
+		unchanged: false,
 		signal: new AbortController().signal,
 		workspace: original,
 	});
@@ -161,13 +161,13 @@ test("the original upload and edits in other tabs hold independently through a r
 	await opened.studio.settled();
 	provider.tasks.set("task-1", finished([]));
 	await opened.after(2000);
-	await attachments.hold(job, [id], editor);
+	await attachments.hold(job, editor);
 	await attachments.release(id, editor);
 	await opened.after(60_000);
-	expect(await retention.preview("inputs", 0)).toEqual(empty);
-	await attachments.hold(job, [id], original);
-	await attachments.hold(job, [id], editor);
-	await attachments.hold(job, [id], third);
+	expect(await retention.preview("inputs", 0)).toEqual({ ...empty, held: 1 });
+	await attachments.hold(job, original);
+	await attachments.hold(job, editor);
+	await attachments.hold(job, third);
 	await attachments.release(id, original);
 	await attachments.release(id, editor);
 	await opened.after(60_000);
@@ -175,16 +175,23 @@ test("the original upload and edits in other tabs hold independently through a r
 	const { retention: cleanup, attachments: files } = next.studio;
 	await cleanup.clean("inputs", 0);
 	expect(await files.retained(job)).toHaveLength(1);
-	await files.release(id, third);
+	await files.releaseWorkspace(third);
 	await next.after(59_999);
-	expect(await cleanup.preview("inputs", 0)).toEqual(empty);
+	expect(await cleanup.preview("inputs", 0)).toEqual({ ...empty, held: 1 });
 	await next.after(1);
 	expect((await cleanup.preview("inputs", 0)).count).toBe(1);
-	await files.hold(job, [id], editor);
+	await files.hold(job, editor);
 	await next.after(7 * day - 1);
-	expect(await cleanup.preview("inputs", 0)).toEqual(empty);
+	expect(await cleanup.preview("inputs", 0)).toEqual({ ...empty, held: 1 });
 	await next.after(1);
-	await cleanup.clean("inputs", 0);
+	expect((await cleanup.preview("inputs", 0)).count).toBe(1);
+	await files.hold(job, original);
+	const inclusive = await cleanup.preview("inputs", 0, true);
+	expect(inclusive).toMatchObject({ count: 1, held: 1, includeDrafts: true });
+	await next.after(100);
+	await files.hold(job, editor);
+	await expect(cleanup.clean("inputs", 0, inclusive)).rejects.toMatchObject({ status: 409 });
+	await cleanup.clean("inputs", 0, await cleanup.preview("inputs", 0, true));
 	expect(await files.retained(job)).toEqual([]);
 });
 
@@ -310,10 +317,12 @@ test("a failed deletion is visible and retried, without expanding to newly compl
 	const { retention } = opened.studio;
 	const old = await task(opened, provider, finished([]));
 	const file = join(opened.directory, "requests", `${old}.sealed`);
+	const other = await task(opened, provider, finished([]));
 	const saved = join(opened.directory, "aside");
 	await rename(file, saved);
 	await mkdir(file);
 	await retention.clean("prompts", 0);
+	expect((await opened.job(other)).input).toBeUndefined();
 	expect((await retention.read()).prompts).toMatchObject({ count: 1, failed: true, lastRun: null });
 	await rmdir(file);
 	await rename(saved, file);
@@ -326,7 +335,7 @@ test("a failed deletion is visible and retried, without expanding to newly compl
 	});
 	expect((await opened.job(old)).input).toBeUndefined();
 	expect((await opened.job(fresh)).input).toBeDefined();
-	expect(provider.submissions).toHaveLength(2);
+	expect(provider.submissions).toHaveLength(3);
 });
 
 test("locking part way through a batch leaves exactly the unfinished work for the next opening", async () => {

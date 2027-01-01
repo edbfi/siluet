@@ -99,13 +99,15 @@ export async function openStudio({
 		maySubmit,
 		signal,
 	});
-	const views = createViews({ ...parts, signal, catalogBuiltAt: () => catalog.builtAt });
+	const catalogBuiltAt = () => catalog.builtAt;
+	const views = createViews({ ...parts, signal, catalogBuiltAt });
 	const repeat = createRepeat({ catalog, drivers, attachments, views });
 	const jobs = {
 		offer: repeat.offer,
 		send: createSend({
 			...parts,
 			repeat: repeat.request,
+			catalogBuiltAt,
 			worker,
 			findModel: (key) => catalog.models.find((spec) => modelKey(spec) === modelKey(key)),
 			modelName: (spec) => nameIn(catalog.models, spec),

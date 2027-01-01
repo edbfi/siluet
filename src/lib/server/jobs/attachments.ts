@@ -23,6 +23,13 @@ const forgetMs = 30 * 86_400_000;
 export const outsideDraft = (id: SQL, now: number) =>
 	sql`NOT EXISTS (SELECT 1 FROM attachment_draft WHERE attachment=${id} AND expires_at>${now})`;
 
+/** Reusing a stored image must respect the owner's current metadata preference. */
+export async function reusable(db: Pick<Connection, "get">) {
+	return (await readPreference(db, "cleanImages"))
+		? sql`(treatment='cleaned' OR type NOT LIKE 'image/%')`
+		: sql`1`;
+}
+
 type UploadOptions = {
 	name: string;
 	size: number | null;
@@ -209,9 +216,11 @@ export async function createAttachments({
 	}
 
 	async function retained(job: string) {
-		const rows = await storage.use((db) =>
-			db.all<Pick<Attachment, "id" | "type" | "size">>(sql`SELECT id, type, size FROM attachment
-				WHERE state='stored' AND id IN (SELECT attachment FROM job_attachment
+		const rows = await storage.use(async (db) =>
+			db.all<
+				Pick<Attachment, "id" | "type" | "size" | "treatment">
+			>(sql`SELECT id, type, size, treatment FROM attachment
+				WHERE state='stored' AND ${await reusable(db)} AND id IN (SELECT attachment FROM job_attachment
 					WHERE job=${job} AND kept=1) ORDER BY id`),
 		);
 		const available = [];
@@ -228,15 +237,14 @@ export async function createAttachments({
 	return {
 		retained,
 		/** A saved edit is in a draft again. Cleanup and holding the files cannot pass one another. */
-		hold: (job: string, ids: string[], workspace: string) =>
+		hold: (job: string, workspace: string) =>
 			inTurn(async () => {
-				if (!ids.length) return;
-				const available = new Set((await retained(job)).map(({ id }) => id));
-				if (ids.some((id) => !available.has(id)))
-					throw new Refused(409, "A saved input is missing. Check the draft.");
-				await storage.transaction(async (tx) => {
-					for (const id of ids) await tx.run(holdDraft(id, workspace));
-				});
+				const available = await retained(job);
+				if (available.length)
+					await storage.transaction(async (tx) => {
+						for (const { id } of available) await tx.run(holdDraft(id, workspace));
+					});
+				return available;
 			}),
 		/** Recheck every share in the transaction that removes a batch. A concurrent Send
 		 * either protects the file or sees that it needs a fresh copy. */
@@ -294,6 +302,13 @@ export async function createAttachments({
 			}
 		},
 		/** The draft no longer uses the file. Jobs that were sent before may still need it. */
+		releaseWorkspace: (workspace: string) =>
+			storage.use((db) =>
+				db.run(
+					sql`UPDATE attachment_draft SET expires_at=min(expires_at,${now() + graceMs})
+					WHERE workspace=${workspace}`,
+				),
+			),
 		release: (id: string, workspace = "") =>
 			storage.use((db) =>
 				db.run(

@@ -20,7 +20,13 @@ const finished = sql`${settled}
 	))`;
 
 /** One row per copy. Without a cutoff, include what is still in use in Storage. */
-export function copies(kind: RetentionKind, now: number, cutoff?: number, ids?: string[]) {
+export function copies(
+	kind: RetentionKind,
+	now: number,
+	cutoff?: number,
+	ids?: string[],
+	includeDrafts = false,
+) {
 	const within = (id: SQL) => (ids ? sql`AND ${id} IN (${list(ids)})` : sql``);
 	switch (kind) {
 		case "events":
@@ -37,7 +43,7 @@ export function copies(kind: RetentionKind, now: number, cutoff?: number, ids?: 
 				${
 					cutoff === undefined
 						? sql``
-						: sql`AND ${outsideDraft(sql`a.id`, now)}
+						: sql`AND ${includeDrafts ? sql`1` : outsideDraft(sql`a.id`, now)}
 					AND NOT EXISTS (SELECT 1 FROM job_attachment link JOIN job j ON j.id=link.job
 						WHERE link.attachment=a.id AND (NOT (${finished})
 							OR (link.kept=1 AND j.ended_at>${cutoff})))`
@@ -56,15 +62,19 @@ export function copies(kind: RetentionKind, now: number, cutoff?: number, ids?: 
 }
 
 /** The same count and size can refer to different files. Hash just the IDs in bounded pages. */
-async function review(db: Pick<Connection, "get">, items: SQL) {
+async function review(db: Pick<Connection, "get">, items: SQL, includeDrafts: boolean) {
 	const hash = createHash("sha256");
+	// A tab taking a new hold after review must cause a fresh confirmation.
+	const identity = includeDrafts
+		? sql`id || ':' || coalesce((SELECT max(expires_at) FROM attachment_draft WHERE attachment=id),0)`
+		: sql`id`;
 	const limit = 1024;
 	let count = 0;
 	let bytes = 0;
 	let after = 0;
 	for (;;) {
 		const page = await db.get<{ n: number; last: number; ids: string; size: number }>(
-			sql`SELECT count(*) AS n, max(seq) AS last, group_concat(id) AS ids, sum(bytes) AS size
+			sql`SELECT count(*) AS n, max(seq) AS last, group_concat(${identity}) AS ids, sum(bytes) AS size
 				FROM (${items} AND seq>${after} ORDER BY seq LIMIT ${limit})`,
 		);
 		if (!page?.n) break;
@@ -83,14 +93,22 @@ export async function measure(
 	kind: RetentionKind,
 	now: number,
 	cutoff?: number,
+	includeDrafts = false,
 ): Promise<CleanupPreview> {
-	const items = copies(kind, now, cutoff);
+	const items = copies(kind, now, cutoff, undefined, includeDrafts);
 	if (cutoff === undefined) {
 		const totals = await db.get<{ count: number; bytes: number }>(sql`SELECT count(*) AS count,
 			coalesce(sum(bytes),0) AS bytes FROM (${items})`);
 		return { count: totals?.count ?? 0, bytes: totals?.bytes ?? 0, repeats: 0, revision: "" };
 	}
-	const totals = await review(db, items);
+	const totals = await review(db, items, includeDrafts);
+	const held =
+		kind === "inputs"
+			? (
+					await db.get<{ n: number }>(sql`SELECT count(*) AS n
+		FROM (${copies(kind, now, cutoff, undefined, true)}) WHERE NOT ${outsideDraft(sql`id`, now)}`)
+				)?.n
+			: 0;
 	let repeats = 0;
 	if (totals.count && (kind === "prompts" || kind === "inputs")) {
 		const affected =
@@ -105,5 +123,5 @@ export async function measure(
 					WHERE link.job=j.id AND (link.kept=0 OR a.state<>'stored'))`);
 		repeats = row?.n ?? 0;
 	}
-	return { ...totals, repeats };
+	return { ...totals, repeats, ...(held && { held }), ...(includeDrafts && { includeDrafts }) };
 }

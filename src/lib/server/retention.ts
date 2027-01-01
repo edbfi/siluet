@@ -67,6 +67,8 @@ export function createRetention({
 }) {
 	const inTurn = oneAtATime();
 	const retry = new Map<RetentionKind, number>();
+	// Leave failed IDs in the durable queue, but finish the rest before retrying them.
+	const after = new Map<RetentionKind, string>();
 	const check = () => {
 		if (signal.aborted) throw new Refused(409, "Siluet is locking. Try again after that.");
 	};
@@ -86,8 +88,10 @@ export function createRetention({
 	) {
 		const at = now();
 		const cutoff = days === null ? null : at - age(days);
+		const includeDrafts =
+			!!expected?.includeDrafts && kind === "inputs" && !configure && days === 0;
 		if (cutoff !== null && expected) {
-			const review = await measure(tx, kind, at, cutoff);
+			const review = await measure(tx, kind, at, cutoff, includeDrafts);
 			if (
 				review.revision !== expected.revision ||
 				review.count !== expected.count ||
@@ -102,12 +106,15 @@ export function createRetention({
 			days=${configure ? sql`excluded.days` : sql`retention.days`}, cutoff=excluded.cutoff, failed=0`);
 		await tx.run(sql`DELETE FROM cleanup WHERE kind=${kind}`);
 		if (cutoff === null) return;
-		const candidates = copies(kind, at, cutoff);
+		const candidates = copies(kind, at, cutoff, undefined, includeDrafts);
 		if (kind === "events") {
 			await tx.run(sql`DELETE FROM event WHERE id IN (SELECT id FROM (${candidates}))`);
 			return finish(tx, kind);
 		}
 		await tx.run(sql`INSERT INTO cleanup (kind,id) SELECT ${kind}, id FROM (${candidates})`);
+		if (includeDrafts)
+			await tx.run(sql`DELETE FROM attachment_draft WHERE attachment IN
+				(SELECT id FROM cleanup WHERE kind='inputs')`);
 	}
 
 	async function remove(kind: RetentionKind, cutoff: number, ids: string[]) {
@@ -121,6 +128,28 @@ export function createRetention({
 		}
 	}
 
+	/** On a partial failure, recheck each copy so one bad file need not hold up the rest. */
+	async function removeBatch(kind: RetentionKind, cutoff: number, ids: string[]) {
+		if (!ids.length) return [];
+		try {
+			await remove(kind, cutoff, ids);
+			return ids;
+		} catch {
+			const done: string[] = [];
+			if (ids.length === 1) return done;
+			for (const id of ids) {
+				check();
+				try {
+					await remove(kind, cutoff, [id]);
+					done.push(id);
+				} catch {
+					// Its ID stays in the queue.
+				}
+			}
+			return done;
+		}
+	}
+
 	/** One batch per turn so sends can interleave and a lock waits for at most one batch. */
 	async function advance(rule: Rule) {
 		const { kind, cutoff } = rule;
@@ -128,17 +157,28 @@ export function createRetention({
 		try {
 			const rows = await storage.use((db) =>
 				db.all<{ id: string }>(sql`SELECT id FROM cleanup
-				WHERE kind=${kind} ORDER BY id LIMIT ${batch}`),
+				WHERE kind=${kind} AND id>${after.get(kind) ?? ""} ORDER BY id LIMIT ${batch + 1}`),
 			);
-			const ids = rows.map(({ id }) => id);
+			const ids = rows.slice(0, batch).map(({ id }) => id);
 			check();
-			if (ids.length) await remove(kind, cutoff, ids);
-			await storage.transaction(async (tx) => {
-				if (ids.length)
-					await tx.run(sql`DELETE FROM cleanup WHERE kind=${kind} AND id IN (${list(ids)})`);
-				if (ids.length < batch) await finish(tx, kind);
+			const done = await removeBatch(kind, cutoff, ids);
+			check();
+			const more = rows.length > batch;
+			const failed = await storage.transaction(async (tx) => {
+				if (done.length)
+					await tx.run(sql`DELETE FROM cleanup WHERE kind=${kind} AND id IN (${list(done)})`);
+				if (more) return false;
+				if (await tx.get(sql`SELECT id FROM cleanup WHERE kind=${kind} LIMIT 1`)) {
+					await tx.run(sql`UPDATE retention SET failed=1 WHERE kind=${kind}`);
+					return true;
+				}
+				await finish(tx, kind);
+				return false;
 			});
-			retry.delete(kind);
+			if (more) after.set(kind, ids.at(-1) ?? "");
+			else after.delete(kind);
+			if (failed) retry.set(kind, now() + 5 * minute);
+			else retry.delete(kind);
 		} catch {
 			if (!signal.aborted) {
 				retry.set(kind, now() + 5 * minute);
@@ -161,6 +201,7 @@ export function createRetention({
 			if (current && current.cutoff !== null && !current.failed)
 				throw new Refused(409, "Cleanup is already running. Refresh to see its progress.");
 			await storage.transaction((tx) => begin(tx, kind, days, configure, expected));
+			after.delete(kind);
 			retry.delete(kind);
 			// Finish small cleanups here. The worker takes the rest in the background.
 			if (days === null || kind === "events") return;
@@ -185,8 +226,16 @@ export function createRetention({
 			}
 			return summary;
 		},
-		preview: (kind: RetentionKind, days: number) =>
-			storage.use((db) => measure(db, kind, now(), now() - age(days))),
+		preview: (kind: RetentionKind, days: number, includeDrafts = false) =>
+			storage.use((db) =>
+				measure(
+					db,
+					kind,
+					now(),
+					now() - age(days),
+					includeDrafts && kind === "inputs" && days === 0,
+				),
+			),
 		configure: (kind: RetentionKind, days: number | null, expected?: CleanupPreview) =>
 			run(kind, days, true, expected),
 		clean: (kind: RetentionKind, days: number, expected?: CleanupPreview) =>

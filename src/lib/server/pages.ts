@@ -92,12 +92,6 @@ export async function loadDraft(
 	const job = await jobs.detail(id);
 	if (!job) return null;
 	const driver = drivers.find(({ id }) => id === job.model.provider);
-	const retained = await attachments.retained(id);
-	if (retained.length)
-		await attachments.hold(
-			id,
-			retained.map((file) => file.id),
-			workspace,
-		);
+	const retained = await attachments.hold(id, workspace);
 	return draftOf(job, catalog.models, driver?.reservedFields ?? [], retained);
 }

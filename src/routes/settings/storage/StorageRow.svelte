@@ -40,7 +40,13 @@ let preview = $state<CleanupPreview>();
 let editor = $state<HTMLFormElement>();
 let opener: HTMLButtonElement;
 const days = $derived(
-	selected === "custom" ? custom : selected === "manual" ? null : Number(selected),
+	selected === "custom"
+		? custom
+		: selected === "manual"
+			? null
+			: selected === "drafts"
+				? 0
+				: Number(selected),
 );
 const automatic = $derived(mode === "configure");
 const running = $derived(summary.remaining > 0 && !summary.failed);
@@ -83,7 +89,13 @@ async function submit() {
 		const response = await fetch("/settings/storage/cleanup", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ action, kind, days, expected: preview }),
+			body: JSON.stringify({
+				action,
+				kind,
+				days,
+				expected: preview,
+				includeDrafts: selected === "drafts",
+			}),
 		});
 		if (!response.ok) {
 			problem = (await readRefusal(response)).message;
@@ -92,7 +104,10 @@ async function submit() {
 		}
 		if (action === "preview") {
 			const review: CleanupPreview = await response.json();
-			if (!automatic && !review.count) message = "Nothing to clean up.";
+			if (!automatic && !review.count)
+				message = review.held
+					? `Drafts protect ${review.held} ${review.held === 1 ? "input" : "inputs"}. Closed tabs can take a minute to release them.`
+					: "Nothing to clean up.";
 			else preview = review;
 			return;
 		}
@@ -178,6 +193,9 @@ async function submit() {
 			>
 				{#if !automatic}
 					<option value="0">All eligible items</option>
+					{#if kind === "inputs"}
+						<option value="drafts">All, including draft inputs</option>
+					{/if}
 				{:else if kind !== "events"}
 					<option value="manual">Manual only</option>
 				{/if}
@@ -244,7 +262,14 @@ async function submit() {
 							needed to generate again.
 						</p>
 					{/if}
-					{#if kind !== "events"}
+					{#if preview.includeDrafts}
+						<p>Open drafts in any tab may need files attached again. Active jobs are protected.</p>
+					{:else if preview.held}
+						<p>
+							Drafts protect {preview.held} {preview.held === 1 ? "input" : "inputs"}. Active jobs
+							are also skipped.
+						</p>
+					{:else if kind !== "events"}
 						<p>Items still needed by drafts or active jobs are skipped.</p>
 					{/if}
 					<p>Deleted items cannot be recovered.</p>

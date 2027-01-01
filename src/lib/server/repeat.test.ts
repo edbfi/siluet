@@ -100,6 +100,27 @@ test("a missing or unretained file blocks a repeat, even if another job kept the
 	expect(provider.submissions).toHaveLength(2);
 });
 
+test("turning on metadata removal blocks reuse of an unchanged image, even in an open draft", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider, { savePrompts: true });
+	const { studio } = test;
+	await studio.preferences.set("saveInputs", true);
+	await studio.preferences.set("cleanImages", false);
+	const photo = attachmentId();
+	await test.attach(photo, image);
+	provider.tasks.set("task-1", finished([]));
+	const input = { prompt: "Earlier", image_urls: [photo] };
+	const job = await first(test.send(input));
+	await studio.settled();
+	await test.after(2000);
+	expect((await loadDraft(studio, job, "tab"))?.retained?.[0]?.treatment).toBe("as-is");
+	await studio.preferences.set("cleanImages", true);
+	await expect(studio.jobs.send(press(job))).rejects.toMatchObject({ status: 409 });
+	await expect(test.send(input, { held: [photo] })).rejects.toThrow("metadata removal");
+	expect((await loadDraft(studio, job, "tab"))?.retained).toBeUndefined();
+	expect(provider.submissions).toHaveLength(1);
+});
+
 test("the price and model are checked on the server again when the button is pressed", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider, { savePrompts: true });

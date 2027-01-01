@@ -574,6 +574,21 @@ test("Generate again has one ID across reconnects and leaves the draft and its r
 	expect(review.instructions).toBe("Add fog.");
 });
 
+test("retrying a draft leaves a failed repeat for its own button", async () => {
+	const { workspace, sent } = setUp([() => refused("Price changed."), () => refused("No key.")]);
+	await workspace.repeat("selected", {
+		output: "image",
+		estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
+	});
+	workspace.send("image", press("draft"), builtAt);
+	await flush();
+	expect(workspace.failedSends("image")?.count).toBe(1);
+	workspace.failedSends("image")?.retry();
+	await flush();
+	expect(sent.slice(2)).toEqual([sent[1]]);
+	expect(workspace.failedSends("image", "selected")?.message).toBe("Price changed.");
+});
+
 test("Edit draft uses retained copies in place and identifies the missing role", async () => {
 	const { workspace, sent, uploads, released } = setUp();
 	const mask = newAttachmentId();
@@ -583,7 +598,12 @@ test("Edit draft uses retained copies in place and identifies the missing role",
 		output: "image",
 		model: press("a").model,
 		input: { prompt: "Earlier", mask_url: mask, image_urls: [file.id] },
-		retained: [file.id, other].map((id) => ({ id, type: "image/png", size: 20 })),
+		retained: [file.id, other].map((id) => ({
+			id,
+			type: "image/png",
+			size: 20,
+			treatment: "cleaned",
+		})),
 		fileLabels: { [file.id]: "Images 1", [mask]: "Mask" },
 	};
 	workspace.fill(filling);
@@ -617,7 +637,7 @@ test("saved inputs without their request wait for manual placement", () => {
 		model: press("a").model,
 		input: { seed: 3 },
 		optionsOnly: true,
-		retained: [{ id: file.id, type: "image/png", size: 20 }],
+		retained: [{ id: file.id, type: "image/png", size: 20, treatment: "cleaned" }],
 	});
 	expect(workspace.draft("image")).toMatchObject({
 		values: { seed: 3 },
@@ -638,7 +658,7 @@ test("a late Edit draft cannot overwrite newer work or bring back a request afte
 			output: "image",
 			model: press("a").model,
 			input: { prompt: "Earlier", image_urls: [file.id] },
-			retained: [{ id: file.id, type: "image/png", size: 20 }],
+			retained: [{ id: file.id, type: "image/png", size: 20, treatment: "cleaned" }],
 		});
 	const pending = workspace.edit("first", stay);
 	workspace.setDraft("image", { values: { prompt: "Typing" }, attachments: [] });

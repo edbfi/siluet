@@ -36,7 +36,8 @@ export function createRepeat({
 		if (job.state !== "done") return review("Only completed jobs can be generated again.");
 		if (!input) return review("This job has no saved prompt.");
 		const key = modelKey(job.model);
-		const spec = catalog.models.find((model) => modelKey(model) === key);
+		const { models, builtAt } = catalog;
+		const spec = models.find((model) => modelKey(model) === key);
 		const driver = drivers.find(({ id }) => id === job.model.provider);
 		if (!spec || !driver) return review("Choose another model in the draft.");
 		const reserved = reservedFor(spec, driver.reservedFields);
@@ -64,7 +65,9 @@ export function createRepeat({
 			if (!driver.upload || files.some((id) => !stored.some((file) => file.id === id)))
 				return review("A saved input is missing. Check the draft.");
 		}
-		const unreliable = await views.unreliablePrices(catalog.builtAt);
+		const unreliable = await views.unreliablePrices(builtAt);
+		if (catalog.builtAt !== builtAt)
+			return review("The catalog changed. Review the price in the draft.");
 		const price = spec.price && estimate(spec.price, { input, schema: spec.input });
 		if (!price?.known || unreliable.has(key)) return review("Review the price in the draft.");
 		if (!matches(price, job.estimate))
@@ -77,6 +80,7 @@ export function createRepeat({
 		async request({ repeat, sendId, estimate }: RepeatRequest): Promise<SendRequest> {
 			const job = await views.detail(repeat);
 			if (!job) throw new Refused(404, "This job is no longer here.");
+			const catalogBuiltAt = catalog.builtAt;
 			const current = await offer(job);
 			if ("reason" in current) throw new Refused(409, current.reason);
 			if (!job.input || !matches(estimate, current.estimate))
@@ -90,7 +94,7 @@ export function createRepeat({
 				held: files,
 				jobs: 1,
 				estimate: current.estimate,
-				catalogBuiltAt: catalog.builtAt,
+				catalogBuiltAt,
 			};
 		},
 	};
