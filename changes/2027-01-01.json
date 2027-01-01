@@ -1,0 +1,893 @@
+[
+	{
+		"provider": "poyo",
+		"added": [],
+		"changed": [],
+		"withdrawn": [],
+		"kept": [],
+		"notes": [
+			{
+				"about": "page",
+				"subject": "https://api.poyo.ai/v1/catalog/models",
+				"text": "Left out these categories: 3d, audio, audio2audio, chat, moderation, text2audio."
+			},
+			{
+				"about": "price",
+				"subject": "flux-dev",
+				"text": "Not understood: a price for each \"output_megapixel\". [21ec2251f56d665b]"
+			},
+			{
+				"about": "price",
+				"subject": "flux-schnell",
+				"text": "Not understood: a price for each \"output_megapixel\". [d3e84dc0738710eb]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1-edit-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1.5-edit-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-1.5-official",
+				"text": "does not explain quality [3567a1c75532bef6]"
+			},
+			{
+				"about": "price",
+				"subject": "hailuo-02-pro",
+				"text": "The price does not say whether duration changes it. [8ca2963a160fa8f8]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-2.6-motion-control",
+				"text": "The price does not say whether video_urls changes it. [6f8fcbc245a8cae5]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-3.0-motion-control",
+				"text": "The price does not say whether video_urls changes it. [d36ca2c8239be4ee]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-avatar-2.0/pro",
+				"text": "Not understood: \"14 credits per second of driving audio, rounded up to the next whole second\". [05b8e146e32beb2f]"
+			},
+			{
+				"about": "price",
+				"subject": "kling-avatar-2.0/standard",
+				"text": "Not understood: \"7 credits per second of driving audio, rounded up to the next whole second\". [05b8e146e32beb2f]"
+			},
+			{
+				"about": "price",
+				"subject": "magi-2.5",
+				"text": "Not understood: \"4 to 30 whole seconds, default 5, for generation and extension\". [a8d9f6851df4b7f9]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.6",
+				"text": "Not understood: a price of the type \"token\". [389a7e11ef794b80]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.6-flash",
+				"text": "Not understood: a price of the type \"token\". [389a7e11ef794b80]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.7",
+				"text": "Not understood: a price of the type \"token\". [c5369c9d12e7a8b3]"
+			},
+			{
+				"about": "price",
+				"subject": "mai-image-2.7-flash",
+				"text": "Not understood: a price of the type \"token\". [c5369c9d12e7a8b3]"
+			},
+			{
+				"about": "price",
+				"subject": "midjourney",
+				"text": "The price text changed since it was reviewed. It is now da35a142481d87d6. [da35a142481d87d6]",
+				"urgent": true
+			},
+			{
+				"about": "price",
+				"subject": "midjourney-upscale",
+				"text": "Not understood: \"27 credits per version 9 4K upscale task\". [89be250826d15b08]"
+			},
+			{
+				"about": "price",
+				"subject": "omnihuman-2.0",
+				"text": "Not understood: \"Generated video duration returned by the service, including fractional seconds\". [6799993912531596]"
+			},
+			{
+				"about": "price",
+				"subject": "poyo-ai/video-background-removal",
+				"text": "Not understood: \"0.7 credits per second of input video, billed on the exact duration\". [c2e2e3a938d2d1fa]"
+			},
+			{
+				"about": "price",
+				"subject": "poyo-ai/video-translator",
+				"text": "Not understood: a price for each \"started_minute\". [def16fdd33df1cbc]"
+			},
+			{
+				"about": "price",
+				"subject": "poyo-ai/video-upscaler",
+				"text": "Not understood: a price for each \"output_megapixel\". [c5cf05efb3469b48]"
+			},
+			{
+				"about": "price",
+				"subject": "qwen-image-3.5",
+				"text": "does not explain output_credits_per_image [9f1776489c0bfd56]"
+			},
+			{
+				"about": "price",
+				"subject": "veo3.1-extend",
+				"text": "Not understood: \"Length of the extension in whole seconds (1-7)\". [123b4a9fd68768f6]"
+			},
+			{
+				"about": "price",
+				"subject": "wan-animate-move",
+				"text": "The price does not say whether video_url changes it. [e859d0c7737efaee]"
+			},
+			{
+				"about": "price",
+				"subject": "wan-animate-replace",
+				"text": "The price does not say whether video_url changes it. [e859d0c7737efaee]"
+			}
+		]
+	},
+	{
+		"provider": "toapis",
+		"added": [],
+		"changed": [],
+		"withdrawn": [],
+		"kept": [],
+		"notes": [
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-sunburst-official",
+				"text": "image_urls appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "image_urls appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "mask_url appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "markup_url appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "frame_count appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "frame_duration_ms appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "image_urls appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "svg appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "seedance-2-5",
+				"text": "prompt appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "seedance-2-5",
+				"text": "duration appears only in an example."
+			},
+			{
+				"about": "option",
+				"subject": "viduq4-preview",
+				"text": "images appears only in an example."
+			},
+			{
+				"about": "model",
+				"subject": "gemini-3.1-flash-lite-image-official",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-5-flash-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-5-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-fast-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-mini-global",
+				"text": "It is listed but no page describes it."
+			},
+			{
+				"about": "model",
+				"subject": "seedance-2-5",
+				"text": "It needs a reviewed name and shows its ID, since its title says something else: Seedance 2.5 Draft Mode.",
+				"urgent": true
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro-ads",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "option",
+				"subject": "bach-1.0-pro-film",
+				"text": "Only the price list offers duration 4s, 17s, 18s, 19s, 20s, 21s, 22s, 23s, 24s, 25s, 26s, 27s, 28s, 29s, 30s."
+			},
+			{
+				"about": "price",
+				"subject": "gemini-3-pro-image-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
+			},
+			{
+				"about": "price",
+				"subject": "gemini-3.1-flash-image-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [f04e6d38c087a98a]"
+			},
+			{
+				"about": "option",
+				"subject": "gemini-3.1-flash-image-official",
+				"text": "Only the price list offers resolution 512."
+			},
+			{
+				"about": "price",
+				"subject": "gemini-nano-banana-2.1-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11a2d02862e7da6e]"
+			},
+			{
+				"about": "price",
+				"subject": "gemini-nano-banana-3-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [5fec2e6b97d558b9]"
+			},
+			{
+				"about": "option",
+				"subject": "gemini-omni-1.1-flash-preview-vip",
+				"text": "Only the price list offers duration vidref."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [11ce60e2f69a37b4]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-flare",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.5-flare-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.5-sunburst",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.5-sunburst-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [e8170177e7d47f0e]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare",
+				"text": "Only the price list offers quality low, medium."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-flare-official",
+				"text": "Only the price list offers size WxH."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst",
+				"text": "Only the price list offers background auto, opaque."
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst",
+				"text": "Only the price list offers quality low, medium."
+			},
+			{
+				"about": "price",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "image.generate: It is billed by tokens, which are counted later. [aec90b9bdbfa13cf]"
+			},
+			{
+				"about": "option",
+				"subject": "gpt-image-2.6-sunburst-official",
+				"text": "Only the price list offers size WxH."
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.extend: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.extend-url: It charges for images, but no option is known to hold them. [1e16241abb2bbe1f]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-imagine-video-official",
+				"text": "video.generate: The page does not say which operation its prices are for."
+			},
+			{
+				"about": "option",
+				"subject": "grok-imagine-video-official",
+				"text": "Only the price list offers resolution 1080p."
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.extend: No option of the model states the length. [2be6245091a5b534]"
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.generate: The page does not say which operation its prices are for."
+			},
+			{
+				"about": "price",
+				"subject": "grok-video-1.0",
+				"text": "video.remix: No option of the model states the length. [2be6245091a5b534]"
+			},
+			{
+				"about": "option",
+				"subject": "grok-video-1.0",
+				"text": "Only the price list offers aspect_ratio 1:1, 4:3, 3:4, 3:2, 2:3."
+			},
+			{
+				"about": "option",
+				"subject": "happywan-prime",
+				"text": "Only the price list offers ratio DCI."
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2",
+				"text": "video.generate: It is billed by tokens, which are counted later. [ae896db50c1a4c89]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-5",
+				"text": "video.generate: It is billed by tokens, which are counted later. [351992b3b2e20969]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-5-flash",
+				"text": "video.generate: It is billed by tokens, which are counted later. [a2c082e23136128c]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-6",
+				"text": "video.generate: It is billed by tokens, which are counted later. [2a03450ddb256c47]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-6-flash",
+				"text": "video.generate: It is billed by tokens, which are counted later. [7f44fa9ae6c02265]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-fast",
+				"text": "video.generate: It is billed by tokens, which are counted later. [1c085384d815e1e3]"
+			},
+			{
+				"about": "price",
+				"subject": "seedance-2-mini",
+				"text": "video.generate: It is billed by tokens, which are counted later. [7a53fc237d41322b]"
+			},
+			{
+				"about": "option",
+				"subject": "seedance-2.5-ext",
+				"text": "Only the price list offers resolution 480p, 1080p, 4K."
+			}
+		]
+	},
+	{
+		"provider": "siray",
+		"added": [
+			{
+				"provider": "siray",
+				"operation": "image.generate",
+				"id": "alibaba/qwen-image-3.5-edit-spicy"
+			},
+			{
+				"provider": "siray",
+				"operation": "image.generate",
+				"id": "alibaba/qwen-image-3.5-text-to-image-spicy"
+			},
+			{
+				"provider": "siray",
+				"operation": "video.generate",
+				"id": "sand-ai/magi-2-image-to-video-spicy"
+			},
+			{
+				"provider": "siray",
+				"operation": "video.generate",
+				"id": "sand-ai/magi-2-reference-to-video-spicy"
+			},
+			{
+				"provider": "siray",
+				"operation": "video.generate",
+				"id": "sand-ai/magi-2-text-to-video-spicy"
+			}
+		],
+		"changed": [],
+		"withdrawn": [
+			{
+				"provider": "siray",
+				"operation": "video.generate",
+				"id": "alibaba/wan-2.7-i2v-spicy-test"
+			}
+		],
+		"kept": [],
+		"notes": [
+			{
+				"about": "route",
+				"subject": "POST /v1/chat/completions",
+				"text": "Linked pages left out for this unknown route: 40."
+			},
+			{
+				"about": "route",
+				"subject": "POST /v1/audio/generations",
+				"text": "Linked pages left out for this unknown route: 1."
+			},
+			{
+				"about": "route",
+				"subject": "POST /v1/3d/generations",
+				"text": "Linked pages left out for this unknown route: 3."
+			},
+			{
+				"about": "page",
+				"subject": "https://docs.siray.ai/_llms/api-reference.txt",
+				"text": "Links pages without a description: https://docs.siray.ai/api-reference/openapi-spec/example-usage-image.json, https://docs.siray.ai/api-reference/openapi-spec/example-usage-genai-embedding.json"
+			},
+			{
+				"about": "example",
+				"subject": "https://docs.siray.ai/api-reference/openapi-spec/",
+				"text": "Examples left out for their placeholder values: 243."
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-prime-reference-to-video-spicy-pro",
+				"text": "It charges for input video, but no option is known to hold it. [950393c1cf4157b0]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-prime-video-edit",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-prime-video-edit-spicy",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-reference-to-video-spicy-pro",
+				"text": "It charges for input video, but no option is known to hold it. [df8cfd151e3f2c6a]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-video-edit",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "alibaba/happywan-video-edit-spicy",
+				"text": "Its prices do not agree with \"This model is billed by the input and output video duration in seconds.\". [4e0e2a7658f12b7d]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-fast-i2v",
+				"text": "It is billed by tokens, which are counted later. [cd07c122ebac2544]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-fast-t2v",
+				"text": "It is billed by tokens, which are counted later. [cd07c122ebac2544]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-i2v",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-i2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-ref2v",
+				"text": "It is billed by tokens, which are counted later. [f58ecb3829094459]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-ref2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [f58ecb3829094459]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-t2v",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.0-t2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [cb5651f72f513bbc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-flash-i2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [5baad5d27689decc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-flash-ref2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [028e1a2d13ed53dc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-flash-t2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [5baad5d27689decc]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-i2v",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-i2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-i2v-variant",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-ref2v",
+				"text": "It is billed by tokens, which are counted later. [9f468b22f513b9ab]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-ref2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [9f468b22f513b9ab]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-ref2v-variant",
+				"text": "It is billed by tokens, which are counted later. [9f468b22f513b9ab]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-t2v",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-t2v-spicy",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.5-t2v-variant",
+				"text": "It is billed by tokens, which are counted later. [686796cd11423a86]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-image-to-video",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-image-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-reference-to-video",
+				"text": "It is billed by tokens, which are counted later. [d6584d12b2e6bf9c]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-reference-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [d6584d12b2e6bf9c]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-text-to-video",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-flash-text-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [dacd9cb443239554]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-image-to-video",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-image-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-reference-to-video",
+				"text": "It is billed by tokens, which are counted later. [a4c71e3518d6d302]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-reference-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [a4c71e3518d6d302]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-text-to-video",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedance-2.6-text-to-video-spicy",
+				"text": "It is billed by tokens, which are counted later. [c2785e4728bf4ad5]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.0-flash-layerize-spicy",
+				"text": "Not understood: \"This layered model outputs a variable number of images per request.\". [35e3dc46e91d6620]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.0-pro-i2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [ce9512051dec0ce6]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.0-pro-t2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [8a2f6fe109438583]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.5-i2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [36576746c849a2ed]"
+			},
+			{
+				"about": "price",
+				"subject": "bytedance/seedream-5.5-t2i-spicy",
+				"text": "No single option of the model offers 1K, 1.5K, 2K, 4K. [8a2f6fe109438583]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-2.6-motion-control",
+				"text": "No option of the model states the length. [8e295f312d7e62d4]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-2.6-pro-motion-control",
+				"text": "No option of the model states the length. [8e295f312d7e62d4]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-3-motion-control",
+				"text": "No option of the model states the length. [8e295f312d7e62d4]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-4.0-flash-video-edit",
+				"text": "The page does not say whether video changes the price. [ce484de34b789616]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-4.0-video-edit",
+				"text": "The page does not say whether video changes the price. [4bf30e4219c4a9ca]"
+			},
+			{
+				"about": "price",
+				"subject": "kuaishou/kling-image-4.0-long-image",
+				"text": "The page does not say whether length changes the price. [9b72179793c17627]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2-edit",
+				"text": "It is billed by tokens, which are counted later. [17b1d889bbf08053]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2-t2i",
+				"text": "It is billed by tokens, which are counted later. [963c3f01e76e7d72]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-flare-edit",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-flare-t2i",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-sunburst-edit",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.5-sunburst-t2i",
+				"text": "It is billed by tokens, which are counted later. [035e3d77d37ec4ce]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-flare-edit",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-flare-t2i",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-sunburst-edit",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "openai/gpt-image-2.6-sunburst-t2i",
+				"text": "It is billed by tokens, which are counted later. [b96ff3991633b185]"
+			},
+			{
+				"about": "price",
+				"subject": "pixverse/pixverse-v5.6-i2v",
+				"text": "The page shows the rate of the shortest video, and longer ones cost more for each second. [a2e549c381fcdaed]"
+			},
+			{
+				"about": "price",
+				"subject": "pixverse/pixverse-v5.6-t2v",
+				"text": "The page shows the rate of the shortest video, and longer ones cost more for each second. [a2e549c381fcdaed]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-adjust-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [c9e0e4467c36a027]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-deblur-video",
+				"text": "No option of the model states the length. [94a4cc9d6a8e1774]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-denoise-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [2f3304f9ee597fb3]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-denoise-video",
+				"text": "No option of the model states the length. [f52c3149ce23fc21]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-interpolate-video",
+				"text": "No option of the model states the length. [60d7fc4459b589b3]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-restore-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [6554903aa7d6baa1]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-sdr-to-hdr-video",
+				"text": "No option of the model states the length. [2deadc2d59a6c2b1]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-sharpen-image",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [bc41d477890f517f]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-creative",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [5f85e08ad4127b6e]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-generative",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [0cbeeddb2cf980cc]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-precision",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [c9e0e4467c36a027]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-image-transparent",
+				"text": "Not understood: \"Prices are per block of output pixels.\". [c9e0e4467c36a027]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-video-creative",
+				"text": "No option of the model states the length. [98307ea52834f1ba]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-video-generative",
+				"text": "No option of the model states the length. [09f4407abb9a2a34]"
+			},
+			{
+				"about": "price",
+				"subject": "topaz/topaz-upscale-video-precision",
+				"text": "No option of the model states the length. [a7f4a0b33386c512]"
+			}
+		]
+	}
+]
