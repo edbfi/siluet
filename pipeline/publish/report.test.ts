@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { composeIssue, title, updateIssue } from "./report";
+import { composeIssue, readFindings, title, updateIssue } from "./report";
 
 const url = "https://github.com/edbfi/siluet/actions/runs/1";
 const findings = (text: string) => [
@@ -40,6 +40,13 @@ test("names what has the same problem on one line", () => {
 		findings: [{ provider: "demo", kept: [], notes }],
 	});
 	expect(body).toContain("price: Not understood. (10: m0, m1, m2, m3, m4, m5, m6, m7, m8, m9)");
+});
+
+test("a missing or unreadable catalog can report a failure but cannot clear the issue", async () => {
+	for (const folder of [undefined, import.meta.path]) {
+		await expect(readFindings(folder, false)).rejects.toThrow();
+		expect(await readFindings(folder, true)).toEqual([]);
+	}
 });
 
 test("leaves known gaps out", () => {

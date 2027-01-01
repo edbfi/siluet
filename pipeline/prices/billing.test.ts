@@ -240,12 +240,20 @@ test("follows new amounts only when a formula repeats the rates of its own table
 		resolution_credits: { "720p": rate, "4k": 6 },
 		formula: `resolution_credits[resolution] (720p=${stated}, 4k=6)`,
 	});
-	const corrections = review(billing(2), schema, { formula: "resolution_credits[resolution]" });
+	const rule = { formula: "resolution_credits[resolution]" };
+	const corrections = review(billing(2), schema, rule);
 	const priced = (data: JsonObject) => read(data, schema, corrections);
 	expect(priced(billing(2)).total({})).toBe(2);
 	expect(priced(billing(3.5)).total({})).toBe(3.5);
 	for (const data of [billing(3, 2), billing(2, 3), billing(2, 6)])
 		expect(priced(data).problem).toContain("changed since");
+
+	const partial = (rate: number) => ({
+		...billing(rate),
+		formula: `resolution_credits[resolution] (720p=${rate})`,
+	});
+	const incomplete = review(partial(2), schema, rule);
+	expect(read(partial(3), schema, incomplete).problem).toContain("changed since");
 });
 
 test("a review ends when a number changes that is no rate, or whose rate the text names", () => {

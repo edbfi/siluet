@@ -111,6 +111,24 @@ export async function updateIssue(issues: string, token: string, run: Run) {
 	else await call(issues, "POST", { title, body, labels });
 }
 
+/** Only a checked catalog can clear the issue. A failed publish reports its own cause. */
+export async function readFindings(
+	folder: string | undefined,
+	failed: boolean,
+): Promise<Findings[]> {
+	if (!folder) {
+		if (failed) return [];
+		throw new Error("Cannot clear the issue without a catalog.");
+	}
+	const providers = trusted(await loadProviders());
+	try {
+		return (await receive(folder, providers)).findings;
+	} catch (error) {
+		if (!failed) throw error;
+		return [];
+	}
+}
+
 if (import.meta.main) {
 	const [folder] = process.argv.slice(2);
 	const env = (name: string) => {
@@ -119,17 +137,7 @@ if (import.meta.main) {
 		return value;
 	};
 	const failed = env("RUN_FAILED") !== "false";
-	const providers = trusted(await loadProviders());
-	if (!failed && !folder) throw new Error("Cannot clear the issue without a catalog.");
-	let findings: Findings[] = [];
-	if (folder) {
-		try {
-			({ findings } = await receive(folder, providers));
-		} catch (error) {
-			// A failed publish already reports the cause. The issue still needs to show the failure.
-			if (!failed) throw error;
-		}
-	}
+	const findings = await readFindings(folder, failed);
 	const repository = env("GITHUB_REPOSITORY");
 	const url = `${env("GITHUB_SERVER_URL")}/${repository}/actions/runs/${env("GITHUB_RUN_ID")}`;
 	await updateIssue(`${env("GITHUB_API_URL")}/repos/${repository}/issues`, env("GITHUB_TOKEN"), {
