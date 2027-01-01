@@ -2,7 +2,18 @@
 	{
 		"provider": "poyo",
 		"added": [],
-		"changed": [],
+		"changed": [
+			{
+				"model": {
+					"provider": "poyo",
+					"operation": "generate",
+					"id": "midjourney"
+				},
+				"what": [
+					"Changed the price"
+				]
+			}
+		],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
@@ -93,12 +104,6 @@
 			},
 			{
 				"about": "price",
-				"subject": "midjourney",
-				"text": "The price text changed since it was reviewed. It is now da35a142481d87d6. [da35a142481d87d6]",
-				"urgent": true
-			},
-			{
-				"about": "price",
 				"subject": "midjourney-upscale",
 				"text": "Not understood: \"27 credits per version 9 4K upscale task\". [89be250826d15b08]"
 			},
@@ -147,7 +152,18 @@
 	{
 		"provider": "toapis",
 		"added": [],
-		"changed": [],
+		"changed": [
+			{
+				"model": {
+					"provider": "toapis",
+					"operation": "video.generate",
+					"id": "seedance-2-5"
+				},
+				"what": [
+					"Changed the name or maker"
+				]
+			}
+		],
 		"withdrawn": [],
 		"kept": [],
 		"notes": [
@@ -235,12 +251,6 @@
 				"about": "model",
 				"subject": "seedance-2-mini-global",
 				"text": "It is listed but no page describes it."
-			},
-			{
-				"about": "model",
-				"subject": "seedance-2-5",
-				"text": "It needs a reviewed name and shows its ID, since its title says something else: Seedance 2.5 Draft Mode.",
-				"urgent": true
 			},
 			{
 				"about": "option",
@@ -446,41 +456,9 @@
 	},
 	{
 		"provider": "siray",
-		"added": [
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3.5-edit-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "image.generate",
-				"id": "alibaba/qwen-image-3.5-text-to-image-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "sand-ai/magi-2-image-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "sand-ai/magi-2-reference-to-video-spicy"
-			},
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "sand-ai/magi-2-text-to-video-spicy"
-			}
-		],
+		"added": [],
 		"changed": [],
-		"withdrawn": [
-			{
-				"provider": "siray",
-				"operation": "video.generate",
-				"id": "alibaba/wan-2.7-i2v-spicy-test"
-			}
-		],
+		"withdrawn": [],
 		"kept": [],
 		"notes": [
 			{
