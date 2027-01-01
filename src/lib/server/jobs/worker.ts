@@ -4,6 +4,7 @@ import type { Diagnostics } from "../diagnostics";
 import type { Gallery } from "../gallery";
 import type { Network } from "../net/network";
 import type { ProviderKeys } from "../provider-keys";
+import type { Retention } from "../retention";
 import type { Storage } from "../storage/storage";
 import type { Attachments } from "./attachments";
 import { createFollowCharge } from "./charges";
@@ -34,6 +35,7 @@ type Dependencies = {
 	uploads: Uploads;
 	gallery: Gallery;
 	diagnostics: Diagnostics;
+	retention: Retention;
 	network?: Network;
 	now: () => number;
 	/** Whether there is time left to wait for the answer to a submission. */
@@ -171,6 +173,7 @@ export function createWorker(dependencies: Dependencies) {
 				diagnostics.prune(),
 			]);
 		}
+		if (!isStopping() && (await dependencies.retention.step())) wake();
 		const next = await storage.use((db) =>
 			db.get<{ at: number | null }>(sql`SELECT min(at) AS at FROM (
 				SELECT min(act_at) AS at FROM job WHERE act_at>${time} AND paused=0
@@ -275,6 +278,7 @@ export function createWorker(dependencies: Dependencies) {
 			closing = true;
 			clearTimeout(timer);
 			await turning;
+			await dependencies.retention.close();
 			const running = Promise.all([finishing, ...[...busy.values()].map(({ done }) => done)]);
 			const { promise: tooLate, resolve } = Promise.withResolvers<void>();
 			const timers = [

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { JobDetail } from "../core/contract";
 import type { ModelSpec } from "../core/model";
 import { reel, reserved, sketch } from "../core/models.fixture";
-import { reuse } from "./reuse";
+import { draftOf, reuse } from "./reuse";
 
 const extend: ModelSpec = { ...reel, operation: "video.extend" };
 const elsewhere: ModelSpec = { ...reel, provider: "south" };
@@ -30,9 +30,9 @@ const job: JobDetail = {
 	related: [],
 };
 
-test("run again uses the saved request exactly, without adding or dropping anything", () => {
+test("edit draft uses the saved request exactly, without adding or dropping anything", () => {
 	const input = { prompt: "A harbor", unlisted: 1 };
-	expect(reuse({ ...job, input }, models, reserved).again).toEqual({
+	expect(draftOf({ ...job, input }, models, reserved)).toEqual({
 		name: "Sketch 1",
 		output: "image",
 		model: job.model,
@@ -40,9 +40,9 @@ test("run again uses the saved request exactly, without adding or dropping anyth
 	});
 });
 
-test("run again without a saved request fills in the options that are known", () => {
-	expect(reuse(job, models, reserved).again.input).toEqual({ n: 2, size: "16:9" });
-	expect(reuse(job, [], reserved).again.input).toEqual({});
+test("edit draft without a saved request fills in the options that are known", () => {
+	expect(draftOf(job, models, reserved).input).toEqual({ n: 2, size: "16:9" });
+	expect(draftOf(job, [], reserved).input).toEqual({});
 });
 
 test("a finished task is offered to the operations of related models that take one", () => {

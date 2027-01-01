@@ -19,6 +19,7 @@ test("every page opens under the studio's own policy, and none can be framed", a
 		["/settings/providers", "Settings"],
 		["/settings/enhancer", "Settings"],
 		["/settings/privacy", "Settings"],
+		["/settings/storage", "Settings"],
 		["/settings/security", "Settings"],
 		["/settings/security/password", "Settings"],
 		["/settings/security/recovery-key", "Settings"],

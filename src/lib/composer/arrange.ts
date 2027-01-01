@@ -1,6 +1,10 @@
 import type { Field } from "#lib/core/form/fields.ts";
 import { kindFromName, mediaKinds } from "#lib/core/form/media.ts";
 import { wordsOf } from "#lib/core/form/names.ts";
+import { inputKinds, operationChoices } from "./capabilities.ts";
+
+const secondary = (name: string) =>
+	wordsOf(name).some((word) => /^(?:masks?|last|end|final|tail)$/.test(word));
 
 /**
  * How special a file field is. The plain ones come first, on screen and for a file dropped anywhere:
@@ -8,40 +12,68 @@ import { wordsOf } from "#lib/core/form/names.ts";
  */
 export function mediaRank({ name, required, control }: Field) {
 	const words = wordsOf(name);
-	const secondary = words.some((word) => /^(?:masks?|last|end|final|tail)$/.test(word));
 	const single = !(control.kind === "media" && control.many);
-	const steps = [!required, secondary, !kindFromName(name), single];
+	const steps = [!required, secondary(name), !kindFromName(name), single];
 	return steps.reduce((rank, step) => rank * 2 + Number(step), 0) * 10 + Math.min(words.length, 9);
 }
 
 const mediaOrder = (field: Field) =>
 	field.control.kind === "media"
 		? mediaKinds.indexOf(field.control.accepts[0] ?? "image") * 1000 + mediaRank(field)
-		: Number.POSITIVE_INFINITY;
+		: Number.MAX_SAFE_INTEGER;
 
-const commonWords = ["ratio", "size", "resolution", "quality", "duration", "n", "count"];
+const commonNames = [
+	/^(?:video )?(?:duration|seconds|length)$/,
+	/^(?:(?:keep original|enable|generate|preserve) )?(?:sound|audio)(?: enable| enabled)?$/,
+	/^(?:aspect )?ratio$/,
+	/^(?:(?:image|video|output) )?(?:size|resolution|quality)$/,
+	/^(?:n|count|(?:image|video) count)$/,
+];
 /** The option's text says when it is needed. "`other` is required when" is about another option. */
 const neededAtTimes = ({ help = "" }: Field) =>
 	/(?<!\b(?:is|are|not) \**)\brequired\** (?:when|if|unless|in|for)\b/i.test(help);
-const commonRank = (field: Field) =>
-	commonWords.findIndex((word) => wordsOf(field.name).includes(word));
+function commonRank(field: Field) {
+	const name = wordsOf(field.name).join(" ");
+	return commonNames.findIndex((pattern) => pattern.test(name));
+}
 
 /** Splits a form into what most requests need and the rest, which starts folded. */
 export function arrange(fields: Field[]) {
-	const place = (field: Field) => {
+	const primary = new Set(
+		fields.flatMap((field) =>
+			field.control.kind === "media" && !secondary(field.name) ? inputKinds(field) : [],
+		),
+	);
+	const onlyInput = (field: Field) => inputKinds(field).some((kind) => !primary.has(kind));
+	const {
+		prompt = [],
+		requiredMedia = [],
+		required = [],
+		media = [],
+		settings = [],
+		more = [],
+	} = Object.groupBy(fields, (field) => {
 		const { kind } = field.control;
-		if (kind === "text" && field.name === "prompt") return 0;
-		if (kind === "media" || kind === "task") return 1;
-		if (field.required || neededAtTimes(field)) return 2;
-		return commonRank(field) < 0 ? undefined : 3;
-	};
-	const common = fields.filter((field) => place(field) !== undefined);
-	const rest = fields.filter((field) => place(field) === undefined);
-	const order = (field: Field) => (place(field) === 1 ? mediaOrder(field) : commonRank(field));
-	common.sort((a, b) => {
-		const [left, right] = [order(a), order(b)];
-		return (place(a) ?? 0) - (place(b) ?? 0) || (left === right ? 0 : left - right);
+		if (kind === "text" && field.name === "prompt") return "prompt";
+		const needed = field.required || neededAtTimes(field);
+		if (kind === "media" || kind === "task") {
+			if (needed) return "requiredMedia";
+			if (kind === "media" && secondary(field.name) && !onlyInput(field)) return "more";
+			return "media";
+		}
+		if ((needed && field.fallback === undefined) || operationChoices(field).length)
+			return "required";
+		if (onlyInput(field)) return "media";
+		return needed || commonRank(field) >= 0 ? "settings" : "more";
 	});
+	const byKind = (a: Field, b: Field) => mediaOrder(a) - mediaOrder(b);
+	const common = [
+		...prompt,
+		...requiredMedia.sort(byKind),
+		...required,
+		...media.sort(byKind),
+		...settings.sort((a, b) => commonRank(a) - commonRank(b)),
+	];
 	// Folding one or two options away would hide more than it saves.
-	return rest.length > 2 ? { common, more: rest } : { common: [...common, ...rest], more: [] };
+	return more.length > 2 ? { common, more } : { common: [...common, ...more], more: [] };
 }

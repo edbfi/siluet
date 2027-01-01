@@ -1,12 +1,12 @@
+import { isAttachmentId } from "../core/attachment";
 import type { Filling, JobDetail } from "../core/contract";
-import { type Field, readForm, shows } from "../core/form/fields";
-import { buildRequest, startValues } from "../core/form/request";
-import type { JsonObject } from "../core/json";
+import { type Field, labelAt, readForm, shows } from "../core/form/fields";
+import { buildRequest, type Path, startValues } from "../core/form/request";
+import type { Json, JsonObject } from "../core/json";
 import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "../core/model";
 import { namesOf, related } from "../core/model-names";
 
 type Reuse = {
-	again: Filling;
 	next?: Filling;
 	/** Operations of related models that take this job's task. */
 	uses: Filling[];
@@ -23,15 +23,6 @@ export function reuse(job: JobDetail, models: ModelSpec[], reservedFields: strin
 		input: buildRequest({ ...startValues(formOf(spec)), ...input }),
 	});
 	const find = (key: ModelKey) => models.find((spec) => modelKey(spec) === modelKey(key));
-
-	const own = find(job.model);
-	const again: Filling = {
-		name: job.title,
-		...(!job.input && { optionsOnly: true }),
-		output: own?.output ?? job.output,
-		model: job.model,
-		input: job.input ?? (own ? fill(own, byLabel(job, formOf(own))).input : {}),
-	};
 
 	const { next, task } = job;
 	const continuing =
@@ -51,7 +42,6 @@ export function reuse(job: JobDetail, models: ModelSpec[], reservedFields: strin
 				})
 			: [];
 	return {
-		again,
 		...(continuing && {
 			next: { ...fill(continuing, next.input), name: job.title, continues: job.job },
 		}),
@@ -59,11 +49,49 @@ export function reuse(job: JobDetail, models: ModelSpec[], reservedFields: strin
 	};
 }
 
+export function draftOf(
+	job: JobDetail,
+	models: ModelSpec[],
+	reservedFields: string[],
+	retained: Filling["retained"] = [],
+): Filling {
+	const own = models.find((spec) => modelKey(spec) === modelKey(job.model));
+	const fields = own ? readForm(own.input, reservedFor(own, reservedFields)) : [];
+	const input = job.input ?? buildRequest({ ...startValues(fields), ...byLabel(job, fields) });
+	const labels: Record<string, string> = {};
+	function visit(value: Json, path: Path) {
+		if (isAttachmentId(value)) labels[value] = labelAt(fields, path);
+		else if (Array.isArray(value)) {
+			for (const [at, item] of value.entries()) visit(item, [...path, at]);
+		} else if (value && typeof value === "object")
+			for (const [name, entry] of Object.entries(value)) visit(entry, [...path, name]);
+	}
+	visit(input, []);
+	return {
+		name: job.title,
+		output: own?.output ?? job.output,
+		model: job.model,
+		input,
+		...(!job.input && { optionsOnly: true }),
+		...(retained.length && { retained }),
+		...(Object.keys(labels).length && { fileLabels: labels }),
+	};
+}
+
 /** Without the saved request, only the options that were kept for display are known. */
-function byLabel({ options }: JobDetail, fields: Field[]): JsonObject {
+function byLabel(job: JobDetail, fields: Field[], around = ""): JsonObject {
 	return Object.fromEntries(
 		fields.flatMap((field) => {
-			const kept = options.find(({ label }) => label === field.label || label === field.name);
+			const place = around + field.label;
+			if (field.control.kind === "group") {
+				const nested = byLabel(job, field.control.fields, `${place} › `);
+				return Object.keys(nested).length
+					? [[field.name, buildRequest({ ...startValues(field.control.fields), ...nested })]]
+					: [];
+			}
+			const kept = job.options.find(
+				({ label }) => label === place || (!around && label === field.name),
+			);
 			return kept && shows(field, kept.value) ? [[field.name, kept.value]] : [];
 		}),
 	);

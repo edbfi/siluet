@@ -113,10 +113,10 @@ export const readJobs = async (db: Pick<Connection, "all">, where: SQL) =>
 export const readJob = async (db: Pick<Connection, "all">, id: string) =>
 	(await readJobs(db, sql`id=${id}`))[0];
 
-export function insertJob(tx: Transaction, job: Omit<Job, "seq">) {
+export function insertJob(tx: Transaction, job: Omit<Job, "seq">, requestBytes = 0) {
 	const names = Object.keys(job) as (keyof typeof job)[];
-	return tx.run(sql`INSERT INTO job (${sql.raw(names.map((name) => columns[name]).join(", "))})
-		VALUES (${list(names.map((name) => stored(job[name])))})`);
+	return tx.run(sql`INSERT INTO job (request_bytes, ${sql.raw(names.map((name) => columns[name]).join(", "))})
+		VALUES (${requestBytes}, ${list(names.map((name) => stored(job[name])))})`);
 }
 
 /**

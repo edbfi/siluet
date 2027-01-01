@@ -1,5 +1,8 @@
 <script module lang="ts">
 const paths = {
+	edit: "M4 16 16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Zm10-10 3 3M12 20h9",
+	search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
+	filter: "M3 5h18l-7 8v5l-4 2v-7L3 5Z",
 	warning: "M12 3 2 21h20L12 3Zm0 6v5m0 3v.2",
 	expand: "M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
 	compare: "M9 5H5q-2 0-2 2v10q0 2 2 2h4M15 5h4q2 0 2 2v10q0 2-2 2h-4M12 2v20",

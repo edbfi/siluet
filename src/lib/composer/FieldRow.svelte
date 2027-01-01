@@ -90,7 +90,11 @@ const describedBy = $derived(
 		})}
 	>
 		{#if single}
-			<label class={label} id={`${id}-label`} for={id}>{field.label}</label>
+			<label class={label} id={`${id}-label`} for={id}
+				>{path.length === 1 && field.name === "n" && field.label === "Count"
+					? "Count per job"
+					: field.label}</label
+			>
 		{:else}
 			<span class={label} id={`${id}-label`}>{field.label}</span>
 		{/if}

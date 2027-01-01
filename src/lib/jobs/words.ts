@@ -89,7 +89,7 @@ export function stateHelp({
 	Partial<Pick<JobSummary, "files">>) {
 	switch (state) {
 		case "uncertain":
-			return `The answer from ${provider} was lost, so this job may have run and may have been charged. Siluet will not send it again. Check your ${provider} account. If the job is not there, open this one and choose Run again.`;
+			return `The answer from ${provider} was lost, so this job may have run and may have been charged. Siluet will not send it again. Check your ${provider} account. If the job is not there, open this one and choose Edit draft.`;
 		case "not-saved":
 			return paused ? "" : "Some files are not saved yet. Siluet keeps trying.";
 		case "not-sent":

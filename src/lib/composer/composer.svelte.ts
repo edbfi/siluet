@@ -14,6 +14,7 @@ import {
 	replaceFiles,
 	type Value,
 	type Values,
+	withLinks,
 } from "#lib/core/form/request.ts";
 import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "#lib/core/model.ts";
@@ -24,7 +25,7 @@ import type { JsonSchema } from "#lib/core/schema.ts";
 import { arrange } from "./arrange.ts";
 import { type Attachment, readSeconds, type Upload } from "./attachments.ts";
 import type { PromptReview } from "./prompt-review.svelte.ts";
-import { carry, isOnlyFiles, place, touched, withLinks } from "./values.ts";
+import { carry, isOnlyFiles, place, touched } from "./values.ts";
 
 /** What the user set and the chosen model does not take. It is offered to the next one. */
 type LeftOut = {
@@ -138,8 +139,6 @@ export class Composer {
 	requested = $state(0);
 	/** Why a file was not added. */
 	fileNotice = $state("");
-	/** Send was pressed while the request lacked something, and it still does. */
-	sentLacking = $state(false);
 	/** Attached clips whose length the browser is still reading. */
 	#reading = $state.raw<string[]>([]);
 
@@ -322,7 +321,6 @@ export class Composer {
 		});
 		const next = { ...leftOut, values: Object.fromEntries(rest) };
 		this.#update({ values, leftOut: next });
-		if (!this.needed.length) this.sentLacking = false;
 	}
 
 	chooseModel(spec: ModelSpec) {
@@ -346,7 +344,6 @@ export class Composer {
 		];
 		const fields = readForm(spec.input, this.#reservedOf(spec));
 		this.fileNotice = "";
-		this.sentLacking = false;
 		const next = carry(
 			offeredValues,
 			files,
@@ -537,7 +534,6 @@ export class Composer {
 		const input = buildRequest(this.draft.values);
 		const used = new Set(attachmentIds(input));
 		this.requested += this.jobs;
-		this.sentLacking = this.needed.length > 0;
 		this.#props.onsend({
 			sendId: crypto.randomUUID(),
 			model: { provider, operation, id },

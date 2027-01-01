@@ -130,7 +130,7 @@ const pageOf = ({ job }: JobSummary) => `/jobs/${encodeURIComponent(job)}`;
 				</div>
 				<div class={css({ display: "grid", gap: "0.35rem", minWidth: 0 })}>
 					<JobState {job} />
-					<p class={note}>{costText(job)}</p>
+					<p class={[note, css({ textWrap: "pretty" })]}>{costText(job)}</p>
 					<div
 						class={css({ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 1rem" })}
 					>

@@ -7,6 +7,8 @@ export type Attachment = {
 	kind: MediaKind;
 	/** Absent when the draft comes from an earlier job, and while a saved file is read. */
 	file?: File;
+	/** Already prepared in the studio. The original bytes never need to leave it. */
+	retained?: true;
 	/** The file in Gallery that it is a copy of. */
 	saved?: { id: string; type: string; size: number };
 	/** Length of a clip, once the browser has read it. 0 when it cannot tell for a saved one. */

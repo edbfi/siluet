@@ -16,8 +16,17 @@ let { data }: PageProps = $props();
 			enabled={data.preferences.savePrompts}
 			saved={data.savedPrompts}
 		>
-			Keep each job's prompt and options on this computer, encrypted. Jobs are then named by their
-			prompt, and you can run them again.
+			Keep each job’s prompt and options encrypted on this computer. Use the first line to name the
+			job.
+		</PreferenceSwitch>
+		<PreferenceSwitch
+			name="saveInputs"
+			label="Save inputs"
+			hint="Only new jobs are affected. Turning this off leaves existing copies in Storage."
+			enabled={data.preferences.saveInputs}
+		>
+			Keep encrypted copies of attached files as sent. Save prompts too to repeat edits later.
+			Manage saved copies in <a href="/settings/storage">Storage</a>.
 		</PreferenceSwitch>
 		<PreferenceSwitch
 			name="cleanImages"

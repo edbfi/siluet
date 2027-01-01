@@ -11,16 +11,28 @@ let { item, alt = "" }: { item: MediaItem; alt?: string } = $props();
 const kind = $derived(shownAs(item.type));
 const url = $derived(item.preview ?? (kind === "image" ? mediaUrl(item.id) : undefined));
 let poster = $state<string | null>(null);
+const videoId = $derived(item.id);
 
 /** Makes a still once the box comes into view. */
 const makePoster: Attachment = (box) => {
+	const id = videoId;
+	const controller = new AbortController();
+	let address: string | undefined;
 	const watch = new IntersectionObserver(async (entries) => {
-		if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
+		if (controller.signal.aborted || !entries.some(({ isIntersecting }) => isIntersecting)) return;
 		watch.disconnect();
-		poster = await posterOf(item);
+		const still = await posterOf(id, controller.signal);
+		if (!still || controller.signal.aborted) return;
+		address = URL.createObjectURL(still);
+		poster = address;
 	});
 	watch.observe(box);
-	return () => watch.disconnect();
+	return () => {
+		watch.disconnect();
+		controller.abort();
+		if (address) URL.revokeObjectURL(address);
+		poster = null;
+	};
 };
 const fill = css({ display: "block", width: "100%", height: "100%", objectFit: "cover" });
 </script>

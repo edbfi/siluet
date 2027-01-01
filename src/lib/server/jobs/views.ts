@@ -1,17 +1,11 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type {
-	Activity,
-	ActivityItem,
-	JobDetail,
-	JobSummary,
-	OpenJob,
-	Page,
-} from "../../core/contract";
+import type { Activity, ActivityItem, JobDetail, JobSummary, OpenJob } from "../../core/contract";
 import { isUnsent, type JobState, jobStates } from "../../core/job";
 import { isSecureLink } from "../../core/link";
 import { promptLine } from "../../core/prompt-line";
-import { filesOf } from "../gallery";
+import { filesOf, type Gallery } from "../gallery";
+import { createListing } from "../library";
 import type { Connection, Storage } from "../storage/storage";
 import { actionsFor, cancelled } from "./actions";
 import { attachmentsOf } from "./attachments";
@@ -23,7 +17,6 @@ import { type Job, list as listOf, readJob, readJobs } from "./table";
 import { lastSubmitMs, minute } from "./timing";
 import type { Uploads } from "./uploads";
 
-const pageSize = 40;
 const activitySize = 20;
 /** How long Activity shows a job that ended badly. */
 const recentMs = 10 * minute;
@@ -53,17 +46,21 @@ export function createViews({
 	nameOf,
 	catalogBuiltAt,
 	requests,
+	gallery,
 	refusals,
 	uploads,
 	now,
+	signal,
 }: {
 	storage: Storage;
 	nameOf: (provider: string) => string;
 	catalogBuiltAt: () => string;
 	requests: Requests;
+	gallery: Pick<Gallery, "revision">;
 	refusals: KeyRefusals;
 	uploads: Uploads;
 	now: () => number;
+	signal: AbortSignal;
 }) {
 	// With a key, since a short message could be guessed from a plain hash.
 	const detailsKey = randomBytes(32);
@@ -119,8 +116,11 @@ export function createViews({
 		});
 	}
 	/** With the prompts' first lines, which only these lists may hold. */
-	async function named(summaries: JobSummary[]): Promise<JobSummary[]> {
-		const lines = await requests.lines(summaries.map(({ job }) => job));
+	async function named(
+		summaries: JobSummary[],
+		matched?: Map<string, string>,
+	): Promise<JobSummary[]> {
+		const lines = matched ?? (await requests.lines(summaries.map(({ job }) => job)));
 		return summaries.map((summary) => {
 			const line = lines.get(summary.job);
 			return line ? { ...summary, promptLine: line } : summary;
@@ -146,20 +146,16 @@ export function createViews({
 	}
 
 	return {
-		/** Newest first. */
-		async list(cursor?: string): Promise<Page<JobSummary>> {
-			const before = cursor && /^\d{1,15}$/.test(cursor) ? Number(cursor) : null;
-			const { rows, items } = await storage.use(async (db) => {
-				const rows = await readJobs(
-					db,
-					sql`(${before} IS NULL OR seq<${before}) ORDER BY seq DESC LIMIT ${pageSize + 1}`,
-				);
-				return { rows, items: await summarize(db, rows.slice(0, pageSize)) };
-			});
-			const last = rows[pageSize - 1];
-			const page = { items: await named(items) };
-			return rows.length > pageSize && last ? { ...page, next: String(last.seq) } : page;
-		},
+		list: createListing<JobSummary>({
+			view: "jobs",
+			storage,
+			requests,
+			signal,
+			async describe(where, lines) {
+				const items = await storage.use(async (db) => summarize(db, await readJobs(db, where)));
+				return named(items, lines);
+			},
+		}),
 		async detail(id: string): Promise<JobDetail | null> {
 			const found = await storage.use(async (db) => {
 				const job = await readJob(db, id);
@@ -271,13 +267,13 @@ export function createViews({
 				const charging = await db.all<{ id: string }>(
 					sql`SELECT id FROM job WHERE charge_at IS NOT NULL ORDER BY seq`,
 				);
-				const files = await db.get<{ last: number | null; all: number; ofJobs: number }>(
-					sql`SELECT max(seq) AS last, count(*) AS "all", count(job) AS ofJobs FROM asset
-						WHERE missing=0`,
+				const latest = await db.get<{ seq: number; job: string | null }>(
+					sql`SELECT seq, job FROM asset WHERE missing=0 ORDER BY seq DESC LIMIT 1`,
 				);
 				return {
 					items: (await summarize(db, shown)).map(toActivity),
-					files: [files?.last, files?.all, files?.ofJobs].join(),
+					latest,
+					files: gallery.revision(),
 					charging: charging.map(({ id }) => id),
 					catalog: catalogVersion(builtAt, await unreliablePrices(db, builtAt)),
 					more: items.length - shown.length,

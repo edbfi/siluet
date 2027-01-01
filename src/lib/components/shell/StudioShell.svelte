@@ -57,22 +57,15 @@ function current(href: string) {
 {#snippet navigation(drawer = false)}
 	<nav class={drawer ? shell.drawerNav : shell.navigation} aria-label="Studio navigation">
 		<div>
-			{#if composing && !drawer}
-				<a class={shell.navLink} href={pathname} aria-current="page"
-					><Icon name="studio" />Studio</a
-				>
-			{/if}
 			{#each destinations as link (link.href)}
-				{#if drawer || !composing || (link.icon !== "image" && link.icon !== "video")}
-					<a
-						class={shell.navLink}
-						href={link.href}
-						aria-current={current(link.href)}
-						onclick={() => (menuOpen = false)}
-					>
-						<Icon name={link.icon} /><span>{link.label}</span>
-					</a>
-				{/if}
+				<a
+					class={shell.navLink}
+					href={link.href}
+					aria-current={current(link.href)}
+					onclick={() => (menuOpen = false)}
+				>
+					<Icon name={link.icon} /><span>{link.label}</span>
+				</a>
 			{/each}
 		</div>
 		<a

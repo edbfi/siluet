@@ -3,10 +3,12 @@ import Icon from "#lib/components/Icon.svelte";
 import Select from "#lib/components/Select.svelte";
 import type { Filling } from "#lib/core/contract.ts";
 import { isSecureLink } from "#lib/core/link.ts";
+import { filePage } from "#lib/jobs/file-page.ts";
 import JobActions from "#lib/jobs/JobActions.svelte";
 import JobState from "#lib/jobs/JobState.svelte";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
+import RepeatActions from "#lib/jobs/RepeatActions.svelte";
 import UseFile from "#lib/jobs/UseFile.svelte";
 import { costText, nameOf, timeText } from "#lib/jobs/words.ts";
 import { getWorkspace } from "#lib/jobs/workspace.svelte.ts";
@@ -17,7 +19,7 @@ import { countUse } from "#lib/session/use.ts";
 import { label, note, panel, panelHeading, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
-import { afterNavigate, goto, invalidate } from "$app/navigation";
+import { afterNavigate, goto, invalidate, replaceState } from "$app/navigation";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
 
@@ -27,9 +29,8 @@ const refresh = () => invalidate(jobsKey, true);
 const live = followJobs(() => [data.job], refresh);
 const job = $derived(live(data.job));
 
-let chosen = $state<string>();
-const wanted = $derived(chosen ?? page.url.searchParams.get("file"));
-const file = $derived(job.files.find(({ id }) => id === wanted) ?? job.files[0]);
+const wanted = $derived((page.shallow?.url ?? page.url).searchParams.get("file"));
+const file = $derived(wanted === null ? job.files[0] : job.files.find(({ id }) => id === wanted));
 const prompt = $derived(typeof job.input?.prompt === "string" ? job.input.prompt : "");
 const links = $derived(job.links.filter(({ url }) => isSecureLink(url)));
 let use = $state("0");
@@ -37,10 +38,10 @@ let use = $state("0");
 afterNavigate(() => (use = "0"));
 
 /** Opens the studio with the request filled in. Only Send there sends it. */
-function open(filling: Filling | undefined, review = false) {
+function open(filling: Filling | undefined) {
 	if (!filling) return;
 	workspace.fill(filling);
-	void goto(`/${filling.output}${review ? `?enhancer=${job.state}` : ""}`);
+	void goto(`/${filling.output}`);
 }
 
 const section = css({
@@ -130,7 +131,14 @@ const shown = (value: unknown) =>
 				<JobActions {job} ondone={(action) => (action === "remove" ? goto("/jobs") : refresh())} />
 			</div>
 		</section>
-		{#if file}
+		{#if wanted !== null && !file}
+			<section class={section} aria-label="Files">
+				<p role="status">This file is no longer available.</p>
+				{#if job.files.length}
+					<a class={textAction} href={filePage(job.job)}>View remaining files</a>
+				{/if}
+			</section>
+		{:else if file}
 			<section class={section} aria-label="Files">
 				<div
 					class={css({
@@ -172,7 +180,7 @@ const shown = (value: unknown) =>
 									aria-label={`Show ${item.name}`}
 									aria-current={item.id === file.id || undefined}
 									onclick={() => {
-										chosen = item.id;
+										void replaceState(filePage(job.job, item.id), page.state);
 										countUse();
 									}}
 								>
@@ -194,36 +202,20 @@ const shown = (value: unknown) =>
 	<div class={panel}>
 		<section class={section} aria-labelledby="again">
 			<h2 class={panelHeading} id="again">Use it again</h2>
-			<p class={note}>
-				{#if job.input}
-					These open a studio with the request filled in. You decide there whether to send it.
-				{:else}
-					This job has no saved prompt. Run again fills in the options that were saved.
-					{#if !data.savesPrompts}
-						To keep the prompts of new jobs, turn on
-						<a class={css({ color: "accent" })} href="/settings/privacy">Save prompts</a>.
-					{/if}
-				{/if}
-			</p>
-			<button
-				type="button"
-				class={[
-					button,
-					css({
-						justifySelf: "start",
-						display: "inline-flex",
-						alignItems: "center",
-						gap: "0.5rem",
-					}),
-				]}
-				onclick={() => open(data.again)}
-			>
-				<Icon name="again" /> Run again
-			</button>
-			{#if data.reviewPrompt && prompt && (job.state === "done" || job.state === "failed")}
-				<button type="button" class={textAction} onclick={() => open(data.again, true)}>
-					{job.state === "done" ? "Refine from result" : "Review prompt"}
-				</button>
+			{#key job.job}
+				<RepeatActions
+					job={job.job}
+					offer={data.offer}
+					review={data.reviewPrompt && prompt && (job.state === "done" || job.state === "failed")
+						? job.state
+						: undefined}
+				/>
+			{/key}
+			{#if !job.input && !data.savesPrompts}
+				<p class={note}>
+					To keep the prompts of new jobs, turn on
+					<a class={css({ color: "accent" })} href="/settings/privacy">Save prompts</a>.
+				</p>
 			{/if}
 			{#if data.uses.length}
 				<label class={label} for="use">Continue with…</label>

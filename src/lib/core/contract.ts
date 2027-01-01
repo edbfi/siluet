@@ -31,6 +31,8 @@ export type Provider = {
 
 /** `POST /attachments/<id>` takes the file as its body, with its name in this header, URI-encoded. */
 export const fileNameHeader = "x-file-name";
+/** A tab may let go of an attachment another tab still has in a draft. */
+export const workspaceHeader = "x-siluet-workspace";
 /** Set to `true` once the user agreed to send an image whose metadata could not be removed. */
 export const unchangedHeader = "x-send-unchanged";
 /** Larger files are refused. */
@@ -48,6 +50,8 @@ export type SendRequest = {
 	input: JsonObject;
 	/** Every attachment ID that `input` uses. */
 	attachments: string[];
+	/** Saved inputs that must still be here. The tab cannot upload them again. */
+	held?: string[];
 	jobs: number;
 	/** The estimate for one job, as the user saw it. */
 	estimate: Estimate;
@@ -56,6 +60,16 @@ export type SendRequest = {
 	/** The job that waits for this one, such as for its mask. */
 	continues?: string;
 };
+/** Generate again always sends one job. The server reads its request from the original job. */
+export type RepeatRequest = {
+	sendId: string;
+	repeat: string;
+	estimate: Extract<Estimate, { known: true }>;
+};
+export type RepeatOffer = { output: OutputKind } & (
+	| { estimate: RepeatRequest["estimate"] }
+	| { reason: string }
+);
 export type SendReply = {
 	jobs: string[];
 	/** Files that these jobs wait for. The page uploads again what the studio has deleted meanwhile. */
@@ -123,6 +137,8 @@ export type Activity = {
 	catalog: string;
 	/** Another value once a file was saved or removed, or lost its job. */
 	files: string;
+	/** The newest saved result, without its file ID or name. */
+	latest?: { seq: number; job: string | null };
 	/** Another value once saved prompts were deleted, and after a restart. */
 	deletion: string;
 };
@@ -155,7 +171,7 @@ export type OpenJob = ActivityItem &
 	Pick<JobSummary, "promptLine" | "message" | "createdAt" | "batch">;
 
 export type JobDetail = JobSummary & {
-	/** Absent when prompts were not saved. `Run again` then has only the safe options. */
+	/** Absent when prompts were not saved. */
 	input?: JsonObject;
 	/** Options that are safe to keep in any case, with the label each had. */
 	options: { label: string; value: Json }[];
@@ -168,7 +184,14 @@ export type JobDetail = JobSummary & {
 };
 
 /** Lists come newest first. `next` is the cursor of the following page. */
-export type Page<Item> = { items: Item[]; next?: string };
+export type Page<Item> = {
+	items: Item[];
+	next?: string;
+	previous?: string;
+	scanned?: number;
+	moreToScan?: boolean;
+	deletion?: string;
+};
 export type GalleryItem = MediaItem & {
 	kind: OutputKind | "other";
 	job?: string;
@@ -195,6 +218,10 @@ export type Filling = {
 	model: ModelKey;
 	input: JsonObject;
 	optionsOnly?: boolean;
+	/** Prepared copies that can be used in place, each by its ID in the request. */
+	retained?: { id: string; type: string; size: number }[];
+	/** Where to replace an input if neither the studio nor the tab still has it. */
+	fileLabels?: Record<string, string>;
 	/** The job whose task it continues. */
 	continues?: string;
 };

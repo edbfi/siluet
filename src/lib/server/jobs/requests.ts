@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { isObject, type JsonObject } from "../../core/json";
 import { promptLine } from "../../core/prompt-line";
+import { oneAtATime } from "../one-at-a-time";
 import { readPreference, writePreference } from "../preferences";
 import { openRequestFiles } from "../storage/request-files";
 import type { Connection, Storage } from "../storage/storage";
@@ -28,11 +29,34 @@ export async function createRequests(storage: Storage) {
 	let deletion = crypto.randomUUID();
 
 	// One at a time, so nothing is written after the setting that forbids it.
-	let tail: Promise<unknown> = Promise.resolve();
-	function inTurn<T>(work: () => Promise<T>) {
-		const result = tail.then(work);
-		tail = result.catch(() => {});
-		return result;
+	const inTurn = oneAtATime();
+	const invalidate = () => {
+		deletion = crypto.randomUUID();
+	};
+	// Reconcile once at open. Only a failed deletion needs another pass over the folder.
+	let needsSweep = true;
+	function retryLater() {
+		needsSweep = true;
+	}
+
+	// Rebuilt from the sealed messages at open. Neither quoted words nor their sources need
+	// a database index, and deleting a batch of requests need not open every message.
+	const quotedBy = new Map<string, Set<string>>();
+	const sources = new Map<string, string[]>();
+	function index(job: string, message: Message | null) {
+		for (const source of sources.get(job) ?? []) {
+			const jobs = quotedBy.get(source);
+			jobs?.delete(job);
+			if (!jobs?.size) quotedBy.delete(source);
+		}
+		sources.delete(job);
+		if (!message) return;
+		sources.set(job, message.jobs);
+		for (const source of message.jobs) {
+			const jobs = quotedBy.get(source) ?? new Set<string>();
+			jobs.add(job);
+			quotedBy.set(source, jobs);
+		}
 	}
 
 	/** Null when it is lost for good. Fails when it may be readable later. */
@@ -62,14 +86,34 @@ export async function createRequests(storage: Storage) {
 	const isAllowed = ({ jobs }: Message, kept: Set<string>) => jobs.every((job) => kept.has(job));
 
 	/** Delete every file that no job wants. The database says which, so a failure is tried again. */
-	const sweep = () =>
-		files.keepOnly(
+	async function sweep() {
+		needsSweep = true;
+		const seen = new Set<string>();
+		const done = await files.keepOnly(
 			() => storage.use((db) => keptJobs(db)),
 			async (job, kept) => {
 				const message = kept.has(job) ? await readMessage(job) : null;
-				return !!message && isAllowed(message, kept);
+				if (!message || !isAllowed(message, kept)) return false;
+				seen.add(job);
+				index(job, message);
+				return true;
 			},
 		);
+		if (done) for (const job of sources.keys()) if (!seen.has(job)) index(job, null);
+		needsSweep = !done;
+		return done;
+	}
+
+	async function erase(jobs: string[]) {
+		const messages = new Set(jobs);
+		for (const id of jobs) for (const job of quotedBy.get(id) ?? []) messages.add(job);
+		for (const job of messages) {
+			await files.remove("message", job);
+			index(job, null);
+		}
+		for (const job of jobs) await files.remove("request", job);
+		await files.flush();
+	}
 
 	return {
 		/**
@@ -77,22 +121,29 @@ export async function createRequests(storage: Storage) {
 		 * setting they were compared under.
 		 */
 		inTurn,
-		/** Keep requests while `record` commits their jobs. If that fails, they are forgotten again. */
-		publish: <T>(inputs: Map<string, JsonObject>, record: (kept: boolean) => Promise<T>) =>
+		/** A failure or a duplicate Send (null) leaves no job for these new requests. */
+		publish: <T>(
+			inputs: Map<string, JsonObject>,
+			record: (kept: boolean, sizes: Map<string, number>) => Promise<T>,
+		) =>
 			inTurn(async () => {
 				const kept = await storage.use((db) => readPreference(db, "savePrompts"));
+				const sizes = new Map<string, number>();
+				let recorded = false;
 				try {
 					for (const [job, input] of inputs)
-						if (kept) await files.write("request", job, JSON.stringify(input));
+						if (kept) sizes.set(job, await files.write("request", job, JSON.stringify(input)));
 						else memory.set(job, input);
 					if (kept) await files.flush();
-					return await record(kept);
-				} catch (error) {
-					for (const job of inputs.keys()) {
-						memory.delete(job);
-						await files.remove("request", job);
-					}
-					throw error;
+					const result = await record(kept, sizes);
+					recorded = result !== null;
+					return result;
+				} finally {
+					if (!recorded)
+						for (const job of inputs.keys()) {
+							memory.delete(job);
+							if (kept) await files.remove("request", job).catch(retryLater);
+						}
 				}
 			}),
 		/** The request of a job that is still under way, or null when it is gone. */
@@ -130,11 +181,15 @@ export async function createRequests(storage: Storage) {
 		 */
 		async keepMessage(job: string, message: Message | null) {
 			try {
-				if (!message) return await files.remove("message", job);
+				if (!message) {
+					await files.remove("message", job);
+					return index(job, null);
+				}
 				await files.write("message", job, JSON.stringify(message));
+				index(job, message);
 				await files.flush();
 			} catch {
-				await files.remove("message", job);
+				await files.remove("message", job).catch(retryLater);
 			}
 		},
 		/** These jobs with their messages, for pages. */
@@ -164,11 +219,26 @@ export async function createRequests(storage: Storage) {
 		/** The owner removed this job. */
 		async remove({ id, requestKept }: Pick<Job, "id" | "requestKept">) {
 			memory.delete(id);
-			if (requestKept) deletion = crypto.randomUUID();
-			await inTurn(sweep);
+			if (!requestKept) return;
+			invalidate();
+			await inTurn(() => erase([id])).catch(retryLater);
 		},
+		/** A batch of finished jobs. No reply may write a new quotation during deletion. */
+		expire: (jobs: string[]) =>
+			inTurn(async () => {
+				if (!jobs.length) return;
+				try {
+					await erase(jobs);
+					await storage.use((db) =>
+						db.run(sql`UPDATE job SET request_kept=0, request_bytes=0
+					WHERE id IN (${list(jobs)})`),
+					);
+				} finally {
+					invalidate();
+				}
+			}),
 		/** Delete what belongs to no job. */
-		sweep: () => inTurn(sweep),
+		sweep: () => inTurn(async () => !needsSweep || sweep()),
 		/** Turning it off deletes every saved request, also when it was off already. */
 		savePrompts: (value: boolean) =>
 			inTurn(async () => {
@@ -182,13 +252,13 @@ export async function createRequests(storage: Storage) {
 				const open = await storage.transaction(async (tx) => {
 					const open = await readOpen(tx);
 					await writePreference(tx, "savePrompts", false);
-					await tx.run(sql`UPDATE job SET request_kept=0`);
+					await tx.run(sql`UPDATE job SET request_kept=0, request_bytes=0`);
 					return open;
 				});
 				// One that ended while they were read has already been forgotten, and nothing does it again.
 				for (const id of moved) if (!open.has(id)) memory.delete(id);
 				// Not before: a page that reads its jobs because of this must no longer find any.
-				deletion = crypto.randomUUID();
+				invalidate();
 				// Nothing uses such a file any more, but the owner is not told that it is gone.
 				if (!(await sweep())) throw new Error("A saved request could not be deleted.");
 			}),

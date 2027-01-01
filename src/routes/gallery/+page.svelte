@@ -1,144 +1,174 @@
+<script module lang="ts">
+import type { GalleryItem } from "#lib/core/contract.ts";
+import { libraryView } from "#lib/jobs/library.svelte.ts";
+
+type View = { size: number; picked: GalleryItem[] | null };
+const openGallery = libraryView<GalleryItem, View>("gallery", ({ id }) => id);
+</script>
+
 <script lang="ts">
-import { tick } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
-import type { GalleryItem, GalleryPage } from "#lib/core/contract.ts";
 import { maxDownloadFiles } from "#lib/core/media.ts";
-import { byDay, joinPages } from "#lib/jobs/gallery.ts";
-import { jobsKey } from "#lib/jobs/keys.ts";
-import { followJobs } from "#lib/jobs/live.svelte.ts";
+import { byDay, selection } from "#lib/jobs/gallery.ts";
+import LibraryTools from "#lib/jobs/LibraryTools.svelte";
+import { requestPage } from "#lib/jobs/library.ts";
+import OlderResults from "#lib/jobs/OlderResults.svelte";
 import { fileLabel } from "#lib/jobs/words.ts";
 import Thumbnail from "#lib/media/Thumbnail.svelte";
 import { countUse } from "#lib/session/use.ts";
 import { toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { studioButton } from "#styled-system/recipes";
-import { invalidate, preloadData, pushState, replaceState } from "$app/navigation";
+import { afterNavigate, goto, pushState, replaceState } from "$app/navigation";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
+import Comparison from "./Comparison.svelte";
 import FileDialog from "./FileDialog.svelte";
 import SelectionBar from "./SelectionBar.svelte";
 
 let { data }: PageProps = $props();
-/** Files read before the newest page was read again, and from older pages. */
-let earlier = $state.raw<GalleryPage>({ items: [], deletion: "" });
-let removed = $state.raw<string[]>([]);
-/** Set once the list goes on from another place than the newest page. */
-let oldest = $state.raw<{ next?: string }>();
-let loading = $state(false);
-let failed = $state(false);
 let size = $state(15);
+let picked = $state.raw<GalleryItem[] | null>(null);
+let checking = $state(false);
+let comparing = $state(false);
+let notice = $state("");
+let selectButton = $state<HTMLButtonElement>();
+let verify: AbortController | undefined;
+onDestroy(() => verify?.abort());
 
-const joined = $derived(joinPages(data.deletion, earlier, data));
-const items = $derived(joined.items.filter(({ id }) => !removed.includes(id)));
-const next = $derived((oldest ?? data).next);
-const days = $derived(byDay(items, Date.now()));
-
-// A job that changes may have saved new files.
-followJobs(
-	() => [],
-	async () => {
-		earlier = joined;
-		oldest ??= { next: data.next };
-		await invalidate(jobsKey, true);
-		// Without the prompts that were deleted, if that is why it was read again.
-		earlier = joined;
+const list = openGallery(
+	untrack(() => data),
+	{
+		capture: () => ({ size, picked }),
+		restore: (state) => {
+			size = state.size;
+			picked = state.picked;
+			void checkSelection(false);
+		},
+		clear: () => {
+			verify?.abort();
+			picked = null;
+			checking = comparing = false;
+			notice = "";
+		},
+		filesChanged: () => {
+			if (!checking) void checkSelection(false);
+		},
+		openFile: () => page.state.file ?? page.url.searchParams.get("file") ?? undefined,
 	},
 );
-
-async function loadMore() {
-	if (loading || !next) return;
-	loading = true;
-	failed = false;
-	const result = await preloadData(`/gallery?after=${encodeURIComponent(next)}`);
-	loading = false;
-	if (result.type !== "loaded" || result.status !== 200) {
-		failed = true;
-		return;
-	}
-	const older = result.data as PageProps["data"];
-	earlier = joinPages(data.deletion, earlier, older);
-	oldest = { next: older.next };
-}
-
-const at = $derived(items.findIndex(({ id }) => id === page.state.file));
+const items = $derived(list.items);
+const days = $derived(byDay(items, Date.now()));
+const linked = $derived(page.url.searchParams.get("file"));
+const file = $derived(page.state.file ?? linked);
+const at = $derived(items.findIndex(({ id }) => id === file));
 const current = $derived(items[at]);
 const siblings = $derived(
 	current?.job ? items.filter(({ job }) => job === current.job) : current ? [current] : [],
 );
 
-// The files of one job can go on in the next page.
-$effect(() => {
-	if (current?.job && next && !failed && items.at(-1)?.job === current.job) void loadMore();
+afterNavigate(() => {
+	if (file && !current) void list.find(file);
 });
 
-// Back and Close both end here. The keyboard goes on from the file that was open.
+// Keep the next step available at either edge without mounting the whole library.
+$effect(() => {
+	if (!current || list.problem || list.busy) return;
+	if (list.next && (at === items.length - 1 || (current.job && items.at(-1)?.job === current.job)))
+		void untrack(() => list.move({ after: list.next }, false));
+	else if (list.previous && (at === 0 || (current.job && items[0]?.job === current.job)))
+		void untrack(() => list.move({ before: list.previous }, false));
+});
+
 let opened: string | undefined;
 $effect(() => {
-	const { file } = page.state;
 	const last = opened;
-	opened = file;
-	if (file && file !== last) countUse();
+	opened = current?.id;
+	if (opened && opened !== last) countUse();
 	if (last && !file) void tick().then(() => document.getElementById(`file-${last}`)?.focus());
 });
-
 const show = ({ id }: GalleryItem) => replaceState("", { file: id });
-
-function takeOut(item: GalleryItem) {
-	const beside = items[at + 1] ?? items[at - 1];
-	removed = [...removed, item.id];
-	if (beside) show(beside);
+function close() {
+	if (linked) void goto("/gallery", { replace: true });
 	else history.back();
 }
 
-/** The IDs of the files to download, while they are being chosen. */
-let picked = $state.raw<string[] | null>(null);
-const chosen = $derived(items.filter(({ id }) => picked?.includes(id)));
-/** While the server looks at them, they stay as they are. */
-let checking = $state(false);
-const isFull = $derived(chosen.length >= maxDownloadFiles);
-let selectButton = $state<HTMLButtonElement>();
+function takeOut(item: GalleryItem) {
+	const beside = items[at + 1] ?? items[at - 1];
+	if (beside) void show(beside);
+	else close();
+	list.remove(item.id);
+}
 
+const chosen = $derived(picked ?? []);
+const ids = $derived(new Set(chosen.map(({ id }) => id)));
+const isFull = $derived(chosen.length >= maxDownloadFiles);
+function choose(next: string[]) {
+	notice = "";
+	picked = selection(next, chosen, items);
+}
 function toggle({ id }: GalleryItem) {
 	if (checking) return;
 	countUse();
-	const ids = chosen.map((item) => item.id);
-	if (ids.includes(id)) picked = ids.filter((other) => other !== id);
-	else if (!isFull) picked = [...ids, id];
+	if (ids.has(id)) choose([...ids].filter((other) => other !== id));
+	else if (!isFull) choose([...ids, id]);
 }
 async function stopSelecting() {
+	verify?.abort();
 	picked = null;
 	checking = false;
+	notice = "";
 	await tick();
 	selectButton?.focus();
+}
+
+// A selection can outlive every page the files came from.
+async function checkSelection(open: boolean) {
+	const selected = picked;
+	if (!selected?.length) return;
+	verify?.abort();
+	verify = new AbortController();
+	const { signal } = verify;
+	if (open) {
+		notice = "";
+		checking = true;
+	}
+	try {
+		const result = await requestPage<GalleryItem>(
+			{ view: "gallery", filters: {}, ids: selected.map((item) => item.id) },
+			signal,
+			!open,
+		);
+		if (signal.aborted || selected !== picked || (!open && checking)) return;
+		const present = new Set(result.items.map((item) => item.id));
+		if (present.size !== selected.length) {
+			comparing = false;
+			picked = selected.filter((item) => present.has(item.id));
+			notice = "Some selected files are no longer in Gallery.";
+		} else if (open) comparing = true;
+	} catch {
+		if (open && !signal.aborted) notice = "Could not check the images. Try again.";
+	} finally {
+		if (open && !signal.aborted) checking = false;
+	}
 }
 </script>
 
 <svelte:window
 	onkeydown={(event) => {
-		// The menu closes with the same key.
-		if (picked && event.key === "Escape" && !event.defaultPrevented) void stopSelecting();
+		if (picked && !comparing && event.key === "Escape" && !event.defaultPrevented)
+			void stopSelecting();
 	}}
 />
 
 <svelte:head><title>Gallery · Siluet</title></svelte:head>
-
-<header
-	class={css({
-		display: "flex",
-		alignItems: "center",
-		justifyContent: "space-between",
-		// On a phone, the heading, Select and the slider share one line.
-		gap: "0.5rem clamp(0.5rem, 2vw, 1rem)",
-		flexWrap: "wrap",
-	})}
->
-	<h1>Gallery</h1>
+<LibraryTools {list} providers={data.providers}>
 	{#if items.length}
 		{#if !picked}
 			<button
 				bind:this={selectButton}
 				type="button"
-				class={[toolAction, css({ flex: "none", height: "44px", marginInlineStart: "auto" })]}
+				class={[toolAction, css({ flex: "none", height: "44px" })]}
 				onclick={() => (picked = [])}
 			>
 				Select
@@ -162,18 +192,20 @@ async function stopSelecting() {
 			<Icon name="image" />
 		</label>
 	{/if}
-</header>
+</LibraryTools>
+{#if picked}
+	<SelectionBar
+		{items}
+		{chosen}
+		hasMore={!!list.next || !!list.previous || !!list.count}
+		bind:checking
+		onchoose={choose}
+		onclose={stopSelecting}
+		oncompare={() => checkSelection(true)}
+		{notice}
+	/>
+{/if}
 {#if items.length}
-	{#if picked}
-		<SelectionBar
-			{items}
-			{chosen}
-			hasMore={!!next}
-			bind:checking
-			onchoose={(ids) => (picked = ids)}
-			onclose={stopSelecting}
-		/>
-	{/if}
 	{#each days as day (day.day)}
 		<section class={css({ marginBlockStart: "1.5rem" })} aria-label={day.label}>
 			<h2
@@ -202,8 +234,8 @@ async function stopSelecting() {
 				})}
 			>
 				{#each day.items as item (item.id)}
-					{const isOver = $derived(!!picked && isFull && !chosen.includes(item))}
-					<li>
+					{const isOver = $derived(!!picked && isFull && !ids.has(item.id))}
+					<li data-library-item>
 						<button
 							type="button"
 							id={`file-${item.id}`}
@@ -229,7 +261,7 @@ async function stopSelecting() {
 								"&[data-over]": { cursor: "not-allowed", "& > *": { opacity: 0.4 } },
 							})}
 							aria-label={`${picked ? "Select" : "Open"} ${fileLabel(item, item)}`}
-							aria-pressed={picked ? chosen.includes(item) : undefined}
+							aria-pressed={picked ? ids.has(item.id) : undefined}
 							aria-disabled={isOver || (!!picked && checking) || undefined}
 							aria-describedby={isOver ? "selection-status" : undefined}
 							data-over={isOver || undefined}
@@ -257,7 +289,7 @@ async function stopSelecting() {
 										"& svg": { width: "1rem", height: "1rem", strokeWidth: 2.5 },
 										"&[data-chosen]": { background: "accent", color: "accentInk" },
 									})}
-									data-chosen={chosen.includes(item) || undefined}
+									data-chosen={ids.has(item.id) || undefined}
 								>
 									<Icon name="check" />
 								</span>
@@ -268,37 +300,14 @@ async function stopSelecting() {
 			</ul>
 		</section>
 	{/each}
-	{#if next}
-		<div
-			class={css({
-				display: "grid",
-				justifyItems: "center",
-				gap: "0.5rem",
-				marginBlockStart: "1.5rem",
-			})}
-		>
-			<button
-				type="button"
-				class={[studioButton({ appearance: "secondary" }), css({ minHeight: "44px" })]}
-				aria-disabled={loading}
-				onclick={loadMore}
-			>
-				{loading ? "Loading…" : "Load more"}
-			</button>
-			{#if failed}
-				<p class={css({ color: "danger" })} role="alert">
-					Older files could not be read. Try again.
-				</p>
-			{/if}
-		</div>
-	{/if}
-{:else}
+{:else if !list.count && !list.busy && !list.problem}
 	<p class={css({ marginBlockStart: "0.75rem", color: "muted", maxWidth: "60ch" })}>
 		Files from <a class={css({ color: "accent" })} href="/image">Image Studio</a> and
 		<a class={css({ color: "accent" })} href="/video">Video Studio</a> stay on this computer until
 		you remove them, even after the provider deletes its copy.
 	</p>
 {/if}
+<OlderResults {list} />
 {#if current}
 	<FileDialog
 		item={current}
@@ -306,7 +315,10 @@ async function stopSelecting() {
 		previous={items[at - 1]}
 		next={items[at + 1]}
 		onshow={show}
-		onclose={() => history.back()}
+		onclose={close}
 		onremoved={takeOut}
 	/>
+{/if}
+{#if comparing && chosen[0] && chosen[1]}
+	<Comparison first={chosen[0]} second={chosen[1]} onclose={() => (comparing = false)} />
 {/if}

@@ -2,9 +2,10 @@ import { error } from "@sveltejs/kit";
 import { jobsKey } from "#lib/jobs/keys.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = ({ locals, url, depends }) => {
+export const load: PageServerLoad = async ({ locals, depends }) => {
 	depends(jobsKey);
-	return locals.studio.gallery.list(url.searchParams.get("after") ?? undefined);
+	const { gallery, drivers } = locals.studio;
+	return { ...(await gallery.list()), providers: drivers.map(({ id, name }) => ({ id, name })) };
 };
 
 export const actions = {

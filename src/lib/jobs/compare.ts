@@ -3,6 +3,17 @@ import { type MediaItem, shownAs } from "#lib/core/media.ts";
 
 type Result = { job: Pick<JobSummary, "job" | "batch" | "promptLine">; item: MediaItem };
 
+/** A new batch can fill the whole strip. Keep the owner's choices while they are still available. */
+export function previewJobs<Job extends Pick<JobSummary, "files">>(
+	jobs: Job[],
+	selected?: string,
+	reference?: string,
+) {
+	return jobs.filter(
+		({ files }, index) => index < 12 || files.some(({ id }) => id === selected || id === reference),
+	);
+}
+
 /**
  * The image to compare one with: from the same job, or else from the same press of Send, or else made
  * with a saved prompt that has the same first line as shown, or else any. Among equals it is the

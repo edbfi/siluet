@@ -3,6 +3,8 @@ import { useDialog } from "@ark-ui/svelte/dialog";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
 import type { GalleryItem } from "#lib/core/contract.ts";
+import { filePage } from "#lib/jobs/file-page.ts";
+import RepeatActions from "#lib/jobs/RepeatActions.svelte";
 import UseFile from "#lib/jobs/UseFile.svelte";
 import { nameOf, sizeText, timeText } from "#lib/jobs/words.ts";
 import FileActions from "#lib/media/FileActions.svelte";
@@ -152,6 +154,9 @@ const fact = css({ display: "grid", gap: "0.1rem" });
 			</div>
 			<FileActions {item} />
 			{#key item.id}
+				{#if item.job}
+					<RepeatActions job={item.job} />
+				{/if}
 				<UseFile {item} />
 			{/key}
 			<dl class={css({ display: "grid", gap: "0.75rem", margin: 0, "& dd": { margin: 0 } })}>
@@ -169,7 +174,7 @@ const fact = css({ display: "grid", gap: "0.1rem" });
 					<div class={fact}>
 						<dt class={note}>Made by</dt>
 						<dd>
-							<a class={css({ color: "accent" })} href={`/jobs/${encodeURIComponent(item.job)}`}
+							<a class={css({ color: "accent" })} href={filePage(item.job, item.id)}
 								>Open its job</a
 							>
 						</dd>

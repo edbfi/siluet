@@ -1,10 +1,10 @@
 <script lang="ts">
 import { tick } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
-import type { Path } from "#lib/core/form/request.ts";
 import { caution, headingAction, lineAction, note, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { getComposer } from "./composer.svelte.ts";
+import { goTo } from "./focus.ts";
 
 let { detailsId, detailsOpen = $bindable() }: { detailsId: string; detailsOpen: boolean } =
 	$props();
@@ -40,23 +40,6 @@ async function toggleDetails() {
 	}
 }
 
-/** Opens what folds the field away and focuses its control, or that of the field around it. */
-function goTo(path: Path) {
-	for (let depth = path.length; depth > 0; depth--) {
-		const place = CSS.escape(JSON.stringify(path.slice(0, depth)));
-		const row = document.querySelector<HTMLElement>(`[data-field="${place}"]`);
-		if (!row) continue;
-		const folded = row.closest("details");
-		if (folded) folded.open = true;
-		const control =
-			row.querySelector<HTMLElement>("input, select, textarea") ??
-			// Not the one that unfolds the help.
-			row.querySelector<HTMLElement>("button:not([aria-expanded])");
-		row.scrollIntoView({ block: "nearest" });
-		return control?.focus({ preventScroll: true });
-	}
-}
-
 /** Goes between the entries of a list in a sentence. */
 const between = (at: number, count: number) => (at === 0 ? "" : at === count - 1 ? " and " : ", ");
 
@@ -66,7 +49,7 @@ const sendShape = css({
 	justifyContent: "center",
 	gap: "0.6rem",
 	minHeight: "48px",
-	flex: "2 1 9rem",
+	flex: "1 1 8rem",
 	"@media (max-width: 360px)": { flexBasis: "7rem" },
 	maxWidth: "100%",
 	paddingInline: "0.8rem",
@@ -108,14 +91,11 @@ const sendShape = css({
 	})}
 >
 	<p
-		class={[
-			composer.sentLacking ? caution : note,
-			css({ lineHeight: "1.75rem", _empty: { display: "none" } }),
-		]}
+		class={[caution, css({ lineHeight: "1.75rem", _empty: { display: "none" } })]}
 		aria-live="polite"
 	>
 		{#if composer.needed.length}
-			{composer.sentLacking ? "May be refused without" : "Still needed:"}
+			May be refused without
 			{#each composer.needed as places, at (at)}
 				{between(at, composer.needed.length)}{#each places as { label, path }, option (option)}
 					{["", " (or "][option] ?? " or "}<button
@@ -159,7 +139,8 @@ const sendShape = css({
 				display: "grid",
 				justifyItems: "start",
 				minHeight: "44px",
-				flex: "1 1 7rem",
+				flex: "1 1 9rem",
+				textWrap: "balance",
 				minWidth: 0,
 				gap: "0.12rem",
 				padding: 0,
@@ -196,7 +177,11 @@ const sendShape = css({
 			>
 			<span
 				id={`${detailsId}-price`}
-				class={composer.priceLine.waits ? css({ fontSize: "0.85rem", fontWeight: 500 }) : undefined}
+				class={composer.priceLine.waits
+					? css({ fontSize: "0.85rem", fontWeight: 500 })
+					: !composer.estimate?.known
+						? caution
+						: undefined}
 				aria-live="polite"
 				>{composer.priceLine.text}</span
 			>

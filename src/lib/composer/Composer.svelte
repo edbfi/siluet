@@ -2,11 +2,13 @@
 import { tick, untrack } from "svelte";
 import Icon from "#lib/components/Icon.svelte";
 import { attachmentIds } from "#lib/core/form/request.ts";
+import { type ModelSpec, modelKey } from "#lib/core/model.ts";
 import { nameIn } from "#lib/core/model-names.ts";
 import { caution, label, note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { Composer, type ComposerProps, emptyDraft, setComposer } from "./composer.svelte.ts";
 import Fields from "./Fields.svelte";
+import { goTo } from "./focus.ts";
 import Help from "./Help.svelte";
 import JobsPerSend from "./JobsPerSend.svelte";
 import ModelPicker from "./ModelPicker.svelte";
@@ -32,6 +34,8 @@ const composer = setComposer(
 let root: HTMLElement;
 let detailsOpen = $state(false);
 const { common, more } = $derived(composer.arranged);
+const attachments = $derived(composer.draft.attachments);
+const attached = $derived(attachments.map(({ kind }) => kind));
 const about = $derived(
 	composer.spec && composer.helpText(composer.spec.description, composer.spec.title),
 );
@@ -48,6 +52,20 @@ const filesInMore = $derived(
 $effect(() => {
 	if (filesInMore) moreOpen = true;
 });
+
+async function choose(spec: ModelSpec) {
+	composer.chooseModel(spec);
+	moreOpen = !!filesInMore;
+	if (!matchMedia("(max-width: 900px)").matches) return;
+	// The combobox returns focus to its search field on the next frame.
+	await tick();
+	requestAnimationFrame(() => {
+		if (!root?.isConnected || !composer.spec || modelKey(composer.spec) !== modelKey(spec)) return;
+		const first = composer.needed[0]?.[0]?.path;
+		if (first) goTo(first);
+		else if (!composer.draft.values.prompt) goTo(["prompt"]);
+	});
+}
 
 /** Brings a file of the draft into view, with the form around it. */
 async function reveal(file: string) {
@@ -144,9 +162,10 @@ function paste(event: ClipboardEvent) {
 				models={rest.models}
 				providers={rest.providers}
 				selected={composer.spec}
+				{attached}
 				missing={!composer.spec && !!composer.draft.model}
 				recent={rest.recentModels}
-				onchoose={(spec) => composer.chooseModel(spec)}
+				onchoose={choose}
 			/>
 			{#if about && composer.spec}
 				<Help id={`${id}-model-help`} text={about} about={composer.spec.title} />

@@ -7,10 +7,11 @@ import {
 	startValues,
 	type Value,
 	type Values,
+	withLinks,
 } from "#lib/core/form/request.ts";
 import { isObject } from "#lib/core/json.ts";
 import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
-import { carry, place, touched, withEntry, withLinks, withPath } from "./values.ts";
+import { carry, place, touched, withEntry, withPath } from "./values.ts";
 
 const reelFields = readForm(reel.input, reserved);
 const sketchFields = readForm(sketch.input, reserved);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { counterpart } from "./compare.ts";
+import { counterpart, previewJobs } from "./compare.ts";
 
 /** Newest first, as Recent jobs shows them. */
 const result = (
@@ -17,6 +17,19 @@ const pick = (results: Result[], id: string) => {
 	const current = results.find(({ item }) => item.id === id);
 	return current && counterpart(results, current)?.item.id;
 };
+
+test("a full new batch keeps both sides of a comparison without holding on to deleted files", () => {
+	const batch = Array.from({ length: 20 }, () => ({ files: [] }));
+	const job = (id: string) => ({ files: [result(id, id, id).item] });
+	const held = [job("selected"), job("pinned")];
+	const recent = [...batch, ...held];
+	expect(previewJobs(recent)).toHaveLength(12);
+	expect(previewJobs(recent, "selected", "pinned")).toEqual([...batch.slice(0, 12), ...held]);
+	expect(previewJobs(recent, "selected", "deleted")).toEqual([
+		...batch.slice(0, 12),
+		...held.slice(0, 1),
+	]);
+});
 
 test("Compare prefers the same job, then the same Send, then the same prompt, then the nearest", () => {
 	const current = result("current", "1", "s1", "Harbor");

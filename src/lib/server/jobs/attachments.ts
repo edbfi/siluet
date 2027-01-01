@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { isAttachmentId } from "../../core/attachment";
 import { type AttachmentReply, maxAttachmentBytes } from "../../core/contract";
 import { DamagedFile } from "../crypto/stream";
@@ -12,12 +12,24 @@ import { readPreference } from "../preferences";
 import { Refused } from "../refused";
 import type { Connection, Storage } from "../storage/storage";
 import { cleanImage, TooManyPixels } from "./clean-image";
+import { list } from "./table";
 
 /** A Send can arrive just after its draft let go of a file. */
 const graceMs = 60_000;
 /** How long a draft that was never closed keeps its files. */
 const draftMs = 7 * 86_400_000;
 const forgetMs = 30 * 86_400_000;
+
+export const outsideDraft = (id: SQL, now: number) =>
+	sql`NOT EXISTS (SELECT 1 FROM attachment_draft WHERE attachment=${id} AND expires_at>${now})`;
+
+type UploadOptions = {
+	name: string;
+	size: number | null;
+	unchanged: boolean;
+	workspace?: string;
+	signal: AbortSignal;
+};
 
 export type Attachment = {
 	id: string;
@@ -33,7 +45,7 @@ export const attachmentsOf = (db: Pick<Connection, "all">, job: string) =>
 	db.all<Attachment>(sql`SELECT ${columns} FROM attachment
 		WHERE id IN (SELECT attachment FROM job_attachment WHERE job=${job}) ORDER BY id`);
 
-/** Local files on their way to a provider, prepared once and kept while a draft or unsent job needs them. */
+/** Local files prepared once, shared by drafts, unsent jobs and jobs that kept their inputs. */
 export async function createAttachments({
 	storage,
 	disk,
@@ -106,15 +118,19 @@ export async function createAttachments({
 	const receiving = new Map<string, number>();
 	/** For a file and its row, which change together. */
 	const inTurn = oneAtATime();
+	const holdDraft = (id: string, workspace: string) =>
+		sql`INSERT INTO attachment_draft (attachment, workspace, expires_at)
+			VALUES (${id},${workspace},${now() + draftMs}) ON CONFLICT (attachment, workspace)
+			DO UPDATE SET expires_at=excluded.expires_at`;
 	/** Null until the file is in place. */
-	const treatmentOf = async (id: string) =>
-		(
-			await storage.use((db) =>
-				db.get<Pick<Attachment, "treatment">>(
-					sql`SELECT treatment FROM attachment WHERE id=${id} AND state='stored'`,
-				),
-			)
-		)?.treatment ?? null;
+	const treatmentOf = (id: string, workspace = "") =>
+		storage.use(async (db) => {
+			const row = await db.get<Pick<Attachment, "treatment">>(
+				sql`SELECT treatment FROM attachment WHERE id=${id} AND state='stored'`,
+			);
+			if (row) await db.run(holdDraft(id, workspace));
+			return row?.treatment ?? null;
+		});
 
 	/** Read a body that nobody needs, for as long as it keeps coming. */
 	async function drain(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
@@ -129,12 +145,7 @@ export async function createAttachments({
 	async function store(
 		id: string,
 		body: ReadableStream<Uint8Array>,
-		{
-			name,
-			size,
-			unchanged,
-			signal,
-		}: { name: string; size: number | null; unchanged: boolean; signal: AbortSignal },
+		{ name, size, unchanged, signal, workspace = "" }: UploadOptions,
 	): Promise<AttachmentReply> {
 		const options = {
 			limit: maxAttachmentBytes,
@@ -172,14 +183,15 @@ export async function createAttachments({
 			return await inTurn(async () => {
 				options.signal.throwIfAborted();
 				// The page may have sent it twice at once.
-				const earlier = await treatmentOf(id);
+				const earlier = await treatmentOf(id, workspace);
 				if (earlier) return { treatment: earlier };
-				await storage.use((db) =>
-					db.run(sql`INSERT INTO attachment (id, state, type, size, sha256, treatment, used_at)
+				await storage.transaction(async (tx) => {
+					await tx.run(sql`INSERT INTO attachment (id, state, type, size, sha256, treatment, used_at)
 						VALUES (${id}, 'awaited', ${type}, ${file.size}, ${file.sha256}, ${treatment}, ${now()})
 						ON CONFLICT (id) DO UPDATE SET state='awaited', type=excluded.type, size=excluded.size,
-							sha256=excluded.sha256, treatment=excluded.treatment, used_at=excluded.used_at`),
-				);
+							sha256=excluded.sha256, treatment=excluded.treatment, used_at=excluded.used_at`);
+					await tx.run(holdDraft(id, workspace));
+				});
 				await file.place();
 				await show(id);
 				onStored();
@@ -196,16 +208,69 @@ export async function createAttachments({
 		}
 	}
 
+	async function retained(job: string) {
+		const rows = await storage.use((db) =>
+			db.all<Pick<Attachment, "id" | "type" | "size">>(sql`SELECT id, type, size FROM attachment
+				WHERE state='stored' AND id IN (SELECT attachment FROM job_attachment
+					WHERE job=${job} AND kept=1) ORDER BY id`),
+		);
+		const available = [];
+		for (const row of rows) {
+			stopping.throwIfAborted();
+			const file = await files.open(fileOf(row.id), row.size).catch(() => null);
+			if (!file) continue;
+			await file.close();
+			available.push(row);
+		}
+		return available;
+	}
+
 	return {
+		retained,
+		/** A saved edit is in a draft again. Cleanup and holding the files cannot pass one another. */
+		hold: (job: string, ids: string[], workspace: string) =>
+			inTurn(async () => {
+				if (!ids.length) return;
+				const available = new Set((await retained(job)).map(({ id }) => id));
+				if (ids.some((id) => !available.has(id)))
+					throw new Refused(409, "A saved input is missing. Check the draft.");
+				await storage.transaction(async (tx) => {
+					for (const id of ids) await tx.run(holdDraft(id, workspace));
+				});
+			}),
+		/** Recheck every share in the transaction that removes a batch. A concurrent Send
+		 * either protects the file or sees that it needs a fresh copy. */
+		expire: (eligible: SQL) =>
+			inTurn(async () => {
+				const complete = await storage.transaction(async (tx) => {
+					const rows = await tx.all<{ id: string }>(eligible);
+					const removed: string[] = [];
+					for (const { id } of rows) {
+						if (stopping.aborted) break;
+						await files.remove(fileOf(id)).then(
+							() => removed.push(id),
+							() => {},
+						);
+					}
+					if (removed.length) {
+						await tx.run(sql`UPDATE attachment SET state='removed' WHERE id IN (${list(removed)})`);
+						await tx.run(
+							sql`UPDATE job_attachment SET kept=0 WHERE attachment IN (${list(removed)})`,
+						);
+					}
+					return removed.length === rows.length;
+				});
+				if (!complete) throw new Error("A saved input could not be deleted.");
+			}),
 		/** Take a file from the page. The same ID again answers as before and keeps the first file. */
 		async receive(
 			id: string,
 			body: ReadableStream<Uint8Array> | null,
-			options: { name: string; size: number | null; unchanged: boolean; signal: AbortSignal },
+			options: UploadOptions,
 		): Promise<AttachmentReply> {
 			if (!isAttachmentId(id)) throw new Refused(400, "This file cannot be added.");
-			const earlier = await treatmentOf(id);
 			if (!body) throw new Refused(400, `${options.name} is empty.`);
+			const earlier = await treatmentOf(id, options.workspace);
 			if (earlier) {
 				// Read to the end, since a browser takes an early answer for a broken connection.
 				await drain(body, options.signal);
@@ -229,10 +294,11 @@ export async function createAttachments({
 			}
 		},
 		/** The draft no longer uses the file. Jobs that were sent before may still need it. */
-		release: (id: string) =>
+		release: (id: string, workspace = "") =>
 			storage.use((db) =>
 				db.run(
-					sql`UPDATE attachment SET released_at=${now()} WHERE id=${id} AND released_at IS NULL`,
+					sql`UPDATE attachment_draft SET expires_at=min(expires_at,${now() + graceMs})
+						WHERE attachment=${id} AND workspace=${workspace}`,
 				),
 			),
 		isReceiving: (id: string) => receiving.has(id),
@@ -242,13 +308,16 @@ export async function createAttachments({
 			const file = await files.openWhole(fileOf(id), size, stopping, sha256).catch(noteDamage);
 			return file && { stream: file.stream, [Symbol.asyncDispose]: file.close };
 		},
-		/** Delete the files that neither a draft nor an unsent job uses. */
+		/** Drop temporary files after their last draft and unsent job. */
 		sweep: () =>
 			inTurn(async () => {
+				await storage.use((db) =>
+					db.run(sql`DELETE FROM attachment_draft WHERE expires_at<=${now()}`),
+				);
 				const unused = await storage.use((db) =>
 					db.all<{ id: string }>(sql`UPDATE attachment SET state='removed'
-						WHERE state='stored' AND (released_at<=${now() - graceMs} OR used_at<=${now() - draftMs})
-							AND id NOT IN (SELECT attachment FROM job_attachment WHERE job IN
+						WHERE state='stored' AND ${outsideDraft(sql`attachment.id`, now())}
+							AND id NOT IN (SELECT attachment FROM job_attachment WHERE kept=1 OR job IN
 								(SELECT id FROM job WHERE state IN ('uploading','waiting','submitting')))
 						RETURNING id`),
 				);

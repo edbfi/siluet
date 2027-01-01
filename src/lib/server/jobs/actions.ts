@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { JobAction } from "../../core/contract";
+import type { Gallery } from "../gallery";
 import type { ProviderKeys } from "../provider-keys";
 import { Refused } from "../refused";
 import type { Storage } from "../storage/storage";
@@ -45,6 +46,7 @@ export function createAct({
 	nameOf,
 	keys,
 	requests,
+	gallery,
 	worker,
 	now,
 }: {
@@ -52,6 +54,7 @@ export function createAct({
 	nameOf: (provider: string) => string;
 	keys: Pick<ProviderKeys, "credential">;
 	requests: Requests;
+	gallery: Pick<Gallery, "detach">;
 	worker: Worker;
 	now: () => number;
 }) {
@@ -93,7 +96,7 @@ export function createAct({
 				if (!row) return false;
 				await tx.run(sql`DELETE FROM result WHERE job=${job.id}`);
 				await tx.run(sql`DELETE FROM job_attachment WHERE job=${job.id}`);
-				await tx.run(sql`UPDATE asset SET job=NULL WHERE job=${job.id}`);
+				await gallery.detach(tx, job.id);
 				return true;
 			});
 			if (!removed) return false;

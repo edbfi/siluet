@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy, tick } from "svelte";
+import Icon from "#lib/components/Icon.svelte";
 import type { GalleryItem } from "#lib/core/contract.ts";
 import { maxDownloadFiles } from "#lib/core/media.ts";
 import { sizeText } from "#lib/jobs/words.ts";
@@ -9,13 +10,15 @@ import { toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 
-/** Shows what is selected in Gallery, and downloads it. */
+/** A selection can include earlier pages. */
 let {
 	items,
 	chosen,
 	hasMore,
 	checking = $bindable(false),
 	onchoose,
+	oncompare,
+	notice,
 	onclose,
 }: {
 	/** The files that are shown. */
@@ -26,6 +29,8 @@ let {
 	/** While the server looks at the files, the selection stays as it is. */
 	checking?: boolean;
 	onchoose: (ids: string[]) => void;
+	oncompare: () => void;
+	notice: string;
 	onclose: () => void;
 } = $props();
 
@@ -33,9 +38,11 @@ const cancelled = new AbortController();
 // Cancel, Escape and leaving the page all take the bar away.
 onDestroy(() => cancelled.abort());
 
-const most = $derived(Math.min(items.length, maxDownloadFiles));
 const isFull = $derived(chosen.length >= maxDownloadFiles);
 const ids = $derived(chosen.map(({ id }) => id));
+const others = $derived(items.filter(({ id }) => !ids.includes(id)));
+const all = $derived(isFull || !others.length);
+const pair = $derived(chosen.length === 2 && chosen.every((item) => item.kind === "image"));
 const selection = $derived(ids.join());
 /** Why the last download did not start. It goes away once the selection changes. */
 let problem = $derived<string>(selection && "");
@@ -68,9 +75,8 @@ async function download() {
 function chooseAll() {
 	if (checking) return;
 	countUse();
-	if (chosen.length >= most) return onchoose([]);
-	const others = items.filter((item) => !chosen.includes(item));
-	onchoose([...chosen, ...others].slice(0, most).map(({ id }) => id));
+	if (all) return onchoose([]);
+	onchoose([...chosen, ...others].slice(0, maxDownloadFiles).map(({ id }) => id));
 }
 </script>
 
@@ -102,7 +108,7 @@ function chooseAll() {
 		{:else if chosen.length}
 			<strong>{chosen.length} {chosen.length === 1 ? "file" : "files"}, {total}</strong>
 		{:else}
-			Choose files to download.
+			Select two images to compare or files to download.
 		{/if}
 		{#if !checking}
 			<span class={css({ color: "muted", fontSize: "0.85rem" })}>
@@ -115,11 +121,22 @@ function chooseAll() {
 			type="button"
 			class={[toolAction, css({ height: "44px" })]}
 			aria-disabled={checking}
+			disabled={!items.length && !chosen.length}
 			onclick={chooseAll}
 			{@attach (button) => button.focus()}
 		>
-			{chosen.length >= most ? "Select none" : hasMore ? "Select all shown" : "Select all"}
+			{all && chosen.length ? "Select none" : hasMore ? "Select all shown" : "Select all"}
 		</button>
+		{#if pair}
+			<button
+				class={[toolAction, css({ minHeight: "44px" })]}
+				type="button"
+				disabled={checking}
+				onclick={oncompare}
+			>
+				<Icon name="compare" /> Compare
+			</button>
+		{/if}
 		<button
 			type="button"
 			class={[
@@ -138,7 +155,7 @@ function chooseAll() {
 			Cancel
 		</button>
 	</div>
-	{#if problem}
+	{#if problem || notice}
 		<p
 			class={css({
 				width: "100%",
@@ -148,7 +165,7 @@ function chooseAll() {
 			})}
 			role="alert"
 		>
-			{problem}
+			{problem || notice}
 		</p>
 	{/if}
 </section>
