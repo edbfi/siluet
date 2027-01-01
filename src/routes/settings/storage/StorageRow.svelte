@@ -264,13 +264,20 @@ async function submit() {
 					{/if}
 					{#if preview.includeDrafts}
 						<p>Open drafts in any tab may need files attached again. Active jobs are protected.</p>
-					{:else if preview.held}
+					{:else if kind === "inputs"}
 						<p>
-							Drafts protect {preview.held} {preview.held === 1 ? "input" : "inputs"}. Active jobs
-							are also skipped.
+							Active jobs are skipped. Drafts protect
+							{preview.held
+								? `${preview.held} ${preview.held === 1 ? "input" : "inputs"}`
+								: "attached inputs"}
+							for up to seven days.
+						</p>
+					{:else if kind === "prompts"}
+						<p>
+							Active jobs keep their prompts. Messages that may quote deleted prompts are hidden.
 						</p>
 					{:else if kind !== "events"}
-						<p>Items still needed by drafts or active jobs are skipped.</p>
+						<p>Items still needed by active jobs are skipped.</p>
 					{/if}
 					<p>Deleted items cannot be recovered.</p>
 				{/if}

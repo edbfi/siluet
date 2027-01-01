@@ -26,7 +26,7 @@ export function createRepeat({
 	attachments: Attachments;
 	views: ReturnType<typeof createViews>;
 }) {
-	async function offer(job: JobDetail): Promise<RepeatOffer> {
+	async function check(job: JobDetail) {
 		const { output, input } = job;
 		const review = (reason: string) => ({ output, reason });
 		if (job.continues || job.state === "continued" || job.state === "needs-input")
@@ -60,28 +60,34 @@ export function createRepeat({
 			return review("Check the earlier task in the draft.");
 
 		const files = attachmentIds(input);
+		const clipSeconds: Record<string, number> = {};
 		if (files.length) {
 			const stored = await attachments.retained(job.job);
 			if (!driver.upload || files.some((id) => !stored.some((file) => file.id === id)))
 				return review("A saved input is missing. Check the draft.");
+			for (const { id, seconds } of stored) if (seconds !== undefined) clipSeconds[id] = seconds;
 		}
 		const unreliable = await views.unreliablePrices(builtAt);
 		if (catalog.builtAt !== builtAt)
 			return review("The catalog changed. Review the price in the draft.");
-		const price = spec.price && estimate(spec.price, { input, schema: spec.input });
+		const price = spec.price && estimate(spec.price, { input, schema: spec.input, clipSeconds });
 		if (!price?.known || unreliable.has(key)) return review("Review the price in the draft.");
 		if (!matches(price, job.estimate))
 			return review("The price has changed. Check it in the draft.");
-		return { output, estimate: price };
+		return { output, estimate: price, clipSeconds };
 	}
 
 	return {
-		offer,
+		async offer(job: JobDetail): Promise<RepeatOffer> {
+			const current = await check(job);
+			if ("reason" in current) return current;
+			return { output: current.output, estimate: current.estimate };
+		},
 		async request({ repeat, sendId, estimate }: RepeatRequest): Promise<SendRequest> {
 			const job = await views.detail(repeat);
 			if (!job) throw new Refused(404, "This job is no longer here.");
 			const catalogBuiltAt = catalog.builtAt;
-			const current = await offer(job);
+			const current = await check(job);
 			if ("reason" in current) throw new Refused(409, current.reason);
 			if (!job.input || !matches(estimate, current.estimate))
 				throw new Refused(409, "Check the request and price in the draft.");
@@ -91,6 +97,7 @@ export function createRepeat({
 				model: job.model,
 				input: job.input,
 				attachments: files,
+				clipSeconds: current.clipSeconds,
 				held: files,
 				jobs: 1,
 				estimate: current.estimate,

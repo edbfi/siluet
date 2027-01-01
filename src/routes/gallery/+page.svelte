@@ -51,9 +51,7 @@ const list = openGallery(
 			checking = comparing = false;
 			notice = "";
 		},
-		filesChanged: () => {
-			if (!checking) void checkSelection(false);
-		},
+		filesChanged: () => void checkSelection(false),
 		openFile: () => page.state.file ?? page.url.searchParams.get("file") ?? undefined,
 	},
 );
@@ -73,7 +71,7 @@ afterNavigate(() => {
 
 // Keep the next step available at either edge without mounting the whole library.
 $effect(() => {
-	if (!current || list.problem || list.busy) return;
+	if (!current || !list.canPage) return;
 	if (list.next && at === items.length - 1)
 		void untrack(() => list.move({ after: list.next }, false));
 	else if (list.previous && at === 0)
@@ -125,7 +123,7 @@ async function stopSelecting() {
 // A selection can outlive every page the files came from.
 async function checkSelection(open: boolean) {
 	const selected = picked;
-	if (!selected?.length) return;
+	if (checking || !selected?.length) return;
 	verify?.abort();
 	verify = new AbortController();
 	const { signal } = verify;

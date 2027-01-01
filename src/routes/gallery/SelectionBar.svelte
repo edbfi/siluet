@@ -131,7 +131,7 @@ function chooseAll() {
 			<button
 				class={[toolAction, css({ minHeight: "44px" })]}
 				type="button"
-				disabled={checking}
+				aria-disabled={checking}
 				onclick={oncompare}
 			>
 				<Icon name="compare" /> Compare

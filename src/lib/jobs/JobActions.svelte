@@ -99,8 +99,8 @@ async function run(action: JobAction) {
 							<p>{warning}</p>
 						{/if}
 						<p>
-							This removes the job and its saved request. Files already saved stay in Gallery. This
-							cannot be undone.
+							This removes the job, its saved request and inputs no other job or draft uses. Files
+							already saved stay in Gallery. This cannot be undone.
 						</p>
 					</ConfirmDialog>
 				</form>

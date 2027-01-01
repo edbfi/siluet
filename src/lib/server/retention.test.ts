@@ -58,13 +58,15 @@ test("Save inputs and Save prompts apply independently at Send, even for the sam
 	await using opened = await testStudio(provider);
 	const { preferences, attachments, retention } = opened.studio;
 	const id = attachmentId();
-	await opened.attach(id, image);
+	await opened.attach(id, "\0\0\0\x18ftypisom test");
 	const cases = [];
 	for (const savePrompts of [false, true]) {
 		await preferences.set("savePrompts", savePrompts);
 		for (const saveInputs of [false, true]) {
 			await preferences.set("saveInputs", saveInputs);
-			const job = await first(opened.send({ prompt: "One bird", image_urls: [id] }));
+			const job = await first(
+				opened.send({ prompt: "One bird", video_url: id }, { clipSeconds: { [id]: 3.25 } }),
+			);
 			cases.push({ job, saveInputs, savePrompts });
 			await opened.studio.settled();
 			provider.tasks.set((await opened.job(job)).task ?? "", finished([]));
@@ -83,6 +85,16 @@ test("Save inputs and Save prompts apply independently at Send, even for the sam
 	expect(await next.studio.retention.preview("inputs", 0)).toMatchObject({ count: 1, repeats: 1 });
 	await next.studio.preferences.set("savePrompts", false);
 	expect(await next.studio.retention.preview("inputs", 0)).toMatchObject({ count: 1, repeats: 0 });
+	const lengths = () =>
+		next.storage.use((db) =>
+			db.all(sql`SELECT kept, seconds FROM job_attachment WHERE seconds IS NOT NULL`),
+		);
+	expect(await lengths()).toEqual([
+		{ kept: 1, seconds: 3.25 },
+		{ kept: 1, seconds: 3.25 },
+	]);
+	await next.studio.retention.clean("inputs", 0);
+	expect(await lengths()).toEqual([]);
 });
 
 test("five edits share the prepared image and mask until the last job and draft let go", async () => {
@@ -175,7 +187,7 @@ test("the original upload and edits in other tabs hold independently through a r
 	const { retention: cleanup, attachments: files } = next.studio;
 	await cleanup.clean("inputs", 0);
 	expect(await files.retained(job)).toHaveLength(1);
-	await files.releaseWorkspace(third);
+	await Promise.all([files.hold(job, third), files.releaseWorkspace(third)]);
 	await next.after(59_999);
 	expect(await cleanup.preview("inputs", 0)).toEqual({ ...empty, held: 1 });
 	await next.after(1);

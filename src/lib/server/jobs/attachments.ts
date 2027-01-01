@@ -123,6 +123,9 @@ export async function createAttachments({
 	}
 
 	let revision: string | undefined;
+	const invalidate = () => {
+		revision = crypto.randomUUID();
+	};
 	const receiving = new Map<string, number>();
 	/** For a file and its row, which change together. */
 	const inTurn = oneAtATime();
@@ -219,24 +222,25 @@ export async function createAttachments({
 	async function retained(job: string) {
 		const rows = await storage.use(async (db) =>
 			db.all<
-				Pick<Attachment, "id" | "type" | "size" | "treatment">
-			>(sql`SELECT id, type, size, treatment FROM attachment
-				WHERE state='stored' AND ${await reusable(db)} AND id IN (SELECT attachment FROM job_attachment
-					WHERE job=${job} AND kept=1) ORDER BY id`),
+				Pick<Attachment, "id" | "type" | "size" | "treatment"> & { seconds: number | null }
+			>(sql`SELECT id, type, size, treatment, seconds FROM attachment
+				JOIN job_attachment ON attachment.id=job_attachment.attachment
+				WHERE state='stored' AND ${await reusable(db)} AND job=${job} AND kept=1 ORDER BY id`),
 		);
 		const available = [];
-		for (const row of rows) {
+		for (const { seconds, ...row } of rows) {
 			stopping.throwIfAborted();
 			const file = await files.open(fileOf(row.id), row.size).catch(() => null);
 			if (!file) continue;
 			await file.close();
-			available.push(row);
+			available.push({ ...row, ...(seconds !== null && { seconds }) });
 		}
 		return available;
 	}
 
 	return {
 		retained,
+		invalidate,
 		revision: () => revision,
 		/** A saved edit is in a draft again. Cleanup and holding the files cannot pass one another. */
 		hold: (job: string, workspace: string) =>
@@ -265,12 +269,12 @@ export async function createAttachments({
 					if (removed.length) {
 						await tx.run(sql`UPDATE attachment SET state='removed' WHERE id IN (${list(removed)})`);
 						await tx.run(
-							sql`UPDATE job_attachment SET kept=0 WHERE attachment IN (${list(removed)})`,
+							sql`UPDATE job_attachment SET kept=0, seconds=NULL WHERE attachment IN (${list(removed)})`,
 						);
 					}
 					return { changed: removed.length > 0, all: removed.length === rows.length };
 				});
-				if (complete.changed) revision = crypto.randomUUID();
+				if (complete.changed) invalidate();
 				if (!complete.all) throw new Error("A saved input could not be deleted.");
 			}),
 		/** Take a file from the page. The same ID again answers as before and keeps the first file. */
@@ -304,14 +308,17 @@ export async function createAttachments({
 				else receiving.delete(id);
 			}
 		},
-		/** The draft no longer uses the file. Jobs that were sent before may still need it. */
+		/** Closing a tab must wait for any files its pending Edit draft is still opening. */
 		releaseWorkspace: (workspace: string) =>
-			storage.use((db) =>
-				db.run(
-					sql`UPDATE attachment_draft SET expires_at=min(expires_at,${now() + graceMs})
+			inTurn(() =>
+				storage.use((db) =>
+					db.run(
+						sql`UPDATE attachment_draft SET expires_at=min(expires_at,${now() + graceMs})
 					WHERE workspace=${workspace}`,
+					),
 				),
 			),
+		/** The draft no longer uses the file. Jobs that were sent before may still need it. */
 		release: (id: string, workspace = "") =>
 			storage.use((db) =>
 				db.run(

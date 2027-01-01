@@ -56,6 +56,7 @@ type Filled = {
 	previousReview: PromptReview;
 	/** What it was filled with. The draft holds the same values until the user edits them. */
 	values: Values;
+	leftOut: Draft["leftOut"];
 	missingFiles: number;
 	missingLabels: string[];
 	optionsOnly: boolean;
@@ -213,7 +214,7 @@ export class Workspace {
 			filled?.values === current.values &&
 			!current.json?.error &&
 			!current.arrived?.length &&
-			!current.leftOut?.files.length;
+			filled.leftOut === current.leftOut;
 		const previous = filled && isCopy ? filled.previous : current;
 		const previousReview = filled && isCopy ? filled.previousReview : review;
 		const replaced = isCopy ? current : filled?.previous;
@@ -223,11 +224,20 @@ export class Workspace {
 		const attachments = new Map<string, Attachment>();
 		const used = new Set(attachmentIds(input));
 		const waiting: string[] = [];
-		for (const [at, { id, type, treatment }] of retained.entries()) {
+		for (const [at, { id, type, treatment, seconds }] of retained.entries()) {
 			const kind = kindOfFile({ type, name: "" });
 			if (!kind || (!optionsOnly && !used.has(id))) continue;
-			const name = fileLabels[id] ?? `Saved ${kind} ${at + 1}`;
-			attachments.set(id, { id, name, kind, retained: true });
+			const known = this.#files.get(id);
+			const name = known?.name ?? fileLabels[id] ?? `Saved ${kind} ${at + 1}`;
+			// A tab can still preview its original. The send uses only the prepared copy.
+			attachments.set(id, {
+				id,
+				name,
+				kind,
+				retained: true,
+				file: known?.file,
+				seconds: seconds ?? known?.seconds,
+			});
 			this.uploads = { ...this.uploads, [id]: { state: "done", treatment } };
 			if (!used.has(id)) waiting.push(id);
 		}
@@ -239,11 +249,12 @@ export class Workspace {
 		}
 		const values = replaceFiles(input, (id) => attachments.get(id)?.id) as Values;
 		const missing = [...used].filter((id) => !attachments.has(id));
+		const leftOut = waiting.length ? { values: {}, files: waiting } : undefined;
 		this.setDraft(output, {
 			model,
 			values,
 			attachments: [...attachments.values()],
-			...(waiting.length && { leftOut: { values: {}, files: waiting } }),
+			leftOut,
 			continues,
 		});
 		this.#filled = {
@@ -254,6 +265,7 @@ export class Workspace {
 				previous,
 				previousReview,
 				values,
+				leftOut,
 				optionsOnly,
 				missingFiles: missing.length,
 				missingLabels: missing.flatMap((id) => fileLabels[id] ?? []),
@@ -271,6 +283,8 @@ export class Workspace {
 		const { attachments } = this.draft(output);
 		this.review(output).clear();
 		this.#reviews = { ...this.#reviews, [output]: filled.previousReview };
+		// Removing a shared file from the copy did not remove it from this draft.
+		for (const { id } of filled.previous.attachments) this.#detached.delete(id);
 		this.setDraft(output, filled.previous);
 		this.#filled = { ...this.#filled, [output]: undefined };
 		this.#drop(attachments);
@@ -499,12 +513,16 @@ export class Workspace {
 	/** Takes one press of Send, from a page with the catalog of this date. The caller goes on at once. */
 	send(output: OutputKind, sending: Sending, catalogBuiltAt: string) {
 		const attachments = sending.attachments.map(({ id }) => id);
+		const measured = sending.attachments.flatMap(({ id, seconds = 0 }) =>
+			seconds > 0 && Number.isFinite(seconds) ? [[id, seconds] as const] : [],
+		);
 		const held = sending.attachments.filter((file) => file.retained).map(({ id }) => id);
 		for (const id of attachments) if (!held.includes(id)) this.#sent.add(id);
 		const request: SendRequest = {
 			...sending,
 			attachments,
 			catalogBuiltAt,
+			...(measured.length && { clipSeconds: Object.fromEntries(measured) }),
 			...(held.length && { held }),
 		};
 		this.#sends = [...this.#sends, { output, request, state: "sending" }];

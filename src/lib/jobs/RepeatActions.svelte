@@ -40,7 +40,8 @@ let opening: AbortController | undefined;
 beforeNavigate(({ willUnload }) => {
 	if (!willUnload) opening?.abort();
 });
-let reading: AbortController | undefined;
+let reading = $state.raw<AbortController>();
+const unavailable = $derived(!!pending || editing || !!reading);
 onDestroy(() => {
 	if (workspace.visibleRepeat === job) workspace.visibleRepeat = undefined;
 	reading?.abort();
@@ -56,10 +57,14 @@ async function read() {
 		const response = await fetch(reuseUrl(job), { cache: "no-store", signal });
 		const value = response.ok ? await response.json() : await readRefusal(response);
 		if (signal.aborted) return;
-		if (response.ok) loaded = value;
-		else problem = value.message;
+		loaded = response.ok ? value : undefined;
+		if (!response.ok) problem = value.message;
 	} catch {
-		if (!signal.aborted) problem = "The job could not be read.";
+		if (signal.aborted) return;
+		loaded = undefined;
+		problem = "The job could not be read.";
+	} finally {
+		if (!signal.aborted) reading = undefined;
 	}
 }
 onMount(() => {
@@ -70,16 +75,13 @@ onMount(() => {
 	return activityPoller().subscribe(({ catalog, deletion, inputs, items, more }) => {
 		const state = items.find((item) => item.job === job)?.state;
 		const next = `${catalog} ${deletion} ${inputs} ${state ?? more}`;
-		if (version && version !== next) {
-			loaded = undefined;
-			void read();
-		}
+		if (version && version !== next) void read();
 		version = next;
 	});
 });
 
 async function generate() {
-	if (pending || editing || !current || !("estimate" in current)) return;
+	if (unavailable || !current || !("estimate" in current)) return;
 	onhold?.();
 	problem = "";
 	accepted = "";
@@ -137,7 +139,12 @@ const message = css({ flexBasis: "100%", overflowWrap: "anywhere", fontSize: "0.
 				lineHeight: 1.25,
 				textAlign: "start",
 				_hover: { textDecoration: "underline" },
-				_disabled: { background: "field", color: "muted", textDecoration: "none" },
+				_disabled: {
+					background: "field",
+					color: "muted",
+					textDecoration: "none",
+					cursor: "default",
+				},
 				"@media (max-width: 600px)": {
 					gap: "0.25rem",
 					paddingInline: "0.45rem",
@@ -145,7 +152,7 @@ const message = css({ flexBasis: "100%", overflowWrap: "anywhere", fontSize: "0.
 				},
 			})}
 			title="Send one new job with the same request"
-			disabled={!!pending || editing}
+			aria-disabled={unavailable}
 			onclick={generate}
 		>
 			<Icon name="again" />

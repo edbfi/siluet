@@ -156,7 +156,7 @@ function isLimiting(text: string, ids: Set<string>, id: string) {
 	const hasTask =
 		own.length > 0 || wordsOf(id).some((word) => word === "edit" || word === "extend");
 	return (
-		/\b(?:except|unsupported by|not supported (?:by|in|on)|only (?:for|on|in) (?:the )?\S+ models?)\b/i.test(
+		/\b(?:unsupported by|not supported (?:by|in|on)|only (?:for|on|in) (?:the )?\S+ models?)\b/i.test(
 			text,
 		) ||
 		(text.match(/[\w./:-]+/g) ?? []).some(

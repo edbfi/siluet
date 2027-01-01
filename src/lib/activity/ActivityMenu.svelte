@@ -5,6 +5,7 @@ import Icon from "#lib/components/Icon.svelte";
 import type { Activity } from "#lib/core/contract.ts";
 import { css } from "#styled-system/css";
 import { afterNavigate } from "$app/navigation";
+import { page } from "$app/state";
 import { isMoving, newResult, stateTone, statusText } from "./activity.ts";
 import * as styles from "./activity-styles.ts";
 import ProgressBar from "./ProgressBar.svelte";
@@ -26,6 +27,9 @@ const panel = usePopover(() => ({
 	positioning: { placement: "bottom-start", gutter: 8, overflowPadding: 12 },
 }));
 const trigger = $derived(panel().getTriggerProps());
+$effect(() => {
+	if (ready && page.route.id === "/jobs/[id]" && page.params.id === ready) ready = undefined;
+});
 afterNavigate(() => {
 	if (panel().open) panel().setOpen(false);
 });

@@ -71,7 +71,9 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 		let draft = $state<LibraryFilters>({});
 		let expanded = $state(false);
 		let progress = $state("");
-		let problem = $state("");
+		let failure = $state("");
+		let notice = $state("");
+		let stale = $state(false);
 		let busy = $state(false);
 		let bottom = $state(false);
 		let current: AbortController | undefined;
@@ -94,7 +96,7 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 			pages = [];
 			filters = {};
 			draft = {};
-			problem = "";
+			failure = notice = "";
 			extra?.clear();
 			saved = undefined;
 		}
@@ -102,11 +104,19 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 		function discardPrompts() {
 			const searched = draft.prompt || filters.prompt;
 			cancel();
+			// A turn with the old cursors would interrupt the refresh and fail again.
+			stale = true;
 			pages = withoutPrompts(pages, !!filters.prompt);
 			const { prompt: _, ...metadata } = filters;
 			filters = metadata;
 			draft.prompt = "";
-			if (searched) problem = "Saved prompts changed. Search again.";
+			if (searched) notice = "Saved prompts changed. Search again.";
+		}
+
+		function publish(result: Slice<Item>[]) {
+			pages = result;
+			failure = "";
+			stale = false;
 		}
 
 		async function read(
@@ -127,7 +137,7 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 			const { signal } = controller;
 			busy = !automatic || (mode === "turn" && !!query.prompt);
 			bottom = mode === "turn" && !!start.after && focus;
-			if (!automatic) problem = "";
+			if (!automatic) failure = notice = "";
 			const load = (position: Position) =>
 				readSlice<Item>(
 					{ view, filters: query, ...position },
@@ -142,7 +152,7 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 					const fresh = await refreshMatches({ view, filters: query }, pages, key, signal);
 					signal.throwIfAborted();
 					const restore = anchor();
-					pages = fresh;
+					publish(fresh);
 					await tick();
 					if (!signal.aborted) restore?.();
 					return;
@@ -173,14 +183,14 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 					const around = await load({ around: active });
 					signal.throwIfAborted();
 					if (around.items.length) result = [around];
-					else problem = "This file is no longer in Gallery.";
+					else notice = "This file is no longer in Gallery.";
 				}
 				if (mode === "around" && !page.items.some((item) => key(item) === start.around)) {
-					problem = "This file is no longer in Gallery.";
+					notice = "This file is no longer in Gallery.";
 					return;
 				}
 				const restore = mode === "refresh" || !focus ? anchor() : undefined;
-				pages = result;
+				publish(result);
 				filters = query;
 				bottom = false;
 				await tick();
@@ -202,7 +212,7 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 					if (mode !== "refresh") void read("refresh");
 				} else {
 					progress = "";
-					problem =
+					failure =
 						mode === "around"
 							? "The file could not be loaded. Try again."
 							: "The list could not be updated. Try again.";
@@ -320,7 +330,10 @@ export function libraryView<Item, Extra = undefined>(view: View, key: (item: Ite
 				return progress;
 			},
 			get problem() {
-				return problem;
+				return failure || notice;
+			},
+			get canPage() {
+				return !busy && !failure && !stale;
 			},
 			get busy() {
 				return busy;

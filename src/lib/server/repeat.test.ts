@@ -3,7 +3,12 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { finished, first, image, needsMask, task } from "../../../tests/fixtures/jobs";
-import { attachmentId, scriptedProvider, testStudio } from "../../../tests/fixtures/studio";
+import {
+	attachmentId,
+	scriptedProvider,
+	sketchRequest,
+	testStudio,
+} from "../../../tests/fixtures/studio";
 import type { JobDetail, RepeatRequest } from "../core/contract";
 import { parseSend } from "./jobs/send";
 import { loadDraft, loadJobPage } from "./pages";
@@ -75,6 +80,42 @@ test("one repeat after restart keeps the selected request, seed and prepared ima
 	expect(provider.submissions).toHaveLength(4);
 });
 
+test("a retained clip keeps its measured length for editing and pricing repeats after restart", async () => {
+	const provider = scriptedProvider();
+	await using original = await testStudio(provider, { savePrompts: true });
+	await original.studio.preferences.set("saveInputs", true);
+	const clip = attachmentId();
+	const input = { video_url: clip };
+	const request = sketchRequest(original.studio, input, { clipSeconds: { [clip]: 3.25 } });
+	provider.tasks.set("task-1", finished([]));
+	provider.tasks.set("task-2", finished([]));
+	const job = await first(original.studio.jobs.send(parseSend(request)));
+	await original.attach(clip, "\0\0\0\x18ftypisom test");
+	await original.studio.settled();
+	await original.after(2000);
+
+	await using reopened = await original.crash();
+	const { studio } = reopened;
+	const model = studio.catalog.models.find((spec) => spec.operation === "generate");
+	if (!model?.price) throw new Error("Missing test model");
+	model.input = { type: "object", properties: { video_url: { type: "string", format: "uri" } } };
+	model.price.rule = { kind: "quantity", name: "seconds", paths: [["video_url"]], round: "up" };
+	expect(await first(studio.jobs.send({ ...request, clipSeconds: { [clip]: 9 } }))).toBe(job);
+	expect((await loadDraft(studio, job, "tab"))?.retained).toMatchObject([
+		{ id: clip, seconds: 3.25 },
+	]);
+	expect((await loadJobPage(studio, job))?.offer).toEqual({ output: "image", estimate });
+	const repeat = parseSend({ ...press(job), clipSeconds: { [clip]: 9 } });
+	const repeated = await first(studio.jobs.send(repeat));
+	await studio.settled();
+	await reopened.after(2000);
+	expect((await loadJobPage(studio, repeated))?.offer).toEqual({ output: "image", estimate });
+	expect(provider.submissions.map(({ input }) => input)).toEqual([
+		{ video_url: "https://acme.example.com/up/1" },
+		{ video_url: "https://acme.example.com/up/1" },
+	]);
+});
+
 test("a missing or unretained file blocks a repeat, even if another job kept the same input", async () => {
 	const provider = scriptedProvider();
 	await using test = await testStudio(provider, { savePrompts: true });
@@ -114,7 +155,9 @@ test("turning on metadata removal blocks reuse of an unchanged image, even in an
 	await studio.settled();
 	await test.after(2000);
 	expect((await loadDraft(studio, job, "tab"))?.retained?.[0]?.treatment).toBe("as-is");
+	const before = await studio.jobs.activity();
 	await studio.preferences.set("cleanImages", true);
+	expect((await studio.jobs.activity()).inputs).not.toBe(before.inputs);
 	await expect(studio.jobs.send(press(job))).rejects.toMatchObject({ status: 409 });
 	await expect(test.send(input, { held: [photo] })).rejects.toThrow("metadata removal");
 	expect((await loadDraft(studio, job, "tab"))?.retained).toBeUndefined();

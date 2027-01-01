@@ -39,6 +39,7 @@ export function parseSend(value: unknown): SendRequest | RepeatRequest {
 		model,
 		input,
 		attachments,
+		clipSeconds,
 		held,
 		jobs,
 		estimate,
@@ -58,6 +59,14 @@ export function parseSend(value: unknown): SendRequest | RepeatRequest {
 	if (!isDate(catalogBuiltAt)) throw wrong();
 	if (!Array.isArray(attachments) || !attachments.every((id) => typeof id === "string"))
 		throw wrong();
+	if (clipSeconds !== undefined) {
+		if (!isObject(clipSeconds)) throw wrong();
+		const used = new Set(attachmentIds(input));
+		for (const [id, seconds] of Object.entries(clipSeconds)) {
+			if (!used.has(id) || !attachments.includes(id)) throw wrong();
+			if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) throw wrong();
+		}
+	}
 	if (
 		held !== undefined &&
 		(!Array.isArray(held) ||
@@ -73,6 +82,7 @@ export function parseSend(value: unknown): SendRequest | RepeatRequest {
 		model: { provider, operation, id },
 		input,
 		attachments: attachments as string[],
+		...(clipSeconds && { clipSeconds: clipSeconds as Record<string, number> }),
 		...(held && { held: held as string[] }),
 		jobs: Number(jobs),
 		estimate: estimate as Estimate,
@@ -210,6 +220,7 @@ export function createSend({
 						);
 				}
 				const keep = files.length > 0 && (await readPreference(tx, "saveInputs"));
+				const clipSeconds = keep ? request.clipSeconds : undefined;
 				for (const id of files) await useAttachment(tx, id, driver.id, credential.revision, keep);
 				for (const [position, id] of ids.entries()) {
 					await insertJob(
@@ -251,8 +262,8 @@ export function createSend({
 						sizes.get(id),
 					);
 					for (const file of files)
-						await tx.run(sql`INSERT INTO job_attachment (job, attachment, kept)
-							VALUES (${id}, ${file}, ${Number(keep)})`);
+						await tx.run(sql`INSERT INTO job_attachment (job, attachment, kept, seconds)
+							VALUES (${id}, ${file}, ${Number(keep)}, ${clipSeconds?.[file] ?? null})`);
 				}
 				if (continues) await claim(tx, request, ids[0] ?? "");
 				const answer = await replyTo(tx, ids);

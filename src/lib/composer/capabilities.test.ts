@@ -33,6 +33,11 @@ test("says which kinds of file a model takes, also deep inside its options", () 
 	});
 	expect(all([sketch, deep])).toEqual(["Takes images", "Takes images, video and audio"]);
 	expect(all([deep], ["image_url"])).toEqual(["Takes video and audio"]);
+	expect(
+		all([
+			taken("sketch-5", { image_url: { ...url, description: "Any image except animated GIF." } }),
+		]),
+	).toEqual(["Takes images"]);
 	expect(all([taken("sketch-4", { prompt: { type: "string" }, callback_id: url })])).toEqual([
 		undefined,
 	]);

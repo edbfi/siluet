@@ -50,6 +50,8 @@ export type SendRequest = {
 	input: JsonObject;
 	/** Every attachment ID that `input` uses. */
 	attachments: string[];
+	/** Clip lengths the browser measured for the estimate, by attachment ID. */
+	clipSeconds?: Record<string, number>;
 	/** Saved inputs that must still be here. The tab cannot upload them again. */
 	held?: string[];
 	jobs: number;
@@ -221,7 +223,13 @@ export type Filling = {
 	input: JsonObject;
 	optionsOnly?: boolean;
 	/** Prepared copies that can be used in place, each by its ID in the request. */
-	retained?: { id: string; type: string; size: number; treatment: AttachmentReply["treatment"] }[];
+	retained?: {
+		id: string;
+		type: string;
+		size: number;
+		treatment: AttachmentReply["treatment"];
+		seconds?: number;
+	}[];
 	/** Where to replace an input if neither the studio nor the tab still has it. */
 	fileLabels?: Record<string, string>;
 	/** The job whose task it continues. */

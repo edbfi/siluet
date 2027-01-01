@@ -629,23 +629,60 @@ test("Edit draft uses retained copies in place and identifies the missing role",
 	expect(released).toEqual([file.id]);
 });
 
-test("saved inputs without their request wait for manual placement", () => {
-	const { workspace, uploads, sent } = setUp();
-	workspace.fill({
+test("saved inputs wait for placement and opening another copy preserves the original draft", () => {
+	const { workspace, uploads, sent, released } = setUp();
+	const mine = { values: { prompt: "mine" }, attachments: [{ ...file, id: newAttachmentId() }] };
+	workspace.setDraft("image", mine);
+	const copy: Filling = {
 		name: "Sketch 1",
 		output: "image",
 		model: press("a").model,
 		input: { seed: 3 },
 		optionsOnly: true,
 		retained: [{ id: file.id, type: "image/png", size: 20, treatment: "cleaned" }],
-	});
+	};
+	workspace.fill(copy);
 	expect(workspace.draft("image")).toMatchObject({
 		values: { seed: 3 },
 		leftOut: { files: [file.id] },
 		attachments: [{ id: file.id, retained: true }],
 	});
 	expect(workspace.filled("image")?.missingFiles).toBe(0);
+	workspace.fill(copy);
+	expect(released).toEqual([]);
+	workspace.restore("image");
+	expect(workspace.draft("image")).toBe(mine);
 	expect([uploads, sent]).toEqual([[], []]);
+});
+
+test("restoring and resending a shared attachment keeps the preview and the draft hold", async () => {
+	const { workspace, uploads, released, settle } = setUp();
+	const mine = { values: { image_urls: [file.id] }, attachments: [file] };
+	workspace.setDraft("image", mine);
+	workspace.attach(file);
+	settle[0]?.(Response.json({ treatment: "cleaned" }));
+	workspace.send("image", press("original", [file]), builtAt);
+	await flush();
+	workspace.fill({
+		name: "Sketch 1",
+		output: "image",
+		model: press("a").model,
+		input: mine.values,
+		retained: [{ id: file.id, type: "image/png", size: 20, treatment: "cleaned" }],
+	});
+	const restored = workspace.draft("image").attachments[0];
+	workspace.setDraft("image", { values: {}, attachments: [] });
+	workspace.detach(file.id);
+	workspace.restore("image");
+	workspace.send("image", press("next", workspace.draft("image").attachments), builtAt);
+	await flush();
+	expect(released).toEqual([]);
+	expect(restored?.file).toBe(file.file);
+	expect(restored?.name).toBe(file.name);
+	expect(uploads).toHaveLength(1);
+	workspace.setDraft("image", { values: {}, attachments: [] });
+	workspace.detach(file.id);
+	expect(released).toEqual([file.id]);
 });
 
 test("a late Edit draft cannot overwrite newer work or bring back a request after sign-out", async () => {

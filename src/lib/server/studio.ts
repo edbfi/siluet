@@ -126,8 +126,11 @@ export async function openStudio({
 		enhancer: createEnhancer(storage, { diagnostics, network, signal, now }),
 		preferences: {
 			read: preferences.read,
-			set: (name: PreferenceName, value: boolean) =>
-				name === "savePrompts" ? requests.savePrompts(value) : preferences.set(name, value),
+			async set(name: PreferenceName, value: boolean) {
+				if (name === "savePrompts") return requests.savePrompts(value);
+				await preferences.set(name, value);
+				if (name === "cleanImages") attachments.invalidate();
+			},
 		},
 		lockAfter,
 		retention,

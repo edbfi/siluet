@@ -212,6 +212,7 @@ export const schema = [
 	job TEXT NOT NULL,
 	attachment TEXT NOT NULL,
 	kept INTEGER NOT NULL DEFAULT 0,
+	seconds REAL,
 	PRIMARY KEY (job, attachment)
 )`,
 	`CREATE INDEX attachment_jobs ON job_attachment (attachment, kept, job)`,
