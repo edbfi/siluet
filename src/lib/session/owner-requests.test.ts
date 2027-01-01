@@ -21,7 +21,7 @@ async function newKey(algorithm: KeyAlgorithm): Promise<BrowserKey> {
 	};
 }
 // A browser that has learned ML-DSA since its last sign-in.
-const [candidate, base] = await Promise.all([newKey("ML-DSA-65"), newKey("P-256")]);
+const [candidate, base] = await Promise.all([newKey("ML-DSA-87"), newKey("P-256")]);
 
 type Answer = { status: number; body?: unknown } | Error;
 type Body = Record<string, unknown>;
@@ -109,7 +109,7 @@ test("resume signs for its own key, names the retired bearer and gives a 403 one
 		["nonce-2", "bearer-0"],
 	]);
 	for (const { algorithm, key, nonce, signature } of bodies) {
-		expect([algorithm, key]).toEqual(["ML-DSA-65", candidate.spki]);
+		expect([algorithm, key]).toEqual(["ML-DSA-87", candidate.spki]);
 		expect(await signs(candidate, signature, "resume", candidate.spki, String(nonce))).toBe(true);
 	}
 	const refused = studio([{ status: 403 }, { status: 403 }, { status: 200, body: issued }]);
@@ -138,7 +138,7 @@ test("sign-out names its login, and repeats a 403 once only when asked to", asyn
 	const owner = studio([{ status: 403 }, { status: 200, body: { signedOut: true } }]);
 	expect(await owner.requests.signOut(candidate, "login-1", { retry: true })).toBe("signed-out");
 	for (const { algorithm, key, loginId, nonce, signature } of owner.bodies) {
-		expect([algorithm, key, loginId]).toEqual(["ML-DSA-65", candidate.spki, "login-1"]);
+		expect([algorithm, key, loginId]).toEqual(["ML-DSA-87", candidate.spki, "login-1"]);
 		expect(await signs(candidate, signature, "sign-out", "login-1", String(nonce))).toBe(true);
 	}
 	expect(owner.bodies.map(({ nonce }) => nonce)).toEqual(["nonce-1", "nonce-2"]);
@@ -192,7 +192,7 @@ test("each step of a claim or sign-in sends its own fields, signatures and base"
 		expect(await requests.attempt(step, credentials, always)).toEqual(session);
 		expect(paths).toEqual(["/owner/challenge", `/owner/${purpose}`]);
 		const { algorithm, key, nonce, signature, replaces: old, ...rest } = bodies[0];
-		expect([algorithm, key, nonce, rest]).toEqual(["ML-DSA-65", candidate.spki, "nonce-1", fields]);
+		expect([algorithm, key, nonce, rest]).toEqual(["ML-DSA-87", candidate.spki, "nonce-1", fields]);
 		expect(await signs(candidate, signature, purpose, binding, "nonce-1")).toBe(true);
 		if (!replaces) expect(old).toBeUndefined();
 		else {

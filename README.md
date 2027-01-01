@@ -40,6 +40,8 @@ Siluet runs at `http://127.0.0.1:3000`. Set `SILUET_SERVER_PORT` to use another 
 
 Stop Siluet, run `git pull`, then repeat the last three commands above. Siluet is in development, and a new version can refuse an older studio, so let jobs finish and download what you want to keep first.
 
+If Siluet refuses your studio after an update, keep its directory intact. Reopen the studio with the version you last used, or set `SILUET_DATA_DIR` to an empty directory to start a new one.
+
 ## Your data
 
 Everything is in `~/.local/share/siluet`, or `$XDG_DATA_HOME/siluet`. Set `SILUET_DATA_DIR` to change it. It is encrypted with your password, so use **Download** in Gallery to get ordinary files. This protects a stolen disk or a copied folder, not a computer in use.

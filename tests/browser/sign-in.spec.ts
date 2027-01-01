@@ -14,7 +14,7 @@ test("a new studio is claimed, shows its recovery key until it was copied, and o
 	const claim = page.waitForRequest(`${origin}/owner/claim`);
 	await claimStudio(page, studio);
 	// Of these browsers, only Chromium has ML-DSA.
-	const algorithm = browserName === "chromium" ? "ML-DSA-65" : "P-256";
+	const algorithm = browserName === "chromium" ? "ML-DSA-87" : "P-256";
 	expect((await claim).postDataJSON().algorithm).toBe(algorithm);
 	await page.goto(`${origin}/recovery-key`);
 	await expect(page).toHaveURL(`${origin}/settings/security?offer`);
@@ -300,28 +300,61 @@ test("a browser that blocks its storage still reaches sign-in, which says why it
 	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
 });
 
-test("a browser that has lost ML-DSA signs in again with another key", async ({
+test("a browser that loses ML-DSA signs in with P-256 and upgrades when support returns", async ({
 	page,
+	context,
 	studio,
+	outside,
 	browserName,
 }) => {
 	test.skip(browserName !== "chromium", "Only Chromium has ML-DSA.");
+	const { origin } = studio;
 	await page.addInitScript(() => {
 		for (const step of ["generateKey", "sign"] as const) {
 			const real = SubtleCrypto.prototype[step] as (...given: unknown[]) => Promise<never>;
 			SubtleCrypto.prototype[step] = async function (this: SubtleCrypto, ...given: unknown[]) {
-				if ((given[0] as Algorithm).name === "ML-DSA-65")
+				if ((given[0] as Algorithm).name === "ML-DSA-87")
 					throw new DOMException("Unrecognized name.", "NotSupportedError");
 				return real.apply(this, given);
 			};
 		}
 	});
-	await page.goto(`${studio.origin}/gallery`);
-	await expect(page).toHaveURL(`${studio.origin}/sign-in`);
-	const signedIn = page.waitForRequest(`${studio.origin}/owner/sign-in`);
+	await page.goto(`${origin}/gallery`);
+	await expect(page).toHaveURL(`${origin}/sign-in`);
+	const signedIn = page.waitForRequest(`${origin}/owner/sign-in`);
 	await signIn(page);
-	expect((await signedIn).postDataJSON().algorithm).toBe("P-256");
-	await expect(page).toHaveURL(`${studio.origin}/`);
+	const { algorithm, key } = (await signedIn).postDataJSON();
+	expect(algorithm).toBe("P-256");
+	await expect(page).toHaveURL(`${origin}/`);
 	await page.reload();
 	await expect(page.getByText("ada", { exact: true })).toBeVisible();
+	await page.close();
+
+	// A fresh tab has ML-DSA again and shares the stored P-256 key.
+	const restored = await context.newPage();
+	const resumedKey = async () => {
+		const response = await restored.waitForResponse(`${origin}/owner/resume`);
+		expect(response.status()).toBe(200);
+		const { algorithm, key } = response.request().postDataJSON();
+		return { algorithm, key };
+	};
+	const security = restored.getByRole("link", { name: "Change password" });
+	const [joined] = await Promise.all([resumedKey(), restored.goto(`${origin}/settings/security`)]);
+	expect(joined).toEqual({ algorithm, key });
+	await expect(security).toBeVisible();
+
+	// Reopening keeps a live session, so let it expire without signing out and forgetting the key.
+	const locked = studio.locked();
+	outside.clock.ahead += 8 * 86_400_000;
+	await locked;
+	const reopened = restored.waitForRequest(`${origin}/owner/reopen`);
+	await reopen(restored);
+	const { algorithm: next, key: upgraded, replaces } = (await reopened).postDataJSON();
+	expect(replaces?.algorithm).toBe(algorithm);
+	expect(replaces?.key).toBe(key);
+	expect(next).toBe("ML-DSA-87");
+
+	const [resumed] = await Promise.all([resumedKey(), restored.reload()]);
+	expect(resumed).toEqual({ algorithm: next, key: upgraded });
+	await expect(security).toBeVisible();
 });

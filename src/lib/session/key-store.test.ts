@@ -126,8 +126,8 @@ Object.assign(globalThis, {
 	location: { origin: "http://127.0.0.1:4000" },
 	isSecureContext: true,
 });
-async function key(signs = true): Promise<BrowserKey> {
-	const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+async function key(signs = true, namedCurve = "P-256"): Promise<BrowserKey> {
+	const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve }, false, [
 		"sign",
 		"verify",
 	]);
@@ -156,6 +156,15 @@ test("a read tells no key, one that cannot sign here and a usable one apart", as
 		expect(await commitKey(installation, usable, null)).toBe(true);
 		expect(fake.data.get(installation)).toBe(usable);
 	}
+});
+
+test("a stored P-384 key keeps its SPKI but is never used to sign", async () => {
+	const fake = install();
+	const stored = await key(true, "P-384");
+	fake.data.set(installation, stored);
+	using signing = spyOn(crypto.subtle, "sign");
+	expect(await readKey(installation)).toEqual({ key: null, spki: stored.spki });
+	expect(signing).not.toHaveBeenCalled();
 });
 
 test("one failure to sign passes, and a lasting one or a wrong length makes the key unusable", async () => {
@@ -213,18 +222,18 @@ test("a candidate is checked and held in memory only", async () => {
 	Object.assign(globalThis, { isSecureContext: true });
 });
 
-test("a candidate is ML-DSA-65 only where the browser can make, store and sign with one", async () => {
+test("a candidate is ML-DSA-87 only where the browser can make, store and sign with one", async () => {
 	const fake = install();
 	const made = async () => (await createCandidate(installation)).key.algorithm.name;
-	expect(await made()).toBe("ML-DSA-65");
-	fake.control.refusedKey = "ML-DSA-65";
+	expect(await made()).toBe("ML-DSA-87");
+	fake.control.refusedKey = "ML-DSA-87";
 	expect(await made()).toBe("ECDSA");
 	fake.control.refusedKey = "";
 	const { subtle } = crypto;
 	for (const step of ["generateKey", "sign"] as const) {
 		const real = subtle[step].bind(subtle) as (...given: unknown[]) => Promise<never>;
 		using _ = spyOn(subtle, step).mockImplementation((async (...given: unknown[]) => {
-			if ((given[0] as Algorithm).name === "ML-DSA-65")
+			if ((given[0] as Algorithm).name === "ML-DSA-87")
 				throw new DOMException("Unrecognized name.", "NotSupportedError");
 			return real(...given);
 		}) as never);

@@ -21,10 +21,14 @@ globalThis.fetch = Object.assign(redirected, { preconnect: direct.preconnect });
 // The test also sets how far this process's clock is ahead.
 if (port) {
 	const real = Date.now;
-	let ahead = 0;
+	const clock = async () => {
+		const reply = await direct(`http://127.0.0.1:${port}/clock`);
+		return Number(await reply.json());
+	};
+	// A process started after a lock must see the elapsed time before it checks any session.
+	let ahead = await clock();
 	Date.now = () => real() + ahead;
 	setInterval(async () => {
-		const reply = await direct(`http://127.0.0.1:${port}/clock`).catch(() => null);
-		if (reply?.ok) ahead = Number(await reply.json());
+		ahead = await clock().catch(() => ahead);
 	}, 100).unref();
 }

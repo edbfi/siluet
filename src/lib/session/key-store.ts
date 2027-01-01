@@ -1,9 +1,9 @@
-import { isKeyAlgorithm, type KeyAlgorithm, keyAlgorithms } from "../core/key-algorithms";
+import { type KeyAlgorithm, keyAlgorithms } from "../core/key-algorithms";
 import { type KeyMessage, keyMessage, toBase64Url } from "../core/key-message";
 
 /**
  * The browser key: one non-extractable key per installation in IndexedDB `siluet-owner`,
- * ML-DSA-65 where the browser had it when the key was made, and P-256 elsewhere. IndexedDB belongs
+ * ML-DSA-87 where the browser had it when the key was made, and P-256 elsewhere. IndexedDB belongs
  * to the exact origin, so another port or address family never sees it. Each claim and sign-in on
  * `/setup` and `/sign-in` makes a candidate that replaces the stored key only once its session is
  * issued.
@@ -44,9 +44,13 @@ const valid = (value: unknown): value is BrowserKey =>
 	(value as BrowserKey).key instanceof CryptoKey &&
 	typeof (value as BrowserKey).spki === "string";
 
-/** WebCrypto names an ML-DSA-65 key after its algorithm, and a P-256 key "ECDSA". */
-export const algorithmOf = ({ key }: BrowserKey): KeyAlgorithm =>
-	isKeyAlgorithm(key.algorithm.name) ? key.algorithm.name : "P-256";
+export function algorithmOf({ key }: BrowserKey): KeyAlgorithm {
+	const { algorithm } = key;
+	if (algorithm.name === "ML-DSA-87") return "ML-DSA-87";
+	if (algorithm.name === "ECDSA" && "namedCurve" in algorithm && algorithm.namedCurve === "P-256")
+		return "P-256";
+	throw new DOMException("Unsupported sign-in key.", "NotSupportedError");
+}
 
 export async function signWith(record: BrowserKey, message: Omit<KeyMessage, "algorithm">) {
 	const algorithm = algorithmOf(record);
@@ -192,10 +196,10 @@ export async function createCandidate(installation: string): Promise<BrowserKey>
 	if (!isInstallationId(installation) || !isSecureContext || !globalThis.crypto?.subtle)
 		throw new KeyUnavailable();
 	try {
-		return await makeKey(installation, "ML-DSA-65").catch((error: unknown) => {
+		return await makeKey(installation, "ML-DSA-87").catch((error: unknown) => {
 			// Storage that fails now may work later, so it is no reason for a weaker key.
 			if (error instanceof KeyUnavailable) throw error;
-			// Any other failure is: a faulty ML-DSA must not shut the owner out, and P-256 is safe today.
+			// A browser with partial ML-DSA support must still let the owner sign in.
 			return makeKey(installation, "P-256");
 		});
 	} catch {
