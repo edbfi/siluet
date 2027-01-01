@@ -21,7 +21,7 @@ export const schema = [
 	`CREATE TABLE session (
 	digest TEXT PRIMARY KEY,
 	-- How the browser's key signs.
-	algorithm TEXT NOT NULL,
+	algorithm TEXT NOT NULL CHECK (algorithm IN ('ML-DSA-87','P-256')),
 	public_key TEXT NOT NULL UNIQUE,
 	session_id TEXT NOT NULL UNIQUE,
 	login_id TEXT NOT NULL UNIQUE,

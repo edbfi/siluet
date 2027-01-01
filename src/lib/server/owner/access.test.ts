@@ -124,7 +124,7 @@ test("a session survives a restart, but its browser gives the password again bef
 	expect(again).toMatchObject({ kind: "session", sessionId, username: "ada" });
 	expect(await access.resume(keyOf("a"), undefined)).toMatchObject({ sessionId });
 	// A key counts only with the algorithm that it was enrolled with.
-	expect(await access.resume({ algorithm: "ML-DSA-65", spki: "a" }, undefined)).toBeNull();
+	expect(await access.resume({ algorithm: "ML-DSA-87", spki: "a" }, undefined)).toBeNull();
 	expect(access.present()).toHaveLength(2);
 	expect(await access.session(other.bearer)).not.toBeNull();
 });

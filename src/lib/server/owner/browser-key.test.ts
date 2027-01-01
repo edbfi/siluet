@@ -26,7 +26,7 @@ describe("verifyKeySignature", () => {
 
 	test("refuses each tampered field", async () => {
 		for (const changed of [
-			{ algorithm: "ML-DSA-65" as const },
+			{ algorithm: "ML-DSA-87" as const },
 			{ purpose: "sign-out" as const },
 			{ origin: "http://127.0.0.1:3001" },
 			{ origin: "http://[::1]:3000" },
@@ -95,7 +95,7 @@ describe("verifyKeySignature", () => {
 	};
 
 	test("a key and its signature count only for the algorithm that the message names", async () => {
-		const [a, b] = await Promise.all([fresh("ML-DSA-65"), fresh("P-256")]);
+		const [a, b] = await Promise.all([fresh("ML-DSA-87"), fresh("P-256")]);
 		for (const [own, other] of [
 			[a, b],
 			[b, a],
@@ -113,10 +113,14 @@ describe("verifyKeySignature", () => {
 		}
 	});
 
-	test("takes only a canonical ML-DSA-65 SPKI", async () => {
-		const { der, spki } = await fresh("ML-DSA-65");
-		const takes = (bytes: Uint8Array) => importBrowserKey("ML-DSA-65", toBase64Url(bytes));
-		expect(await importBrowserKey("ML-DSA-65", spki)).not.toBeNull();
+	// Both ML-DSA-87 encodings end in A, Q, g or w. Set one unused bit in that character.
+	const withTrailingBit = (text: string) =>
+		text.slice(0, -1) + String.fromCharCode(text.charCodeAt(text.length - 1) + 1);
+
+	test("takes only a canonical ML-DSA-87 SPKI", async () => {
+		const { der, spki } = await fresh("ML-DSA-87");
+		const takes = (bytes: Uint8Array) => importBrowserKey("ML-DSA-87", toBase64Url(bytes));
+		expect(await importBrowserKey("ML-DSA-87", spki)).not.toBeNull();
 		// The 22 bytes before the key say what it is, and have one spelling.
 		for (let at = 0; at < 22; at++) {
 			const changed = Uint8Array.from(der);
@@ -125,6 +129,22 @@ describe("verifyKeySignature", () => {
 		}
 		expect(await takes(der.slice(0, -1))).toBeNull();
 		expect(await takes(Uint8Array.of(...der, 0))).toBeNull();
-		expect(await importBrowserKey("ML-DSA-65", `${spki}=`)).toBeNull();
+		expect(await importBrowserKey("ML-DSA-87", `${spki}=`)).toBeNull();
+		expect(await importBrowserKey("ML-DSA-87", withTrailingBit(spki))).toBeNull();
+	});
+
+	test("takes only an intact, canonical 4627-byte ML-DSA-87 signature", async () => {
+		const { algorithm, spki, sign } = await fresh("ML-DSA-87");
+		const signed = { ...message, algorithm, binding: spki };
+		const signature = await sign(signed);
+		const verify = (text: string) => verifyKeySignature(spki, text, signed);
+		const raw = fromBase64Url(signature) as Uint8Array;
+		expect(raw).toHaveLength(4627);
+		expect(await verify(signature)).toBe(true);
+		expect(await verify(withTrailingBit(signature))).toBe(false);
+		expect(await verify(toBase64Url(raw.slice(0, -1)))).toBe(false);
+		expect(await verify(toBase64Url(Uint8Array.of(...raw, 0)))).toBe(false);
+		raw[10] ^= 1;
+		expect(await verify(toBase64Url(raw))).toBe(false);
 	});
 });

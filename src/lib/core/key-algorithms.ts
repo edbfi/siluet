@@ -3,14 +3,14 @@
  * SPKI and of a signature in unpadded base64url, and each is the only one.
  */
 export const keyAlgorithms = {
-	// FIPS 204.
-	"ML-DSA-65": {
-		key: { name: "ML-DSA-65" },
-		sign: { name: "ML-DSA-65" },
-		keyLength: 2632,
-		signatureLength: 4412,
+	// FIPS 204, security category 5.
+	"ML-DSA-87": {
+		key: { name: "ML-DSA-87" },
+		sign: { name: "ML-DSA-87" },
+		keyLength: 3486,
+		signatureLength: 6170,
 	},
-	// For browsers without ML-DSA. NIST disallows it for new signatures after 2027.
+	// For browsers without ML-DSA.
 	"P-256": {
 		key: { name: "ECDSA", namedCurve: "P-256" },
 		sign: { name: "ECDSA", hash: "SHA-256" },

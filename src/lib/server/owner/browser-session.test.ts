@@ -220,7 +220,7 @@ test.each(algorithms)(
 	"%s: after a lock a live session goes on, and one that ran out gets a new key",
 	async (algorithm) => {
 		const s = await studio();
-		const [old, key] = [await browserKey(algorithm), await browserKey("ML-DSA-65")];
+		const [old, key] = [await browserKey(algorithm), await browserKey("ML-DSA-87")];
 		const words = { username: "ada", password };
 		const { sessionId } = await (await s.claim(old)).json();
 		/** The next process, and what the locked browser asks it. */
@@ -426,7 +426,7 @@ test("replaces is optional, and a malformed or misbound one is refused before pa
 
 test("a browser that has learned ML-DSA replaces its key at the next sign-in", async () => {
 	const s = await studio();
-	const [old, key] = [await browserKey(), await browserKey("ML-DSA-65")];
+	const [old, key] = [await browserKey(), await browserKey("ML-DSA-87")];
 	const fields = { username: "ada", password };
 	expect((await s.claim(old)).status).toBe(200);
 	const signedIn = await s.call("sign-in", key, fields, "", key.spki, s.replacing(old, key));
@@ -437,7 +437,7 @@ test("a browser that has learned ML-DSA replaces its key at the next sign-in", a
 
 test("a key is refused under another algorithm's name, an unknown one or none, and when it is too long", async () => {
 	const s = await studio();
-	const keys = [await browserKey(), await browserKey("ML-DSA-65")];
+	const keys = [await browserKey(), await browserKey("ML-DSA-87")];
 	for (const key of keys) {
 		const signIn = { username: "ada", password };
 		if (!s.door.hasOwner) expect((await s.claim(key)).status).toBe(200);
