@@ -57,6 +57,23 @@ const open = (fetch: typeof online = online, timeoutMs?: number) =>
 	openCatalog({ drivers, folder: saved(), bundled: join(root, "bundled"), fetch, timeoutMs });
 const ids = ({ models }: Awaited<ReturnType<typeof open>>) => models.map(({ id }) => id);
 
+test("only actions that fit the driver's operation appear in the catalog", async () => {
+	const actions = ["zoom-in", "a/b", "high--variation", "", "{action}", "x".repeat(41)];
+	const models = actions.map((action, index) =>
+		sampleModel(String(index), { operation: `paint.${action}.now` }),
+	);
+	await writeFiles(join(root, "bundled"), sampleCatalog(models, day1));
+	const catalog = await openCatalog({
+		drivers: [
+			{ id: "poyo", operations: { "paint.{action}.now": { route: "POST /paint/{action}" } } },
+		],
+		folder: saved(),
+		bundled: join(root, "bundled"),
+		fetch: offline,
+	});
+	expect(ids(catalog)).toEqual(["0"]);
+});
+
 test("a first start works offline", async () => {
 	const catalog = await open(offline);
 	expect(ids(catalog)).toEqual(["bundled"]);
@@ -104,7 +121,9 @@ test("prefers the bundled catalog when it is newer than the saved and the publis
 	await writeFiles(join(root, "bundled"), sampleCatalog([sampleModel("bundled")], day3));
 	const catalog = await open();
 	expect(ids(catalog)).toEqual(["bundled"]);
+	asked = [];
 	expect(await catalog.refresh()).toEqual({ result: "unchanged" });
+	expect(asked.map(({ path }) => path.split("/").at(-1))).toEqual(["catalog", "index.json"]);
 	expect(ids(catalog)).toEqual(["bundled"]);
 });
 

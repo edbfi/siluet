@@ -1,6 +1,7 @@
 import { isObject, type Json, type JsonObject } from "../src/lib/core/json";
+import { isSafePattern } from "../src/lib/core/pattern";
 import type { JsonSchema, SchemaType } from "../src/lib/core/schema";
-import { isSafePattern, validate } from "../src/lib/core/validate";
+import { validate } from "../src/lib/core/validate";
 
 const depthLimit = 12;
 const optionLimit = 200;

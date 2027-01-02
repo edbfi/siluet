@@ -2,28 +2,28 @@ import { createContext } from "svelte";
 import { newAttachmentId } from "#lib/core/attachment.ts";
 import { jobLimit, type Provider } from "#lib/core/contract.ts";
 import type { EnhancerConfig } from "#lib/core/enhancer.ts";
-import { type Request as PriceRequest, unsetForPrice } from "#lib/core/estimate.ts";
-import { type Field, fieldAt, labelAt, readForm } from "#lib/core/form/fields.ts";
+import { estimate, type Request as PriceRequest, unsetForPrice } from "#lib/core/estimate.ts";
+import { type Field, readForm } from "#lib/core/form/fields.ts";
 import { readableHelp } from "#lib/core/form/help.ts";
 import { kindOfFile, type MediaKind } from "#lib/core/form/media.ts";
+import { fieldAt, labelAt } from "#lib/core/form/paths.ts";
 import {
 	attachmentIds,
 	buildRequest,
-	findReserved,
-	type Path,
 	replaceFiles,
 	type Value,
 	type Values,
 	withLinks,
 } from "#lib/core/form/request.ts";
-import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
+import { isObject, type Json, type JsonObject, type Path } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "#lib/core/model.ts";
 import { related } from "#lib/core/model-names.ts";
-import type { Estimate, Price } from "#lib/core/price.ts";
+import type { Estimate } from "#lib/core/price.ts";
 import { priceNeeds, priceText } from "#lib/core/price-text.ts";
-import type { JsonSchema } from "#lib/core/schema.ts";
+import { findReserved } from "#lib/core/reserved.ts";
+import { validate } from "#lib/core/validate.ts";
 import { arrange } from "./arrange.ts";
-import { type Attachment, readSeconds, type Upload } from "./attachments.ts";
+import { type Attachment, clipSeconds, readSeconds, type Upload } from "./attachments.ts";
 import type { PromptReview } from "./prompt-review.svelte.ts";
 import { carry, isOnlyFiles, place, touched } from "./values.ts";
 
@@ -77,18 +77,6 @@ type FailedSends = {
 	dismiss: () => void;
 };
 
-export type Issue = { path: Path; message: string; missing?: Path[]; length?: true };
-export type Validator = (schema: JsonSchema, value: Json) => Issue[];
-type Estimator = (
-	price: Price,
-	request: {
-		input: JsonObject;
-		schema: JsonSchema;
-		/** Length of each attached clip, by the text that stands for it in the input. */
-		clipSeconds: Record<string, number>;
-	},
-) => Estimate;
-
 /** An earlier job that a task ID field can point to. */
 type EarlierJob = { task: string; title: string; model: ModelKey };
 
@@ -108,8 +96,6 @@ export type ComposerProps = {
 	failedSends?: FailedSends;
 	earlierJobs?: EarlierJob[];
 	recentModels?: ModelKey[];
-	validate: Validator;
-	estimate: Estimator;
 	onsend: (sending: Sending) => void;
 	/** Show how the jobs from this page are doing. */
 	onprogress: () => void;
@@ -168,7 +154,7 @@ export class Composer {
 	readonly arranged = $derived.by(() => arrange(this.fields));
 	readonly request = $derived.by(() => buildRequest(this.draft.values));
 	readonly #checked = $derived.by(() =>
-		this.spec ? this.#props.validate(this.spec.input, withLinks(this.request)) : [],
+		this.spec ? validate(this.spec.input, withLinks(this.request)) : [],
 	);
 	/** What is wrong with the values that are set. */
 	readonly #issues = $derived.by(() =>
@@ -212,12 +198,10 @@ export class Composer {
 	readonly #priced = $derived.by(() => ({
 		input: this.request,
 		schema: this.spec?.input ?? {},
-		clipSeconds: Object.fromEntries(
-			this.draft.attachments.flatMap(({ id, seconds }) => (seconds ? [[id, seconds]] : [])),
-		),
+		clipSeconds: clipSeconds(this.draft.attachments),
 	}));
 	readonly estimate = $derived.by(
-		() => this.spec?.price && this.#props.estimate(this.spec.price, this.#priced),
+		() => this.spec?.price && estimate(this.spec.price, this.#priced),
 	);
 	/** The price beside Send, or what it waits for when that is certain. */
 	readonly priceLine = $derived.by(() => {
@@ -251,8 +235,7 @@ export class Composer {
 				...this.#priced.clipSeconds,
 			},
 		};
-		const waits =
-			reading.length > 0 && (this.#props.estimate(price, read).known || unsetIn(read).length > 0);
+		const waits = reading.length > 0 && (estimate(price, read).known || unsetIn(read).length > 0);
 		return waits ? { text: "Reading the clip’s length…", waits } : { text };
 	});
 	readonly jobsText = $derived.by(() => this.draft.jobs ?? "1");
@@ -350,9 +333,9 @@ export class Composer {
 			fields,
 			// A text of the wrong length goes along, since only the user can shorten it well.
 			(field, value) =>
-				this.#props
-					.validate(field.schema, withLinks(buildRequest({ value }).value ?? null))
-					.every(({ length }) => length),
+				validate(field.schema, withLinks(buildRequest({ value }).value ?? null)).every(
+					({ length }) => length,
+				),
 			(id) => attachments.find((attachment) => attachment.id === id)?.kind,
 		);
 		const placed = new Set(attachmentIds(next.values));

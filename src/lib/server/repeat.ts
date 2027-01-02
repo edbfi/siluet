@@ -2,9 +2,10 @@ import type { JobDetail, RepeatOffer, RepeatRequest, SendRequest } from "../core
 import type { Driver } from "../core/driver";
 import { estimate } from "../core/estimate";
 import { readForm } from "../core/form/fields";
-import { attachmentIds, findReserved, withLinks } from "../core/form/request";
+import { attachmentIds, withLinks } from "../core/form/request";
 import { type ModelSpec, modelKey, reservedFor } from "../core/model";
 import type { Estimate } from "../core/price";
+import { findReserved } from "../core/reserved";
 import { validate } from "../core/validate";
 import type { Attachments } from "./jobs/attachments";
 import { textsIn } from "./jobs/private-text";
@@ -23,8 +24,8 @@ export function createRepeat({
 }: {
 	catalog: { models: ModelSpec[]; builtAt: string };
 	drivers: readonly Driver[];
-	attachments: Attachments;
-	views: ReturnType<typeof createViews>;
+	attachments: Pick<Attachments, "retained">;
+	views: Pick<ReturnType<typeof createViews>, "detail" | "unreliablePrices">;
 }) {
 	async function check(job: JobDetail) {
 		const { output, input } = job;

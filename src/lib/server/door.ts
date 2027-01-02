@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { Driver } from "../core/driver";
 import type { PublicKey } from "../core/key-algorithms";
-import { openCatalog, type Refreshed } from "./catalog/catalog";
+import { openCatalog } from "./catalog/catalog";
 import { fileLimit } from "./catalog/check";
+import { scheduleCatalog } from "./catalog/schedule";
 import { createClock } from "./clock";
 import { type ArgonProfile, type Login, SlotError } from "./crypto/slot";
-import type { NewEvent } from "./diagnostics";
 import type { Disk } from "./files/disk";
 import { finishMs, lastSubmitMs } from "./jobs/timing";
 import type { Network } from "./net/network";
@@ -41,8 +41,6 @@ import { checkout, DirectoryError } from "./storage/private-directory";
 import { openStorage, type Storage } from "./storage/storage";
 import { openStudio, type Studio } from "./studio";
 
-/** The model list is built once a day. */
-const refreshMs = 24 * 60 * 60_000;
 export const claimMs = 15 * 60_000;
 /** Long enough to write the recovery key down. */
 const recoveryMs = 15 * 60_000;
@@ -53,13 +51,6 @@ const recoveryMs = 15 * 60_000;
 const lockReplyMs = 160_000;
 /** Longest wait for a reply to a submission when Siluet stops. */
 const stopReplyMs = 20_000;
-
-const catalogEvents: Record<Refreshed["result"], { level: "info" | "warning"; message: string }> = {
-	updated: { level: "info", message: "Siluet has a newer model list." },
-	unchanged: { level: "info", message: "The model list is up to date." },
-	"needs-update": { level: "warning", message: "The newest model list needs a newer Siluet." },
-	failed: { level: "warning", message: "Siluet could not check for a newer model list." },
-};
 
 /**
  * - `unclaimed`: there is no owner and no key.
@@ -153,7 +144,6 @@ export async function openDoor({
 	let lastUse = kept?.lastUse ?? clock();
 	let ending: Promise<void> | undefined;
 	let claimTimer: ReturnType<typeof setTimeout> | undefined;
-	let catalogTimer: ReturnType<typeof setTimeout> | undefined;
 	let watch: ReturnType<typeof setInterval> | undefined;
 	/** Requests that were let in and have no answer yet. */
 	const underWay = new Set<Promise<unknown>>();
@@ -173,27 +163,11 @@ export async function openDoor({
 		throw error;
 	}
 
-	/** The last refresh, if it ended while there was no database to record it. */
-	let unrecorded: NewEvent | null = null;
-	let refreshing: Promise<void> | undefined;
-	async function refreshCatalog() {
-		const refresh = await catalog.refresh();
-		if (shutdown.signal.aborted) return;
-		onCatalogCheck?.(now());
-		const text = refresh.result === "failed" ? refresh.reason : undefined;
-		const event = { ...catalogEvents[refresh.result], type: "catalog.refresh", detail: { text } };
-		if (studio) studio.diagnostics.record(event);
-		else unrecorded = event;
-		refreshIn(refreshMs);
-	}
-	function refreshIn(ms: number) {
-		catalogTimer = setTimeout(() => {
-			refreshing = refreshCatalog();
-			// `end` hears of a failure as well.
-			refreshing.catch(() => {});
-		}, ms).unref();
-	}
-	refreshIn(Math.min(refreshMs, Math.max(0, catalogCheckedAt + refreshMs - now())));
+	const checks = scheduleCatalog(catalog.refresh, {
+		now,
+		checkedAt: catalogCheckedAt,
+		onCheck: onCatalogCheck,
+	});
 
 	const isLocking = () => state === "locking";
 	const refuseLocking = () => {
@@ -329,8 +303,7 @@ export async function openDoor({
 		});
 		become("open");
 		keep?.(() => ({ master: Buffer.from(master), present: access.kept(), clock, lastUse }));
-		if (unrecorded) studio.diagnostics.record(unrecorded);
-		unrecorded = null;
+		checks.recordWith(studio.diagnostics);
 	}
 
 	/**
@@ -506,7 +479,6 @@ export async function openDoor({
 			shutdown.abort();
 			clearInterval(watch);
 			clearTimeout(claimTimer);
-			clearTimeout(catalogTimer);
 			keep?.(null);
 			const failures: unknown[] = [];
 			const part = async (work: () => unknown) => {
@@ -523,7 +495,7 @@ export async function openDoor({
 			};
 			await Promise.all([
 				part(() => Promise.race([answered(), tooLate])),
-				part(() => refreshing),
+				part(checks.close),
 				part(async () => {
 					// A step under way may still open the database or the studio.
 					await inOrder(async () => {});

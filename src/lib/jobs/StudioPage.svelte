@@ -5,14 +5,11 @@ import Icon from "#lib/components/Icon.svelte";
 import Composer from "#lib/composer/Composer.svelte";
 import type { ComposerProps } from "#lib/composer/composer.svelte.ts";
 import { goTo } from "#lib/composer/focus.ts";
-import type { JobSummary, Provider } from "#lib/core/contract.ts";
-import { estimate } from "#lib/core/estimate.ts";
+import { type JobSummary, modelsKey, type Provider } from "#lib/core/contract.ts";
 import type { ModelSpec, OutputKind } from "#lib/core/model.ts";
-import { validate } from "#lib/core/validate.ts";
 import { note, panel, textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { afterNavigate, invalidate } from "$app/navigation";
-import { modelsKey } from "./keys.ts";
 import { followJobs } from "./live.svelte.ts";
 import RecentJobs from "./RecentJobs.svelte";
 import { draftSource } from "./source.ts";
@@ -69,7 +66,7 @@ async function refresh() {
 const retry = () => void refresh().catch(() => {});
 const live = followJobs(() => jobs ?? [], refresh);
 $effect(() => {
-	void workspace.accepted;
+	void workspace.sends.accepted;
 	untrack(retry);
 });
 // The draft is kept apart from the models, so it stays as it is when they change.
@@ -306,12 +303,10 @@ const media = [
 					{providers}
 					bind:draft={() => workspace.draft(output), (draft) => workspace.setDraft(output, draft)}
 					uploads={workspace.uploads}
-					reconnecting={workspace.reconnecting(output)}
-					failedSends={workspace.failedSends(output)}
+					reconnecting={workspace.sends.reconnecting(output)}
+					failedSends={workspace.sends.failed(output)}
 					{earlierJobs}
 					recentModels={jobs?.map((job) => job.model)}
-					{validate}
-					{estimate}
 					onprogress={() => recentJobs.reveal()}
 					onsend={(sending) => workspace.send(output, sending, builtAt)}
 					onattach={(attachment) => workspace.attach(attachment)}

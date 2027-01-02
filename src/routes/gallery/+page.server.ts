@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { jobsKey } from "#lib/jobs/keys.ts";
+import { jobsKey } from "#lib/core/contract.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, depends }) => {

@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import type { Charge, Driver } from "../../core/driver";
-import type { ProviderKeys } from "../provider-keys";
 import type { Storage } from "../storage/storage";
 import { checkPrice } from "./price-check";
 import type { StatusRequests } from "./status-requests";
@@ -36,16 +35,12 @@ export function chargeChanges(job: Job, reported: Charge | undefined, now: numbe
 /** Asks what a job really cost, which a provider may say long after the job has ended. */
 export function createFollowCharge({
 	storage,
-	keys,
 	status,
 	now,
-	signal,
 }: {
 	storage: Storage;
-	keys: Pick<ProviderKeys, "credential">;
 	status: StatusRequests;
 	now: () => number;
-	signal: AbortSignal;
 }) {
 	return async function followCharge(job: Job, driver: Driver) {
 		const age = now() - (job.endedAt ?? 0);
@@ -63,19 +58,14 @@ export function createFollowCharge({
 						db.run(sql`UPDATE job SET charge_at=${now() + chargeGap(age)}
 							WHERE id=${job.id} AND charge_at IS NOT NULL`),
 					);
-		if (!job.task) return end({ state: "unavailable" });
-		const credential = await keys.credential(driver.id);
-		if (!credential) return void (await again());
-		if (!(await status.mayCheck(driver, job, "chargeAt"))) return;
-		try {
-			const context = status.contextFor(driver, credential.key, job);
-			const { charge } = await driver.status(context, job.operation, job.task);
-			if (charge && charge.state !== "pending") await end(charge);
-			else await again();
-		} catch (error) {
-			if (signal.aborted) return;
-			await status.slowDown(driver, error);
-			await again();
-		}
+		const task = job.task;
+		if (!task) return end({ state: "unavailable" });
+		const reply = await status(job, driver, "charge", (context) =>
+			driver.status(context, job.operation, task),
+		);
+		if (!reply) return;
+		const charge = reply.outcome === "answered" ? reply.answer.charge : undefined;
+		if (charge && charge.state !== "pending") await end(charge);
+		else await again();
 	};
 }

@@ -71,7 +71,7 @@ const answerMs = 5000;
 /** How often a tab looks whether Siluet still finishes jobs, while its owner reads so. */
 const finishingMs = 10_000;
 const silentAfter = { locking: 40, unreachable: 8 };
-const isPublicPath = (path: string) => path === "/sign-in" || path === "/setup";
+export const isPublicPath = (path: string) => path === "/sign-in" || path === "/setup";
 /** Set before a document load that should offer to sign out the session it joins. */
 const signOutOfferKey = "siluet-sign-out-offer";
 function takeSignOutOffer() {
@@ -113,9 +113,11 @@ export function createSessionClient(
 			leaving = true;
 			browser.reload();
 		},
-		replace(url: string) {
+		replace(path: string) {
+			const url = new URL(path, location.href).href;
 			leaving = true;
-			browser.replace(url);
+			if (url === location.href) browser.reload();
+			else browser.replace(url);
 		},
 	};
 	/** The stored SPKI this tab last resumed or checked; undefined before its first read. */
@@ -407,13 +409,7 @@ export function createSessionClient(
 		if (result.kind === "session" && row.kind === "bound" && mode !== "held") {
 			// A load that joins a session ends any sign-in that was waiting for its code.
 			if (mode !== "bound") markPendingSignIn(false);
-			mode = "bound";
-			bound = { sessionId: result.sessionId, loginId: result.loginId };
-			bearer = {
-				value: result.bearer,
-				sessionId: result.sessionId,
-				expires: performance.now() + bearerMs,
-			};
+			bind(result);
 			username = result.username || username;
 			reopened();
 			return row;
@@ -518,6 +514,12 @@ export function createSessionClient(
 		return checking;
 	}
 
+	function bind({ sessionId, loginId, bearer: value }: Ids & { bearer: string }) {
+		mode = "bound";
+		bound = { sessionId, loginId };
+		bearer = { value, sessionId, expires: performance.now() + bearerMs };
+	}
+
 	function liveBearer() {
 		return bearer && bearer.expires > performance.now() && bearer.sessionId === bound?.sessionId
 			? bearer.value
@@ -607,13 +609,7 @@ export function createSessionClient(
 	});
 
 	function bindLogin(issued: Issued, kind: NoticeKind) {
-		mode = "bound";
-		bound = { sessionId: issued.sessionId, loginId: issued.loginId };
-		bearer = {
-			value: issued.bearer,
-			sessionId: issued.sessionId,
-			expires: performance.now() + bearerMs,
-		};
+		bind(issued);
 		previous = null;
 		username = issued.username;
 		keyLocked = false;
@@ -849,12 +845,7 @@ export function createSessionClient(
 				bound?.sessionId === pending.start &&
 				(!latest || (latest.kind === "other" && latest.sessionId === result.sessionId));
 			if (adopt && bound) {
-				bound = { sessionId: result.sessionId, loginId: bound.loginId };
-				bearer = {
-					value: successor,
-					sessionId: result.sessionId,
-					expires: performance.now() + bearerMs,
-				};
+				bind({ sessionId: result.sessionId, loginId: bound.loginId, bearer: successor });
 				pending.waited.length = 0;
 				notices?.post("security", result.sessionId);
 				state.remountKey++;
@@ -879,9 +870,7 @@ export function createSessionClient(
 			state.codes = null;
 			changed();
 			if (pending) {
-				const url = new URL(pending.url, location.href).href;
-				if (url === location.href) navigate.reload();
-				else navigate.replace(url);
+				navigate.replace(pending.url);
 				return null;
 			}
 			return from?.offer && location.href === from.url ? "/settings/privacy?offer" : null;
@@ -916,10 +905,9 @@ export function createSessionClient(
 				return;
 			}
 			if (destination) {
-				const url = new URL(destination.url, location.href).href;
+				const { url } = destination;
 				destination = null;
-				if (url === location.href) navigate.reload();
-				else navigate.replace(url);
+				navigate.replace(url);
 				return;
 			}
 			// This tab had already left it for another session or sign-in: load it afresh.

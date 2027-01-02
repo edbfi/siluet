@@ -2,9 +2,9 @@
 import { activityPoller } from "#lib/activity/poller.ts";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import type { JobAction, JobSummary } from "#lib/core/contract.ts";
+import { readRefusal } from "#lib/session/refusal.ts";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
-import { readRefusal } from "./refusal.ts";
 import { nameOf, removalWarning } from "./words.ts";
 
 let {

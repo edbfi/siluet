@@ -1,4 +1,4 @@
-import { jobsKey } from "#lib/jobs/keys.ts";
+import { jobsKey } from "#lib/core/contract.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, depends }) => {

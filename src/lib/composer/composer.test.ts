@@ -1,11 +1,9 @@
 import { expect, test } from "bun:test";
 import { newAttachmentId } from "#lib/core/attachment.ts";
-import { estimate } from "#lib/core/estimate.ts";
 import type { ModelSpec } from "#lib/core/model.ts";
 import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
-import { validate } from "#lib/core/validate.ts";
 import type { Attachment } from "./attachments.ts";
-import type { ComposerProps, Sending } from "./composer.svelte.ts";
+import type { Sending } from "./composer.svelte.ts";
 import "./runes.fixture.ts";
 
 const { Composer } = await import("./composer.svelte.ts");
@@ -15,10 +13,8 @@ const { boundDraft } = await import("./props.fixture.svelte.ts");
 function setUp({
 	models = [sketch, reel],
 	bound = boundDraft(),
-	estimate = () => ({ known: false, text: "" }),
 }: {
 	models?: ModelSpec[];
-	estimate?: ComposerProps["estimate"];
 	/** Of an earlier page, whose draft goes on here. */
 	bound?: ReturnType<typeof boundDraft>;
 } = {}) {
@@ -30,8 +26,6 @@ function setUp({
 		() => ({
 			models,
 			providers: [{ id: "north", name: "North", reservedFields: reserved, connected: true }],
-			validate,
-			estimate,
 			onprogress: () => {},
 			onsend: (sending) => sent.push(sending),
 			onattach: (attachment) => attached.push(attachment),
@@ -278,7 +272,7 @@ test("the price line says when it only waits for a clip to be read", async () =>
 		const rule = { kind: "quantity", name: "seconds", paths: [["video_url"]] } as const;
 		const price = { currency: "credits", rule, basis: "exact", text: "", readAt: "" } as const;
 		const clip = { ...sketch, id: "clip-1", input, price } as unknown as ModelSpec;
-		const { composer } = setUp({ models: [clip], estimate });
+		const { composer } = setUp({ models: [clip] });
 		composer.chooseModel(clip);
 		composer.addFiles([new File(["x"], "a.mp4", { type: "video/mp4" })]);
 		expect(composer.priceLine.text).toBe("Reading the clip’s length…");
@@ -308,7 +302,7 @@ test("the price line names what the price waits for", () => {
 		},
 	} as const;
 	const timed = { ...sketch, id: "timed-1", input, price } as unknown as ModelSpec;
-	const { composer } = setUp({ models: [timed, sketch], estimate });
+	const { composer } = setUp({ models: [timed, sketch] });
 	composer.chooseModel(timed);
 	expect(composer.priceLine.text).toBe("Set Duration and Tempo to see the price");
 	composer.change({ duration: 3 });
@@ -349,7 +343,7 @@ test("the price line also waits for a clip from Gallery", () => {
 	const rule = { kind: "quantity", name: "seconds", paths: [["video_url"]] } as const;
 	const price = { currency: "credits", rule, basis: "exact", text: "", readAt: "" } as const;
 	const model = { ...sketch, id: "clip-1", input, price } as unknown as ModelSpec;
-	const { composer, bound } = setUp({ models: [model], estimate });
+	const { composer, bound } = setUp({ models: [model] });
 	composer.chooseModel(model);
 	arrive(bound, "a.webm", "video");
 	composer.settle();

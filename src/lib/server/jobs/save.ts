@@ -20,7 +20,7 @@ export function createSaving({
 	now,
 }: {
 	storage: Storage;
-	gallery: Gallery;
+	gallery: Pick<Gallery, "save">;
 	journal: Journal;
 	now: () => number;
 }) {

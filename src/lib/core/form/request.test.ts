@@ -1,15 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { newAttachmentId } from "../attachment";
 import { reel, reserved, sketch } from "../models.fixture";
+import { findReserved, withoutFields } from "../reserved";
 import { readForm } from "./fields";
-import {
-	attachmentIds,
-	buildRequest,
-	findReserved,
-	replaceFiles,
-	startValues,
-	type Values,
-} from "./request";
+import { attachmentIds, buildRequest, replaceFiles, startValues, type Values } from "./request";
 
 describe("building a request", () => {
 	test("starts with required defaults only, also inside required groups", () => {
@@ -42,6 +36,12 @@ test("finds attached files, takes them out everywhere and leaves a prompt that o
 
 test("finds reserved fields at the top and anywhere inside metadata and extra", () => {
 	expect(findReserved({ prompt: "model", actor: { model: "x" } }, reserved)).toBeUndefined();
+	const actor = { metadata: { model: "x" } };
+	expect(findReserved({ actor }, reserved)).toBeUndefined();
+	expect(withoutFields({ actor, extra: [{ model: "x", seed: 1 }] }, reserved)).toEqual({
+		actor,
+		extra: [{ seed: 1 }],
+	});
 	expect(findReserved({ model: "x" }, reserved)).toBe("model");
 	expect(findReserved({ metadata: { list: [{ callback_url: "x" }] } }, reserved)).toBe(
 		"callback_url",

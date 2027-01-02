@@ -43,8 +43,8 @@ export function createSubmission({
 	closed,
 }: {
 	storage: Storage;
-	requests: Requests;
-	uploads: Uploads;
+	requests: Pick<Requests, "inTurn" | "forget">;
+	uploads: Pick<Uploads, "link">;
 	diagnostics: Diagnostics;
 	network?: Network;
 	journal: Journal;

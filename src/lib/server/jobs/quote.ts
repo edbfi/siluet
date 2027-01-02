@@ -1,14 +1,21 @@
 import { sql } from "drizzle-orm";
 import type { JsonObject } from "../../core/json";
+import { list } from "../storage/sql";
 import type { Storage } from "../storage/storage";
 import { textsIn, withoutRequest } from "./private-text";
 import type { Message, Requests } from "./requests";
-import { type Job, list, readJob, readJobs } from "./table";
+import { type Job, readJob, readJobs } from "./table";
 
 export const withheld = "Its message is left out because it may repeat your prompt.";
 
 /** Decides which of a provider's words about a job may be kept, and where. */
-export function createQuote({ storage, requests }: { storage: Storage; requests: Requests }) {
+export function createQuote({
+	storage,
+	requests,
+}: {
+	storage: Pick<Storage, "use">;
+	requests: Pick<Requests, "read" | "keepMessage">;
+}) {
 	/**
 	 * A job with every earlier one whose task its request names, since a provider can repeat their
 	 * prompts as well. Null when one of their requests is gone.

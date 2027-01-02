@@ -7,6 +7,11 @@ import type { Estimate } from "./price";
 
 // What pages and the server tell each other.
 
+/** Page loads that show jobs depend on it. */
+export const jobsKey = "siluet:jobs";
+/** Page loads that show models and prices depend on it. */
+export const modelsKey = "siluet:models";
+
 /**
  * Set to `true` on a request that nobody asked for, such as the refresh of an open tab. It does not count
  * as use of the studio. The page's `fetch` decides it for every read, unless the caller already has.

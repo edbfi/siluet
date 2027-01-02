@@ -1,5 +1,5 @@
 import { createContext } from "svelte";
-import type { Attachment, Upload } from "#lib/composer/attachments.ts";
+import { type Attachment, clipSeconds, type Upload } from "#lib/composer/attachments.ts";
 import { type Draft, emptyDraft, type Sending } from "#lib/composer/composer.svelte.ts";
 import { PromptReview } from "#lib/composer/prompt-review.svelte.ts";
 import { newAttachmentId } from "#lib/core/attachment.ts";
@@ -8,9 +8,6 @@ import {
 	type Filling,
 	fileNameHeader,
 	maxAttachmentBytes,
-	type RepeatOffer,
-	type RepeatRequest,
-	type SendReply,
 	type SendRequest,
 	unchangedHeader,
 	workspaceHeader,
@@ -20,7 +17,8 @@ import { attachmentIds, replaceFiles, type Values } from "#lib/core/form/request
 import { type MediaItem, mediaUrl, shownAs } from "#lib/core/media.ts";
 import type { OutputKind } from "#lib/core/model.ts";
 import { readFile } from "#lib/media/read-file.ts";
-import { readRefusal } from "./refusal.ts";
+import { readRefusal } from "#lib/session/refusal.ts";
+import { type Delivery, Sends } from "./sends.svelte.ts";
 
 type UploadInit = {
 	method: string;
@@ -29,25 +27,12 @@ type UploadInit = {
 	signal: AbortSignal;
 	onProgress: (loaded: number, total: number) => void;
 };
-type Dependencies = {
-	fetch: (url: string, init: RequestInit) => Promise<Response>;
+type Dependencies = Delivery & {
 	upload: (url: string, init: UploadInit) => Promise<Response>;
-	wait: (ms: number) => Promise<unknown>;
 	/** Reads how long a clip is. */
 	measure: (file: File, kind: "video") => Promise<number | undefined>;
-	/** Jobs were accepted. */
-	onaccepted: () => void;
 };
 
-/** One press of Send that has no answer yet, or was refused. */
-type Send = {
-	output: OutputKind;
-	request: SendRequest | RepeatRequest;
-	state: "sending" | "retrying" | "failed";
-	message?: string;
-	/** No answer came to one of its tries, so its jobs may exist all the same. */
-	isUnknown?: boolean;
-};
 /** What stood in a studio before an earlier job filled it. */
 type Filled = {
 	name: string;
@@ -64,8 +49,6 @@ type Filled = {
 
 const noAnswer = "Siluet did not answer.";
 const tooLarge = "It is larger than 100 MB.";
-/** Repeating a Send ID never makes a second job, so this is safe however the first try ended. */
-const sendRetriesMs = [500, 1000, 2000, 4000, 8000, 15_000];
 /**
  * Reads again when the first try is cut off, as by a new session under the same login. Firefox also
  * does it to every open request of a page when a download starts.
@@ -89,10 +72,20 @@ export class Workspace {
 	#drafts = $state.raw<Partial<Record<OutputKind, Draft>>>({});
 	#filled = $state.raw<Partial<Record<OutputKind, Filled>>>({});
 	#reviews = $state.raw({ image: this.#newReview(), video: this.#newReview() });
-	#sends = $state.raw<Send[]>([]);
+	readonly #sends: Sends;
+	get sends(): Pick<
+		Sends,
+		| "accepted"
+		| "visibleRepeat"
+		| "missedRepeats"
+		| "repeating"
+		| "repeat"
+		| "reconnecting"
+		| "failed"
+	> {
+		return this.#sends;
+	}
 	uploads = $state.raw<Record<string, Upload>>({});
-	/** Rises when jobs were accepted. */
-	accepted = $state(0);
 
 	/** Files by ID, kept after sending so that Edit draft can attach them once more. */
 	readonly #files = new Map<string, Attachment>();
@@ -105,6 +98,13 @@ export class Workspace {
 
 	constructor(use: Dependencies) {
 		this.#use = use;
+		this.#sends = new Sends({
+			fetch: use.fetch,
+			wait: use.wait,
+			onaccepted: use.onaccepted,
+			release: (id) => this.#letGo(id),
+			watchUploads: () => this.#watchUploads(),
+		});
 	}
 
 	/** Closing the tab now would lose something: a draft, a file on its way, or a send. */
@@ -117,7 +117,7 @@ export class Workspace {
 			Object.values(this.#reviews).some((review) => review.holdsWork) ||
 			Object.values(this.#filled).some((filled) => filled?.previousReview.holdsWork) ||
 			this.#transfers.size > 0 ||
-			this.#sends.length > 0 ||
+			this.#sends.holdsWork ||
 			// Everything else in a draft follows from the user's choice of a model.
 			drafts.some(({ model, attachments }) => model || attachments.length)
 		);
@@ -141,7 +141,7 @@ export class Workspace {
 		for (const held of [this.#files, this.#transfers, this.#sent, this.#detached]) held.clear();
 		this.#drafts = {};
 		this.#filled = {};
-		this.#sends = [];
+		this.#sends.reset();
 		this.uploads = {};
 	}
 
@@ -461,21 +461,21 @@ export class Workspace {
 		}
 	}
 
-	/** The studio deletes the files of a draft that stays open for days, while this tab still has them. */
-	#uploadAgain(id: string) {
-		const upload = this.uploads[id];
-		if (upload?.state === "done") void this.upload(id, upload.treatment === "as-is");
+	/** The studio can delete an old draft's files while this tab still has them. */
+	#watchUploads() {
+		const before = this.uploads;
+		return (id: string) => {
+			// A changed upload may have arrived after the studio wrote its answer.
+			const upload = this.uploads[id];
+			if (upload === before[id] && upload?.state === "done")
+				void this.upload(id, upload.treatment === "as-is");
+		};
 	}
 
 	/** Lets the studio delete a file, once nothing here can still ask for it. */
 	#letGo(id: string) {
 		if (!this.#detached.has(id)) return;
-		if (
-			this.#sends.some(
-				({ request }) => "attachments" in request && request.attachments.includes(id),
-			)
-		)
-			return;
+		if (this.#sends.uses(id)) return;
 		// A retained file can be in the filled draft and the draft it temporarily replaced.
 		const uses = (draft: Draft) => draft.attachments.some((file) => file.id === id);
 		if (Object.values(this.#filled).some((filled) => filled && uses(filled.previous))) return;
@@ -512,140 +512,20 @@ export class Workspace {
 
 	/** Takes one press of Send, from a page with the catalog of this date. The caller goes on at once. */
 	send(output: OutputKind, sending: Sending, catalogBuiltAt: string) {
-		const attachments = sending.attachments.map(({ id }) => id);
-		const measured = sending.attachments.flatMap(({ id, seconds = 0 }) =>
-			seconds > 0 && Number.isFinite(seconds) ? [[id, seconds] as const] : [],
-		);
-		const held = sending.attachments.filter((file) => file.retained).map(({ id }) => id);
-		for (const id of attachments) if (!held.includes(id)) this.#sent.add(id);
+		const measured = clipSeconds(sending.attachments);
+		const held: string[] = [];
+		for (const { id, retained } of sending.attachments) {
+			if (retained) held.push(id);
+			else this.#sent.add(id);
+		}
 		const request: SendRequest = {
 			...sending,
-			attachments,
+			attachments: sending.attachments.map(({ id }) => id),
 			catalogBuiltAt,
-			...(measured.length && { clipSeconds: Object.fromEntries(measured) }),
+			...(Object.keys(measured).length && { clipSeconds: measured }),
 			...(held.length && { held }),
 		};
-		this.#sends = [...this.#sends, { output, request, state: "sending" }];
-		void this.#deliver(request);
-	}
-
-	repeating(job: string) {
-		return this.#sends.find(({ request }) => "repeat" in request && request.repeat === job);
-	}
-
-	/** When the original action leaves the page, its unanswered repeat stays within reach. */
-	visibleRepeat = $state<string>();
-	get missedRepeats() {
-		return this.#sends.flatMap(({ request, state }) =>
-			state === "failed" && "repeat" in request && request.repeat !== this.visibleRepeat
-				? [request.repeat]
-				: [],
-		);
-	}
-
-	/** Reconnects use this press's ID, even after leaving the page that started it. */
-	async repeat(job: string, offer: RepeatOffer) {
-		if (!("estimate" in offer) || this.repeating(job)) return;
-		const request = { sendId: crypto.randomUUID(), repeat: job, estimate: offer.estimate };
-		this.#sends = [...this.#sends, { output: offer.output, request, state: "sending" }];
-		return this.#deliver(request);
-	}
-
-	reconnecting(output: OutputKind) {
-		return this.#sends.some(
-			(send) => send.output === output && send.state === "retrying" && !("repeat" in send.request),
-		);
-	}
-
-	failedSends(output: OutputKind, repeat?: string) {
-		const failed = this.#sends.filter(
-			({ request, state, output: studio }) =>
-				studio === output &&
-				state === "failed" &&
-				("repeat" in request ? request.repeat === repeat : repeat === undefined),
-		);
-		const last = failed.at(-1);
-		if (!last) return;
-		return {
-			count: failed.length,
-			unknown: failed.filter((send) => send.isUnknown).length,
-			message: last.message ?? "",
-			retry: () => {
-				for (const { request } of failed) {
-					this.#change(request.sendId, {
-						state: "sending",
-						message: undefined,
-					});
-					void this.#deliver(request);
-				}
-			},
-			dismiss: () => {
-				for (const { request } of failed) this.#finish(request);
-			},
-		};
-	}
-
-	#change(sendId: string, change: Partial<Send>) {
-		this.#sends = this.#sends.map((send) =>
-			send.request.sendId === sendId ? { ...send, ...change } : send,
-		);
-	}
-
-	#finish(sent: Send["request"]) {
-		this.#sends = this.#sends.filter(({ request }) => request.sendId !== sent.sendId);
-		if ("attachments" in sent) for (const id of sent.attachments) this.#letGo(id);
-	}
-
-	async #deliver(request: Send["request"]) {
-		const login = this.#login;
-		for (const pause of [0, ...sendRetriesMs]) {
-			if (pause) {
-				this.#change(request.sendId, { state: "retrying", isUnknown: true });
-				await this.#use.wait(pause);
-			}
-			if (login !== this.#login) return;
-			const answer = await this.#post(request);
-			if (login !== this.#login) return;
-			if (answer && "job" in answer) {
-				this.#finish(request);
-				this.accepted++;
-				this.#use.onaccepted();
-				return answer;
-			}
-			if (answer) {
-				const { message, unsent } = answer;
-				// Only the studio's own answer settles what became of earlier tries.
-				const settled = unsent ? {} : { isUnknown: false };
-				return this.#change(request.sendId, { state: "failed", message, ...settled });
-			}
-		}
-		this.#change(request.sendId, {
-			state: "failed",
-			isUnknown: true,
-			message: `${noAnswer} Trying again never sends a job twice.`,
-		});
-	}
-
-	/** Nothing is returned when the outcome is unknown. */
-	async #post(request: Send["request"]) {
-		const before = this.uploads;
-		try {
-			const response = await this.#use.fetch("/send", {
-				method: "POST",
-				headers: { "content-type": "application/json", accept: "application/json" },
-				body: JSON.stringify(request),
-			});
-			if (!response.ok) {
-				const refusal = await readRefusal(response);
-				return response.status < 500 || refusal.unsent ? refusal : undefined;
-			}
-			const { jobs, awaited = [] }: SendReply = await response.json();
-			// An upload that has changed since then may have arrived after the studio wrote this.
-			for (const id of awaited) if (this.uploads[id] === before[id]) this.#uploadAgain(id);
-			return jobs[0] ? { job: jobs[0] } : undefined;
-		} catch {
-			return;
-		}
+		void this.#sends.add(output, request);
 	}
 }
 

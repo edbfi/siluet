@@ -10,9 +10,9 @@ import { FileError, stallMs } from "../files/write-file";
 import { oneAtATime } from "../one-at-a-time";
 import { readPreference } from "../preferences";
 import { Refused } from "../refused";
+import { list } from "../storage/sql";
 import type { Connection, Storage } from "../storage/storage";
 import { cleanImage, TooManyPixels } from "./clean-image";
-import { list } from "./table";
 
 /** A Send can arrive just after its draft let go of a file. */
 const graceMs = 60_000;

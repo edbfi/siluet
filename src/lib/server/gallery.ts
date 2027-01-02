@@ -1,14 +1,12 @@
 import { sql } from "drizzle-orm";
-import type { GalleryItem, RecentFile } from "../core/contract";
-import { type MediaItem, mediaUrl, shownAs, shownTypes } from "../core/media";
+import { shownAs } from "../core/media";
 import { DamagedFile } from "./crypto/stream";
 import type { Diagnostics } from "./diagnostics";
 import { type Disk, DiskFull } from "./files/disk";
 import { openFolder } from "./files/encrypted-folder";
 import { detectType, extensionOf } from "./files/file-type";
-import type { Requests } from "./jobs/requests";
-import { changeJob, type Job, list as listOf, readJob } from "./jobs/table";
-import { createListing } from "./library";
+import { type Asset, previewSuffix, selectAssets } from "./gallery-assets";
+import { changeJob, type Job, readJob } from "./jobs/table";
 import { localDay } from "./local-day";
 import type { MediaSource, SavedFile } from "./media/media";
 import { createThumbnail } from "./media/thumbnail";
@@ -16,28 +14,12 @@ import { openDownload } from "./net/download";
 import type { Network } from "./net/network";
 import { oneAtATime } from "./one-at-a-time";
 import { Refused } from "./refused";
+import { list as listOf } from "./storage/sql";
 import type { Connection, Storage, Transaction } from "./storage/storage";
 
 const maxResultBytes = 2 * 1024 * 1024 * 1024;
 /** A preview is made of a file up to this size, which is held in memory meanwhile. */
 const maxImageBytes = 100 * 1024 * 1024;
-const previewSuffix = ".preview";
-
-type Asset = {
-	seq: number;
-	id: string;
-	job: string | null;
-	title: string;
-	name: string;
-	type: string;
-	size: number;
-	preview: number | null;
-	missing: number;
-	savedAt: number | null;
-};
-const columns = sql.raw(
-	"seq, id, job, title, name, type, size, preview, missing, saved_at AS savedAt",
-);
 
 /** A result file and the job it belongs to. */
 type ResultLink = {
@@ -46,13 +28,6 @@ type ResultLink = {
 	url: string;
 };
 
-const toItem = ({ id, name, type, preview }: Asset): MediaItem => ({
-	id,
-	name,
-	type,
-	...(preview ? { preview: mediaUrl(id + previewSuffix) } : {}),
-});
-
 /** A model ID can hold a slash and other characters that no file name should have. */
 const safeName = (text: string) =>
 	text
@@ -60,24 +35,11 @@ const safeName = (text: string) =>
 		.replace(/^[.-]+|[.-]+$/g, "")
 		.slice(0, 80) || "model";
 
-/** The files of each of these jobs, in the order they were delivered. */
-export async function filesOf(db: Pick<Connection, "all">, jobs: string[]) {
-	const files = new Map<string, MediaItem[]>();
-	if (!jobs.length) return files;
-	const rows =
-		await db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE missing=0 AND job IN (${listOf(jobs)})
-		ORDER BY position`);
-	for (const row of rows)
-		if (row.job) files.set(row.job, [...(files.get(row.job) ?? []), toItem(row)]);
-	return files;
-}
-
 /** Finished files and their previews, encrypted in the data directory. */
 export async function createGallery({
 	storage,
 	disk,
 	diagnostics,
-	requests,
 	network,
 	now,
 	signal: stopping,
@@ -85,7 +47,6 @@ export async function createGallery({
 	storage: Storage;
 	disk: Disk;
 	diagnostics: Diagnostics;
-	requests: Pick<Requests, "lines" | "deletion" | "readKept">;
 	network?: Network;
 	now: () => number;
 	/** Aborts when the studio ends. */
@@ -130,9 +91,7 @@ export async function createGallery({
 	/** Finish a save that stopped once its file was on record. False if there is no whole file. */
 	const complete = (id: string) => saveTurn(() => completeInTurn(id));
 	async function completeInTurn(id: string) {
-		const asset = await storage.use((db) =>
-			db.get<Asset>(sql`SELECT ${columns} FROM asset WHERE id=${id}`),
-		);
+		const asset = await storage.use((db) => db.get<Asset>(sql`${selectAssets} WHERE id=${id}`));
 		if (!asset || asset.savedAt !== null) return !!asset;
 		const { job, size } = asset;
 		const file = await files.openWhole(id, size, stopping).catch(async (error) => {
@@ -182,28 +141,7 @@ export async function createGallery({
 	await reconcile();
 
 	const read = (id: string) =>
-		storage.use((db) =>
-			db.get<Asset>(sql`SELECT ${columns} FROM asset WHERE id=${id} AND missing=0`),
-		);
-
-	/** With the first lines of their jobs' prompts. */
-	async function describe(
-		assets: Asset[],
-		matched?: Map<string, string>,
-	): Promise<Omit<GalleryItem, "kind">[]> {
-		const lines = matched ?? (await requests.lines(assets.flatMap(({ job }) => job ?? [])));
-		return assets.map((asset) => {
-			const promptLine = asset.job && lines.get(asset.job);
-			return {
-				...toItem(asset),
-				...(asset.job ? { job: asset.job } : {}),
-				...(promptLine ? { promptLine } : {}),
-				title: asset.title,
-				savedAt: asset.savedAt ?? 0,
-				size: asset.size,
-			};
-		});
-	}
+		storage.use((db) => db.get<Asset>(sql`${selectAssets} WHERE id=${id} AND missing=0`));
 
 	/** Keep a small picture of a file, unless it has one or was removed. False if this is no image. */
 	async function storePreview(id: string, readImage: () => Promise<Buffer>) {
@@ -298,29 +236,6 @@ export async function createGallery({
 			const { changes } = await tx.run(sql`UPDATE asset SET job=NULL WHERE job=${job}`);
 			if (changes) revision = crypto.randomUUID();
 		},
-		list: createListing<GalleryItem>({
-			view: "gallery",
-			storage,
-			requests,
-			signal: stopping,
-			async describe(where, lines) {
-				const rows = await storage.use((db) =>
-					db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE missing=0 AND ${where}`),
-				);
-				return (await describe(rows, lines)).map((file) => ({
-					...file,
-					kind: shownAs(file.type) ?? "other",
-				}));
-			},
-		}),
-		/** The newest pictures and videos. */
-		async recent(limit: number): Promise<RecentFile[]> {
-			const rows = await storage.use((db) =>
-				db.all<Asset>(sql`SELECT ${columns} FROM asset WHERE missing=0
-					AND type IN (${listOf(shownTypes)}) ORDER BY saved_at DESC, seq DESC LIMIT ${limit}`),
-			);
-			return (await describe(rows)).map(({ size: _, ...file }) => file);
-		},
 		/** Delete a file for good. */
 		remove: (id: string) =>
 			previewTurn(async () => {
@@ -353,7 +268,7 @@ export async function createGallery({
 		 */
 		async save({ job, position, url }: ResultLink, signal: AbortSignal) {
 			const earlier = await storage.use((db) =>
-				db.all<Asset>(sql`SELECT ${columns} FROM asset
+				db.all<Asset>(sql`${selectAssets}
 					WHERE job=${job.id} AND position=${position} ORDER BY seq`),
 			);
 			// While one cannot be read, a new download can take its place.

@@ -7,21 +7,23 @@ import {
 } from "../../core/contract";
 import type { Driver } from "../../core/driver";
 import { readForm } from "../../core/form/fields";
-import { attachmentIds, findReserved } from "../../core/form/request";
+import { attachmentIds } from "../../core/form/request";
 import { isObject, type JsonObject } from "../../core/json";
 import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "../../core/model";
 import type { Estimate } from "../../core/price";
+import { findReserved } from "../../core/reserved";
 import { isDate } from "../catalog/check";
 import { readPreference } from "../preferences";
 import type { ProviderKeys } from "../provider-keys";
 import { Refused } from "../refused";
+import { list as listOf } from "../storage/sql";
 import type { Connection, Storage, Transaction } from "../storage/storage";
 import { reusable } from "./attachments";
 import { claim } from "./claims";
 import { unreliablePrices } from "./price-check";
 import { safeOptions } from "./private-text";
 import type { Requests } from "./requests";
-import { insertJob, list as listOf } from "./table";
+import { insertJob, type Job } from "./table";
 import type { Uploads } from "./uploads";
 import type { Worker } from "./worker";
 
@@ -104,6 +106,30 @@ function keptEstimate(estimate: Estimate, spec: ModelSpec): Estimate {
 	return { known: false, text: spec.price?.text ?? "" };
 }
 
+/** Cleanup or a new charge can arrive between checking a saved request and recording the Send. */
+async function checkSaved(tx: Transaction, request: SendRequest, repeat: string | undefined) {
+	if (repeat !== undefined) {
+		const source = await tx.get(sql`SELECT id FROM job WHERE id=${repeat}
+			AND request_kept=1 AND state='done' AND continues IS NULL`);
+		if (!source) throw new Refused(409, "The original request is no longer here.");
+		if ((await unreliablePrices(tx, request.catalogBuiltAt)).has(modelKey(request.model)))
+			throw new Refused(409, "Review the price in the draft.");
+	}
+	if (!request.held?.length) return;
+	const kept =
+		repeat === undefined
+			? sql``
+			: sql`AND id IN (SELECT attachment FROM job_attachment WHERE job=${repeat} AND kept=1)`;
+	const stored =
+		await tx.all(sql`SELECT id FROM attachment WHERE state='stored' AND ${await reusable(tx)}
+		AND id IN (${listOf(request.held)}) ${kept}`);
+	if (stored.length !== request.held.length)
+		throw new Refused(
+			409,
+			"A saved input is missing or needs metadata removal. Attach it again in the draft.",
+		);
+}
+
 /** Turns one press of Send into its jobs, once. */
 export function createSend({
 	storage,
@@ -126,9 +152,9 @@ export function createSend({
 	/** Its name where it stands alone, as on the page of a job. */
 	modelName: (spec: ModelSpec) => string;
 	keys: Pick<ProviderKeys, "credential">;
-	requests: Requests;
-	uploads: Uploads;
-	worker: Worker;
+	requests: Pick<Requests, "publish">;
+	uploads: Pick<Uploads, "link">;
+	worker: Pick<Worker, "wake">;
 	now: () => number;
 }) {
 	const replyTo = async (db: Pick<Connection, "all">, jobs: string[]): Promise<SendReply> => {
@@ -197,70 +223,44 @@ export function createSend({
 					ON CONFLICT (id) DO NOTHING RETURNING id`);
 				// The same press arrived twice at once, and the other one made the jobs.
 				if (!added) return null;
-				// Cleanup or a new charge can arrive between checking a repeat and recording it.
-				if ("repeat" in press) {
-					const source = await tx.get(sql`SELECT id FROM job WHERE id=${press.repeat}
-						AND request_kept=1 AND state='done' AND continues IS NULL`);
-					if (!source) throw new Refused(409, "The original request is no longer here.");
-					if ((await unreliablePrices(tx, request.catalogBuiltAt)).has(modelKey(model)))
-						throw new Refused(409, "Review the price in the draft.");
-				}
-				if (request.held?.length) {
-					const kept =
-						"repeat" in press
-							? sql`AND id IN (SELECT attachment FROM job_attachment WHERE job=${press.repeat} AND kept=1)`
-							: sql``;
-					const stored =
-						await tx.all(sql`SELECT id FROM attachment WHERE state='stored' AND ${await reusable(tx)}
-						AND id IN (${listOf(request.held)}) ${kept}`);
-					if (stored.length !== request.held.length)
-						throw new Refused(
-							409,
-							"A saved input is missing or needs metadata removal. Attach it again in the draft.",
-						);
-				}
+				await checkSaved(tx, request, "repeat" in press ? press.repeat : undefined);
 				const keep = files.length > 0 && (await readPreference(tx, "saveInputs"));
 				const clipSeconds = keep ? request.clipSeconds : undefined;
 				for (const id of files) await useAttachment(tx, id, driver.id, credential.revision, keep);
+				const batch = {
+					send: sendId,
+					batchJobs: jobs,
+					provider: driver.id,
+					operation: spec.operation,
+					model: spec.id,
+					title: modelName(spec),
+					output: spec.output,
+					options: safeOptions(readForm(spec.input, reserved), input),
+					estimate: keptEstimate(request.estimate, spec),
+					catalogBuiltAt: request.catalogBuiltAt,
+					referenceField: spec.referenceField ?? null,
+					continues: continues ?? null,
+					claimedBy: null,
+					keyRevision: credential.revision,
+					requestKept: kept ? 1 : 0,
+					state: files.length ? "uploading" : "waiting",
+					paused: 0,
+					attempts: 0,
+					message: null,
+					notice: null,
+					progress: null,
+					task: null,
+					next: null,
+					charge: null,
+					createdAt,
+					sentAt: null,
+					answeredAt: null,
+					endedAt: null,
+					actAt: createdAt,
+					chargeAt: null,
+				} satisfies Omit<Job, "seq" | "id" | "position">;
 				for (const [position, id] of ids.entries()) {
-					await insertJob(
-						tx,
-						{
-							id,
-							send: sendId,
-							position: position + 1,
-							batchJobs: jobs,
-							provider: driver.id,
-							operation: spec.operation,
-							model: spec.id,
-							title: modelName(spec),
-							output: spec.output,
-							options: safeOptions(readForm(spec.input, reserved), input),
-							estimate: keptEstimate(request.estimate, spec),
-							catalogBuiltAt: request.catalogBuiltAt,
-							referenceField: spec.referenceField ?? null,
-							continues: continues ?? null,
-							claimedBy: null,
-							keyRevision: credential.revision,
-							requestKept: kept ? 1 : 0,
-							state: files.length ? "uploading" : "waiting",
-							paused: 0,
-							attempts: 0,
-							message: null,
-							notice: null,
-							progress: null,
-							task: null,
-							next: null,
-							charge: null,
-							createdAt,
-							sentAt: null,
-							answeredAt: null,
-							endedAt: null,
-							actAt: createdAt,
-							chargeAt: null,
-						},
-						sizes.get(id),
-					);
+					await insertJob(tx, { ...batch, id, position: position + 1 }, sizes.get(id));
 					for (const file of files)
 						await tx.run(sql`INSERT INTO job_attachment (job, attachment, kept, seconds)
 							VALUES (${id}, ${file}, ${Number(keep)}, ${clipSeconds?.[file] ?? null})`);

@@ -1,7 +1,7 @@
 import { type Driver, ProviderError, type TaskState } from "../../core/driver";
 import { isObject, type JsonObject } from "../../core/json";
+import { withoutFields } from "../../core/reserved";
 import {
-	defaultWaitMs,
 	failure,
 	isId,
 	isRefusal,
@@ -14,8 +14,8 @@ import {
 	request,
 	requireId,
 	uploadedUrl,
-	withoutFields,
 } from "../http";
+import { submissionFailure } from "../submission";
 
 // https://docs.poyo.ai/api-manual/overview.md
 const origin = "https://api.poyo.ai";
@@ -93,14 +93,12 @@ export const poyo: Driver = {
 		const task = isObject(reply.body?.data) ? reply.body.data.task_id : undefined;
 		const { code, status, type, message } = readError(reply);
 		if (reply.ok && code === 200 && isId(task)) return { outcome: "accepted", task };
-		if (reply.body && task == null && isRefusal(reply, code))
-			return {
-				outcome: "refused",
-				message: message ?? "The provider refused the request.",
-				code: type ?? String(code ?? reply.status),
-				retryAfterMs: status === 429 ? (reply.retryAfterMs ?? defaultWaitMs) : undefined,
-			};
-		return { outcome: "unknown", message: message ?? "The provider's reply could not be read." };
+		return submissionFailure(reply, task, {
+			refused: isRefusal(reply, code),
+			throttled: status === 429,
+			code: type ?? String(code ?? reply.status),
+			message,
+		});
 	},
 
 	async status(context, _operation, task) {

@@ -1,14 +1,8 @@
 import { isAttachmentId } from "#lib/core/attachment.ts";
 import { type Field, shows } from "#lib/core/form/fields.ts";
 import type { MediaKind } from "#lib/core/form/media.ts";
-import {
-	attachmentIds,
-	type Path,
-	startValues,
-	type Value,
-	type Values,
-} from "#lib/core/form/request.ts";
-import { isObject } from "#lib/core/json.ts";
+import { attachmentIds, startValues, type Value, type Values } from "#lib/core/form/request.ts";
+import { isObject, type Path } from "#lib/core/json.ts";
 import { mediaRank } from "./arrange.ts";
 
 /** A copy of the group with one entry replaced, or removed when `next` is not set. */

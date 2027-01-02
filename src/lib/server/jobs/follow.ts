@@ -1,10 +1,8 @@
 import { sql } from "drizzle-orm";
-import { type Driver, ProviderError, type TaskState } from "../../core/driver";
-import type { ProviderKeys } from "../provider-keys";
+import type { Driver, TaskState } from "../../core/driver";
 import type { Storage } from "../storage/storage";
 import { chargeChanges, latestCharge } from "./charges";
 import type { Journal } from "./journal";
-import type { KeyRefusals } from "./key-refusals";
 import { checkPrice } from "./price-check";
 import { type Quote, withheld } from "./quote";
 import type { Requests } from "./requests";
@@ -21,24 +19,18 @@ const lingerMs = 15 * minute;
 /** The task at the provider, from its ID until the links to its files are stored. */
 export function createFollowing({
 	storage,
-	keys,
-	refusals,
 	requests,
 	journal,
 	quote,
 	status,
 	now,
-	signal,
 }: {
 	storage: Storage;
-	keys: Pick<ProviderKeys, "credential">;
-	refusals: KeyRefusals;
-	requests: Requests;
+	requests: Pick<Requests, "inTurn" | "forget">;
 	journal: Journal;
 	quote: Quote;
 	status: StatusRequests;
 	now: () => number;
-	signal: AbortSignal;
 }) {
 	const { change, note } = journal;
 
@@ -47,36 +39,32 @@ export function createFollowing({
 
 	async function check(job: Job, driver: Driver) {
 		const gap = checkGap(now() - (job.sentAt ?? job.createdAt));
-		const credential = await keys.credential(driver.id);
-		if (!credential || !job.task) {
+		const id = job.task;
+		if (!id) throw new Error("Cannot follow a job without a task ID.");
+		const reply = await status(job, driver, "task", (context) =>
+			driver.status(context, job.operation, id),
+		);
+		if (!reply) return;
+		if (reply.outcome === "no-key") {
 			const message = `Siluet has no ${driver.name} key. Add one in Settings to follow this task.`;
 			return void (await change(job, { actAt: now() + 30 * second, message }));
 		}
-		if (!(await status.mayCheck(driver, job))) return;
-		let task: TaskState;
-		try {
-			const context = status.contextFor(driver, credential.key, job);
-			task = await driver.status(context, job.operation, job.task);
-			refusals.note(job.id, credential.revision, false);
-		} catch (error) {
-			if (signal.aborted) return;
-			await status.slowDown(driver, error);
-			const isRefused = error instanceof ProviderError && error.reason === "unauthorized";
-			if (isRefused) refusals.note(job.id, credential.revision, true);
-			const message = isRefused
-				? `${driver.name} did not accept your key. Check it in Settings to follow this task.`
-				: silence(driver);
+		if (reply.outcome !== "answered") {
+			const message =
+				reply.outcome === "unauthorized"
+					? `${driver.name} did not accept your key. Check it in Settings to follow this task.`
+					: silence(driver);
 			// Once for each silence, however long it lasts.
 			if (message !== job.message)
 				note(job, "job.check", `Siluet could not check a task at ${driver.name}.`, "warning");
 			return void (await change(job, { actAt: now() + gap, message }));
 		}
+		const { answer: task, key } = reply;
 		if (task.state === "missing") {
 			const message = `${driver.name} does not know this task right now. Siluet keeps asking.`;
 			return void (await change(job, { actAt: now() + 30 * second, message }));
 		}
-		const answer = task;
-		await requests.inTurn(() => answered(job, driver, answer, credential.key));
+		await requests.inTurn(() => answered(job, driver, task, key));
 	}
 
 	async function answered(
@@ -184,24 +172,16 @@ export function createFollowing({
 
 	/** Look for an uncertain job's task by the reference that was sent with it. */
 	async function lookUp(job: Job, driver: Driver) {
-		const credential = await keys.credential(driver.id);
-		if (!driver.find || !job.referenceField) return void (await change(job, { actAt: null }));
+		const find = driver.find?.bind(driver);
+		if (!find || !job.referenceField) return void (await change(job, { actAt: null }));
 		const age = now() - (job.sentAt ?? job.createdAt);
 		const again = { actAt: age < lookupMs ? now() + checkGap(age) : null };
-		if (!credential) return void (await change(job, again));
-		if (!(await status.mayCheck(driver, job))) return;
-		let task: string | null = null;
-		try {
-			const context = status.contextFor(driver, credential.key, job);
-			task = await driver.find(context, job.operation, job.id);
-			refusals.note(job.id, credential.revision, false);
-		} catch (error) {
-			if (signal.aborted) return;
-			await status.slowDown(driver, error);
-			if (error instanceof ProviderError && error.reason === "unauthorized")
-				refusals.note(job.id, credential.revision, true);
-		}
-		if (!task) return void (await change(job, again));
+		const reply = await status(job, driver, "task", (context) =>
+			find(context, job.operation, job.id),
+		);
+		if (!reply) return;
+		if (reply.outcome !== "answered" || !reply.answer) return void (await change(job, again));
+		const task = reply.answer;
 		await change(job, { state: "running", task, message: null, actAt: now() });
 		note(job, "job.submit", `Found the task of an uncertain request at ${driver.name}.`, "info", {
 			task,

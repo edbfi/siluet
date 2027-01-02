@@ -1,5 +1,6 @@
 import type { JsonObject } from "./json";
 import type { OutputKind } from "./model";
+import type { Price } from "./price";
 
 /** At most `count` starts in any window of `perMs`. */
 export type Rate = { count: number; perMs: number };
@@ -17,9 +18,6 @@ export type DriverContext = {
  * is a required input field, which the driver sends in the address.
  */
 export type Operation = { route: `POST /${string}`; output?: OutputKind };
-
-/** Input fields that hold further settings, where a reserved field counts as well. */
-export const settingsFields: readonly string[] = ["metadata", "extra"];
 
 export type Submission = {
 	operation: string;
@@ -46,9 +44,9 @@ export type ResultFile = {
 	expiresAt?: Date;
 };
 
-export type Charge =
-	| { state: "settled"; amount: number; currency: "credits" | "USD" }
-	| { state: "pending" | "unavailable" };
+export type Amount = { amount: number; currency: Price["currency"] };
+
+export type Charge = ({ state: "settled" } & Amount) | { state: "pending" | "unavailable" };
 
 export type TaskState = {
 	/** From 0 to 100. */
@@ -90,8 +88,8 @@ export type Driver = {
 	limits: { submit: Rate; status: Rate; upload: Rate };
 	operations: Record<string, Operation>;
 	/**
-	 * Input fields the driver sets itself, also anywhere inside `settingsFields`. The composer hides them
-	 * and the server refuses them.
+	 * Fields the driver sets at the root or anywhere under top-level `metadata` or `extra`.
+	 * The composer hides them and the server refuses them.
 	 */
 	reservedFields: string[];
 	/** Returns only when the provider accepts the key. */
@@ -102,5 +100,5 @@ export type Driver = {
 	// The app offers a feature only when its function exists.
 	find?(context: DriverContext, operation: string, reference: string): Promise<string | null>;
 	upload?(context: DriverContext, file: UploadFile): Promise<{ url: string; expiresAt?: Date }>;
-	balance?(context: DriverContext): Promise<{ amount: number; currency: "credits" | "USD" }>;
+	balance?(context: DriverContext): Promise<Amount>;
 };

@@ -1,5 +1,5 @@
-import { settingsFields } from "../driver";
 import { isObject, type Json } from "../json";
+import { reservesFields } from "../reserved";
 import type { JsonSchema, SchemaType } from "../schema";
 import { isTaskField, type MediaKind, mediaField } from "./media";
 import { readableName, singular, wordsOf } from "./names";
@@ -38,13 +38,13 @@ type Scope = {
 	reserved: string[];
 };
 
-/** Every option of a model. `reserved` names are left out here and anywhere inside `settingsFields`. */
+/** Every option of a model, apart from the fields Siluet sets itself. */
 export function readForm(schema: JsonSchema, reserved: string[]): Field[] {
 	return readProperties(schema, { around: [], reserved });
 }
 
 function readProperties(schema: JsonSchema, scope: Scope): Field[] {
-	const hides = !scope.around.length || scope.around.some((name) => settingsFields.includes(name));
+	const hides = reservesFields(scope.around.at(-1));
 	const fields: Field[] = [];
 	for (const [name, { schema: property, required }] of collectProperties(schema))
 		if (!(hides && scope.reserved.includes(name)))
@@ -305,43 +305,4 @@ export function shows({ control }: Field, value: unknown): boolean {
 		case "json":
 			return true;
 	}
-}
-
-/** The readable place of a problem, such as `Shots 2 › Prompt`. Empty for the request itself. */
-export function labelAt(fields: Field[], path: (string | number)[]) {
-	const labels: string[] = [];
-	let control: Control | undefined = { kind: "group", fields };
-	for (const step of path) {
-		if (typeof step === "number") {
-			labels.push(`${labels.pop() ?? "Entry"} ${step + 1}`);
-			control = control?.kind === "list" ? control.item.control : undefined;
-			continue;
-		}
-		const field: Field | undefined = fieldsIn(control).find((entry) => entry.name === step);
-		labels.push(field?.label ?? step);
-		control = field?.control;
-	}
-	return labels.join(" › ");
-}
-
-/** The field at a path, when the form has one there. */
-export function fieldAt(fields: Field[], path: (string | number)[]): Field | undefined {
-	let control: Control | undefined = { kind: "group", fields };
-	let field: Field | undefined;
-	for (const step of path) {
-		if (typeof step === "string") {
-			field = fieldsIn(control).find(({ name }) => name === step);
-			control = field?.control;
-		} else if (control?.kind === "list") control = control.item.control;
-		else if (control?.kind === "media" && control.many) control = undefined;
-		else return;
-		if (!field) return;
-	}
-	return field;
-}
-
-/** The named options inside a control. */
-export function fieldsIn(control: Control | undefined): Field[] {
-	if (control?.kind === "group") return control.fields;
-	return control?.kind === "forms" ? control.forms.flatMap((form) => fieldsIn(form.control)) : [];
 }

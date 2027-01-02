@@ -1,7 +1,7 @@
 import type { Refusal } from "../core/contract";
 import { keyUnreadable } from "./key-store";
 import { closedReason } from "./owner-requests";
-import type { Row, SessionClient } from "./session-client";
+import { isPublicPath, type Row, type SessionClient } from "./session-client";
 
 const dataSuffix = "/__data.json";
 const fail = (message: string) => Promise.reject(new TypeError(message));
@@ -64,12 +64,13 @@ export async function authenticatedRequest(
 	const loaded = documentOf(url);
 	const page = (loaded ?? url).pathname;
 	const action = method === "POST" && headers.get("x-sveltekit-action") === "true";
-	const publicData = !!loaded && (page === "/sign-in" || page === "/setup");
+	const publicData = !!loaded && isPublicPath(page);
 	/** Only reads wait for the studio to open again. Anything else is asked again by its owner. */
 	const reads = method === "GET" || method === "HEAD";
 	const securityPost = action && page === "/settings/security";
 	// Captured now, before any renewal or wait.
 	const pinned = client.bound()?.sessionId ?? null;
+	const sameSession = () => pinned === null || pinned === client.bound()?.sessionId;
 	const generation = client.remountKey;
 
 	async function send(bearer: string | null) {
@@ -79,7 +80,7 @@ export async function authenticatedRequest(
 		// After sign-out, public data is intentionally loaded without the earlier session.
 		const anonymousData = publicData && bearer === null;
 		if (sent !== generation && !securityPost && !anonymousData) throw changedSession();
-		if (pinned !== null && pinned !== client.bound()?.sessionId && !anonymousData)
+		if (!sameSession() && !anonymousData)
 			throw new TypeError("This request belongs to an earlier session.");
 		const outgoing = new Headers(headers);
 		if (bearer) outgoing.set("authorization", `Bearer ${bearer}`);
@@ -173,8 +174,7 @@ export async function authenticatedRequest(
 			return { row };
 		}
 		const bearer = client.liveBearer();
-		if (!bearer || (pinned !== null && client.bound()?.sessionId !== pinned))
-			return { row: { kind: "failure" } };
+		if (!bearer || !sameSession()) return { row: { kind: "failure" } };
 		return { bearer };
 	}
 
@@ -213,7 +213,7 @@ export async function authenticatedRequest(
 			client.refused(bearer);
 			onRefused?.();
 			const live = client.liveBearer();
-			bearer = live && (pinned === null || client.bound()?.sessionId === pinned) ? live : null;
+			bearer = live && sameSession() ? live : null;
 		}
 	}
 
@@ -241,8 +241,7 @@ export async function authenticatedRequest(
 	// A live bearer sends synchronously, so a `pagehide` keepalive request still leaves.
 	if (client.closed && !publicData && (reads || client.hidden)) return wait();
 	const live = client.liveBearer();
-	if (client.mode === "bound" && live && (pinned === null || pinned === client.bound()?.sessionId))
-		return keyed(live);
+	if (client.mode === "bound" && live && sameSession()) return keyed(live);
 	if (client.mode === "held") return pending();
 	return begin();
 
@@ -261,8 +260,7 @@ export async function authenticatedRequest(
 		}
 		if (client.mode === "signed-out")
 			return publicData ? send(null) : fail("Sign in to open the studio.");
-		if (pinned !== null && client.bound()?.sessionId !== pinned)
-			return fail("This request belongs to an earlier session.");
+		if (!sameSession()) return fail("This request belongs to an earlier session.");
 		return keyed(client.liveBearer());
 	}
 }

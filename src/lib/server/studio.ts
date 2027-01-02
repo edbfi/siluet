@@ -6,6 +6,7 @@ import { createDiagnostics } from "./diagnostics";
 import { createEnhancer } from "./enhancer";
 import { createDisk, type Disk } from "./files/disk";
 import { createGallery } from "./gallery";
+import { createGalleryViews } from "./gallery-views";
 import { createAct } from "./jobs/actions";
 import { createAttachments } from "./jobs/attachments";
 import { createKeyRefusals } from "./jobs/key-refusals";
@@ -58,15 +59,15 @@ export async function openStudio({
 	});
 
 	const requests = await createRequests(storage);
-	const gallery = await createGallery({
+	const files = await createGallery({
 		storage,
 		disk: space,
 		diagnostics,
-		requests,
 		network,
 		now,
 		signal,
 	});
+	const gallery = { ...files, ...createGalleryViews(storage, requests, signal) };
 	const attachments = await createAttachments({
 		storage,
 		disk: space,

@@ -1,6 +1,6 @@
-import type { Json } from "../json";
-import { type Control, type Field, fieldAt, fieldsIn, labelAt } from "./fields";
-import type { Path } from "./request";
+import type { Json, Path } from "../json";
+import type { Control, Field } from "./fields";
+import { fieldsIn, locate } from "./paths";
 
 /**
  * A provider's text about an option, for the user: without Markdown marks, and with the form's labels
@@ -18,13 +18,8 @@ export function readableHelp(text: string, fields: Field[], path: Path) {
 			return index ? [word, Number(index)] : [word];
 		});
 		for (const scope of around) {
-			if (!fieldAt(scope, steps)) continue;
-			const isClear = steps.every((step, at) => {
-				const beside = at ? childrenOf(fieldAt(scope, steps.slice(0, at))) : scope;
-				const label = beside.find(({ name }) => name === step)?.label;
-				return beside.filter((field) => field.label === label).length < 2;
-			});
-			return isClear ? labelAt(scope, steps) : undefined;
+			const { field, label, ambiguous } = locate(scope, steps);
+			if (field) return ambiguous ? undefined : label;
 		}
 	}
 

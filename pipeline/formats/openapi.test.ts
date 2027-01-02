@@ -88,7 +88,7 @@ async function rebuild(names: string[], site: Site) {
 	});
 	const last = before.drafts.flatMap(({ spec }) => spec ?? []);
 	const reading = await read({ described: names, ...site });
-	const { models, withdrawn } = merge(last, await check(reading, {}), reading);
+	const { models, withdrawn } = merge(last, check(reading, {}), reading);
 	return {
 		models: models.map(({ id }) => id),
 		flagged: models.filter((spec) => spec.possiblyWithdrawn).map(({ id }) => id),

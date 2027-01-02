@@ -8,8 +8,8 @@ import {
 	setting,
 	settingsPanel,
 } from "#lib/components/settings/settings-styles.ts";
+import type { Amount } from "#lib/core/driver.ts";
 import { amountText } from "#lib/core/price-text.ts";
-import type { ProviderKeys } from "#lib/server/provider-keys.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
 import type { ActionData, PageData } from "./$types";
@@ -29,7 +29,7 @@ const states = {
 const progress = { connect: "Checking the key…", check: "Checking the key…", remove: "Removing…" };
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-type Balance = Awaited<ReturnType<ProviderKeys["balance"]>>;
+type Balance = Amount | null;
 /** Undefined while it is read, and null when the provider did not say. */
 let balance = $state.raw<Balance>();
 let reading: AbortController | undefined;

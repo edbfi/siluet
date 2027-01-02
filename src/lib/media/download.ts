@@ -1,5 +1,5 @@
 import type { Refusal } from "#lib/core/contract.ts";
-import { readRefusal } from "#lib/jobs/refusal.ts";
+import { readRefusal } from "#lib/session/refusal.ts";
 
 let starting = false;
 /** Whether a download caused this `beforeunload`. It fires once for the form, though the page stays. */

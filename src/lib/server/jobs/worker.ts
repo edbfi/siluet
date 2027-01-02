@@ -24,18 +24,20 @@ import type { Uploads } from "./uploads";
 /** Files saved at the same time. */
 const maxSaving = 3;
 const housekeepingMs = 5 * minute;
+/** A charge can be due while the same job saves its files. */
+const chargeKey = (id: string) => `${id} charge`;
 
 type Dependencies = {
 	storage: Storage;
 	drivers: readonly Driver[];
 	keys: Pick<ProviderKeys, "credential">;
-	refusals: KeyRefusals;
-	requests: Requests;
-	attachments: Attachments;
-	uploads: Uploads;
-	gallery: Gallery;
+	refusals: Pick<KeyRefusals, "note">;
+	requests: Pick<Requests, "read" | "readToSend" | "keepMessage" | "inTurn" | "forget" | "sweep">;
+	attachments: Pick<Attachments, "isReceiving" | "sweep">;
+	uploads: Pick<Uploads, "ensure" | "link" | "sweep">;
+	gallery: Pick<Gallery, "save" | "finish">;
 	diagnostics: Diagnostics;
-	retention: Retention;
+	retention: Pick<Retention, "step" | "close">;
 	network?: Network;
 	now: () => number;
 	/** Whether there is time left to wait for the answer to a submission. */
@@ -90,9 +92,7 @@ export function createWorker(dependencies: Dependencies) {
 	const isStopping = () => closing || signal.aborted;
 	let housekeepingAt = 0;
 
-	async function step(job: Job, forCharge: boolean, stop: AbortSignal) {
-		const driver = driverOf(job);
-		if (!driver) return void held.set(job.id, now() + hour);
+	async function step(job: Job, driver: Driver, forCharge: boolean, stop: AbortSignal) {
 		if (forCharge) return followCharge(job, driver);
 		switch (job.state) {
 			case "uploading":
@@ -111,8 +111,10 @@ export function createWorker(dependencies: Dependencies) {
 	}
 
 	function begin(key: string, job: Job, forCharge: boolean) {
+		const driver = driverOf(job);
+		if (!driver) return void held.set(key, now() + hour);
 		const stop = new AbortController();
-		const done = step(job, forCharge, AbortSignal.any([signal, stop.signal]))
+		const done = step(job, driver, forCharge, AbortSignal.any([signal, stop.signal]))
 			.catch(() => {
 				if (isStopping()) return;
 				held.set(key, now() + 30 * second);
@@ -151,7 +153,7 @@ export function createWorker(dependencies: Dependencies) {
 				)
 			).map((job) => ({ key: job.id, job, forCharge: false })),
 			...(await readJobs(db, sql`charge_at<=${time} ORDER BY charge_at`)).map((job) => ({
-				key: `${job.id} charge`,
+				key: chargeKey(job.id),
 				job,
 				forCharge: true,
 			})),
@@ -159,9 +161,11 @@ export function createWorker(dependencies: Dependencies) {
 		for (const { key, job, forCharge } of due) {
 			if (isStopping()) return;
 			if (busy.has(key) || held.has(key)) continue;
-			if ((pauses || !maySubmit()) && !forCharge && isSending(job)) continue;
-			const saving = [...busy.values()].filter((work) => work.saving).length;
-			if (!forCharge && isSaving(job) && saving >= maxSaving) continue;
+			if (!forCharge && isSending(job) && (pauses || !maySubmit())) continue;
+			if (!forCharge && isSaving(job)) {
+				const saving = [...busy.values()].filter((work) => work.saving).length;
+				if (saving >= maxSaving) continue;
+			}
 			begin(key, job, forCharge);
 		}
 		if (time >= housekeepingAt) {
@@ -236,9 +240,10 @@ export function createWorker(dependencies: Dependencies) {
 		isFinishingFiles: () => finishing !== undefined,
 		/** Stop working on a job that was removed. */
 		drop(id: string) {
-			busy.get(id)?.stop.abort();
-			busy.get(`${id} charge`)?.stop.abort();
-			held.delete(id);
+			for (const key of [id, chargeKey(id)]) {
+				busy.get(key)?.stop.abort();
+				held.delete(key);
+			}
 		},
 		/** Do everything that is due at the current time. */
 		async settled() {
