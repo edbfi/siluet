@@ -152,10 +152,8 @@ export class Sends {
 				return { job: answer.job };
 			}
 			if (answer) {
-				const { message, unsent } = answer;
-				// Only the studio's own answer settles what became of earlier tries.
-				const settled = unsent ? {} : { isUnknown: false };
-				this.#change(send, { state: "failed", message, ...settled });
+				// A refusal can arrive before the studio checks the ID of an earlier attempt.
+				this.#change(send, { state: "failed", message: answer.message });
 				return;
 			}
 		}
@@ -181,8 +179,18 @@ export class Sends {
 				return response.status < 500 || unsent ? { message, unsent } : undefined;
 			}
 			const { jobs, awaited = [] }: Partial<SendReply> = await response.json();
-			if (!Array.isArray(jobs) || !jobs.every((id) => typeof id === "string" && id.trim())) return;
-			if (!Array.isArray(awaited) || !awaited.every(isAttachmentId)) return;
+			const expected = "repeat" in request ? 1 : request.jobs;
+			if (!Array.isArray(jobs) || jobs.length !== expected || new Set(jobs).size !== expected)
+				return;
+			if (!jobs.every((id) => typeof id === "string" && id.trim())) return;
+			if (
+				!Array.isArray(awaited) ||
+				!awaited.every(
+					(id) =>
+						isAttachmentId(id) && "attachments" in request && request.attachments.includes(id),
+				)
+			)
+				return;
 			return jobs[0] ? { job: jobs[0], awaited } : undefined;
 		} catch {
 			return;

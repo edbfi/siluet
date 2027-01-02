@@ -116,47 +116,59 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 	]);
 });
 
-test("malformed success replies leave the send unanswered and its attachment held", async () => {
+test("only a reply for the whole batch and its own files releases a send", async () => {
+	const jobs = ["1", "2"];
 	const replies = [
-		"ok",
-		{},
-		{ jobs: [] },
-		{ jobs: "1" },
-		{ jobs: [1] },
-		{ jobs: ["1"], awaited: {} },
-		{ jobs: ["1"], awaited: [file.id, null] },
+		{ jobs: "12" },
+		{ jobs: ["1"] },
+		{ jobs: ["1", "1"] },
+		{ jobs: ["1", 2] },
+		{ jobs, awaited: {} },
+		{ jobs, awaited: [file.id, null] },
+		{ jobs, awaited: [newAttachmentId()] },
 	];
-	const { workspace, sent, accepts, settle, released, uploads } = setUp(
-		replies.map((reply) => () => Response.json(reply)),
-	);
-	workspace.attach(file);
-	settle[0]?.(Response.json({ treatment: "cleaned" }));
-	await flush();
-	workspace.send("image", press("a", [file]), builtAt);
-	workspace.detach(file.id);
-	await flush();
-	expect(workspace.sends.failed("image")).toMatchObject({ unknown: 1 });
-	expect([accepts(), released, uploads.length]).toEqual([0, [], 1]);
-	workspace.sends.failed("image")?.retry();
-	await flush();
-	expect(sent).toEqual(Array(replies.length + 1).fill(sent[0]));
-	expect(accepts()).toBe(1);
-	expect(released).toEqual([file.id]);
+	for (const reply of replies) {
+		const { workspace, sent, accepts, settle, released, uploads } = setUp([
+			() => Response.json(reply),
+			() => refused("Request could not be read."),
+			() => Response.json({ jobs }),
+		]);
+		workspace.attach(file);
+		settle[0]?.(Response.json({ treatment: "cleaned" }));
+		await flush();
+		const request = press(crypto.randomUUID(), [file]);
+		workspace.send("image", { ...request, jobs: 2, input: { image_url: file.id } }, builtAt);
+		workspace.detach(file.id);
+		await flush();
+		expect(workspace.sends.failed("image")).toMatchObject({ unknown: 1 });
+		expect([accepts(), released, uploads.length]).toEqual([0, [], 1]);
+		workspace.sends.failed("image")?.retry();
+		await flush();
+		expect(sent).toEqual([sent[0], sent[0], sent[0]]);
+		expect(accepts()).toBe(1);
+		expect(released).toEqual([file.id]);
+	}
 });
 
 test("a send that never left the browser says why, but not that an earlier try was not sent", async () => {
 	const unsent = () => Response.json({ message: "No key.", unsent: true }, { status: 503 });
-	const { workspace, pauses } = setUp([unsent, lost, unsent, unsent, () => refused("Too many.")]);
+	const { workspace, pauses } = setUp([
+		unsent,
+		lost,
+		unsent,
+		() => new Response("bad", { status: 400 }),
+		() => refused("Too many."),
+	]);
 	const failed = () => workspace.sends.failed("image");
 	workspace.send("image", press("a"), builtAt);
 	await flush();
 	expect(failed()).toMatchObject({ unknown: 0, message: "No key." });
 	expect(pauses).toEqual([]);
-	// One lost answer, and the send stays unknown until the studio itself answers.
-	for (const unknown of [1, 1, 0]) {
+	// A refusal can arrive before the studio checks the Send ID.
+	for (let retry = 0; retry < 3; retry++) {
 		failed()?.retry();
 		await flush();
-		expect(failed()).toMatchObject({ count: 1, unknown });
+		expect(failed()).toMatchObject({ count: 1, unknown: 1 });
 	}
 	expect(failed()?.message).toBe("Too many.");
 });
@@ -258,7 +270,8 @@ test("a send reports only measured clip lengths and names saved inputs separatel
 		seconds: 1.25,
 	};
 	const unread = { ...saved, id: newAttachmentId(), seconds: 0 };
-	const sending = press("a", [file, saved, unread]);
+	const sending = press(crypto.randomUUID(), [file, saved, unread]);
+	sending.input = { image_url: file.id, video_urls: [saved.id, unread.id] };
 	workspace.send("video", sending, builtAt);
 	await flush();
 	expect(sent[0]).toEqual({

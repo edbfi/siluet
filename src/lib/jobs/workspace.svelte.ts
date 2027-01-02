@@ -72,7 +72,19 @@ export class Workspace {
 	#drafts = $state.raw<Partial<Record<OutputKind, Draft>>>({});
 	#filled = $state.raw<Partial<Record<OutputKind, Filled>>>({});
 	#reviews = $state.raw({ image: this.#newReview(), video: this.#newReview() });
-	readonly sends: Sends;
+	readonly #sends: Sends;
+	get sends(): Pick<
+		Sends,
+		| "accepted"
+		| "visibleRepeat"
+		| "missedRepeats"
+		| "repeating"
+		| "repeat"
+		| "reconnecting"
+		| "failed"
+	> {
+		return this.#sends;
+	}
 	uploads = $state.raw<Record<string, Upload>>({});
 
 	/** Files by ID, kept after sending so that Edit draft can attach them once more. */
@@ -86,7 +98,7 @@ export class Workspace {
 
 	constructor(use: Dependencies) {
 		this.#use = use;
-		this.sends = new Sends({
+		this.#sends = new Sends({
 			fetch: use.fetch,
 			wait: use.wait,
 			onaccepted: use.onaccepted,
@@ -105,7 +117,7 @@ export class Workspace {
 			Object.values(this.#reviews).some((review) => review.holdsWork) ||
 			Object.values(this.#filled).some((filled) => filled?.previousReview.holdsWork) ||
 			this.#transfers.size > 0 ||
-			this.sends.holdsWork ||
+			this.#sends.holdsWork ||
 			// Everything else in a draft follows from the user's choice of a model.
 			drafts.some(({ model, attachments }) => model || attachments.length)
 		);
@@ -129,7 +141,7 @@ export class Workspace {
 		for (const held of [this.#files, this.#transfers, this.#sent, this.#detached]) held.clear();
 		this.#drafts = {};
 		this.#filled = {};
-		this.sends.reset();
+		this.#sends.reset();
 		this.uploads = {};
 	}
 
@@ -463,7 +475,7 @@ export class Workspace {
 	/** Lets the studio delete a file, once nothing here can still ask for it. */
 	#letGo(id: string) {
 		if (!this.#detached.has(id)) return;
-		if (this.sends.uses(id)) return;
+		if (this.#sends.uses(id)) return;
 		// A retained file can be in the filled draft and the draft it temporarily replaced.
 		const uses = (draft: Draft) => draft.attachments.some((file) => file.id === id);
 		if (Object.values(this.#filled).some((filled) => filled && uses(filled.previous))) return;
@@ -513,7 +525,7 @@ export class Workspace {
 			...(Object.keys(measured).length && { clipSeconds: measured }),
 			...(held.length && { held }),
 		};
-		void this.sends.add(output, request);
+		void this.#sends.add(output, request);
 	}
 }
 
