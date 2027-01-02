@@ -41,7 +41,7 @@ Paths are under `src/lib/`, except those of the last two rows.
 | `pipeline/` | Builds the catalog from the providers' public pages and publishes it |
 | `catalog/`, `prompts/` | The catalog that comes with the app, and the prompt styles of the enhancer |
 
-- `tests/imports.test.ts` holds the direction of imports. `core/` imports nothing outside itself, the server no page folder, a page folder never the server, the composer never `jobs/`, and the app never the pipeline. Move what two sides need into `core/`.
+- `tests/imports.test.ts` holds the direction of imports. `core/` imports nothing outside itself, the server no page folder, a page folder never the server, the composer never `jobs/`, and the app never the pipeline. The same boundaries apply to routes and hooks on each side, and to the service worker in the browser. Move what two sides need into `core/`.
 - In the app, only a driver knows a provider's addresses, field names and errors. The form may recognize general names, such as `image_url`, but holds no rule for one provider. Drivers never import each other, and neither do the pipeline's page readers. A driver reaches the network only through the `fetch` it is given.
 - The pipeline, and the app code it loads, import no npm package, since its daily jobs install none. A refactor of it leaves the published catalog byte for byte the same: record the pages once, then give them to `buildAll` as its `get` on both versions.
 - `pipeline/names.ts` names a model after its ID, and shows the ID itself where that gives no clear and distinct name. Reviewed spellings and makers are in `names.json`, and names that no rule gets right in a provider's `corrections.json`.
