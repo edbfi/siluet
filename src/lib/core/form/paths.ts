@@ -40,7 +40,8 @@ export function locate(fields: Field[], path: Path) {
 		const beside = fieldsIn(control);
 		field = beside.find(({ name }) => name === step);
 		const label = field?.label ?? step;
-		if (field && beside.some((other) => other !== field && other.label === label)) ambiguous = true;
+		if (field && beside.some((other) => other.name !== step && other.label === label))
+			ambiguous = true;
 		labels.push(label);
 		control = field?.control;
 	}

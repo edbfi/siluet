@@ -30,7 +30,6 @@ const origin = "https://api.toapis.com";
 const referenceField = "client_business_id";
 const reservedFields = ["model", referenceField, "client_request_id", "callback_url", "webhook"];
 
-const midjourney = "midjourney.{action}";
 const images = "/v1/images/generations";
 const videos = "/v1/videos/generations";
 /** `status`: where tasks of the operation are looked up. */
@@ -41,7 +40,7 @@ const operations: Record<string, Operation & { status: string }> = {
 	"video.extend": { route: "POST /v1/videos/{video_id}/extend", output: "video", status: videos },
 	"video.extend-url": { route: "POST /v1/videos/extend", output: "video", status: videos },
 	"video.remix": { route: "POST /v1/videos/{video_id}/remix", output: "video", status: videos },
-	[midjourney]: {
+	"midjourney.{action}": {
 		route: "POST /v1/midjourney/generations/{action}",
 		output: "image",
 		status: "/v1/midjourney",
@@ -78,11 +77,11 @@ const maybeStarted = new Set([
 ]);
 
 function findOperation(name: string) {
-	const action = resolveOperation(midjourney, name)?.action;
-	const key = action ? midjourney : name;
-	if (!Object.hasOwn(operations, key) || name === midjourney)
-		throw new ProviderError("refused", "This kind of request is not supported.");
-	return { ...operations[key], action };
+	for (const [pattern, operation] of Object.entries(operations)) {
+		const match = resolveOperation(pattern, name);
+		if (match) return { ...operation, action: match.action };
+	}
+	throw new ProviderError("refused", "This kind of request is not supported.");
 }
 
 /** Moves the fields that belong in the address out of the input. */

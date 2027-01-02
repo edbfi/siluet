@@ -73,6 +73,17 @@ test("marks of Markdown do not show", () => {
 	);
 });
 
+test("the same field in two forms still has one label", () => {
+	const scene: JsonSchema = {
+		oneOf: [
+			{ type: "object", properties: { prompt: text, role: text } },
+			{ type: "object", properties: { prompt: text, seed: text } },
+		],
+	};
+	const fields = readForm({ properties: { scene } }, []);
+	expect(readableHelp("Use scene.prompt.", fields, [])).toBe("Use Scene › Prompt.");
+});
+
 test("keeps a path as written if a label inside a list is ambiguous", () => {
 	const fields = readForm(
 		{
