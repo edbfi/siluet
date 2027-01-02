@@ -37,12 +37,10 @@ export function createFollowCharge({
 	storage,
 	status,
 	now,
-	signal,
 }: {
 	storage: Storage;
 	status: StatusRequests;
 	now: () => number;
-	signal: AbortSignal;
 }) {
 	return async function followCharge(job: Job, driver: Driver) {
 		const age = now() - (job.endedAt ?? 0);
@@ -62,18 +60,12 @@ export function createFollowCharge({
 					);
 		const task = job.task;
 		if (!task) return end({ state: "unavailable" });
-		const reply = await status(job, driver, "chargeAt", (context) =>
+		const reply = await status(job, driver, "charge", (context) =>
 			driver.status(context, job.operation, task),
 		);
 		if (!reply) return;
-		if (reply.outcome !== "answered") return void (await again());
-		try {
-			const { charge } = reply.answer;
-			if (charge && charge.state !== "pending") await end(charge);
-			else await again();
-		} catch {
-			// A reply that could not be recorded still follows the charge's retry schedule.
-			if (!signal.aborted) await again();
-		}
+		const charge = reply.outcome === "answered" ? reply.answer.charge : undefined;
+		if (charge && charge.state !== "pending") await end(charge);
+		else await again();
 	};
 }

@@ -38,7 +38,20 @@ export async function jobsAtLeaving(
 		return isUnsent(state) ? key === keyRevision : !refusals.needsKey(id, key);
 	}
 
-	const counts = { running: 0, waiting: 0, sending: 0, lost: 0, stuck: 0, later: 0 };
+	const counts = {
+		/** Can continue before lock, including submissions already on the way. */
+		running: 0,
+		/** Can still start before lock. */
+		waiting: 0,
+		/** Of those running, submissions without an answer yet. */
+		sending: 0,
+		/** Would lose their prompt or file if locked now. */
+		lost: 0,
+		/** Of those lost, jobs that cannot start before lock. */
+		stuck: 0,
+		/** Can resume after sign-in, excluding paused jobs. */
+		later: 0,
+	};
 	for (const job of jobs) {
 		// A submission is already on its way. Only its reply can tell what becomes of it.
 		if (job.state === "submitting") {

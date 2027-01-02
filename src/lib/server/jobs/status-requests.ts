@@ -34,11 +34,12 @@ export function createStatusRequests({
 	return async function status<T>(
 		job: Job,
 		driver: Driver,
-		field: "actAt" | "chargeAt",
+		purpose: "task" | "charge",
 		ask: (context: DriverContext) => Promise<T>,
 	): Promise<Reply<T> | null> {
 		const credential = await keys.credential(driver.id);
 		if (!credential) return { outcome: "no-key" };
+		const field = purpose === "task" ? "actAt" : "chargeAt";
 		const lane = { provider: driver.id, kind: "status" } as const;
 		const taken = await storage.transaction(async (tx) => {
 			const start = await takeStart(tx, lane, driver.limits.status, now());
@@ -52,7 +53,7 @@ export function createStatusRequests({
 			const answer = await ask(
 				driverContext(driver, { key, signal, network, diagnostics, job: job.id }),
 			);
-			if (field === "actAt") refusals.note(job.id, revision, false);
+			if (purpose === "task") refusals.note(job.id, revision, false);
 			return { outcome: "answered", answer, key };
 		} catch (error) {
 			if (signal.aborted) return null;
@@ -61,7 +62,7 @@ export function createStatusRequests({
 					holdStarts(tx, lane, now() + (error.retryAfterMs ?? driver.limits.status.perMs)),
 				);
 			if (error instanceof ProviderError && error.reason === "unauthorized") {
-				if (field === "actAt") refusals.note(job.id, revision, true);
+				if (purpose === "task") refusals.note(job.id, revision, true);
 				return { outcome: "unauthorized" };
 			}
 			return { outcome: "unavailable" };

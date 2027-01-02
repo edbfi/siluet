@@ -40,9 +40,10 @@ export function createFollowing({
 	async function check(job: Job, driver: Driver) {
 		const gap = checkGap(now() - (job.sentAt ?? job.createdAt));
 		const id = job.task;
-		const reply = id
-			? await status(job, driver, "actAt", (context) => driver.status(context, job.operation, id))
-			: ({ outcome: "no-key" } as const);
+		if (!id) throw new Error("Cannot follow a job without a task ID.");
+		const reply = await status(job, driver, "task", (context) =>
+			driver.status(context, job.operation, id),
+		);
 		if (!reply) return;
 		if (reply.outcome === "no-key") {
 			const message = `Siluet has no ${driver.name} key. Add one in Settings to follow this task.`;
@@ -175,7 +176,7 @@ export function createFollowing({
 		if (!find || !job.referenceField) return void (await change(job, { actAt: null }));
 		const age = now() - (job.sentAt ?? job.createdAt);
 		const again = { actAt: age < lookupMs ? now() + checkGap(age) : null };
-		const reply = await status(job, driver, "actAt", (context) =>
+		const reply = await status(job, driver, "task", (context) =>
 			find(context, job.operation, job.id),
 		);
 		if (!reply) return;
