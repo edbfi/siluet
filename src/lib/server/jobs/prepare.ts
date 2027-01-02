@@ -2,12 +2,12 @@ import { type Driver, ProviderError } from "../../core/driver";
 import type { ProviderKeys } from "../provider-keys";
 import type { Storage } from "../storage/storage";
 import { type Attachments, attachmentsOf } from "./attachments";
-import { releaseClaim } from "./claims";
 import type { Journal } from "./journal";
 import type { Quote } from "./quote";
 import type { Requests } from "./requests";
 import { changeJob, type Job } from "./table";
 import { backoff, minute, second } from "./timing";
+import { stopUnsent } from "./unsent";
 import { FileGone, Later, type Uploads } from "./uploads";
 
 /** How long the page has to deliver a file that a job waits for. */
@@ -16,40 +16,25 @@ const arrivalMs = 10 * minute;
 const uploadTries = 5;
 
 /** Before anything is sent: whether a job can go on, and its files at the provider. */
-export function createPreparation({
-	storage,
-	keys,
-	requests,
-	attachments,
-	uploads,
-	journal,
-	quote,
-	now,
-	signal,
-}: {
+export function createPreparation(dependencies: {
 	storage: Storage;
 	keys: Pick<ProviderKeys, "credential">;
-	requests: Requests;
-	attachments: Attachments;
-	uploads: Uploads;
+	requests: Pick<Requests, "readToSend" | "forget" | "inTurn">;
+	attachments: Pick<Attachments, "isReceiving">;
+	uploads: Pick<Uploads, "ensure">;
 	journal: Journal;
 	quote: Quote;
 	now: () => number;
 	signal: AbortSignal;
 }) {
+	const { storage, keys, requests, attachments, uploads, journal, quote, now, signal } =
+		dependencies;
 	const { change, note } = journal;
 
-	async function giveUpUnsent(job: Job, message: string) {
-		await storage.transaction(async (tx) => {
-			const ended = { state: "not-sent", message, paused: 0, actAt: null, endedAt: now() } as const;
-			if (await changeJob(tx, job.id, ["uploading", "waiting"], ended))
-				await releaseClaim(tx, job, now());
-		});
-		requests.forget(job.id);
-	}
 	/** Give up a job whose request was held only in memory before a restart, or cannot be read. */
 	const giveUpForgotten = (job: Job) =>
-		giveUpUnsent(
+		stopUnsent(
+			dependencies,
 			job,
 			job.requestKept
 				? "This was not sent, because its saved prompt cannot be read."
@@ -75,7 +60,7 @@ export function createPreparation({
 		return null;
 	}
 
-	async function upload(job: Job, driver: Driver) {
+	async function upload(job: Job, driver: Driver): Promise<void> {
 		const go = await ready(job, driver);
 		if (!go) return;
 		const files = await storage.use((db) => attachmentsOf(db, job.id));
@@ -87,7 +72,11 @@ export function createPreparation({
 		const errors: unknown[] = outcomes.flatMap((o) => (o.status === "rejected" ? [o.reason] : []));
 		if (signal.aborted) return;
 		if (errors.some((error) => error instanceof FileGone))
-			return giveUpUnsent(job, "A file of this request is no longer here. Add it again and send.");
+			return void (await stopUnsent(
+				dependencies,
+				job,
+				"A file of this request is no longer here. Add it again and send.",
+			));
 		const failed = errors.find((error) => !(error instanceof Later));
 		if (failed instanceof ProviderError)
 			return requests.inTurn(() => uploadFailed(job, driver, failed, go.credential.key));
@@ -108,7 +97,11 @@ export function createPreparation({
 		const current = await storage.use((db) => attachmentsOf(db, job.id));
 		const isMissing = current.some(({ state }) => state === "awaited");
 		if (now() >= job.createdAt + arrivalMs && !arriving && isMissing)
-			return giveUpUnsent(job, "A file did not reach Siluet. Add it again and send.");
+			return void (await stopUnsent(
+				dependencies,
+				job,
+				"A file did not reach Siluet. Add it again and send.",
+			));
 		await storage.transaction(async (tx) => {
 			// It may have arrived since the files were read. Otherwise its arrival brings this forward.
 			const missing = (await attachmentsOf(tx, job.id)).some(({ state }) => state === "awaited");

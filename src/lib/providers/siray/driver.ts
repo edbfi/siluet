@@ -6,8 +6,8 @@ import {
 	type TaskState,
 } from "../../core/driver";
 import { isObject } from "../../core/json";
+import { withoutFields } from "../../core/reserved";
 import {
-	defaultWaitMs,
 	failure,
 	isId,
 	isRefusal,
@@ -19,8 +19,8 @@ import {
 	request,
 	requireId,
 	requireMedia,
-	withoutFields,
 } from "../http";
+import { submissionFailure } from "../submission";
 import { hashFile, store } from "./storage";
 
 // https://docs.siray.ai/llms.txt
@@ -138,17 +138,12 @@ export const siray: Driver = {
 		// The gateway found nobody to pass the request to.
 		const isUnrouted = reply.status === 503 && !numbers.length && codes.includes("model_not_found");
 		const agree = (numbers.length ? numbers : [undefined]).every((it) => isRefusal(reply, it));
-		if (reply.body && task == null && !contradicted && (agree || isUnrouted))
-			return {
-				outcome: "refused",
-				message: message ?? "The provider refused the request.",
-				code: codes[0] ?? String(status),
-				retryAfterMs:
-					status === 429 && numbers.every((it) => it === 429)
-						? (reply.retryAfterMs ?? defaultWaitMs)
-						: undefined,
-			};
-		return { outcome: "unknown", message: message ?? "The provider's reply could not be read." };
+		return submissionFailure(reply, task, {
+			refused: !contradicted && (agree || isUnrouted),
+			throttled: status === 429 && numbers.every((it) => it === 429),
+			code: codes[0] ?? String(status),
+			message,
+		});
 	},
 
 	async status(context, operation, id) {

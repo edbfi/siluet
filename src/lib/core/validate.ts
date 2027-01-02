@@ -1,7 +1,7 @@
-import { isObject, type Json } from "./json";
+import { isObject, type Json, type Path } from "./json";
+import { rejectsText } from "./pattern";
 import type { JsonSchema, SchemaType } from "./schema";
 
-type Path = (string | number)[];
 export type Issue = {
 	path: Path;
 	/** Names of other options stand in backticks, as the schema spells them. */
@@ -12,9 +12,6 @@ export type Issue = {
 	length?: true;
 };
 
-/** Longer patterns are not run, and longer texts are not matched against a pattern. */
-const patternLimit = 300;
-const patternTextLimit = 2_000;
 const issueLimit = 50;
 
 /** Everything about `value` that the schema does not allow. An empty list means that it fits. */
@@ -22,7 +19,7 @@ export function validate(schema: JsonSchema, value: Json): Issue[] {
 	return check(schema, value, []).slice(0, issueLimit);
 }
 
-function check(schema: JsonSchema, value: Json, path: Issue["path"]): Issue[] {
+function check(schema: JsonSchema, value: Json, path: Path): Issue[] {
 	const issues: Issue[] = [];
 	const report = (message: string) => issues.push({ path, message });
 
@@ -57,7 +54,7 @@ function check(schema: JsonSchema, value: Json, path: Issue["path"]): Issue[] {
 	return issues;
 }
 
-function checkText(schema: JsonSchema, value: string, path: Issue["path"]): Issue[] {
+function checkText(schema: JsonSchema, value: string, path: Path): Issue[] {
 	const issues: Issue[] = [];
 	const length = [...value].length;
 	if (schema.minLength !== undefined && length < schema.minLength)
@@ -77,17 +74,12 @@ function checkText(schema: JsonSchema, value: string, path: Issue["path"]): Issu
 		});
 	if (schema.format === "uri" && !URL.canParse(value))
 		issues.push({ path, message: "must be a full address, such as https://example.com/file" });
-	if (
-		schema.pattern !== undefined &&
-		value.length <= patternTextLimit &&
-		isSafePattern(schema.pattern) &&
-		!new RegExp(schema.pattern, "u").test(value)
-	)
+	if (schema.pattern !== undefined && rejectsText(schema.pattern, value))
 		issues.push({ path, message: "does not have the expected format" });
 	return issues;
 }
 
-function checkNumber(schema: JsonSchema, value: number, path: Issue["path"]): Issue[] {
+function checkNumber(schema: JsonSchema, value: number, path: Path): Issue[] {
 	const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = schema;
 	const issues: Issue[] = [];
 	const report = (message: string) => issues.push({ path, message });
@@ -104,7 +96,7 @@ function checkNumber(schema: JsonSchema, value: number, path: Issue["path"]): Is
 	return issues;
 }
 
-function checkList(schema: JsonSchema, value: Json[], path: Issue["path"]): Issue[] {
+function checkList(schema: JsonSchema, value: Json[], path: Path): Issue[] {
 	const { minItems, maxItems, items, contains } = schema;
 	const issues: Issue[] = [];
 	const report = (message: string) => issues.push({ path, message });
@@ -123,11 +115,7 @@ function checkList(schema: JsonSchema, value: Json[], path: Issue["path"]): Issu
 	return issues;
 }
 
-function checkObject(
-	schema: JsonSchema,
-	value: Record<string, Json>,
-	path: Issue["path"],
-): Issue[] {
+function checkObject(schema: JsonSchema, value: Record<string, Json>, path: Path): Issue[] {
 	const issues: Issue[] = [];
 	for (const name of schema.required ?? [])
 		if (!Object.hasOwn(value, name)) {
@@ -225,91 +213,4 @@ function describeForbidden(schema: JsonSchema): string {
 	if (forms.length && forms.every((form) => form.length === 1))
 		return `must not include ${list(forms.flat().map(asCode))} here`;
 	return "is a combination that this model does not allow";
-}
-
-/** One character of a pattern, as its source text. It `repeats` if it can match in several lengths. */
-type Atom = { source: string; repeats: boolean; optional: boolean };
-
-const variantLimit = 200;
-const token = /\\.|\[(?:\\.|[^\]\\])*\]|\(\?:|[\s\S]/uy;
-const quantifier = /(?:[*+?]|\{\d+(?:,\d*)?\})\??/uy;
-
-/**
- * Whether a pattern from a provider can run without a risk of extreme running time. It refuses
- * repeated groups, look-around, back references, characters outside ASCII or named by a code, and two
- * repeats that can both match the same text.
- */
-export function isSafePattern(pattern: string): boolean {
-	if (pattern.length > patternLimit || /[^ -~]|\\[cpPux]/.test(pattern)) return false;
-	try {
-		new RegExp(pattern, "u");
-		return expand(pattern).every(hasClearRepeats);
-	} catch {
-		return false;
-	}
-}
-
-/** Every way through a pattern's alternatives. Throws on what is never allowed. */
-function expand(pattern: string): Atom[][] {
-	let at = 0;
-	const next = (expression: RegExp) => {
-		expression.lastIndex = at;
-		const found = expression.exec(pattern)?.[0] ?? "";
-		at += found.length;
-		return found;
-	};
-	const alternatives = (): Atom[][] => {
-		const finished: Atom[][] = [];
-		let variants: Atom[][] = [[]];
-		while (at < pattern.length && pattern[at] !== ")") {
-			const part = next(token);
-			if (part === "|") {
-				finished.push(...variants);
-				variants = [[]];
-				continue;
-			}
-			const isGroup = part.startsWith("(");
-			if ((part === "(" && pattern[at] === "?") || /^\\[1-9k]$/.test(part))
-				throw new Error("Not allowed");
-			const inner = isGroup ? alternatives() : [[]];
-			if (isGroup) next(token);
-			const count = next(quantifier);
-			const repeats = count !== "" && !/^\{\d+\}/.test(count);
-			const optional = /^(?:[*?]|\{0)/.test(count);
-			if (isGroup && count && !/^\?/.test(count)) throw new Error("Not allowed");
-			const isPosition = /^(?:[\^$]|\\[bB])$/.test(part);
-			if (!isGroup && !isPosition) inner[0]?.push({ source: part, repeats, optional });
-			if (isGroup && optional) inner.push([]);
-			variants = variants.flatMap((before) => inner.map((after) => [...before, ...after]));
-			if (variants.length + finished.length > variantLimit) throw new Error("Too many variants");
-		}
-		return [...finished, ...variants];
-	};
-	return alternatives();
-}
-
-/** Between two repeats that share a character there must be one that the first cannot match. */
-function hasClearRepeats(atoms: Atom[]) {
-	return atoms.every((atom, at) => {
-		if (!atom.repeats) return true;
-		for (const next of atoms.slice(at + 1)) {
-			const shared = overlap(atom, next);
-			if (next.repeats && shared) return false;
-			if (!next.optional && !shared) return true;
-		}
-		return true;
-	});
-}
-
-/**
- * Whether one character fits both. Trying the first 256 is enough: a pattern in plain ASCII cannot
- * tell any later character from the ones between 128 and 255.
- */
-function overlap(a: Atom, b: Atom) {
-	const [left, right] = [a, b].map(({ source }) => new RegExp(`^(?:${source})$`, "u"));
-	for (let code = 0; code < 256; code++) {
-		const character = String.fromCharCode(code);
-		if (left?.test(character) && right?.test(character)) return true;
-	}
-	return false;
 }

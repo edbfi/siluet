@@ -109,17 +109,45 @@ test("a lost answer is asked for again with the same Send ID", async () => {
 	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "a", "a"]);
 	for (const request of sent) expect(request).toMatchObject({ catalogBuiltAt: builtAt });
 	expect(pauses).toEqual([500, 1000]);
-	expect([accepts(), workspace.holdsWork, workspace.failedSends("image")]).toEqual([
+	expect([accepts(), workspace.holdsWork, workspace.sends.failed("image")]).toEqual([
 		1,
 		false,
 		undefined,
 	]);
 });
 
+test("malformed success replies leave the send unanswered and its attachment held", async () => {
+	const replies = [
+		"ok",
+		{},
+		{ jobs: [] },
+		{ jobs: "1" },
+		{ jobs: [1] },
+		{ jobs: ["1"], awaited: {} },
+		{ jobs: ["1"], awaited: [file.id, null] },
+	];
+	const { workspace, sent, accepts, settle, released, uploads } = setUp(
+		replies.map((reply) => () => Response.json(reply)),
+	);
+	workspace.attach(file);
+	settle[0]?.(Response.json({ treatment: "cleaned" }));
+	await flush();
+	workspace.send("image", press("a", [file]), builtAt);
+	workspace.detach(file.id);
+	await flush();
+	expect(workspace.sends.failed("image")).toMatchObject({ unknown: 1 });
+	expect([accepts(), released, uploads.length]).toEqual([0, [], 1]);
+	workspace.sends.failed("image")?.retry();
+	await flush();
+	expect(sent).toEqual(Array(replies.length + 1).fill(sent[0]));
+	expect(accepts()).toBe(1);
+	expect(released).toEqual([file.id]);
+});
+
 test("a send that never left the browser says why, but not that an earlier try was not sent", async () => {
 	const unsent = () => Response.json({ message: "No key.", unsent: true }, { status: 503 });
 	const { workspace, pauses } = setUp([unsent, lost, unsent, unsent, () => refused("Too many.")]);
-	const failed = () => workspace.failedSends("image");
+	const failed = () => workspace.sends.failed("image");
 	workspace.send("image", press("a"), builtAt);
 	await flush();
 	expect(failed()).toMatchObject({ unknown: 0, message: "No key." });
@@ -139,17 +167,45 @@ test("a refused send stays until it is repeated with its own ID or dismissed", a
 	workspace.send("image", press("b"), builtAt);
 	workspace.send("video", press("c"), builtAt);
 	await flush();
-	expect(workspace.failedSends("image")).toMatchObject({
+	expect(workspace.sends.failed("image")).toMatchObject({
 		count: 2,
 		unknown: 0,
 		message: "No key.",
 	});
-	expect(workspace.failedSends("video")).toBeUndefined();
+	expect(workspace.sends.failed("video")).toBeUndefined();
 	expect(pauses).toEqual([]);
-	workspace.failedSends("image")?.retry();
+	workspace.sends.failed("image")?.retry();
 	await flush();
 	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "b", "c", "a", "b"]);
-	expect(workspace.failedSends("image")).toBeUndefined();
+	expect(workspace.sends.failed("image")).toBeUndefined();
+});
+
+test("retry and dismiss apply only to the failed sends that offered them", async () => {
+	const answer = Promise.withResolvers<Response>();
+	const { workspace, sent, accepts } = setUp([
+		() => refused("No key."),
+		() => answer.promise,
+		() => refused("Price changed."),
+	]);
+	workspace.send("image", press("a"), builtAt);
+	await flush();
+	const first = workspace.sends.failed("image");
+	first?.retry();
+	first?.retry();
+	first?.dismiss();
+	expect(workspace.holdsWork).toBe(true);
+	answer.resolve(accepted());
+	await flush();
+	expect(accepts()).toBe(1);
+	workspace.send("image", press("b"), builtAt);
+	await flush();
+	const second = workspace.sends.failed("image");
+	expect(second?.message).toBe("Price changed.");
+	workspace.reset();
+	second?.retry();
+	await flush();
+	expect(sent.map(({ sendId }) => sendId)).toEqual(["a", "a", "b"]);
+	expect(workspace.holdsWork).toBe(false);
 });
 
 test("counts the sends that may have arrived apart from the refused ones", async () => {
@@ -158,7 +214,7 @@ test("counts the sends that may have arrived apart from the refused ones", async
 	await flush();
 	workspace.send("image", press("b"), builtAt);
 	await flush();
-	expect(workspace.failedSends("image")).toMatchObject({ count: 2, unknown: 1 });
+	expect(workspace.sends.failed("image")).toMatchObject({ count: 2, unknown: 1 });
 });
 
 test("a studio that stays away ends in a failed send, not in silence", async () => {
@@ -166,12 +222,12 @@ test("a studio that stays away ends in a failed send, not in silence", async () 
 	workspace.send("image", press("a"), builtAt);
 	await flush();
 	expect(new Set(sent.map(({ sendId }) => sendId))).toEqual(new Set(["a"]));
-	expect(workspace.failedSends("image")).toMatchObject({
+	expect(workspace.sends.failed("image")).toMatchObject({
 		unknown: 1,
 		message: expect.stringContaining("never sends a job twice"),
 	});
-	workspace.failedSends("image")?.dismiss();
-	expect(workspace.failedSends("image")).toBeUndefined();
+	workspace.sends.failed("image")?.dismiss();
+	expect(workspace.sends.failed("image")).toBeUndefined();
 });
 
 test("a file taken out of the draft is kept until its sends are answered and it has arrived", async () => {
@@ -190,6 +246,28 @@ test("a file taken out of the draft is kept until its sends are answered and it 
 	await flush();
 	expect(released).toEqual([file.id]);
 	expect(workspace.uploads).toEqual({});
+});
+
+test("a send reports only measured clip lengths and names saved inputs separately", async () => {
+	const { workspace, sent } = setUp();
+	const saved: Attachment = {
+		id: newAttachmentId(),
+		name: "Clip",
+		kind: "video",
+		retained: true,
+		seconds: 1.25,
+	};
+	const unread = { ...saved, id: newAttachmentId(), seconds: 0 };
+	const sending = press("a", [file, saved, unread]);
+	workspace.send("video", sending, builtAt);
+	await flush();
+	expect(sent[0]).toEqual({
+		...sending,
+		catalogBuiltAt: builtAt,
+		attachments: [file.id, saved.id, unread.id],
+		held: [saved.id, unread.id],
+		clipSeconds: { [saved.id]: 1.25 },
+	});
 });
 
 test("a file that was never sent stops uploading when it is removed", async () => {
@@ -235,7 +313,7 @@ test("a file that the studio has deleted meanwhile is uploaded again as it was",
 	await flush();
 	expect(uploads).toHaveLength(2);
 	expect(uploads[1]?.headers).toMatchObject({ "x-send-unchanged": "true" });
-	expect(workspace.failedSends("image")).toBeUndefined();
+	expect(workspace.sends.failed("image")).toBeUndefined();
 });
 
 test("a file that arrives while its job is being sent is not uploaded again", async () => {
@@ -372,7 +450,7 @@ test("closing the tab loses drafts and sends without an answer, but nothing of a
 	expect(workspace.holdsWork).toBe(true);
 	await flush();
 	expect(workspace.holdsWork).toBe(true);
-	workspace.failedSends("image")?.dismiss();
+	workspace.sends.failed("image")?.dismiss();
 	expect(workspace.holdsWork).toBe(false);
 });
 
@@ -556,8 +634,8 @@ test("Generate again has one ID across reconnects and leaves the draft and its r
 		output: "image",
 		estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
 	} as const;
-	const work = workspace.repeat("selected", offer);
-	await workspace.repeat("selected", offer);
+	const work = workspace.sends.repeat("selected", offer);
+	await workspace.sends.repeat("selected", offer);
 	expect(await work).toEqual({ job: "1" });
 	expect(sent).toHaveLength(2);
 	expect(sent[0]).toEqual({
@@ -566,7 +644,7 @@ test("Generate again has one ID across reconnects and leaves the draft and its r
 		estimate: offer.estimate,
 	});
 	expect(sent.slice(1)).toEqual(sent.slice(0, 1));
-	await workspace.repeat("selected", offer);
+	await workspace.sends.repeat("selected", offer);
 	expect(sent[2]?.sendId).not.toBe(sent[0]?.sendId);
 	expect(accepts()).toBe(2);
 	expect(workspace.draft("image")).toBe(draft);
@@ -576,17 +654,17 @@ test("Generate again has one ID across reconnects and leaves the draft and its r
 
 test("retrying a draft leaves a failed repeat for its own button", async () => {
 	const { workspace, sent } = setUp([() => refused("Price changed."), () => refused("No key.")]);
-	await workspace.repeat("selected", {
+	await workspace.sends.repeat("selected", {
 		output: "image",
 		estimate: { known: true, amount: 4, currency: "credits", basis: "exact" },
 	});
 	workspace.send("image", press("draft"), builtAt);
 	await flush();
-	expect(workspace.failedSends("image")?.count).toBe(1);
-	workspace.failedSends("image")?.retry();
+	expect(workspace.sends.failed("image")?.count).toBe(1);
+	workspace.sends.failed("image")?.retry();
 	await flush();
 	expect(sent.slice(2)).toEqual([sent[1]]);
-	expect(workspace.failedSends("image", "selected")?.message).toBe("Price changed.");
+	expect(workspace.sends.failed("image", "selected")?.message).toBe("Price changed.");
 });
 
 test("Edit draft uses retained copies in place and identifies the missing role", async () => {

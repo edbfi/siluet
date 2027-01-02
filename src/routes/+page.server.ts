@@ -1,4 +1,4 @@
-import { jobsKey } from "#lib/jobs/keys.ts";
+import { jobsKey } from "#lib/core/contract.ts";
 import { loadHomePage } from "#lib/server/pages.ts";
 import type { PageServerLoad } from "./$types";
 

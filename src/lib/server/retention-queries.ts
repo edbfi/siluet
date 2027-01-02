@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import type { CleanupPreview, RetentionKind } from "../core/retention";
 import { outsideDraft } from "./jobs/attachments";
-import { list } from "./jobs/table";
+import { list } from "./storage/sql";
 import type { Connection } from "./storage/storage";
 
 // Saving, unanswered submissions and charges are still work, even after a provider says it is

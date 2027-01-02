@@ -4,6 +4,7 @@ import type { JobState } from "../../core/job";
 import type { Json } from "../../core/json";
 import type { OutputKind } from "../../core/model";
 import type { Estimate } from "../../core/price";
+import { list } from "../storage/sql";
 import type { Connection, Transaction } from "../storage/storage";
 
 /** The request that continues a task, as its driver describes it. */
@@ -99,12 +100,6 @@ function readRow(row: Row) {
 		if (typeof row[name] === "string") row[name] = JSON.parse(row[name] as string);
 	return row as Job;
 }
-
-export const list = (values: readonly unknown[]) =>
-	sql.join(
-		values.map((value) => sql`${value}`),
-		sql`, `,
-	);
 
 /** Jobs that meet a condition, which may end in an order and a limit. */
 export const readJobs = async (db: Pick<Connection, "all">, where: SQL) =>

@@ -4,10 +4,10 @@ import type { Gallery } from "../gallery";
 import type { ProviderKeys } from "../provider-keys";
 import { Refused } from "../refused";
 import type { Storage } from "../storage/storage";
-import { releaseClaim } from "./claims";
 import type { Requests } from "./requests";
 import { changeJob, type Job, readJob } from "./table";
 import { hour, minute } from "./timing";
+import { stopUnsent } from "./unsent";
 import type { Worker } from "./worker";
 
 export const cancelled = "Cancelled.";
@@ -41,35 +41,18 @@ export function actionsFor(job: Job, now: number): JobAction[] {
 }
 
 /** What the owner can do with a job after sending it. */
-export function createAct({
-	storage,
-	nameOf,
-	keys,
-	requests,
-	gallery,
-	worker,
-	now,
-}: {
+export function createAct(dependencies: {
 	storage: Storage;
 	nameOf: (provider: string) => string;
 	keys: Pick<ProviderKeys, "credential">;
-	requests: Requests;
+	requests: Pick<Requests, "forget" | "remove">;
 	gallery: Pick<Gallery, "detach">;
-	worker: Worker;
+	worker: Pick<Worker, "wake" | "drop">;
 	now: () => number;
 }) {
+	const { storage, nameOf, keys, requests, gallery, worker, now } = dependencies;
 	const actions: Record<JobAction, (job: Job) => Promise<boolean>> = {
-		cancel: async (job) => {
-			const stopped = await storage.transaction(async (tx) => {
-				const ended = { state: "not-sent", message: cancelled, paused: 0 } as const;
-				const changes = { ...ended, actAt: null, endedAt: now() };
-				if (!(await changeJob(tx, job.id, ["uploading", "waiting"], changes))) return false;
-				await releaseClaim(tx, job, now());
-				return true;
-			});
-			if (stopped) requests.forget(job.id);
-			return stopped;
-		},
+		cancel: (job) => stopUnsent(dependencies, job, cancelled),
 		resume: async (job) => {
 			const credential = await keys.credential(job.provider);
 			if (!credential)

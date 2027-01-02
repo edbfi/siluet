@@ -10,11 +10,11 @@ import { eventDays } from "./diagnostics";
 import type { Gallery } from "./gallery";
 import type { Attachments } from "./jobs/attachments";
 import type { Requests } from "./jobs/requests";
-import { list } from "./jobs/table";
 import { hour, minute } from "./jobs/timing";
 import { oneAtATime } from "./one-at-a-time";
 import { Refused } from "./refused";
 import { copies, measure } from "./retention-queries";
+import { list } from "./storage/sql";
 import type { Connection, Storage, Transaction } from "./storage/storage";
 
 const day = 24 * hour;
@@ -61,9 +61,9 @@ export function createRetention({
 	signal,
 }: {
 	storage: Storage;
-	requests: Requests;
-	attachments: Attachments;
-	gallery: Gallery;
+	requests: Pick<Requests, "expire">;
+	attachments: Pick<Attachments, "expire">;
+	gallery: Pick<Gallery, "remove">;
 	now: () => number;
 	signal: AbortSignal;
 }) {

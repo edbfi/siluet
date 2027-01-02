@@ -5,8 +5,8 @@ import { isObject } from "../core/json";
 import { type LibrarySearch, maxLibraryIds } from "../core/library";
 import { promptLine } from "../core/prompt-line";
 import type { Requests } from "./jobs/requests";
-import { list } from "./jobs/table";
 import { Refused } from "./refused";
+import { list } from "./storage/sql";
 import type { Connection, Storage } from "./storage/storage";
 
 type Search = Omit<LibrarySearch, "view">;
@@ -153,7 +153,7 @@ export function createListing<Item>({
 	describe,
 }: {
 	view: LibrarySearch["view"];
-	storage: Storage;
+	storage: Pick<Storage, "use">;
 	requests: Pick<Requests, "readKept" | "deletion">;
 	signal: AbortSignal;
 	describe: (where: SQL, lines?: Map<string, string>) => Promise<Item[]>;

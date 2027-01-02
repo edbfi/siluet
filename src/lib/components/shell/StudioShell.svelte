@@ -22,7 +22,7 @@ let {
 	children: Snippet;
 } = $props();
 let menuReady = $state(false);
-const workspace = getWorkspace();
+const { sends } = getWorkspace();
 const settings = $derived(pathname.startsWith("/settings"));
 const composing = $derived(pathname === "/image" || pathname === "/video");
 const destinations = [
@@ -137,9 +137,9 @@ function current(href: string) {
 			{/if}
 		</div>
 	</header>
-	{#if workspace.missedRepeats.length}
+	{#if sends.missedRepeats.length}
 		<div class={css({ background: "accentSurface", maxHeight: "30dvh", overflowY: "auto" })}>
-			{#each workspace.missedRepeats as job (job)}
+			{#each sends.missedRepeats as job (job)}
 				<div
 					class={[
 						shell.frame,

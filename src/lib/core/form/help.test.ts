@@ -73,6 +73,23 @@ test("marks of Markdown do not show", () => {
 	);
 });
 
+test("keeps a path as written if a label inside a list is ambiguous", () => {
+	const fields = readForm(
+		{
+			properties: {
+				shots: {
+					type: "array",
+					items: { properties: { mask_url: text, mask: text, seed: text } },
+				},
+			},
+		},
+		[],
+	);
+	expect(readableHelp("Use shots[0].mask_url with shots[0].seed.", fields, [])).toBe(
+		"Use shots[0].mask_url with Shots 1 › Seed.",
+	);
+});
+
 test("a long text leads with its first sentence", () => {
 	const rest = "It goes on for a good while after that, with details that few people need at once.";
 	expect(leadOf("Short. And whole.")).toBe("Short. And whole.");

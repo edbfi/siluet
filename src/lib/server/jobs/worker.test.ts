@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { finished, first, gallery, image, serve } from "../../../../tests/fixtures/jobs";
+import {
+	finished,
+	first,
+	gallery,
+	hour,
+	image,
+	serve,
+	task,
+} from "../../../../tests/fixtures/jobs";
 import { scriptedProvider, testStudio } from "../../../../tests/fixtures/studio";
 
 test("a job goes from Send to a file in Gallery", async () => {
@@ -48,6 +56,22 @@ test("a job goes from Send to a file in Gallery", async () => {
 	]);
 	expect(items[0]?.preview).toBeString();
 	expect((await test.studio.jobs.activity()).items).toEqual([]);
+});
+
+test("a charge without a driver waits an hour before the worker tries again", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const id = await task(test, provider, finished([], { charge: { state: "pending" } }));
+	provider.tasks.set("task-1", finished([]));
+	const original = provider.driver.id;
+	provider.driver.id = "other";
+	await test.after(30_000);
+	provider.driver.id = original;
+	await test.after(hour - 1);
+	expect((await test.job(id)).charge?.state).toBe("pending");
+	await test.after(1);
+	expect((await test.job(id)).charge?.state).toBe("settled");
+	expect(provider.checks).toEqual(["task-1", "task-1"]);
 });
 
 test("stopping waits for the answer to a request that is on its way", async () => {

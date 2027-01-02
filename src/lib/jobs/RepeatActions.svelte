@@ -4,13 +4,13 @@ import { activityPoller } from "#lib/activity/poller.ts";
 import Icon from "#lib/components/Icon.svelte";
 import type { RepeatOffer } from "#lib/core/contract.ts";
 import { priceText } from "#lib/core/price-text.ts";
+import { readRefusal } from "#lib/session/refusal.ts";
 import { iconAction, note, textAction, toolAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { beforeNavigate, goto } from "$app/navigation";
 import { page } from "$app/state";
 import { filePage } from "./file-page.ts";
 import RepeatFailure from "./RepeatFailure.svelte";
-import { readRefusal } from "./refusal.ts";
 import { getWorkspace, reuseUrl } from "./workspace.svelte.ts";
 
 let {
@@ -31,7 +31,7 @@ const workspace = getWorkspace();
 const compact = $derived(!!onfill);
 let loaded = $state.raw<RepeatOffer>();
 const current = $derived(offer ?? loaded);
-const pending = $derived(workspace.repeating(job));
+const pending = $derived(workspace.sends.repeating(job));
 const failed = $derived(pending?.state === "failed");
 let editing = $state(false);
 let problem = $state("");
@@ -43,7 +43,7 @@ beforeNavigate(({ willUnload }) => {
 let reading = $state.raw<AbortController>();
 const unavailable = $derived(!!pending || editing || !!reading);
 onDestroy(() => {
-	if (workspace.visibleRepeat === job) workspace.visibleRepeat = undefined;
+	if (workspace.sends.visibleRepeat === job) workspace.sends.visibleRepeat = undefined;
 	reading?.abort();
 	opening?.abort();
 });
@@ -68,7 +68,7 @@ async function read() {
 	}
 }
 onMount(() => {
-	workspace.visibleRepeat = job;
+	workspace.sends.visibleRepeat = job;
 	if (offer) return;
 	void read();
 	let version = "";
@@ -85,7 +85,7 @@ async function generate() {
 	onhold?.();
 	problem = "";
 	accepted = "";
-	const result = await workspace.repeat(job, current);
+	const result = await workspace.sends.repeat(job, current);
 	if (result) accepted = result.job;
 }
 

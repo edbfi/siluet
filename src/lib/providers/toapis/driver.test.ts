@@ -66,7 +66,17 @@ test.each(["extend", "remix"])("puts the source video of %s in the address", asy
 });
 
 test("refuses an action that does not fit the address", async () => {
-	for (const action of ["", "Imagine", "a/b", "..", "a?b", "{action}", "a".repeat(41)])
+	for (const action of [
+		"",
+		"Imagine",
+		"a/b",
+		"..",
+		"a?b",
+		"high--variation",
+		"-zoom",
+		"{action}",
+		"a".repeat(41),
+	])
 		expect(await send({ operation: `midjourney.${action}` })).toMatchObject({
 			result: { outcome: "refused" },
 			path: undefined,

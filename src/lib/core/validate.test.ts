@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Json } from "./json";
+import { isSafePattern } from "./pattern";
 import type { JsonSchema } from "./schema";
-import { isSafePattern, validate } from "./validate";
+import { validate } from "./validate";
 
 const messages = (schema: JsonSchema, value: Json) =>
 	validate(schema, value).map(({ path, message }) => [path.join("."), message].join(": "));
@@ -130,6 +131,13 @@ test("runs only patterns that finish quickly", () => {
 		"a".repeat(301),
 	])
 		expect([pattern, isSafePattern(pattern)]).toEqual([pattern, false]);
-	expect(messages({ pattern: "^\\d+$" }, "x")).toEqual([": does not have the expected format"]);
+});
+
+test("checks a text only when the pattern and the text fit the limits", () => {
+	const digits = { pattern: "^\\d+$" };
+	expect(messages(digits, "123")).toEqual([]);
+	expect(messages(digits, "x".repeat(2_000))).toEqual([": does not have the expected format"]);
+	expect(messages(digits, "x".repeat(2_001))).toEqual([]);
+	expect(messages({ pattern: "(" }, "x")).toEqual([]);
 	expect(messages({ pattern: "(a+)+$" }, `${"a".repeat(60)}b`)).toEqual([]);
 });

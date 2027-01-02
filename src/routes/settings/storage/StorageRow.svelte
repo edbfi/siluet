@@ -10,8 +10,8 @@ import {
 	type RetentionKind,
 	type StorageSummary,
 } from "#lib/core/retention.ts";
-import { readRefusal } from "#lib/jobs/refusal.ts";
 import { sizeText, timeText } from "#lib/jobs/words.ts";
+import { readRefusal } from "#lib/session/refusal.ts";
 import { textAction } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import { refreshAll } from "$app/navigation";

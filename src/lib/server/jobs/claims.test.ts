@@ -165,3 +165,20 @@ test("a check that was already running cannot finish a task that another job too
 	expect((await test.job(child)).state).toBe("done");
 	expect(await gallery(test)).toHaveLength(1);
 });
+
+test("an unsent continuation gives its task back on cancellation or a missing file", async () => {
+	const provider = scriptedProvider();
+	await using test = await testStudio(provider);
+	const parent = await task(test, provider, needsMask("task-1"));
+	for (const cancel of [true, false]) {
+		const input = { task_id: "task-1", mask_url: attachmentId() };
+		const child = await first(test.send(input, { operation: "mask", continues: parent }));
+		await test.studio.settled();
+		expect((await test.job(parent)).next).toBeUndefined();
+		if (cancel) await test.studio.jobs.act(child, "cancel");
+		else await test.after(10 * 60_000);
+		expect((await test.job(child)).state).toBe("not-sent");
+		expect((await test.job(parent)).next?.operation).toBe("mask");
+	}
+	expect(provider.submissions).toHaveLength(1);
+});

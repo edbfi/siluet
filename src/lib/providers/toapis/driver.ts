@@ -7,8 +7,9 @@ import {
 	type TaskState,
 } from "../../core/driver";
 import { isObject, type Json, type JsonObject } from "../../core/json";
+import { resolveOperation } from "../../core/operation";
+import { withoutFields } from "../../core/reserved";
 import {
-	defaultWaitMs,
 	failure,
 	isId,
 	isRefusal,
@@ -21,8 +22,8 @@ import {
 	request,
 	requireId,
 	uploadedUrl,
-	withoutFields,
 } from "../http";
+import { submissionFailure } from "../submission";
 
 // https://docs.toapis.com/llms.txt
 const origin = "https://api.toapis.com";
@@ -77,7 +78,7 @@ const maybeStarted = new Set([
 ]);
 
 function findOperation(name: string) {
-	const action = /^midjourney\.([a-z-]{1,40})$/.exec(name)?.[1];
+	const action = resolveOperation(midjourney, name)?.action;
 	const key = action ? midjourney : name;
 	if (!Object.hasOwn(operations, key) || name === midjourney)
 		throw new ProviderError("refused", "This kind of request is not supported.");
@@ -205,15 +206,12 @@ export const toapis: Driver = {
 		// Documented for submissions the limiter could not count and therefore did not take.
 		const limiterDown = reply.status === 503 && code === "rate_limit_unavailable";
 		const refused = isRefusal(reply, bodyStatus) && !maybeStarted.has(code ?? "");
-		if (reply.body && task == null && (refused || limiterDown))
-			return {
-				outcome: "refused",
-				message: message ?? "The provider refused the request.",
-				code: code ?? String(reply.status),
-				retryAfterMs:
-					status === 429 || limiterDown ? (reply.retryAfterMs ?? defaultWaitMs) : undefined,
-			};
-		return { outcome: "unknown", message: message ?? "The provider's reply could not be read." };
+		return submissionFailure(reply, task, {
+			refused: refused || limiterDown,
+			throttled: status === 429 || limiterDown,
+			code: code ?? String(reply.status),
+			message,
+		});
 	},
 
 	async status(context, operation, id) {

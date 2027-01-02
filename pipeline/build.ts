@@ -57,7 +57,7 @@ export async function buildProvider(
 		return { notes: [], priceOf: () => ({ state: "unread" }) };
 	});
 
-	const checked = await check(reading, corrections);
+	const checked = check(reading, corrections);
 	// Several pages can describe one model. Without all of them, its last version is better.
 	const partial = new Set(
 		previous.evidence.flatMap(({ model, url }) =>

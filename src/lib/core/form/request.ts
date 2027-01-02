@@ -1,7 +1,8 @@
 import { isAttachmentId } from "../attachment";
-import { settingsFields } from "../driver";
 import { isObject, type Json, type JsonObject } from "../json";
 import type { Field } from "./fields";
+
+export type { Path } from "../json";
 
 /**
  * What the form holds: the request itself, except that an entry the user has not filled in yet is
@@ -10,7 +11,6 @@ import type { Field } from "./fields";
 export type Value =
 	undefined | null | boolean | number | string | Value[] | { [name: string]: Value };
 export type Values = { [name: string]: Value };
-export type Path = (string | number)[];
 
 /** A fresh copy of the request, without the entries that are not set. */
 export function buildRequest(values: Values): JsonObject {
@@ -77,26 +77,4 @@ export function replaceFiles(value: Value, replace: (id: string) => string | und
 	return Object.fromEntries(
 		Object.entries(value).map(([name, entry]) => [name, replaceFiles(entry, replace)]),
 	);
-}
-
-/** The first reserved field in a request, at the top or anywhere inside `settingsFields`. */
-export function findReserved(
-	input: Value,
-	reserved: string[],
-	everywhere = false,
-): string | undefined {
-	if (Array.isArray(input)) {
-		for (const entry of input) {
-			const found = everywhere ? findReserved(entry, reserved, true) : undefined;
-			if (found) return found;
-		}
-		return;
-	}
-	if (typeof input !== "object" || input === null) return;
-	for (const [name, entry] of Object.entries(input)) {
-		if (reserved.includes(name)) return name;
-		const found =
-			everywhere || settingsFields.includes(name) ? findReserved(entry, reserved, true) : undefined;
-		if (found) return found;
-	}
 }

@@ -100,6 +100,14 @@ describe.each(drivers.map((driver) => [driver.id, driver] as const))("%s", (id, 
 			"a refusal that names a task",
 			() => answer({ ...refusal, body: { ...Object(acceptance.body), ...Object(refusal.body) } }),
 		],
+		[
+			"a rate limit with an unusable task ID",
+			() => {
+				const { throttled } = fixtures;
+				const body = { ...Object(acceptance.body), ...Object(throttled.body) };
+				return answer(withTask({ ...throttled, body }, ""));
+			},
+		],
 		["a refusal with a server error", () => answer({ ...refusal, status: 502 })],
 		["a task ID that fits no address", () => answer(withTask(acceptance, "../other?x=1"))],
 	])("treats a lost submission as unknown: %s", async (_, reply) => {

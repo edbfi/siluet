@@ -6,9 +6,9 @@ import { filePage } from "./file-page.ts";
 import { getWorkspace } from "./workspace.svelte.ts";
 
 let { job, away = false }: { job: string; away?: boolean } = $props();
-const workspace = getWorkspace();
-const send = $derived(workspace.repeating(job));
-const failed = $derived(send && workspace.failedSends(send.output, job));
+const { sends } = getWorkspace();
+const send = $derived(sends.repeating(job));
+const failed = $derived(send && sends.failed(send.output, job));
 </script>
 
 {#if send && failed}

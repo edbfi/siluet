@@ -2,7 +2,6 @@ import {
 	type DriverContext,
 	ProviderError,
 	type ResultFile,
-	settingsFields,
 	type UploadFile,
 } from "../core/driver";
 import { isObject, type JsonObject } from "../core/json";
@@ -105,23 +104,6 @@ export function isId(value: unknown): value is string {
 export function requireId(value: unknown) {
 	if (!isId(value)) throw new ProviderError("refused", "This is not a valid task ID.");
 	return value;
-}
-
-/** Leaves out reserved fields, also inside the objects a provider reads extra settings from. */
-export function withoutFields(input: JsonObject, reserved: string[]): JsonObject {
-	const strip = <T>(value: T, deep: boolean): T => {
-		if (Array.isArray(value)) return value.map((item) => strip(item, deep)) as T;
-		if (!isObject(value)) return value;
-		return Object.fromEntries(
-			Object.entries(value)
-				.filter(([name]) => !reserved.includes(name))
-				.map(([name, item]) => [
-					name,
-					deep || settingsFields.includes(name) ? strip(item, true) : item,
-				]),
-		) as T;
-	};
-	return strip(input, false);
 }
 
 export function nonEmpty(value: unknown) {

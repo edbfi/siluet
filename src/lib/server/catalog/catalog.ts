@@ -2,14 +2,9 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { dirname, join } from "node:path";
 import type { Driver } from "../../core/driver";
 import type { ModelSpec } from "../../core/model";
-import { readBounded } from "../net/read-bounded";
+import { resolveOperation } from "../../core/operation";
 import { NewerFormatError, type ReadFile, readFiles, readIndex } from "./check";
-
-/** Where the daily build publishes. It is fixed, so nothing can point Siluet at another catalog. */
-export const repository = "edbfi/siluet";
-export const branch = "catalog";
-
-const isCommit = (name: string) => /^[0-9a-f]{40}$/.test(name);
+import { type CatalogFetch, isCommit, openPublished } from "./published";
 
 type Loaded = { models: ModelSpec[]; builtAt: string; commit?: string };
 
@@ -23,7 +18,7 @@ type Options = {
 	folder: string;
 	/** The copy that came with Siluet. */
 	bundled: string;
-	fetch: (url: string, init: RequestInit) => Promise<Response>;
+	fetch: CatalogFetch;
 	/** For a whole update. */
 	timeoutMs?: number;
 };
@@ -53,15 +48,8 @@ export async function openCatalog({
 	let running: Promise<Refreshed> | undefined;
 
 	async function update(): Promise<Refreshed> {
-		const get = download(fetch, AbortSignal.timeout(timeoutMs));
-		const answer = await get(`https://api.github.com/repos/${repository}/commits/${branch}`, 100, {
-			accept: "application/vnd.github.sha",
-		});
-		const commit = new TextDecoder().decode(answer).trim();
-		if (!isCommit(commit)) throw new Error("GitHub did not name a commit.");
+		const { commit, read } = await openPublished(fetch, AbortSignal.timeout(timeoutMs));
 		if (commit !== current.commit) {
-			const read: ReadFile = (path, limit) =>
-				get(`https://raw.githubusercontent.com/${repository}/${commit}/${path}`, limit);
 			const { bytes, index } = await readIndex(read);
 			if (index.builtAt > current.builtAt) {
 				const { files, models } = await readFiles(index, read);
@@ -131,30 +119,11 @@ async function load(
 function onlySupported(models: ModelSpec[], drivers: Options["drivers"]) {
 	const supported = models.filter(({ provider, operation }) => {
 		const operations = drivers.find(({ id }) => id === provider)?.operations ?? {};
-		return Object.keys(operations).some((name) => {
-			const [start = "", end] = name.split(/\{\w+\}/);
-			return end === undefined
-				? operation === name
-				: operation.startsWith(start) && operation.endsWith(end);
-		});
+		return Object.keys(operations).some((name) => resolveOperation(name, operation));
 	});
 	if (!supported.length) throw new Error("The catalog has no model that this Siluet can use.");
 	return supported;
 }
-
-const download =
-	(fetch: Options["fetch"], signal: AbortSignal) =>
-	async (url: string, limit: number, headers: Record<string, string> = {}) => {
-		const response = await fetch(url, {
-			// GitHub wants a name. This one is the same for everyone.
-			headers: { "user-agent": "siluet", ...headers },
-			credentials: "omit",
-			redirect: "error",
-			signal,
-		});
-		if (!response.ok) throw new Error(`GitHub answered with HTTP ${response.status}.`);
-		return response.body ? readBounded(response.body, limit, signal) : new Uint8Array();
-	};
 
 /** A catalog appears under its commit only when it is complete. The hashes reveal a damaged file. */
 async function save(folder: string, commit: string, files: Map<string, Uint8Array>) {

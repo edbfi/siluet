@@ -22,6 +22,15 @@ export type Upload =
 	/** `uncleaned`: metadata could not be removed, so the user decides whether to send the file. */
 	| { state: "failed"; message: string; uncleaned?: boolean };
 
+/** Only measured lengths count, both in the price shown and in the request that saves it. */
+export function clipSeconds(attachments: Attachment[]): Record<string, number> {
+	return Object.fromEntries(
+		attachments.flatMap(({ id, seconds = 0 }) =>
+			seconds > 0 && Number.isFinite(seconds) ? [[id, seconds] as const] : [],
+		),
+	);
+}
+
 /** Reads how long a clip is. Nothing is returned when the browser cannot tell. */
 export async function readSeconds(file: File, kind: "video" | "audio") {
 	const player = document.createElement(kind);

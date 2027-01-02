@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { deriveKey } from "../crypto/derive";
 import { createSecrets } from "../crypto/seal";
+import { oneAtATime } from "../one-at-a-time";
 import type { Directory } from "./directory";
 import { DirectoryError } from "./private-directory";
 import { schema } from "./schema";
@@ -89,12 +90,8 @@ export async function openStorage(
 	}
 
 	// One connection, so work that arrives during a transaction waits for it to end.
-	let tail: Promise<unknown> = Promise.resolve();
-	function use<T>(work: (connection: Connection) => Promise<T>) {
-		const result = tail.then(() => work(db));
-		tail = result.catch(() => {});
-		return result;
-	}
+	const inTurn = oneAtATime();
+	const use = <T>(work: (connection: Connection) => Promise<T>) => inTurn(() => work(db));
 	const opened = client;
 	const fileKey = deriveKey(master, id, "files");
 	let closing: Promise<void> | undefined;

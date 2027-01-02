@@ -4,8 +4,9 @@ import { promptLine } from "../../core/prompt-line";
 import { oneAtATime } from "../one-at-a-time";
 import { readPreference, writePreference } from "../preferences";
 import { openRequestFiles } from "../storage/request-files";
+import { list } from "../storage/sql";
 import type { Connection, Storage } from "../storage/storage";
-import { type Job, list } from "./table";
+import type { Job } from "./table";
 
 /** What a page shows in place of a job's stored text, which leaves out what may quote a request. */
 export type Message = {

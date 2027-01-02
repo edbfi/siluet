@@ -3,10 +3,10 @@ import { type Snippet, tick } from "svelte";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Hint from "#lib/components/settings/Hint.svelte";
 import { dangerAction, setting, switchControl } from "#lib/components/settings/settings-styles.ts";
-import type { PreferenceName } from "#lib/server/preferences.ts";
 import { css } from "#styled-system/css";
 import { enhance } from "$app/forms";
 import { refreshAll } from "$app/navigation";
+import type { PageData } from "./$types";
 
 let {
 	name,
@@ -16,7 +16,7 @@ let {
 	saved,
 	children,
 }: {
-	name: PreferenceName;
+	name: keyof PageData["preferences"];
 	label: string;
 	hint: string;
 	enabled: boolean;

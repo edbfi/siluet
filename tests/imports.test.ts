@@ -4,36 +4,48 @@ import { posix } from "node:path";
 // The direction of imports that AGENTS.md describes, checked by the file that each import leads to.
 
 const pages = "activity|assets|components|composer|jobs|media|session|styles";
-const rules: { in: string; except?: RegExp; never: RegExp; why: string }[] = [
+const serverRoute = /^src\/(?:routes\/(?:.*\/)?(?:.*\.server|\+server)|hooks\.server)$/;
+const rules: { in: RegExp; except?: RegExp; never: RegExp; why: string }[] = [
 	{
-		in: "src/lib/core/",
+		in: /^src\/lib\/core\//,
 		never: /^(?!src\/lib\/core\/)/,
 		why: "core/ imports nothing outside itself",
 	},
 	{
-		in: "src/lib/server/",
-		never: new RegExp(`^src/(?:routes|lib/(?:${pages}))/`),
+		in: /^src\/lib\/server\//,
+		never: new RegExp(`^src/(?:routes|lib/(?:${pages}))(?:/|$)`),
 		why: "the server imports no page folder",
 	},
-	...pages.split("|").map((folder) => ({
-		in: `src/lib/${folder}/`,
-		never: /^src\/(?:routes|lib\/server)\//,
-		why: "a page folder reaches the server only by its routes",
-	})),
 	{
-		in: "src/lib/composer/",
-		never: /^src\/lib\/jobs\//,
+		in: new RegExp(`^src/lib/(?:${pages})/`),
+		never: /^src\/(?:routes|lib\/server)(?:\/|$)/,
+		why: "a page folder reaches the server only by its routes",
+	},
+	{
+		in: /^src\/(?:routes\/|service-worker\/|hooks\.client$)/,
+		except: serverRoute,
+		never: /^src\/lib\/server(?:\/|$)/,
+		why: "browser code reaches the server only by its routes",
+	},
+	{
+		in: serverRoute,
+		never: new RegExp(`^src/lib/(?:${pages})(?:/|$)`),
+		why: "server routes and hooks import no page folder",
+	},
+	{
+		in: /^src\/lib\/composer\//,
+		never: /^src\/lib\/jobs(?:\/|$)/,
 		why: "the composer does not know the job pages",
 	},
 	{
-		in: "src/",
+		in: /^src\//,
 		except: /^src\/lib\/providers\/[^/]+\/source$/,
 		never: /^(?:pipeline\/|src\/lib\/providers\/[^/]+\/source$)/,
 		why: "the app never loads the pipeline",
 	},
 	{
-		in: "src/lib/providers/",
-		never: new RegExp(`^src/(?:routes|lib/(?:server|${pages}))/`),
+		in: /^src\/lib\/providers\//,
+		never: new RegExp(`^src/(?:routes|lib/(?:server|${pages}))(?:/|$)`),
 		why: "a driver reaches the network only by the fetch it is given",
 	},
 ];
@@ -50,7 +62,8 @@ const builtIn = /^(?:node:|bun(?::|$))/;
 const bare = (path: string) => path.replace(/\.[jt]s$/, "");
 /** The file an import leads to, without its extension, or `package` and its name. */
 function target(from: string, name: string) {
-	if (name.startsWith("#lib/")) return bare(posix.join("src/lib", name.slice(5)));
+	if (name.startsWith("#lib/") || name.startsWith("$lib/"))
+		return bare(posix.join("src/lib", name.slice(5)));
 	if (name.startsWith(".")) return bare(posix.join(posix.dirname(from), name));
 	return builtIn.test(name) ? name : `package ${name}`;
 }
@@ -69,8 +82,8 @@ function broken(files: Map<string, string>) {
 			from,
 			imports.flatMap(({ to, runs }) => (runs ? [to] : [])),
 		);
-		for (const { in: folder, except, never, why } of rules)
-			if (from.startsWith(folder) && !except?.test(from))
+		for (const { in: source, except, never, why } of rules)
+			if (source.test(from) && !except?.test(from))
 				for (const { name, to } of imports)
 					if (never.test(to)) found.push(`${path} imports ${name}: ${why}`);
 	}
@@ -112,6 +125,13 @@ test("a forbidden import is found however it is written", () => {
 		["src/lib/server/jobs/send.ts", 'import type { Page } from "#lib/jobs/keys.ts";'],
 		["src/lib/composer/controls/List.svelte", 'import { ageText } from "../../jobs/words.ts";'],
 		["src/lib/session/upload.ts", 'import "#lib/server/pages.ts";'],
+		["src/routes/settings/Switch.svelte", 'import type { Option } from "#lib/server/options.ts";'],
+		["src/routes/+page.ts", 'import { read } from "$lib/server";'],
+		["src/routes/jobs/+page.server.ts", 'import { key } from "#lib/jobs/keys.ts";'],
+		["src/routes/+server.ts", 'import "#lib/jobs";'],
+		["src/routes/jobs/+server.ts", 'import "#lib/jobs";'],
+		["src/hooks.client.ts", 'import "./lib/server/door";'],
+		["src/service-worker/index.ts", 'import "../lib/server/door";'],
 		["src/lib/providers/poyo/driver.ts", 'import "./source.js";'],
 		["src/lib/providers/poyo/driver.ts", 'import { driver } from "../siray/driver";'],
 		["src/lib/providers/http.ts", 'import { network } from "../server/net/network";'],
@@ -122,6 +142,9 @@ test("a forbidden import is found however it is written", () => {
 		expect([path, code, count(path, code)]).toEqual([path, code, 1]);
 	for (const [path, code] of [
 		["src/lib/server/jobs/save.ts", 'import { createMedia } from "../media/media";'],
+		["src/routes/+page.server.ts", 'import { read } from "#lib/server/pages.ts";'],
+		["src/routes/jobs/+server.ts", 'import { read } from "#lib/server/pages.ts";'],
+		["src/routes/jobs/+page.svelte", 'import { key } from "#lib/core/contract.ts";'],
 		["src/lib/providers/index.ts", 'import { driver } from "./poyo/driver";'],
 		["src/lib/providers/poyo/source.ts", 'import type { Get } from "../../../../pipeline/source";'],
 		["pipeline/build.ts", 'import { rm } from "node:fs/promises";\nimport { $ } from "bun";'],

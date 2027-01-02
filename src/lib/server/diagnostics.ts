@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Exchange } from "./net/provider-fetch";
 import { redact } from "./redact";
+import { list } from "./storage/sql";
 import type { Storage } from "./storage/storage";
 
 export const eventDays = 30;
@@ -109,13 +110,7 @@ export function createDiagnostics(storage: Storage, now = Date.now) {
 		/** Newest first. `older` continues the list. */
 		async list({ level, provider, before }: { level?: Level; provider?: string; before?: number }) {
 			const where: SQL[] = [sql`1`];
-			if (level)
-				where.push(
-					sql`level IN (${sql.join(
-						levels.slice(levels.indexOf(level)).map((l) => sql`${l}`),
-						sql`,`,
-					)})`,
-				);
+			if (level) where.push(sql`level IN (${list(levels.slice(levels.indexOf(level)))})`);
 			if (provider) where.push(sql`provider=${provider}`);
 			if (before) where.push(sql`id<${before}`);
 			const rows = await storage.use((db) =>

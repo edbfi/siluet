@@ -4,7 +4,7 @@ import { MediaQuery } from "svelte/reactivity";
 import dusk from "#lib/assets/after-dusk.webp";
 import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
 import Icon from "#lib/components/Icon.svelte";
-import { jobsKey } from "#lib/jobs/keys.ts";
+import { jobsKey } from "#lib/core/contract.ts";
 import { followJobs } from "#lib/jobs/live.svelte.ts";
 import RecentWork from "#lib/jobs/RecentWork.svelte";
 import UnfinishedJobs from "#lib/jobs/UnfinishedJobs.svelte";

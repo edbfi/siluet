@@ -22,7 +22,7 @@ const depthLimit = 40;
 export type ReadFile = (path: string, limit: number) => Promise<Uint8Array>;
 
 /** The files that the app needs. The others explain how the catalog was built. */
-const isAppFile = (path: string) => /^[a-z0-9-]{1,40}\/(models\.json|LICENSE)$/.test(path);
+export const isAppFile = (path: string) => /^[a-z0-9-]{1,40}\/(models\.json|LICENSE)$/.test(path);
 
 export async function readIndex(read: ReadFile) {
 	const bytes = await read("index.json", indexLimit);
@@ -85,7 +85,7 @@ export function parseModels(content: Uint8Array, provider: string): ModelSpec[] 
 		throw new Error(`${provider}/models.json has an unexpected shape.`);
 	const seen = new Set<string>();
 	for (const [at, model] of catalog.models.entries()) {
-		if (!isModel(model) || model.provider !== provider || seen.has(modelKey(model)))
+		if (!isModel(model, provider) || seen.has(modelKey(model)))
 			throw new Error(`Model ${at + 1} in ${provider}/models.json has an unexpected shape.`);
 		seen.add(modelKey(model));
 	}
@@ -112,8 +112,8 @@ export const isDate = (value: unknown): value is string =>
 	new Date(value).toISOString() === value &&
 	value.length === 24;
 
-function isModel(value: unknown): value is ModelSpec {
-	if (!isObject(value)) return false;
+export function isModel(value: unknown, provider: string): value is ModelSpec {
+	if (!isObject(value) || value.provider !== provider) return false;
 	const { source, price, maker, description, referenceField, possiblyWithdrawn } = value;
 	return (
 		isFilled(value.operation, 100) &&

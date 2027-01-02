@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { reel, reserved, sketch } from "../models.fixture";
 import type { JsonSchema } from "../schema";
-import { type Control, type Field, labelAt, readForm, shows } from "./fields";
+import { type Control, type Field, readForm, shows } from "./fields";
+import { fieldAt, labelAt } from "./paths";
 
 const formOf = (properties: Record<string, JsonSchema>, rest: JsonSchema = {}) =>
 	readForm({ type: "object", ...rest, properties }, reserved);
@@ -152,4 +153,31 @@ test("knows which values a control cannot display", () => {
 	expect(shows(find(fields, "canvas"), [5])).toBe(false);
 	expect(shows(find(fields, "duration"), "5")).toBe(false);
 	expect(shows(find(fields, "tint"), null)).toBe(false);
+});
+
+test("an index belongs to the enclosing field until the path names a field inside it", () => {
+	const fields = readForm(reel.input, reserved);
+	expect(fieldAt(fields, ["shots", 1])).toBe(find(fields, "shots"));
+	expect(fieldAt(fields, ["shots", 1, "prompt"])?.name).toBe("prompt");
+	expect(fieldAt(fields, ["canvas", "width"])?.name).toBe("width");
+	expect(fieldAt(fields, ["duration", 0])).toBeUndefined();
+	expect(fieldAt(fields, ["shots", 1, "missing"])).toBeUndefined();
+	expect(labelAt(fields, ["shots", 1, "missing"])).toBe("Shots 2 › missing");
+
+	const images = readForm(sketch.input, reserved);
+	expect(fieldAt(images, ["image_urls", 0])).toBe(find(images, "image_urls"));
+	expect(fieldAt(images, ["image_urls", 0, 0])).toBeUndefined();
+	expect(labelAt(images, ["image_urls", 0])).toBe("Images 1");
+});
+
+test("metadata under an ordinary option belongs to that option", () => {
+	const fields = formOf({
+		actor: {
+			type: "object",
+			properties: {
+				metadata: { type: "object", properties: { model: { type: "string" } } },
+			},
+		},
+	});
+	expect(fieldAt(fields, ["actor", "metadata", "model"])?.name).toBe("model");
 });
