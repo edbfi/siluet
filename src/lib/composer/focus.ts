@@ -1,4 +1,4 @@
-import type { Path } from "#lib/core/form/request.ts";
+import type { Path } from "#lib/core/json.ts";
 
 /** Opens what folds the field away and focuses its control, or that of the field around it. */
 export function goTo(path: Path) {

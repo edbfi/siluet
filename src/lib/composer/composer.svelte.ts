@@ -10,13 +10,12 @@ import { fieldAt, labelAt } from "#lib/core/form/paths.ts";
 import {
 	attachmentIds,
 	buildRequest,
-	type Path,
 	replaceFiles,
 	type Value,
 	type Values,
 	withLinks,
 } from "#lib/core/form/request.ts";
-import { isObject, type Json, type JsonObject } from "#lib/core/json.ts";
+import { isObject, type Json, type JsonObject, type Path } from "#lib/core/json.ts";
 import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "#lib/core/model.ts";
 import { related } from "#lib/core/model-names.ts";
 import type { Estimate } from "#lib/core/price.ts";

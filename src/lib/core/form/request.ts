@@ -2,8 +2,6 @@ import { isAttachmentId } from "../attachment";
 import { isObject, type Json, type JsonObject } from "../json";
 import type { Field } from "./fields";
 
-export type { Path } from "../json";
-
 /**
  * What the form holds: the request itself, except that an entry the user has not filled in yet is
  * `undefined`. Values are never changed in place, so a sent copy stays as it was.

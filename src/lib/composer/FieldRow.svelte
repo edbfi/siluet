@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { Component } from "svelte";
 import { type Control, type Field, shows } from "#lib/core/form/fields.ts";
-import type { Path, Value } from "#lib/core/form/request.ts";
+import type { Value } from "#lib/core/form/request.ts";
+import type { Path } from "#lib/core/json.ts";
 import { modelKey } from "#lib/core/model.ts";
 import { caution, headingAction, label } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";

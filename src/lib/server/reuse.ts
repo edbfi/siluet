@@ -2,8 +2,8 @@ import { isAttachmentId } from "../core/attachment";
 import type { Filling, JobDetail } from "../core/contract";
 import { type Field, readForm, shows } from "../core/form/fields";
 import { labelAt } from "../core/form/paths";
-import { buildRequest, type Path, startValues } from "../core/form/request";
-import type { Json, JsonObject } from "../core/json";
+import { buildRequest, startValues } from "../core/form/request";
+import type { Json, JsonObject, Path } from "../core/json";
 import { type ModelKey, type ModelSpec, modelKey, reservedFor } from "../core/model";
 import { namesOf, related } from "../core/model-names";
 

@@ -3,13 +3,12 @@ import { newAttachmentId } from "#lib/core/attachment.ts";
 import { readForm } from "#lib/core/form/fields.ts";
 import {
 	buildRequest,
-	type Path,
 	startValues,
 	type Value,
 	type Values,
 	withLinks,
 } from "#lib/core/form/request.ts";
-import { isObject } from "#lib/core/json.ts";
+import { isObject, type Path } from "#lib/core/json.ts";
 import { reel, reserved, sketch } from "#lib/core/models.fixture.ts";
 import { carry, place, touched, withEntry, withPath } from "./values.ts";
 

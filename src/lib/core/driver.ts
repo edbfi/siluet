@@ -88,8 +88,8 @@ export type Driver = {
 	limits: { submit: Rate; status: Rate; upload: Rate };
 	operations: Record<string, Operation>;
 	/**
-	 * Input fields the driver sets itself, also inside top-level settings. The composer hides them
-	 * and the server refuses them.
+	 * Fields the driver sets at the root or anywhere under top-level `metadata` or `extra`.
+	 * The composer hides them and the server refuses them.
 	 */
 	reservedFields: string[];
 	/** Returns only when the provider accepts the key. */

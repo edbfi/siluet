@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import type { Field } from "#lib/core/form/fields.ts";
-import type { Path, Values } from "#lib/core/form/request.ts";
+import type { Values } from "#lib/core/form/request.ts";
+import type { Path } from "#lib/core/json.ts";
 import { note } from "#lib/styles/controls.ts";
 import { css } from "#styled-system/css";
 import FieldRow from "./FieldRow.svelte";
